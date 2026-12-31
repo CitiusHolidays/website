@@ -312,6 +312,7 @@ import type * as crm_staffSettingsReturnContracts from "../crm/staffSettingsRetu
 import type * as crm_staffTravel from "../crm/staffTravel.js";
 import type * as crm_staffWorkbookUpdates from "../crm/staffWorkbookUpdates.js";
 import type * as crm_storageReferences from "../crm/storageReferences.js";
+import type * as crm_tableLayouts from "../crm/tableLayouts.js";
 import type * as crm_ticketCommands from "../crm/ticketCommands.js";
 import type * as crm_ticketReads from "../crm/ticketReads.js";
 import type * as crm_ticketStatusPolicy from "../crm/ticketStatusPolicy.js";
@@ -793,6 +794,7 @@ declare const fullApi: ApiFromModules<{
   "crm/staffTravel": typeof crm_staffTravel;
   "crm/staffWorkbookUpdates": typeof crm_staffWorkbookUpdates;
   "crm/storageReferences": typeof crm_storageReferences;
+  "crm/tableLayouts": typeof crm_tableLayouts;
   "crm/ticketCommands": typeof crm_ticketCommands;
   "crm/ticketReads": typeof crm_ticketReads;
   "crm/ticketStatusPolicy": typeof crm_ticketStatusPolicy;

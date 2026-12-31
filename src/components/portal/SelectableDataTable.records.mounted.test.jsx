@@ -1,12 +1,15 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: Mounted contracts intentionally use inline callbacks to model consumer render props.
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 
 const noop = () => undefined;
+// The Columns menu of a page's main table asks for its saved layouts, and there are none here.
+mock.module("convex/react", () => ({ useMutation: () => noop, useQuery: () => [] }));
+mock.module("@/components/portal/PortalToast", () => ({ usePortalToast: () => ({}) }));
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
 });

@@ -24,6 +24,7 @@ This doc records the current Citius Connect behavior implemented across recent p
 | Leave | `convex/crm/leave.ts`, `convex/crm/leaveApprovers.ts`, `convex/crm/leavePolicy.ts`, `convex/crm/leaveLapse.ts` |
 | Expenses and finance | `convex/crm/finance.ts`, `convex/crm/expenseAttachments.ts`, `convex/crm/expenseAttachmentActions.ts` |
 | Saved views and command palette | `convex/crm/savedViews.ts`, `src/lib/portal/savedViews.js`, `src/components/portal/PortalCommandPalette.js`, `src/components/portal/PortalShell.tsx` |
+| Saved table layouts | `convex/crm/tableLayouts.ts`, `src/lib/portal/tableLayout.ts`, `src/components/portal/PortalTableLayouts.tsx`, `src/components/portal/OpenTableLayouts.tsx` |
 | Portal chrome and stacking | `src/lib/portal/zIndex.ts` |
 
 ## Consented inbound enquiries
@@ -466,6 +467,8 @@ Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSum
 The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far". With one Job Card chosen, Traveller Master, the rooming list and Passport documents read all its travellers by themselves, up to 2,000: the amount says "still loading" until everybody is there, and over 2,000 it says that there are more.
 
 Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar while filters or a search are on, also before the first view exists, and **Save current view** is always in the palette.
+
+**Columns** also moves a column earlier or later and keeps **saved layouts**: the columns, their order and the sorting of that list under a name, up to 20 for each person and list. The name of the record stays first and the buttons of a row stay last. Someone with `manage:staff` can save a layout for a role, and everyone with that role can use it. A layout holds the names of columns and never a filter or a value, and the page passes over a column the reader does not have, so it shows nobody more. When none of its columns is on the list any more it changes nothing, says so and can be deleted. The search window lists the layouts of the table behind it.
 
 In a list whose [records have a kind](#the-record-drawer), a row opens its record in the drawer. A Job Card and a Destination page open on a page of their own. A row that needs someone has a mark that says why. A phone shows cards instead of rows.
 

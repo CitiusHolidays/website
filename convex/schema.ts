@@ -2529,6 +2529,27 @@ export default defineSchema({
     .index("by_view", ["view"])
     .index("by_createdBy", ["createdBy"]),
 
+  // Columns, order and sorting of a staff table under a name: one person's, or a role's.
+  portalTableLayouts: defineTable({
+    columns: v.array(v.string()),
+    createdAt: v.number(),
+    createdBy: v.string(),
+    hidden: v.array(v.string()),
+    name: v.string(),
+    ownerAuthUserId: v.optional(v.string()),
+    sharedRole: v.optional(staffRoleValidator),
+    sort: v.optional(
+      v.object({
+        columnId: v.string(),
+        direction: v.union(v.literal("asc"), v.literal("desc")),
+      })
+    ),
+    tableId: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_ownerAuthUserId_and_tableId", ["ownerAuthUserId", "tableId"])
+    .index("by_sharedRole_and_tableId", ["sharedRole", "tableId"]),
+
   portalFileDownloadRateLimits: defineTable({
     authUserId: v.string(),
     count: v.number(),

@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { commandPalette, searchIntent } from "@/components/portal/commandWindows";
+import { OpenTableLayouts } from "@/components/portal/OpenTableLayouts";
 import { usePortalChrome } from "@/components/portal/portalChromeState";
 import { lateCodeHelp, useLateCode } from "@/components/portal/useLateCode";
 import { usePortalOverlayFrame } from "@/components/portal/usePortalOverlayFrame";
@@ -13,7 +14,9 @@ import {
   ControlledDialogClose,
   ControlledDialogTitle,
 } from "@/components/ui/application-dialog";
+import { useOpenTable } from "@/lib/portal/tableLayout";
 
+const NO_LAYOUTS = [];
 const NOTHING_PICKED = { byPointer: false, id: null };
 
 function stopWheelPropagation(event) {
@@ -43,11 +46,13 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
   const inputRef = useRef(null);
   const listId = useId();
   const [term, setTerm] = useState("");
+  const [layouts, setLayouts] = useState(NO_LAYOUTS);
+  const openTable = useOpenTable();
   const [picked, setPicked] = useState(NOTHING_PICKED);
   // Opened before the results were there, the window keeps the height it waited with until the next letter.
   const [keepsHeight, setKeepsHeight] = useState(!results);
   const enteredEarlyRef = useRef(false);
-  const commands = results?.commandsFor({ onSaveView, term, workspace }) ?? [];
+  const commands = results?.commandsFor({ layouts, onSaveView, term, workspace }) ?? [];
   const active = commands.find((command) => command.id === picked.id) ?? commands[0];
   const optionId = (command) => `${listId}-${command.id}`;
 
@@ -108,6 +113,7 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
 
   return (
     <>
+      {openTable ? <OpenTableLayouts onLayouts={setLayouts} table={openTable} /> : null}
       <div className="flex shrink-0 items-center gap-2 border-brand-border/80 border-b px-3 py-2">
         <Search aria-hidden className="shrink-0 text-brand-muted" size={16} />
         <input

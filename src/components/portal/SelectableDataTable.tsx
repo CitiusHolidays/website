@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { HoldToDeleteButton } from "@/components/motion-ui/hold-to-delete";
 import { SkeletonMobileCards, SkeletonTable } from "@/components/motion-ui/skeleton";
 import { PortalAttentionMark } from "@/components/portal/PortalAttentionMark";
-import { PortalColumnsMenu } from "@/components/portal/PortalColumnsMenu";
+import { TableColumns } from "@/components/portal/PortalTableLayouts";
 import {
   useMainTablePaging,
   usePortalFilterActions,
@@ -43,6 +43,7 @@ import {
   opensRecordFromClick,
 } from "@/lib/portal/recordRowClick";
 import { useSteadyActions, useSteadyRows, useSteadyValue } from "@/lib/portal/steadyValue";
+import { orderColumns, useColumnOrder } from "@/lib/portal/tableLayout";
 import { isRuntimeFunction, isRuntimeNumber, isRuntimeString } from "../../lib/runtimeValues";
 
 type PortalRowTone = NonNullable<PortalGridAttention["tone"]>;
@@ -736,24 +737,6 @@ function rowOpener<Row extends PortalDataRow>(
 }
 
 /** The choice of columns, for a list that has some to choose from. */
-function columnsMenuFor<Row extends PortalDataRow>({
-  columns,
-  table,
-  visibleColumnIds,
-}: {
-  columns: PortalGridColumn<Row>[];
-  table: PortalTanStackEquivalenceModel<Row>;
-  visibleColumnIds: ReadonlySet<string>;
-}) {
-  return columns.length > 0 ? (
-    <PortalColumnsMenu
-      columns={columns}
-      onToggle={table.toggleColumn}
-      visibleColumnIds={visibleColumnIds}
-    />
-  ) : null;
-}
-
 /** What can be done with the ticked rows. Deleting is held back while the rows are changing. */
 function selectedRowsBar<Row extends PortalDataRow>({
   entityLabel,
@@ -829,9 +812,11 @@ export function SelectableDataTable<Row extends PortalDataRow>({
   useMainTablePaging(main);
   const moreRows = moreRowsFor({ canLoadMore, isLoadingMore, main, onLoadMore, pagination });
   const steadyRows = useSteadyRows(rows ?? NO_ROWS);
-  const gridColumns = preparePortalColumns(columns);
+  const order = useColumnOrder(columnsId);
+  const orderedColumns = orderColumns(columns, order);
+  const gridColumns = preparePortalColumns(orderedColumns);
   const hideableColumns = gridColumns.filter((column) => column.hideable);
-  const { choices, choose } = usePortalColumnChoices(columnsId);
+  const { choices, choose, replace } = usePortalColumnChoices(columnsId);
   const cards = usePortalCardLayout();
   const layout = usePortalRowLayout();
   const toolbarSlot = usePortalToolbarSlot({
@@ -839,7 +824,7 @@ export function SelectableDataTable<Row extends PortalDataRow>({
     wanted: hideableColumns.length > 0,
   });
   const table = usePortalTanStackTableEquivalence({
-    columns,
+    columns: orderedColumns,
     columnVisibility: { onChange: choose, value: shownColumnIds(gridColumns, choices, cards) },
     moreRows,
     rows: steadyRows,
@@ -870,12 +855,17 @@ export function SelectableDataTable<Row extends PortalDataRow>({
     />
   );
 
-  const columnsMenu = columnsMenuFor({
-    // A hand-written phone card lists its own facts, so the choice would change nothing there.
-    columns: cards && mobileCardRender ? [] : hideableColumns,
-    table,
-    visibleColumnIds,
-  });
+  // A hand-written phone card lists its own facts, so the choice would change nothing there.
+  const noChoice = hideableColumns.length === 0 || (cards && mobileCardRender !== undefined);
+  const columnsMenu = noChoice ? null : (
+    <TableColumns
+      choose={replace}
+      columns={gridColumns}
+      columnsId={columnsId}
+      table={table}
+      visibleColumnIds={visibleColumnIds}
+    />
+  );
   const slottedMenu = toolbarSlot ? createPortal(columnsMenu, toolbarSlot) : null;
 
   if (!rows) {

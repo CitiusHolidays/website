@@ -54,6 +54,7 @@ Production state.
 - `convex/crm/notificationEmailLedger.ts`
 - `convex/crm/passengerExportWorkbook.ts`
 - `convex/crm/savedViews.ts`
+- `convex/crm/tableLayouts.ts`: saved layouts of a list (names of columns, order, sorting), for oneself or, with `manage:staff`, for a role.
 - `convex/migrations.ts`
 - `src/lib/auth-client.js`
 - `src/lib/auth-server.js`

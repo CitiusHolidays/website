@@ -4,13 +4,14 @@ import {
   buildNavigationCommands,
   buildRecentRecordCommands,
   buildSavedViewCommands,
+  buildTableLayoutCommands,
   filterCommands,
 } from "@/lib/portal/commandPalette";
 import { leavePageFor } from "@/lib/portal/pageLeave";
 import { isSafePortalHref } from "@/lib/portal/savedViews";
 import { isRuntimeFunction } from "../../lib/runtimeValues";
 
-function commandsFor({ onSaveView, term, workspace }) {
+function commandsFor({ layouts, onSaveView, term, workspace }) {
   return filterCommands(
     [
       ...buildNavigationCommands({
@@ -28,6 +29,7 @@ function commandsFor({ onSaveView, term, workspace }) {
         applySavedView: workspace.applySavedView,
         savedViews: workspace.savedViews,
       }),
+      ...buildTableLayoutCommands(layouts),
       ...(isRuntimeFunction(onSaveView)
         ? [
             {
