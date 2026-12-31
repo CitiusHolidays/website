@@ -223,8 +223,7 @@ const READINESS_FIGURES = {
   visas: "travellersVisaNotReady",
 };
 
-export const readinessHref = (part, dateRange) =>
-  buildFigureHref(READINESS_FIGURES[part], dateRange);
+const readinessHref = (part, dateRange) => buildFigureHref(READINESS_FIGURES[part], dateRange);
 
 /** How far the travellers and the money are: done, of how many, and the list of what is missing. */
 export function buildReadinessRows({ dateRange, has, summary }) {
