@@ -134,7 +134,10 @@ that added them, because the import reads there that staff removed them. To go b
    counts.
 2. `crm/personalHashWayBack:goBackAll` with the same secret. It is done when it says `isDone: true` and
    0 for every count in `left.wouldChange`; until then run it again.
-3. Within half an hour, deploy the Convex code of before, then the website of before.
+3. Within half an hour, deploy the Convex code of commit `e5815de94`, then the website of before. That
+   commit is the staff and payments release without this one. Never deploy anything older: Convex
+   refuses code that does not know a field some row already has, such as `nameTypedAt` in
+   `userProfiles`. If a later release added fields of its own, its code has to be in there too.
 
 The command comes first, because the old Convex code does not have it. In between, the site works on
 the old values as well. Traveller imports are refused from the first page of the command until half an
