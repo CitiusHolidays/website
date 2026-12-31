@@ -14,6 +14,7 @@ import {
 } from "../trails";
 
 const NAMED_SEASON = /\b20(?:26|27)\b/;
+const ON_THE_WAY_UP = /en route to drolma/i;
 
 const PUBLIC_TRAIL_SLUGS = [
   "kailash-mansarovar-14day",
@@ -78,7 +79,7 @@ describe("Public trail catalog", () => {
     expect(yatra.highlights.find((stop) => stop.title === "Gaurikunda").location).toBe(
       "On the descent from Drolma La"
     );
-    expect(JSON.stringify([TRAILS, sacredSites])).not.toMatch(/en route to drolma/i);
+    expect(JSON.stringify([TRAILS, sacredSites])).not.toMatch(ON_THE_WAY_UP);
   });
 
   test("Preserves hub group ordering and URL helper behavior", () => {
