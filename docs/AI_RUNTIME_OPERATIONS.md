@@ -89,8 +89,10 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
    example after the computer slept, is thrown away and a new one is asked for at once; the question
    waits for it, usually about a second.
    Cloudflare does not always say when a check died with the connection. So a question starts a new
-   check unless one is known to be at work, and the browser's `online` event starts one at once. A
-   box that a person is ticking is left alone.
+   check unless one began less than 3 seconds ago, and the browser's `online` event starts one at
+   once. A check that began before the question and is still silent after its 3 seconds is replaced
+   once; the new one has the rest of the 12 seconds, because on a slow line a check may take that
+   long. A box that a person is ticking is left alone.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
 `supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:

@@ -8,8 +8,13 @@ const FRESH_FOR_MS = 280_000;
 const RENEW_AFTER_MS = 240_000;
 /** Short steps, because a computer that slept has lost none of a single long wait. */
 const LOOK_EVERY_MS = 10_000;
-/** A check takes a second or two. One that is silent for this long may never answer. */
-const CHECK_TAKES_MS = 5000;
+/**
+ * A check takes a second or two. One that is silent for this long may be lost, so a question that
+ * finds it replaces it, but only once: on a slow line a check may honestly take nine seconds.
+ */
+const CHECK_TAKES_MS = 3000;
+/** After the tick Cloudflare still has to agree. */
+const TICKED_CHECK_TAKES_MS = 5000;
 /** While a question waits, a failed check is started again this often. */
 const TRY_AGAIN_EVERY_MS = 2000;
 const NOT_CHECKING = 0;
@@ -25,6 +30,8 @@ export class SecurityTokens {
   /** Until then the check counts as being at work. Without end while a person has a box to tick. */
   private checkingUntil = NOT_CHECKING;
   private held = new AbortController();
+  /** A person did their part for this check, so a question that waits does not replace it. */
+  private isTicked = false;
   private madeAt = Number.NEGATIVE_INFINITY;
   private readonly now: () => number;
   private token = "";
@@ -37,9 +44,16 @@ export class SecurityTokens {
     this.wait = wait;
   }
 
-  /** The widget has begun a check, or goes on with one after a person did their part. */
+  /** The widget has begun a check. */
   started(): void {
+    this.isTicked = false;
     this.checkingUntil = this.now() + CHECK_TAKES_MS;
+  }
+
+  /** The check goes on after a person did their part. */
+  ticked(): void {
+    this.isTicked = true;
+    this.checkingUntil = this.now() + TICKED_CHECK_TAKES_MS;
   }
 
   /** The widget shows a box to tick. Starting again would take it away under the person's hand. */
@@ -92,13 +106,14 @@ export class SecurityTokens {
     const ready = this.age() < FRESH_FOR_MS ? this.token : "";
     // Spent now or too old: either way the widget has to make another.
     this.clear();
-    if (this.now() >= this.checkingUntil) {
+    const isAtWork = this.now() < this.checkingUntil;
+    if (!isAtWork) {
       this.askForNew();
     }
     if (ready) {
       return ready;
     }
-    const next = await this.next(signal);
+    const next = await this.next(signal, isAtWork);
     if (next) {
       this.askForNew();
     }
@@ -120,20 +135,29 @@ export class SecurityTokens {
     this.askForNew();
   }
 
-  private async waitForCheck(over: AbortSignal): Promise<void> {
-    for (let waited = 0; waited < LONGEST_WAIT_MS; waited += TRY_AGAIN_EVERY_MS) {
+  /** `isEarlier`: the check began before the question, perhaps on a line that has died since. */
+  private async waitForCheck(over: AbortSignal, isEarlier: boolean): Promise<void> {
+    let mayBeLost = isEarlier;
+    let left = LONGEST_WAIT_MS;
+    while (left > 0) {
+      const untilLost =
+        mayBeLost && !this.isTicked ? Math.max(0, this.checkingUntil - this.now()) : left;
+      const step = Math.min(TRY_AGAIN_EVERY_MS, untilLost, left);
       // biome-ignore lint/performance/noAwaitInLoops: One look after another.
-      await this.wait(TRY_AGAIN_EVERY_MS, over);
+      await this.wait(step, over);
       if (over.aborted) {
         return;
       }
-      if (this.checkingUntil === NOT_CHECKING) {
+      left -= step;
+      const isLost = mayBeLost && !this.isTicked && this.now() >= this.checkingUntil;
+      if (isLost || this.checkingUntil === NOT_CHECKING) {
+        mayBeLost = false;
         this.askForNew();
       }
     }
   }
 
-  private next(signal: AbortSignal): Promise<string> {
+  private next(signal: AbortSignal, isEarlier: boolean): Promise<string> {
     return new Promise((resolve) => {
       const over = new AbortController();
       const settle = (token: string) => {
@@ -143,7 +167,7 @@ export class SecurityTokens {
         resolve(token);
       };
       const leave = () => settle("");
-      this.waitForCheck(over.signal).then(leave);
+      this.waitForCheck(over.signal, isEarlier).then(leave);
       signal.addEventListener("abort", leave, { once: true });
       this.waiting = settle;
     });

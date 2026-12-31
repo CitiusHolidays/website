@@ -27,6 +27,7 @@ export function useSecurityTokens() {
       onGone: () => tokens.failed(),
       onNeedsPerson: () => tokens.needsPerson(),
       onStart: () => tokens.started(),
+      onTicked: () => tokens.ticked(),
       onVerify: (token) => tokens.put(token),
     },
     /** Without a box on the page, asking someone to complete the check would make no sense. */

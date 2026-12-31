@@ -232,4 +232,88 @@ describe("One-use security tokens", () => {
     await clock.advance(600_000);
     expect(window.checks).toBe(1);
   });
+
+  /** Every check takes `takes` ms. The first one after `token-1` began `age` ms before the question. */
+  function slowLine(takes: number, deadFor = 0) {
+    const clock = new PretendClock();
+    let newest = 0;
+    const tokens = new SecurityTokens(
+      async () => {
+        newest += 1;
+        const mine = newest;
+        const isLost = clock.time < deadFor;
+        tokens.started();
+        await clock.wait(takes, signal);
+        if (mine === newest && !isLost) {
+          tokens.put(`check-${mine}`);
+        }
+      },
+      clock.now,
+      clock.wait
+    );
+    tokens.put("first");
+    const ask = async (limit = 12_000) => {
+      const askedAt = clock.time;
+      let answer: { afterMs: number; token: string } | undefined;
+      tokens.take(signal).then((token) => {
+        answer = { afterMs: clock.time - askedAt, token };
+      });
+      await clock.advance(0);
+      while (!answer && clock.time < askedAt + limit) {
+        // biome-ignore lint/performance/noAwaitInLoops: Time passes in steps.
+        await clock.advance(50);
+      }
+      return answer;
+    };
+    return { ask, clock, tokens };
+  }
+
+  const AGES = [0, 250, 1000, 2200, 2999, 3000, 4000, 4999, 5000, 5700, 8000];
+
+  test.each(AGES)(
+    "a check that is lost without a sign is replaced by the question, %i ms after it began",
+    async (age) => {
+      const { ask, clock } = slowLine(1000, Math.max(age, 1));
+      await ask();
+      await clock.advance(age);
+      expect(await ask()).toEqual({ afterMs: Math.max(0, 3000 - age) + 1000, token: "check-2" });
+    }
+  );
+
+  test.each([6000, 8000, 9000].flatMap((takes) => AGES.map((age) => [takes, age] as const)))(
+    "on a slow line a check of %i ms still answers a question asked after %i ms",
+    async (takes, age) => {
+      const { ask, clock } = slowLine(takes);
+      await ask();
+      await clock.advance(age);
+      const answer = await ask();
+      expect(answer?.token).toStartWith("check-");
+      expect(answer?.afterMs).toBeLessThanOrEqual(12_000);
+    }
+  );
+
+  test("a check of 11 seconds misses a quick question, and the next one gets it", async () => {
+    const { ask } = slowLine(11_000);
+    await ask();
+    expect(await ask()).toEqual({ afterMs: 12_000, token: "" });
+    expect((await ask())?.token).toStartWith("check-");
+  });
+
+  test("the connection is reported back too early: the next question replaces that check", async () => {
+    const { ask, clock, tokens } = slowLine(1000, 4500);
+    await ask();
+    await clock.advance(2000);
+    tokens.online();
+    await clock.advance(2500);
+    expect(await ask()).toEqual({ afterMs: 1500, token: "check-3" });
+  });
+
+  test("a check that goes on after the tick is not replaced while the question waits", async () => {
+    const { clock, take, tokens, window } = visit("needs a person");
+    await clock.advance(2000);
+    tokens.ticked();
+    clock.wait(8000, signal).then(() => tokens.put("ticked"));
+    expect(await take()).toEqual({ afterMs: 8000, token: "ticked" });
+    expect(window.checks).toBe(2);
+  });
 });

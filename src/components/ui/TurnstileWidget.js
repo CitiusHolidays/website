@@ -18,7 +18,8 @@ function addScript() {
 }
 
 /**
- * `onStart` says that a check is at work, `onNeedsPerson` that it shows a box to tick, and `onGone`
+ * `onStart` says that a check is at work, `onNeedsPerson` that it shows a box to tick, `onTicked` that the
+ * check goes on after it, and `onGone`
  * that the widget left the page.
  *
  * @param {{
@@ -30,6 +31,7 @@ function addScript() {
  *   onGone?: () => void;
  *   onStart?: () => void;
  *   onNeedsPerson?: () => void;
+ *   onTicked?: () => void;
  * }} props
  */
 export default function TurnstileWidget({
@@ -41,13 +43,30 @@ export default function TurnstileWidget({
   onGone,
   onStart,
   onNeedsPerson,
+  onTicked,
 }) {
   const containerRef = useRef(null);
-  const callbacksRef = useRef({ onError, onExpire, onGone, onNeedsPerson, onStart, onVerify });
+  const callbacksRef = useRef({
+    onError,
+    onExpire,
+    onGone,
+    onNeedsPerson,
+    onStart,
+    onTicked,
+    onVerify,
+  });
 
   useEffect(() => {
-    callbacksRef.current = { onError, onExpire, onGone, onNeedsPerson, onStart, onVerify };
-  }, [onVerify, onExpire, onError, onGone, onStart, onNeedsPerson]);
+    callbacksRef.current = {
+      onError,
+      onExpire,
+      onGone,
+      onNeedsPerson,
+      onStart,
+      onTicked,
+      onVerify,
+    };
+  }, [onVerify, onExpire, onError, onGone, onStart, onNeedsPerson, onTicked]);
 
   useEffect(() => {
     if (!(siteKey && containerRef.current)) {
@@ -72,7 +91,7 @@ export default function TurnstileWidget({
       }
 
       renderedWidgetId = window.turnstile.render(container, {
-        "after-interactive-callback": () => callbacksRef.current.onStart?.(),
+        "after-interactive-callback": () => callbacksRef.current.onTicked?.(),
         appearance,
         "before-interactive-callback": () => callbacksRef.current.onNeedsPerson?.(),
         callback: (token) => callbacksRef.current.onVerify?.(token),
