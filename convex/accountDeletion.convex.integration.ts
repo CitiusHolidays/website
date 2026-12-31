@@ -725,6 +725,7 @@ describe("self-service account deletion", () => {
     await t.run(async (ctx) => {
       for (const phone of phones) {
         const contactId = await ctx.db.insert("customerPhoneContacts", {
+          agreedAt: { whatsapp: now },
           channel: "whatsapp",
           createdAt: now,
           firstMessagedAt: now,

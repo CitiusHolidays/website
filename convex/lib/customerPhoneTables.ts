@@ -18,7 +18,7 @@ export const customerPhoneTables = {
     recordedByStaffId: v.optional(v.id("staffUsers")),
     /** Which wording they were shown, by its version. */
     wording: v.string(),
-  }).index("by_contactId_and_action_and_channel_and_at", ["contactId", "action", "channel", "at"]),
+  }).index("by_contactId", ["contactId"]),
 
   /** Contacts of deleted accounts that Sent still has to remove. */
   customerPhoneContactRemovals: defineTable({
@@ -35,6 +35,8 @@ export const customerPhoneTables = {
    * Sent keeps the same as its Contact.
    */
   customerPhoneContacts: defineTable({
+    /** When they last agreed to each channel. `customerPhoneConsents` has the whole story. */
+    agreedAt: v.object({ rcs: v.optional(v.number()), whatsapp: v.optional(v.number()) }),
     channel: phoneChannelValidator,
     createdAt: v.number(),
     /** Since then Sent may hold a contact for this number. */
@@ -70,6 +72,7 @@ export const customerPhoneTables = {
     failedAt: v.optional(v.number()),
     failureCode: v.optional(v.string()),
     inviteId: v.id("customerTripInvites"),
+    jobCardId: v.id("jobCards"),
     leaseExpiresAt: v.optional(v.number()),
     nextAttemptAt: v.number(),
     providerMessageId: v.optional(v.string()),
@@ -82,6 +85,7 @@ export const customerPhoneTables = {
   })
     .index("by_contactId", ["contactId"])
     .index("by_inviteId", ["inviteId"])
+    .index("by_jobCardId", ["jobCardId"])
     .index("by_providerMessageId", ["providerMessageId"])
     .index("by_travellerId", ["travellerId"]),
 };

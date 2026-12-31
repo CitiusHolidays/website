@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalQuery, mutation, query } from "./_generated/server";
 import {
@@ -18,6 +18,7 @@ import {
   activeTravellerEntitlement,
   inviteBlockedReason,
   issueInvite,
+  travellersInApp,
 } from "./customerTripInvites";
 import { sendCustomerMessage, TRIP_INVITE_EMAIL_CONTROL } from "./lib/customerMessages";
 import { didNotArrive, phoneMessagesOff, reachablePhone } from "./lib/customerPhoneOutbox";
@@ -38,6 +39,9 @@ import type { TripInviteEmailContent } from "./lib/tripInviteEmail";
  * makes the link, so staff never see it, and it is never stored: see `emailedInviteToken`. What
  * happened to each one is on `customerTripInvites:listForJobCard`.
  */
+
+/** Far more than one trip has, and the newest come first. */
+const PHONE_MESSAGES_READ = 5000;
 
 const choiceArgs = {
   jobCardId: v.string(),
@@ -73,20 +77,21 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
   return isGuestEmail(email) ? null : ("email_not_valid" as const);
 }
 
+type PhoneMessage = Doc<"customerPhoneMessages">;
+
 /**
  * The phone this traveller's invite goes to, or null for email. After a phone message that did not
- * arrive, the next press sends the email instead, for whoever has an address.
+ * arrive (`last`), the next press sends the email instead, for whoever has an address.
  */
-async function phoneForInvite(ctx: QueryCtx | MutationCtx, traveller: Doc<"travellers">) {
+async function phoneForInvite(
+  ctx: QueryCtx | MutationCtx,
+  traveller: Doc<"travellers">,
+  last: PhoneMessage | undefined
+) {
   const reach = await reachablePhone(ctx, traveller.contactNo);
   if (reach.failure !== null) {
     return null;
   }
-  const last = await ctx.db
-    .query("customerPhoneMessages")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-    .order("desc")
-    .first();
   const emailInstead =
     last?.contactId === reach.contact._id &&
     didNotArrive(last) &&
@@ -96,20 +101,46 @@ async function phoneForInvite(ctx: QueryCtx | MutationCtx, traveller: Doc<"trave
 
 const EMAIL_PROBLEMS = new Set<string | null>(["email_not_valid", "no_email"]);
 
-/** Whether this traveller gets an invite now, and on which phone when it is not by email. */
-async function checkTraveller(
-  ctx: QueryCtx | MutationCtx,
-  traveller: Doc<"travellers">,
-  phonesOn: boolean
-) {
+/** Who gets an invite now, and why the others do not. `phone` is set for those not sent an email. */
+async function checkByEmail(ctx: QueryCtx | MutationCtx, traveller: Doc<"travellers">) {
   const mayBeInApp = isTravelling(traveller) && !inviteBlockedReason(traveller);
   const entitlement = mayBeInApp ? await activeTravellerEntitlement(ctx, traveller._id) : null;
-  const reason = inviteSkipReason(traveller, entitlement !== null);
-  const phone =
-    phonesOn && (reason === null || EMAIL_PROBLEMS.has(reason))
-      ? await phoneForInvite(ctx, traveller)
-      : null;
-  return { phone, reason: phone ? null : reason, traveller };
+  return { phone: null, reason: inviteSkipReason(traveller, entitlement !== null), traveller };
+}
+
+/**
+ * The same while phone messages are on. App access and earlier messages are read once for the trip:
+ * a trip can have 2,000 travellers, and each one's number already takes a lookup of its own.
+ */
+async function checkWithPhones(
+  ctx: QueryCtx | MutationCtx,
+  jobCardId: Id<"jobCards">,
+  travellers: Doc<"travellers">[]
+) {
+  const [inApp, messages] = await Promise.all([
+    travellersInApp(ctx, jobCardId),
+    ctx.db
+      .query("customerPhoneMessages")
+      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+      .order("desc")
+      .take(PHONE_MESSAGES_READ),
+  ]);
+  const lastTo = new Map<Id<"travellers">, PhoneMessage>();
+  for (const message of messages) {
+    if (!lastTo.has(message.travellerId)) {
+      lastTo.set(message.travellerId, message);
+    }
+  }
+  return await Promise.all(
+    travellers.map(async (traveller) => {
+      const reason = inviteSkipReason(traveller, inApp.has(traveller._id));
+      const phone =
+        reason === null || EMAIL_PROBLEMS.has(reason)
+          ? await phoneForInvite(ctx, traveller, lastTo.get(traveller._id))
+          : null;
+      return { phone, reason: phone ? null : reason, traveller };
+    })
+  );
 }
 
 async function resolveChoice(
@@ -136,10 +167,9 @@ async function resolveChoice(
     const ids = new Set(chosen.ids);
     travellers = travellers.filter((traveller) => ids.has(traveller._id));
   }
-  const phonesOn = (await phoneMessagesOff(ctx, Date.now())) === null;
-  const checked = await Promise.all(
-    travellers.map((traveller) => checkTraveller(ctx, traveller, phonesOn))
-  );
+  const checked = (await phoneMessagesOff(ctx, Date.now()))
+    ? await Promise.all(travellers.map((traveller) => checkByEmail(ctx, traveller)))
+    : await checkWithPhones(ctx, jobCardId, travellers);
   return { access, checked, jobCardId };
 }
 

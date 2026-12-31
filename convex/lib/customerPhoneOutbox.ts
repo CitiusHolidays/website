@@ -67,9 +67,7 @@ export async function reachablePhone(ctx: Ctx, raw: string | undefined) {
     return { failure: route.kind === "blocked" ? ("place_blocked" as const) : route.kind };
   }
   const contact = await phoneContact(ctx, reading.number);
-  const failure = contact
-    ? await phoneConsentFailure(ctx, contact, route.channel)
-    : ("no_agreement" as const);
+  const failure = contact ? phoneConsentFailure(contact, route.channel) : ("no_agreement" as const);
   return contact && !failure
     ? { channel: route.channel, contact, failure: null }
     : { failure: failure ?? ("no_agreement" as const) };
@@ -122,6 +120,7 @@ export async function enqueuePhoneInvite(
     contactId: reach.contact._id,
     createdAt: now,
     inviteId,
+    jobCardId: invite.jobCardId,
     nextAttemptAt: now,
     status: "queued",
     template: "trip_invite",

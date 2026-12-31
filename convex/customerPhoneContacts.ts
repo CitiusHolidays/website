@@ -74,7 +74,7 @@ export const forSync = internalQuery({
     }
     return {
       channel: contact.channel,
-      optOut: await optOutForSent(ctx, contact),
+      optOut: optOutForSent(contact),
       phone: contact.phone,
       sentContactId: contact.sentContactId,
       stoppedAt: contact.stoppedAt,

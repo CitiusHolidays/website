@@ -265,6 +265,46 @@ describe("where an invite goes", () => {
   });
 });
 
+test("a trip of 2,000 who all agreed can be asked about, and 200 invited at one press", async () => {
+  const { jobCardId, ops, t } = await trip();
+  const numberOf = (index: number) => `+9188${String(index).padStart(8, "0")}`;
+  const ids: Id<"travellers">[] = [];
+  for (let from = 0; from < 1990; from += 199) {
+    const added = await t.run(async (ctx) => {
+      const [model] = await ctx.db
+        .query("travellers")
+        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+        .order("desc")
+        .take(1);
+      const { _creationTime, _id, ...details } = model;
+      const rows: Id<"travellers">[] = [];
+      for (let index = from; index < from + 199; index += 1) {
+        const contactNo = numberOf(index);
+        rows.push(await ctx.db.insert("travellers", { ...details, contactNo, email: "" }));
+        await ctx.db.insert("customerPhoneContacts", {
+          agreedAt: { whatsapp: NOW },
+          channel: "whatsapp",
+          createdAt: NOW,
+          phone: contactNo,
+          updatedAt: NOW,
+        });
+      }
+      return rows;
+    });
+    ids.push(...added);
+  }
+  const all = await ops.query(api.customerTripInviteEmails.preview, { jobCardId });
+  expect(all.recipientCount).toBe(1991);
+  expect(
+    await ops.mutation(api.customerTripInviteEmails.send, {
+      clientSendId: "s1",
+      expectedRecipientCount: 200,
+      jobCardId,
+      travellerIds: ids.slice(0, 200),
+    })
+  ).toEqual({ channel: "phone", recipientCount: 200 });
+}, 60_000);
+
 describe("switched off", () => {
   test.each([
     ["the switch is off", {}],

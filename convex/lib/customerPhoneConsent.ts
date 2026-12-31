@@ -35,35 +35,24 @@ export async function phoneContact(ctx: Ctx, phone: string) {
     .unique();
 }
 
-async function agreedAt(ctx: Ctx, contactId: Id<"customerPhoneContacts">, channel: string) {
-  const latest = await ctx.db
-    .query("customerPhoneConsents")
-    .withIndex("by_contactId_and_action_and_channel_and_at", (q) =>
-      q.eq("contactId", contactId).eq("action", "agreed").eq("channel", channel)
-    )
-    .order("desc")
-    .first();
-  return latest?.at ?? null;
-}
-
 /** Why this person gets no message on this channel, or null when they may. */
-export async function phoneConsentFailure(ctx: Ctx, contact: Contact, channel: PhoneChannel) {
-  const agreed = await agreedAt(ctx, contact._id, channel);
-  if (contact.stoppedAt !== undefined && contact.stoppedAt >= (agreed ?? 0)) {
+export function phoneConsentFailure(
+  { agreedAt, stoppedAt }: Pick<Contact, "agreedAt" | "stoppedAt">,
+  channel: PhoneChannel
+) {
+  const agreed = agreedAt[channel];
+  if (stoppedAt !== undefined && stoppedAt >= (agreed ?? 0)) {
     return "stopped" as const;
   }
-  return agreed === null ? ("no_agreement" as const) : null;
+  return agreed === undefined ? ("no_agreement" as const) : null;
 }
 
 /** What Sent should hold: true stops, false starts again, undefined leaves it alone. */
-export async function optOutForSent(ctx: Ctx, contact: Contact) {
+export function optOutForSent(contact: Contact) {
   if (contact.stoppedAt === undefined) {
     return;
   }
-  const failures = await Promise.all(
-    (["rcs", "whatsapp"] as const).map((channel) => phoneConsentFailure(ctx, contact, channel))
-  );
-  if (failures.every((failure) => failure !== null)) {
+  if (phoneConsentFailure(contact, "rcs") && phoneConsentFailure(contact, "whatsapp")) {
     return true;
   }
   return contact.resumeToldFor === contact.stoppedAt ? undefined : false;
@@ -75,6 +64,7 @@ async function openContact(ctx: MutationCtx, phone: string, channel: PhoneChanne
     return existing;
   }
   const id = await ctx.db.insert("customerPhoneContacts", {
+    agreedAt: {},
     channel,
     createdAt: now,
     phone,
@@ -121,8 +111,7 @@ export async function recordPhoneAgreement(
   const now = Date.now();
   const at = Math.min(given.at, now);
   const contact = await openContact(ctx, reachablePhone(raw), channel, now);
-  const latest = await agreedAt(ctx, contact._id, channel);
-  if (latest !== null && latest >= at) {
+  if ((contact.agreedAt[channel] ?? 0) >= at) {
     return contact._id;
   }
   await ctx.db.insert("customerPhoneConsents", {
@@ -132,7 +121,10 @@ export async function recordPhoneAgreement(
     channel,
     contactId: contact._id,
   });
-  await ctx.db.patch("customerPhoneContacts", contact._id, { updatedAt: now });
+  await ctx.db.patch("customerPhoneContacts", contact._id, {
+    agreedAt: { ...contact.agreedAt, [channel]: at },
+    updatedAt: now,
+  });
   if (contact.stoppedAt !== undefined && at > contact.stoppedAt) {
     await scheduleContactSync(ctx, contact);
   }
@@ -187,9 +179,7 @@ export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
   const [consents, messages] = await Promise.all([
     ctx.db
       .query("customerPhoneConsents")
-      .withIndex("by_contactId_and_action_and_channel_and_at", (q) =>
-        q.eq("contactId", contact._id)
-      )
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .take(MAX_ROWS),
     ctx.db
       .query("customerPhoneMessages")

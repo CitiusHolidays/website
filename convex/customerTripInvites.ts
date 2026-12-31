@@ -124,7 +124,7 @@ export async function activeTravellerEntitlement(
  * Travellers, beside their invite and its email, is more than Convex allows one call. Claiming an
  * invite sets `jobCardId` with `travellerId`, so this finds the same rows.
  */
-async function travellersInApp(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
+export async function travellersInApp(ctx: QueryCtx | MutationCtx, jobCardId: Id<"jobCards">) {
   const rows = await ctx.db
     .query("customerJourneyEntitlements")
     .withIndex("by_jobCardId_and_revokedAt", (q) =>

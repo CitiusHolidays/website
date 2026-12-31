@@ -72,7 +72,7 @@ async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
   if (!contact) {
     return { failure: "contact_deleted" };
   }
-  const refused = await phoneConsentFailure(ctx, contact, message.channel);
+  const refused = phoneConsentFailure(contact, message.channel);
   if (refused) {
     return { failure: refused };
   }
