@@ -22,7 +22,14 @@ const CONCIERGE_HANDOFF_EASE = [0.22, 1, 0.36, 1];
 // Its gaps are tight because the whole form, with the security box and the button, has to fit in the
 // window of a phone.
 const CONCIERGE_FIELD_CLASSES =
-  "[&_form]:mt-1 [&_form]:px-2 [&_form]:pb-0 [&_form]:space-y-1 [&_form>button]:mt-0.5 [&_form_.grid]:gap-y-0.5 [&_form_label>input:not([type=checkbox])]:mt-0.5 [&_form>p:first-child]:leading-4 [&_form>p:first-child>span]:mt-0 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+  "[&_form]:mt-1 [&_form]:px-2 [&_form]:pb-0 [&_form_.grid]:gap-y-0.5 [&_form_label>input:not([type=checkbox])]:mt-0 [&_form>p:first-child]:leading-4 [&_form>p:first-child>span]:mt-0 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+
+// The open form is as high as the window lets it be, and what is left goes into its gaps: three quarters
+// between one row of fields and the next, the rest above and below the first lines, the consent and the
+// button. With nothing left it scrolls. The security box has its room from the start, so the button is
+// already where it will be when the box appears.
+const CONCIERGE_ROOM_CLASSES =
+  "flex flex-col [&>button]:shrink-0 [&>button]:self-start [&>[data-concierge-handoff-form]]:flex [&>[data-concierge-handoff-form]]:shrink-0 [&>[data-concierge-handoff-form]]:grow [&>[data-concierge-handoff-form]]:flex-col [&_form]:flex [&_form]:grow [&_form]:flex-col [&_form]:gap-1 [&_form]:space-y-0 [&_form>p:first-child]:my-auto [&_form>.grid]:grow-[0.75] [&_form>.grid]:content-between [&_form>label]:mt-auto [&_form>button]:mt-auto [&_form>button]:shrink-0 [&_form>fieldset]:min-h-[65px]";
 
 export const CONCIERGE_HANDOFF_LAYOUT_SPRING = {
   damping: 33.161_255_787_892_26,
@@ -633,7 +640,7 @@ function InboundContactHandoff({
           ? "shrink-0 rounded-[1.75rem] bg-white p-1.5 shadow-[0_0_0_1px_rgb(15_23_42_/_0.1)] [&_form]:px-3 [&_form]:pb-3 [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base"
           : `${CONCIERGE_FIELD_CLASSES} px-3 pt-1 pb-0.5 sm:px-4 ${
               isOverTalk
-                ? "absolute inset-0 z-[1] overflow-y-auto overscroll-contain bg-public-paper"
+                ? `${CONCIERGE_ROOM_CLASSES} absolute inset-0 z-[1] overflow-y-auto overscroll-contain bg-public-paper`
                 : ""
             }`
       }
