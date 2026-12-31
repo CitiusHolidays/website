@@ -9,6 +9,7 @@ reader is checked without anybody asking.
 | `src/lib/textReaders/textReaders.test.ts` | Every exported `clean…`, `extract…`, `is…`, `normalize…`, `parse…` and `read…` whose first argument is text, against `test-helpers/nastyText.ts` and made-up text |
 | `src/lib/textReaders/sheetReaders.test.ts` | Every reader of a workbook: each row is imported, named as a duplicate or named as a problem |
 | `src/lib/cashfree/moneyRules.test.ts` | Amounts: paise to rupees and back, what a field shows is read back |
+| `convex/crm/lib/passportLines.test.ts` | The two lines at the foot of a passport: made-up holders, one character all along, one digit read wrong |
 | `convex/storageFiles.test.ts` | Every file a Node action makes names its type |
 | `convex/crm/lib/paymentLinkStates.test.ts` | Every status of a payment link against every order of news, and its money |
 

@@ -24,7 +24,10 @@ const CLI = {
 const USUAL_SECONDS = 150;
 /** The part of the time that finding out which test runs which line may take. */
 const REACH_SHARE = 0.4;
+const FAR_REACH_SHARE = 0.6;
 const TESTS_PER_FILE = 10;
+/** With time left, what the nearest tests did not notice is tried on this many. */
+const FAR_TESTS_PER_FILE = 60;
 const FIRST_TESTS = 6;
 const MOST_TESTS = 60;
 /** Faults here come first, and are named first: money, access, deletion and consent. */
@@ -42,7 +45,7 @@ interface Tried {
 function plantAll(since: string) {
   const plan: FaultPlan = { sources: {} };
   const faults: Fault[] = [];
-  const nearby = findNearbyTests(TESTS_PER_FILE);
+  const nearby = findNearbyTests(FAR_TESTS_PER_FILE);
   // A change brings its own checks, so its tests go before every other.
   const own = changedTests(since);
   const tests = {
@@ -71,7 +74,7 @@ function plantAll(since: string) {
       }))
     );
     plan.sources[join(REPOSITORY, file)] = planted.source;
-    return [found];
+    return [{ ...found, file }];
   });
   // The nearest test of every file first, then the next nearest: time may run out.
   for (let place = 0; place < TESTS_PER_FILE; place += 1) {
@@ -86,7 +89,7 @@ function plantAll(since: string) {
       }
     }
   }
-  return { faults, plan, tests };
+  return { faults, near, plan, tests };
 }
 
 /** Takes jobs one by one in every lane until they, or the time, run out. */
@@ -117,6 +120,7 @@ async function findReaches(
   deadline: number
 ) {
   const reaches: Reach[] = [];
+  const broken: string[] = [];
   const jobs = [
     ...[...convex].map((file) => ({ file, kind: "convex" as const })),
     ...[...bun].map((file) => ({ file, kind: "bun" as const })),
@@ -132,13 +136,27 @@ async function findReaches(
   await inLanes(lanes, mixed, deadline, async (lane, { file, kind }) => {
     if (kind === "bun") {
       const reach = await lane.bunReach(file);
-      reaches.push(...(reach ? [reach] : []));
+      if (reach) {
+        reaches.push(reach);
+      } else {
+        broken.push(file);
+      }
       return;
     }
     const reply = await lane.askConvex({ files: [file], kind: "reach" }, 60_000);
-    reaches.push(...(reply?.kind === "reach" ? reply.reaches : []));
+    if (reply?.kind === "reach") {
+      reaches.push(...reply.reaches);
+      broken.push(...reply.broken);
+    } else {
+      broken.push(file);
+    }
   });
-  return reaches;
+  if (reaches.length === 0 && broken.length > 0) {
+    throw new Error(
+      `None of the tests runs without a fault either, so they can judge nothing. Mend them first: ${broken.join(", ")}`
+    );
+  }
+  return { broken, reaches };
 }
 
 const isConvexTest = (reach: Reach): reach is Reach & { test: string } =>
@@ -252,6 +270,39 @@ function report(tried: readonly Tried[], total: number, seconds: number) {
   return lines.join("\n");
 }
 
+const isOpen = ({ outcome }: Tried) => outcome === "unnoticed" || outcome === "nobody runs it";
+
+/** Tries what the nearest tests did not notice on the farther ones, before anybody is told of it. */
+async function askFarTests(
+  lanes: readonly Lane[],
+  tried: readonly Tried[],
+  { near, tests }: Pick<ReturnType<typeof plantAll>, "near" | "tests">,
+  deadline: number
+): Promise<Tried[]> {
+  const files = new Set(tried.filter(isOpen).map(({ fault }) => fault.file));
+  const concerned = near.filter(({ file }) => files.has(file));
+  const far = {
+    bun: new Set(concerned.flatMap(({ bun }) => bun).filter((file) => !tests.bun.has(file))),
+    convex: new Set(
+      concerned.flatMap(({ convex }) => convex).filter((file) => !tests.convex.has(file))
+    ),
+  };
+  const left = deadline - Date.now();
+  if (far.bun.size + far.convex.size === 0 || left < 0) {
+    return [...tried];
+  }
+  const { reaches } = await findReaches(lanes, far, Date.now() + left * FAR_REACH_SHARE);
+  const answers = new Map(tried.map((one) => [one.fault.id, one]));
+  const open = tried.filter(isOpen).map(({ fault }) => fault);
+  await inLanes(lanes, open, deadline, async (lane, fault) => {
+    const again = await tryFault(lane, fault, reaches, [...far.convex]);
+    if (again.outcome === "caught" || again.outcome === "unnoticed") {
+      answers.set(fault.id, again);
+    }
+  });
+  return [...answers.values()];
+}
+
 async function main() {
   const { help, values } = parseCliArguments(process.argv.slice(2), CLI);
   if (help) {
@@ -264,7 +315,7 @@ async function main() {
     throw new Error("--seconds has to be a number above 0");
   }
   const deadline = started + limit;
-  const { faults, plan, tests } = plantAll(String(values.since ?? "origin/main"));
+  const { faults, near, plan, tests } = plantAll(String(values.since ?? "origin/main"));
   const wanted = values.fault ? faults.filter(({ id }) => id === Number(values.fault)) : faults;
   if (wanted.length === 0) {
     console.info(
@@ -285,15 +336,23 @@ async function main() {
   };
   const stop = setTimeout(close, limit + 5000);
   try {
-    const reaches = await findReaches(lanes, tests, started + limit * REACH_SHARE);
+    const { broken, reaches } = await findReaches(lanes, tests, started + limit * REACH_SHARE);
     const tried: Tried[] = [];
     await inLanes(lanes, inTurns(wanted), deadline, async (lane, fault) => {
       const one = await tryFault(lane, fault, reaches, [...tests.convex]);
       tried.push(Date.now() < deadline + 5000 ? one : { fault, outcome: "not tried" });
     });
-    console.info(report(tried, wanted.length, Math.round((Date.now() - started) / 1000)));
+    const settled = await askFarTests(lanes, tried, { near, tests }, deadline);
+    console.info(report(settled, wanted.length, Math.round((Date.now() - started) / 1000)));
+    if (broken.length > 0) {
+      console.info(
+        `\nLeft out, because they fail without any fault or take too long: ${broken.join(", ")}`
+      );
+    }
     if (values.fault) {
-      console.info(tried.map(({ by, outcome }) => `${outcome}${by ? ` by ${by}` : ""}`).join("\n"));
+      console.info(
+        settled.map(({ by, outcome }) => `${outcome}${by ? ` by ${by}` : ""}`).join("\n")
+      );
     }
   } finally {
     clearTimeout(stop);

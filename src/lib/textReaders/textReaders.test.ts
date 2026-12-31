@@ -1,6 +1,15 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { array, assert as assertProperty, constantFrom, oneof, property, string } from "fast-check";
+import {
+  array,
+  assert as assertProperty,
+  constantFrom,
+  integer,
+  oneof,
+  property,
+  record,
+  string,
+} from "fast-check";
 import { JUNK_TEXT, NASTY_TEXT } from "../../../test-helpers/nastyText";
 import { isRuntimeObject, isRuntimeString } from "../runtimeValues";
 import { discoverReaders, REPOSITORY, readersIn, type TextReader } from "./discoverReaders";
@@ -187,6 +196,42 @@ test("No reader breaks on made-up text that is nearly right", () => {
       }
     }),
     { numRuns: RUNS * 50, seed: SEED }
+  );
+});
+
+const two = (value: number) => String(value).padStart(2, "0");
+const DATE_READER = /Date/;
+const ISO_DAY = /\d{4}-\d\d-\d\d/g;
+const dateReaders = textReaders.filter(
+  ({ name }) => DATE_READER.test(name) && !(name in TAKES_JUNK)
+);
+
+test("A reader of dates gives the day that is written, or none, and never another", () => {
+  assertProperty(
+    property(
+      constantFrom(...dateReaders),
+      record({
+        day: integer({ max: 31, min: 1 }),
+        month: integer({ max: 12, min: 1 }),
+        year: integer({ max: 2060, min: 1940 }),
+      }),
+      constantFrom("iso", "day first", "dots", "with a time"),
+      (reader, { day, month, year }, form) => {
+        const iso = `${year}-${two(month)}-${two(day)}`;
+        const text = {
+          "day first": `${two(day)}/${two(month)}/${year}`,
+          dots: `${two(day)}.${two(month)}.${year}`,
+          iso,
+          "with a time": `${iso}T12:00:00Z`,
+        }[form];
+        const days = JSON.stringify(ask(reader, text).answer ?? null).match(ISO_DAY) ?? [];
+        const other = days.find((found) => found !== iso);
+        if (other) {
+          throw new Error(`${keyOf(reader)} read ${text} as ${other}. ${HELP}`);
+        }
+      }
+    ),
+    { numRuns: RUNS * 20, seed: SEED }
   );
 });
 

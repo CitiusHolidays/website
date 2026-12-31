@@ -68,7 +68,15 @@ async function reach(files: readonly string[]): Promise<ConvexReply> {
         ]
       : []
   );
-  return { broken: broken.map(({ test }) => test.fullName), kind: "reach", reaches };
+  const unloaded = testModules.filter((module) => module.errors().length > 0);
+  return {
+    broken: [
+      ...broken.map(({ module, test }) => `${relative(ROOT, module.moduleId)} > ${test.fullName}`),
+      ...unloaded.map((module) => relative(ROOT, module.moduleId)),
+    ],
+    kind: "reach",
+    reaches,
+  };
 }
 
 async function tryFault(
