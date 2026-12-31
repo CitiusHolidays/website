@@ -2,10 +2,11 @@ import { UserRound } from "lucide-react";
 import PublicContactCta from "@/components/ui/PublicContactCta";
 import PublicPhotoHero from "@/components/ui/PublicPhotoHero";
 import { MICE_PROPOSAL_CONTACT_HREF } from "@/lib/public/contactIntent";
-import dubaiMarina from "@/static/destinations/dubai.webp";
+import AlpineScene from "./AlpineScene";
 
 /**
- * The MICE hero shows the thing a client gets back. Dubai Marina at dusk fills the screen; a sample proposal sits low in the centre with the headline under it.
+ * The MICE hero shows the thing a client gets back. A painted alpine valley (generated, so it claims no
+ * real trip) fills the screen; a sample proposal sits low in the centre with the headline under it.
  * The card borrows the customer app's trip plan: title and meta, then one numbered stop per day
  * joined by a hairline. Pricing follows the CRM (land, airfare and visa per person). The figures are
  * illustrative.
@@ -110,8 +111,9 @@ export default function MiceHero() {
           Request a proposal
         </PublicContactCta>
       }
-      image={{ alt: "", position: "object-[62%_50%]", src: dubaiMarina }}
+      image={{ alt: "", src: "/images/mice/alpine-valley.webp" }}
       muted="We'll send back the plan."
+      scene={<AlpineScene />}
       title="Tell us the trip."
       titleId="mice-title"
     >
