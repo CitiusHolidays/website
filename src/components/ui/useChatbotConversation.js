@@ -114,9 +114,13 @@ function createUserMessage(text) {
 /**
  * The conversation: what was asked, the answer as it is drawn, and what the visitor can do about it.
  *
- * @param {{ takeSecurityToken?: (signal: AbortSignal) => Promise<string>, turnstileRequired?: boolean }} options
+ * @param {{ isBoxShown?: () => boolean, takeSecurityToken?: (signal: AbortSignal) => Promise<string>, turnstileRequired?: boolean }} options
  */
-export function useChatbotConversation({ takeSecurityToken, turnstileRequired = false } = {}) {
+export function useChatbotConversation({
+  isBoxShown,
+  takeSecurityToken,
+  turnstileRequired = false,
+} = {}) {
   const activeRequest = useRef(null);
   const latestMessages = useRef(null);
   const [messages, setMessages] = useState(loadStoredMessages);
@@ -150,7 +154,8 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
       takeSecurityToken: async () => {
         const token = (await takeSecurityToken?.(controller.signal)) || "";
         if (turnstileRequired && !token) {
-          missedSecurityCheck = true;
+          // Without a box to tick it is a failed answer like any other.
+          missedSecurityCheck = isBoxShown?.() ?? false;
           throw new Error("The security check is missing");
         }
         return token;

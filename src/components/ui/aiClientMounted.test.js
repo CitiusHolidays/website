@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -366,7 +366,7 @@ describe("Mounted AI clients", () => {
     await act(async () => mounted.root.unmount());
   });
 
-  test("A missed bot check gives the question back, and a cut answer keeps its words", async () => {
+  test("A box left unticked gives the question back, and a cut answer keeps its words", async () => {
     let requests = 0;
     let tokens = [];
     globalThis.fetch = (url) => {
@@ -378,6 +378,7 @@ describe("Mounted AI clients", () => {
       return Promise.resolve(new Response(half));
     };
     const options = {
+      isBoxShown: () => true,
       takeSecurityToken: () => Promise.resolve(tokens.shift() ?? ""),
       turnstileRequired: true,
     };
@@ -395,6 +396,25 @@ describe("Mounted AI clients", () => {
     expect(lastText(mounted)).toBe("Half of an answer");
     expect(mounted.conversation.messages.at(-1).terminalState).toBe("interrupted");
     expect(mounted.conversation.errorMessage).toBe("");
+    await act(async () => mounted.root.unmount());
+  });
+
+  test("A check that does not come, with no box to tick, is a failed answer like any other", async () => {
+    globalThis.fetch = mock(() => Promise.resolve(new Response(null)));
+    const mounted = await mountConversation({
+      isBoxShown: () => false,
+      takeSecurityToken: () => Promise.resolve(""),
+      turnstileRequired: true,
+    });
+    await startQuestion(mounted, "Kerala?");
+    await until(() => !mounted.conversation.isLoading);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(mounted.conversation.errorMessage).toBe("");
+    const answer = mounted.conversation.messages.at(-1);
+    expect(answer.terminalState).toBe("failed");
+    expect(answer.parts.map(({ text }) => text)).toEqual([
+      "Citius Concierge could not complete that response. Please try again.",
+    ]);
     await act(async () => mounted.root.unmount());
   });
 

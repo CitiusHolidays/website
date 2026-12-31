@@ -24,10 +24,13 @@ export function useSecurityTokens() {
     checkKey,
     checkProps: {
       onError: () => tokens.failed(),
+      onGone: () => tokens.failed(),
       onNeedsPerson: () => tokens.needsPerson(),
       onStart: () => tokens.started(),
       onVerify: (token) => tokens.put(token),
     },
+    /** Without a box on the page, asking someone to complete the check would make no sense. */
+    isBoxShown: () => tokens.isBoxShown,
     takeSecurityToken: (signal) => tokens.take(signal),
   };
 }

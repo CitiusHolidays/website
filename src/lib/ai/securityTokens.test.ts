@@ -181,7 +181,9 @@ describe("One-use security tokens", () => {
 
   test("a check that a person is ticking is never replaced", async () => {
     const { clock, take, tokens, window } = visit("needs a person");
+    expect(tokens.isBoxShown).toBe(false);
     await clock.advance(20_000);
+    expect(tokens.isBoxShown).toBe(true);
     expect((await take())?.token).toBe("");
     tokens.online();
     expect((await take())?.token).toBe("");
@@ -201,6 +203,7 @@ describe("One-use security tokens", () => {
     const failed = visit("needs a person");
     await failed.clock.advance(1000);
     failed.tokens.failed();
+    expect(failed.tokens.isBoxShown).toBe(false);
     expect(await failed.take()).toEqual({ afterMs: 1000, token: "token-1" });
     const closed = visit("needs a person", "hangs");
     await closed.clock.advance(1000);

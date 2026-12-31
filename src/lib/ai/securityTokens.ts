@@ -47,6 +47,12 @@ export class SecurityTokens {
     this.checkingUntil = Number.POSITIVE_INFINITY;
   }
 
+  /** Whether a box to tick is on the page now. */
+  get isBoxShown(): boolean {
+    return this.checkingUntil === Number.POSITIVE_INFINITY;
+  }
+
+  /** The check ended without a token, or its widget is gone. */
   failed(): void {
     this.checkingUntil = NOT_CHECKING;
   }

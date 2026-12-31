@@ -18,7 +18,8 @@ function addScript() {
 }
 
 /**
- * `onStart` says that a check is at work, `onNeedsPerson` that it shows a box to tick.
+ * `onStart` says that a check is at work, `onNeedsPerson` that it shows a box to tick, and `onGone`
+ * that the widget left the page.
  *
  * @param {{
  *   appearance?: "always" | "execute" | "interaction-only";
@@ -26,6 +27,7 @@ function addScript() {
  *   onVerify: (token: string) => void;
  *   onExpire?: () => void;
  *   onError?: () => void;
+ *   onGone?: () => void;
  *   onStart?: () => void;
  *   onNeedsPerson?: () => void;
  * }} props
@@ -36,15 +38,16 @@ export default function TurnstileWidget({
   onVerify,
   onExpire,
   onError,
+  onGone,
   onStart,
   onNeedsPerson,
 }) {
   const containerRef = useRef(null);
-  const callbacksRef = useRef({ onError, onExpire, onNeedsPerson, onStart, onVerify });
+  const callbacksRef = useRef({ onError, onExpire, onGone, onNeedsPerson, onStart, onVerify });
 
   useEffect(() => {
-    callbacksRef.current = { onError, onExpire, onNeedsPerson, onStart, onVerify };
-  }, [onVerify, onExpire, onError, onStart, onNeedsPerson]);
+    callbacksRef.current = { onError, onExpire, onGone, onNeedsPerson, onStart, onVerify };
+  }, [onVerify, onExpire, onError, onGone, onStart, onNeedsPerson]);
 
   useEffect(() => {
     if (!(siteKey && containerRef.current)) {
@@ -80,6 +83,7 @@ export default function TurnstileWidget({
       });
     };
 
+    const reportGone = () => callbacksRef.current.onGone?.();
     const reportError = () => callbacksRef.current.onError?.();
     let loadTarget = null;
     callbacksRef.current.onStart?.();
@@ -104,6 +108,7 @@ export default function TurnstileWidget({
           /* ignore */
         }
       }
+      reportGone();
     };
   }, [appearance, siteKey]);
 

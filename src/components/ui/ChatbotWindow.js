@@ -98,7 +98,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
-  const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
+  const { checkKey, checkProps, isBoxShown, takeSecurityToken } = useSecurityTokens();
   const {
     answerAgain,
     messages,
@@ -112,6 +112,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
     handleSubmit,
     setInput,
   } = useChatbotConversation({
+    isBoxShown,
     takeSecurityToken: TURNSTILE_SITE_KEY ? takeSecurityToken : undefined,
     turnstileRequired: Boolean(TURNSTILE_SITE_KEY),
   });

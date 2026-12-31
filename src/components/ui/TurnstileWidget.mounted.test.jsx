@@ -55,10 +55,12 @@ describe("TurnstileWidget", () => {
     window.turnstile = undefined;
     const widgets = [];
     const script = () => document.getElementById("cf-turnstile-script");
+    let isBoxShown;
     let takeToken;
     function Feature() {
-      const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
+      const { checkKey, checkProps, takeSecurityToken, ...tokens } = useSecurityTokens();
       useEffect(() => {
+        ({ isBoxShown } = tokens);
         takeToken = () => takeSecurityToken(new AbortController().signal);
       });
       return <TurnstileWidget key={checkKey} siteKey="test-site-key" {...checkProps} />;
@@ -92,8 +94,11 @@ describe("TurnstileWidget", () => {
     expect(await waiting).toBe("token-1");
     // Spent, so the next one is already on its way.
     expect(widgets).toHaveLength(2);
+    widgets[1]["before-interactive-callback"]();
+    expect(isBoxShown()).toBe(true);
 
     await act(async () => root.unmount());
+    expect(isBoxShown()).toBe(false);
     window.dispatchEvent(new window.Event("online"));
     expect(widgets).toHaveLength(2);
     container.remove();

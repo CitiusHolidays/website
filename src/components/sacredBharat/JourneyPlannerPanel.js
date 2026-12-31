@@ -146,7 +146,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
   const [planMessage, setPlanMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const { checkKey, checkProps, takeSecurityToken } = useSecurityTokens();
+  const { checkKey, checkProps, isBoxShown, takeSecurityToken } = useSecurityTokens();
   const abortRef = useRef(null);
 
   const chosen = focusTempleIds
@@ -164,7 +164,7 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     if (signal.aborted) {
       return;
     }
-    if (turnstileToken === "") {
+    if (turnstileToken === "" && isBoxShown()) {
       setErrorMessage("Complete the security check first.");
       return;
     }
