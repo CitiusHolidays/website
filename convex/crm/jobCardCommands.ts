@@ -31,6 +31,39 @@ import { tripDetailsChange } from "./queryStatusPolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
 
+interface JobCardTripDetails {
+  clientName?: string;
+  confirmedPax?: number;
+  destination?: string;
+  roomCount?: number;
+  travelEndDate?: string;
+  travelStartDate?: string;
+}
+
+/** Only the details the office sent, ready to store: one left out keeps what the Job Card has. */
+function enteredTripDetails(args: JobCardTripDetails) {
+  const patch: JobCardTripDetails = {};
+  if (args.clientName !== undefined) {
+    patch.clientName = args.clientName.trim();
+  }
+  if (args.destination !== undefined) {
+    patch.destination = args.destination.trim();
+  }
+  if (args.confirmedPax !== undefined) {
+    patch.confirmedPax = args.confirmedPax;
+  }
+  if (args.roomCount !== undefined) {
+    patch.roomCount = args.roomCount;
+  }
+  if (args.travelStartDate !== undefined) {
+    patch.travelStartDate = args.travelStartDate;
+  }
+  if (args.travelEndDate !== undefined) {
+    patch.travelEndDate = args.travelEndDate;
+  }
+  return patch;
+}
+
 export async function handleJobCardUpdate(
   ctx: MutationCtx,
   args: {
@@ -82,25 +115,7 @@ export async function handleJobCardUpdate(
     "Travel end date"
   );
 
-  const patch: RuntimeObject = editorPatch(access);
-  if (args.clientName !== undefined) {
-    patch.clientName = args.clientName.trim();
-  }
-  if (args.destination !== undefined) {
-    patch.destination = args.destination.trim();
-  }
-  if (args.confirmedPax !== undefined) {
-    patch.confirmedPax = args.confirmedPax;
-  }
-  if (args.roomCount !== undefined) {
-    patch.roomCount = args.roomCount;
-  }
-  if (args.travelStartDate !== undefined) {
-    patch.travelStartDate = args.travelStartDate;
-  }
-  if (args.travelEndDate !== undefined) {
-    patch.travelEndDate = args.travelEndDate;
-  }
+  const patch: RuntimeObject = { ...editorPatch(access), ...enteredTripDetails(args) };
   patch.listSearchText = buildJobCardListSearchText({ ...job, ...patch });
 
   await patchWithE2eOwnership(ctx, "jobCards", id, patch);
