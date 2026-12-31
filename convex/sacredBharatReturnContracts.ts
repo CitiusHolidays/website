@@ -26,6 +26,8 @@ export const sacredProgressValidator = v.object({
   score: v.number(),
   templeCount: v.number(),
   totalTrails: v.number(),
+  /** When the newest thing in it was saved. A removal sends it back, to spare what came later. */
+  version: v.number(),
   visitedTempleIds: v.array(v.string()),
   visits: v.array(visitValidator),
   wishlist: v.array(wishlistValidator),

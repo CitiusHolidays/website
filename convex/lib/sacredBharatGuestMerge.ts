@@ -5,9 +5,12 @@ import {
   type PlannedItem,
 } from "../../src/lib/sacredBharat/passportDraft";
 import type { MutationCtx } from "../_generated/server";
-import { addPlanned, addVisits, type PassportOwner } from "./sacredBharatVisits";
+import { addPlanned, addVisits, type PassportOwner, type Seen } from "./sacredBharatVisits";
 
 export interface GuestProgress {
+  /** The page's own name for this change. */
+  change?: string;
+  seen?: Seen;
   /** The first drafts sent bare ids. */
   templeIds?: string[];
   visits?: PassportVisit[];
@@ -21,12 +24,12 @@ export interface GuestProgress {
 export async function applyGuestProgressMerge(
   ctx: MutationCtx,
   owner: PassportOwner,
-  { templeIds = [], visits = [], wishlist = [] }: GuestProgress,
+  { change, seen, templeIds = [], visits = [], wishlist = [] }: GuestProgress,
   now: number
 ): Promise<void> {
   const known = mergeVisits([...visits, ...templeIds.map((templeId) => ({ templeId }))], now);
   await Promise.all([
-    addVisits(ctx, owner, known, now),
-    addPlanned(ctx, owner, mergePlanned(wishlist), now),
+    addVisits(ctx, owner, known, now, { change, seen }),
+    addPlanned(ctx, owner, mergePlanned(wishlist), now, change),
   ]);
 }

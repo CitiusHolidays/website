@@ -3106,6 +3106,9 @@ export default defineSchema({
     note: v.optional(v.string()),
     // Set when the pilgrim took a trip stamp off their passport, so that it does not come back.
     removedAt: v.optional(v.number()),
+    // When the pilgrim last saved this, and with which change, so that an old removal spares it.
+    savedAt: v.optional(v.number()),
+    savedBy: v.optional(v.string()),
     source: v.optional(v.union(v.literal("self"), v.literal("citius_booking"))),
     templeId: v.string(),
     visitedAt: v.number(),
@@ -3119,6 +3122,7 @@ export default defineSchema({
     createdAt: v.number(),
     itemId: v.string(),
     itemType: v.union(v.literal("temple"), v.literal("trail")),
+    savedBy: v.optional(v.string()),
   })
     .index("by_authUserId", ["authUserId"])
     .index("by_authUserId_item", ["authUserId", "itemType", "itemId"]),

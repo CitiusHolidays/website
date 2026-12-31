@@ -67,6 +67,12 @@ const placesOf = (progress: { visits: { templeId: string; visitedOn: string | nu
   );
 const plansOf = (progress: { wishlist: { itemId: string; itemType: string }[] } | null) =>
   (progress?.wishlist ?? []).map(({ itemId, itemType }) => `${itemType}:${itemId}`).sort();
+const UNSEEN = { changes: [], version: 0 };
+/** What a page of this person knows when they press a button now. */
+const seenBy = async (pilgrim: Pilgrim) => ({
+  changes: [] as string[],
+  version: (await pilgrim.query(api.sacredBharat.getMyProgress, {}))?.version ?? 0,
+});
 const visitRows = (t: Harness) =>
   t.run(async (ctx) => await ctx.db.query("sacredBharatVisits").collect());
 
@@ -872,9 +878,101 @@ describe("Citius trip stamps", () => {
     expect(await passport(asha)).toEqual({ badrinath: "2026-09", kedarnath: "2026-06-07" });
   });
 
+  test("A removal that arrives late spares everything saved after the press", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const plan = (itemId: string) =>
+      asha.mutation(api.sacredBharat.toggleWishlistItem, {
+        itemId,
+        itemType: "temple",
+        planned: true,
+      });
+    const mark = (templeId: string, visitedOn?: string) =>
+      asha.mutation(api.sacredBharat.markTempleVisited, { templeId, visitedOn });
+    await mark("konark");
+    await mark("somnath", "2019");
+    await mark("dwarka");
+    await plan("udupi");
+    const seen = await seenBy(asha);
+
+    vi.setSystemTime(NOW + 60_000);
+    // Another device: a new place, a new date, and one that was taken off and marked again.
+    await mark("kedarnath");
+    await mark("somnath", "2020");
+    await asha.mutation(api.sacredBharat.unmarkTempleVisited, {
+      seen: await seenBy(asha),
+      templeId: "dwarka",
+    });
+    await mark("dwarka");
+    await plan("tirupati");
+
+    vi.setSystemTime(NOW + 120_000);
+    await asha.mutation(api.sacredBharat.unmarkTempleVisited, { seen, templeId: "dwarka" });
+    const expected = { dwarka: null, kedarnath: null, somnath: "2020" };
+    for (const _press of [1, 2]) {
+      const left = await asha.mutation(api.sacredBharat.clearMyPassport, { seen });
+      expect(placesOf(left)).toEqual(expected);
+      expect(plansOf(left)).toEqual(["temple:tirupati"]);
+    }
+    const kept = await asha.mutation(api.sacredBharat.toggleWishlistItem, {
+      itemId: "tirupati",
+      itemType: "temple",
+      planned: false,
+      seen,
+    });
+    expect(plansOf(kept)).toEqual(["temple:tirupati"]);
+  });
+
+  test("A late mark on top of a newer one does not let the undo after it take both", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const seen = await seenBy(asha);
+    vi.setSystemTime(NOW + 60_000);
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "konark" });
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "somnath" });
+    vi.setSystemTime(NOW + 120_000);
+    await asha.mutation(api.sacredBharat.markTempleVisited, {
+      change: "late",
+      seen,
+      templeId: "konark",
+    });
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, {
+      change: "joined",
+      seen,
+      visits: [{ templeId: "somnath" }, { templeId: "dwarka" }],
+    });
+    const left = await asha.mutation(api.sacredBharat.clearMyPassport, {
+      seen: { ...seen, changes: ["late", "joined"] },
+    });
+    expect(placesOf(left)).toEqual({ konark: null, somnath: null });
+  });
+
+  test("A removal takes what the same page saved just before it, seen or not", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const seen = { changes: ["mark", "plan", "merge"], version: 0 };
+    await asha.mutation(api.sacredBharat.markTempleVisited, { change: "mark", templeId: "konark" });
+    await asha.mutation(api.sacredBharat.toggleWishlistItem, {
+      change: "plan",
+      itemId: "udupi",
+      itemType: "temple",
+      planned: true,
+    });
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, {
+      change: "merge",
+      visits: [{ templeId: "somnath" }],
+      wishlist: [{ itemId: "tirupati", itemType: "temple" }],
+    });
+    await asha.mutation(api.sacredBharat.markTempleVisited, { change: "x", templeId: "dwarka" });
+    const left = await asha.mutation(api.sacredBharat.clearMyPassport, { seen });
+    expect([placesOf(left), plansOf(left)]).toEqual([{ dwarka: null }, []]);
+  });
+
   test("Starting again empties one passport, its stamps too, and leaves others alone", async () => {
     const t = createHarness();
-    await expect(t.mutation(api.sacredBharat.clearMyPassport, {})).rejects.toThrow("UNAUTHORIZED");
+    await expect(t.mutation(api.sacredBharat.clearMyPassport, { seen: UNSEEN })).rejects.toThrow(
+      "UNAUTHORIZED"
+    );
     const [asha, ravi, { bookingId }] = await Promise.all([
       signIn(t, "asha"),
       signIn(t, "ravi"),
@@ -893,9 +991,10 @@ describe("Citius trip stamps", () => {
     );
     await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
 
-    const cleared = await asha.mutation(api.sacredBharat.clearMyPassport, {});
+    const seen = await seenBy(asha);
+    const cleared = await asha.mutation(api.sacredBharat.clearMyPassport, { seen });
     expect([placesOf(cleared), plansOf(cleared)]).toEqual([{}, []]);
-    await asha.mutation(api.sacredBharat.clearMyPassport, {});
+    await asha.mutation(api.sacredBharat.clearMyPassport, { seen });
     await sync(t, bookingId);
     expect(await passport(asha)).toEqual({});
     expect(await passport(ravi)).toEqual({ somnath: "2019" });

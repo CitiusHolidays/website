@@ -19,6 +19,7 @@ import {
 import { computeProgressSummary, getLevelForScore } from "./lib/sacredBharatScoring";
 import {
   loadPlanned,
+  loadVersionedVisits,
   loadVisits,
   removeEverything,
   removeVisit,
@@ -66,6 +67,10 @@ const plannedItemValidator = v.object({
   itemId: v.string(),
   itemType: v.union(v.literal("temple"), v.literal("trail")),
 });
+/** The page's own name for one change, the same every time it is sent. */
+const changeValidator = v.optional(v.string());
+/** See `Seen` in `lib/sacredBharatVisits.ts`. */
+const seenValidator = v.object({ changes: v.array(v.string()), version: v.number() });
 const RESERVED_PASSPORT_SLUGS = new Set(["leaderboard", "trails", "groups", "challenges", "admin"]);
 
 const getIdentity = async (ctx: QueryCtx | MutationCtx) => await ctx.auth.getUserIdentity();
@@ -88,8 +93,8 @@ async function mutationIdentity(
 
 /** The signed-in person's whole passport. Points come from the saved places, never from a caller. */
 async function buildProgressPayload(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
-  const [visits, wishlist] = await Promise.all([
-    loadVisits(ctx, identityIds),
+  const [{ version, visits }, planned] = await Promise.all([
+    loadVersionedVisits(ctx, identityIds),
     loadPlanned(ctx, identityIds),
   ]);
   const visitedTempleIds = visits.map((visit) => visit.templeId);
@@ -97,9 +102,10 @@ async function buildProgressPayload(ctx: QueryCtx | MutationCtx, identityIds: st
   return {
     ...summary,
     level: getLevelForScore(summary.score),
+    version: Math.max(version, planned.version),
     visitedTempleIds,
     visits,
-    wishlist,
+    wishlist: planned.wishlist,
   };
 }
 
@@ -178,7 +184,9 @@ export const getMyProgress = query({
 /** Marks a place visited, or changes the date or note of a visit. Safe to repeat. */
 export const markTempleVisited = mutation({
   args: {
+    change: changeValidator,
     note: v.optional(v.string()),
+    seen: v.optional(seenValidator),
     templeId: v.string(),
     visitedOn: v.optional(v.union(v.string(), v.null())),
   },
@@ -191,7 +199,8 @@ export const markTempleVisited = mutation({
       throw new ConvexError("NOTE_TOO_LONG");
     }
     const visitedOn = checkedVisitDate(args.visitedOn, timestamp);
-    await saveVisit(ctx, owner, { note: args.note, templeId, visitedOn }, timestamp);
+    const { change, note, seen } = args;
+    await saveVisit(ctx, owner, { change, note, seen, templeId, visitedOn }, timestamp);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
   },
@@ -274,27 +283,31 @@ export const upsertMyPassportProfile = mutation({
   returns: passportProfileIdResultValidator,
 });
 
+/** Takes a visit off. With `seen`, a visit that was saved after the press stays. */
 export const unmarkTempleVisited = mutation({
-  args: { templeId: v.string() },
+  args: { seen: v.optional(seenValidator), templeId: v.string() },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
-    await removeVisit(ctx, owner, knownTempleId(args.templeId), timestamp);
+    await removeVisit(ctx, owner, knownTempleId(args.templeId), timestamp, args.seen);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,
 });
 
-/** Starts the passport again: no visits and no plans. A leaderboard name stays. Safe to repeat. */
+/**
+ * Starts the passport again: removes every visit and plan the page had seen. What was saved after
+ * the press stays, so a late or repeated call is safe. A leaderboard name stays too.
+ */
 export const clearMyPassport = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { seen: seenValidator },
+  handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
-    await removeEverything(ctx, owner, timestamp);
+    await removeEverything(ctx, owner, timestamp, args.seen);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
   },
@@ -307,6 +320,8 @@ export const clearMyPassport = mutation({
  */
 export const mergeGuestProgress = mutation({
   args: {
+    change: changeValidator,
+    seen: v.optional(seenValidator),
     templeIds: v.optional(v.array(v.string())),
     visits: v.optional(
       v.array(v.object({ templeId: v.string(), visitedOn: v.optional(v.string()) }))
@@ -330,15 +345,21 @@ export const mergeGuestProgress = mutation({
 
 /** Plans a place or a circuit. Send `planned` to say which way; without it the plan switches. */
 export const toggleWishlistItem = mutation({
-  args: { ...plannedItemValidator.fields, planned: v.optional(v.boolean()) },
+  args: {
+    ...plannedItemValidator.fields,
+    change: changeValidator,
+    planned: v.optional(v.boolean()),
+    seen: v.optional(seenValidator),
+  },
   handler: async (ctx, args) => {
     const identity = await getIdentityOrThrow(ctx);
     const owner = await mutationIdentity(ctx, identity);
-    const item = resolvePlannedItem(args);
+    const { change, itemId, itemType, planned, seen } = args;
+    const item = resolvePlannedItem({ itemId, itemType });
     if (!item) {
       throw new ConvexError("INVALID_PLANNED_ITEM");
     }
-    await setPlanned(ctx, owner, item, now(), args.planned);
+    await setPlanned(ctx, owner, item, now(), { change, planned, seen });
     return await buildProgressPayload(ctx, owner.identityIds);
   },
   returns: sacredProgressValidator,

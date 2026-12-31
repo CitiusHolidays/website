@@ -48,12 +48,20 @@ A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved 
 | `getMyProgress` (query) | | The passport, or null when signed out |
 | `markTempleVisited` | `templeId`, `visitedOn?` (null clears it), `note?` (up to 500 characters) | The passport. Also edits a visit |
 | `unmarkTempleVisited` | `templeId` | The passport |
-| `clearMyPassport` | | The passport, empty. Removes every visit and plan at once; a leaderboard name stays |
+| `clearMyPassport` | `seen` | The passport. Removes at once every visit and plan the page had seen; a leaderboard name stays |
 | `toggleWishlistItem` | `itemType`, `itemId`, `planned?` (say true or false to be safe to repeat) | The passport |
 | `mergeGuestProgress` | `visits?`, `wishlist?` | The passport. Safe to repeat |
 | `joinLeaderboard` | `name` | Their standing. Also changes the name |
 | `leaveLeaderboard` | | null. Removed at once |
 | `getMyLeaderboardRank` (query) | | `{ displayName, rank, score, templeCount, totalPlayers }`, null until they join; `rank` is null until they have a place |
+
+The passport has a `version`: when the newest thing in it was saved, by the server's clock. Every
+function that changes it takes two more things, so that a late or repeated call is safe:
+
+- `change`: the page's own name for this change, the same each time it is sent.
+- `seen`: `{ version, changes }`, the version the page had when somebody pressed, and the names of its
+  own changes without an answer. A removal spares everything saved after that. Only
+  `clearMyPassport` insists on it.
 
 A place can be visited and planned at once, so the page decides whether to grey out a planned place
 that has been visited.
