@@ -15,27 +15,47 @@ export const guardianImportLinkResultValidator = v.object({
   ),
 });
 
+const valueDifferenceValidator = v.object({
+  field: v.string(),
+  label: v.string(),
+  saved: v.string(),
+  seen: v.string(),
+  sheet: v.string(),
+});
+const groupsNotFoundValidator = v.array(v.object({ guests: v.number(), name: v.string() }));
+
 const importPreviewRowFields = {
   /** `refuse`: the import will not save the row, for the reason in `message`. */
   action: v.union(v.literal("create"), v.literal("refuse"), v.literal("update")),
+  /** Values of the last upload that nobody touched since: the row brings new ones. */
+  changes: v.optional(v.array(valueDifferenceValidator)),
+  /** Saved values the sheet has others for: they stay unless the sheet's are chosen. */
+  differences: v.optional(v.array(valueDifferenceValidator)),
   id: v.string(),
+  /** The guest this row once added was deleted by staff. */
+  isRemoved: v.optional(v.boolean()),
   /** Why the row is refused, or what it does to the guest's saved passport details. */
   message: v.optional(v.string()),
   travellerId: v.union(v.id("travellers"), v.null()),
   travellerName: v.string(),
 };
 export const passengerImportPreviewResultValidator = v.object({
+  /** Groups of a traveller master that are not Travel Batches of the Job Card. */
+  groupsNotFound: groupsNotFoundValidator,
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(v.object(importPreviewRowFields)),
 });
 /** The preview as the import itself reads it, with how each row found its guest. */
 export const passengerImportMatchesValidator = v.object({
+  groupsNotFound: v.optional(groupsNotFoundValidator),
   guestsWithNumberOnSheet: v.array(v.id("travellers")),
   roomSummary: v.record(v.string(), v.number()),
   rows: v.array(
     v.object({
       ...importPreviewRowFields,
       basis: v.union(v.literal("importKey"), v.literal("name"), v.literal("passport")),
+      /** Whether an update writes anything the guest does not have. */
+      isNews: v.optional(v.boolean()),
       sameNameTravellerIds: v.array(v.id("travellers")),
     })
   ),

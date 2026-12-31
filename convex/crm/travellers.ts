@@ -18,6 +18,7 @@ import { isRuntimeString, propertiesWhen } from "../lib/runtimeValues";
 import { appSurfaceValidator, requireConnectTrip } from "./appPilot";
 import { listSet } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
+import { rememberRemovedGuest } from "./importRemovedGuests";
 import { completeJobCardDeletionWorker, failJobCardDeletionOperation } from "./jobCardDeletion";
 import {
   assertBulkDeleteMutationBatch,
@@ -1379,6 +1380,7 @@ export async function deleteTravellerRecord(
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
+    rememberRemovedGuest(ctx, traveller),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",

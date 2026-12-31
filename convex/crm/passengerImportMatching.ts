@@ -9,6 +9,7 @@ import {
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   LONGER_NAME_MESSAGE,
+  OTHER_NUMBER_MESSAGE,
   passportHashesOf,
   SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
@@ -226,7 +227,11 @@ function guestsOfName(index: GuestIndex, person: SheetPerson) {
   const guests = [...named.values()];
   const [only] = guests;
   const isMeant =
-    guests.length === 1 && (hasFullName(only) || only === keyed || fitsByNameParts(person, only));
+    guests.length === 1 &&
+    (hasFullName(only) ||
+      only === keyed ||
+      // Either order of the parts is the name. Another number then still needs the birth date (fitOf).
+      fitsByNameParts({ ...person, passportNumberHash: undefined }, only));
   return { meant: isMeant ? only : null, named: guests };
 }
 
@@ -494,6 +499,12 @@ async function editedNameOf(
     : { match: null, refusal: LONGER_NAME_MESSAGE };
 }
 
+/** Whether the row can be this guest with another number: the phone says so, and no birth date tells. */
+async function mayHaveNewNumber(index: GuestIndex, row: PassengerImportRow, guest: Guest) {
+  const { birthDate, hasOtherNumber, phone } = await likenessOf(index, row, guest);
+  return hasOtherNumber && birthDate === null && phone === true;
+}
+
 async function matchSheetRow(
   index: GuestIndex,
   row: PassengerImportRow,
@@ -559,8 +570,13 @@ async function matchSheetRow(
     const mayMean = await mayMeanGuestOnAnotherRow(index, row, named, withNumberOnSheet);
     return result(null, mayMean ? GUEST_ON_ANOTHER_ROW_MESSAGE : undefined);
   }
-  const isRows = meant && rivals.get(meant._id)?.position === position;
-  return result(isRows ? meant : null);
+  if (meant && rivals.get(meant._id)?.position !== position) {
+    return result(
+      null,
+      (await mayHaveNewNumber(index, row, meant)) ? OTHER_NUMBER_MESSAGE : undefined
+    );
+  }
+  return result(meant);
 }
 
 /** Two rows that can both be one guest under a longer name are a question, not two updates. */

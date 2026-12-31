@@ -18,6 +18,7 @@ import {
 } from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
 import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
+import { everyValueOf } from "./importSavedValues";
 import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 
 installImportEncryptionKey();
@@ -209,6 +210,7 @@ describe("guests on one Job Card with the same full name", () => {
         await ctx.db.insert("travellers", {
           ...fields,
           fullName: "ERIKSSON MARIA",
+          importedValues: everyValueOf({ ...stored, fullName: "ERIKSSON MARIA" }),
           importKey: second.importKey,
         });
       });

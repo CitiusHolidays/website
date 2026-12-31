@@ -2,6 +2,7 @@ import { convexTest } from "convex-test";
 import { afterAll, beforeAll } from "vitest";
 import { api } from "../convex/_generated/api";
 import type { Doc } from "../convex/_generated/dataModel";
+import { everyValueOf } from "../convex/crm/importSavedValues";
 import type { PassportFields } from "../convex/crm/lib/passportFields";
 import { encryptPassportFields, hash } from "../convex/lib/encryption";
 import schema from "../convex/schema";
@@ -42,7 +43,10 @@ export interface Guest {
   surname?: string;
 }
 
-/** A Job Card holding these guests; one with a number has a verified passport with a scan. */
+/**
+ * A Job Card holding these guests, as an upload saved them and nobody touched them since; one with a
+ * number has a verified passport with a scan.
+ */
 export async function setup(...guests: Guest[]) {
   const t = convexTest({ modules, schema });
   const { ids, jobCardId } = await t.run(async (ctx) => {
@@ -92,6 +96,10 @@ export async function setup(...guests: Guest[]) {
         visaRequired: false,
         visaStatus: "Not Required",
       });
+      const saved = await ctx.db.get("travellers", travellerId);
+      if (saved) {
+        await ctx.db.patch("travellers", travellerId, { importedValues: everyValueOf(saved) });
+      }
       if (number) {
         await ctx.db.insert("passportDetails", {
           checkedAt: NOW,
@@ -102,6 +110,7 @@ export async function setup(...guests: Guest[]) {
           createdBy: "synthetic-ops",
           encryptedPayload: encryptPassportFields({ number, sex: "F", ...details }),
           expiryDate: details?.expiryDate,
+          importedAt: NOW,
           lastFour: number.slice(-4),
           passportNumberHash: hash(number),
           status: "Received",

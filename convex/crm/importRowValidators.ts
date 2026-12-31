@@ -92,10 +92,14 @@ const ticketingImportRow = v.optional(
   })
 );
 
+export const importRowChoiceValidator = v.object({
+  addRemoved: v.optional(v.boolean()),
+  takeSheet: v.optional(v.record(v.string(), v.string())),
+});
+
 /**
  * A field that is absent or blank is one the sheet does not say. It leaves a saved guest as they
- * are, and a new guest gets the usual value (`travellerCreateDefaults`). Only a blank Travel Batch
- * says something: it takes the guest out of their batch.
+ * are, and a new guest gets the usual value (`travellerCreateDefaults`).
  */
 export const internalPassengerImportRow = v.object({
   ...guardianImportFields,
@@ -103,6 +107,8 @@ export const internalPassengerImportRow = v.object({
   // Calendar-checked date of birth used only to decide minor status; it is never stored on
   // the Traveller (the passport payload stays the encrypted copy).
   birthDate: v.optional(v.string()),
+  /** What the person uploading chose for this row (`importSavedValues.ts`). */
+  choice: v.optional(importRowChoiceValidator),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
   /** Taken from a traveller master only, and only for a guest who has none. */

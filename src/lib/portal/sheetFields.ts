@@ -279,12 +279,12 @@ const REMARKS_ALSO = [
   "specialrequirement",
   "specialrequirements",
 ];
-const TRAVEL_BATCH: SheetField = {
+const TRAVEL_BATCH = {
   also: ["travelinseries", "travelbatchcode", "travelbatchno"],
   headings: ["Travel Batch", "Travel Batch Reference", "Batch Reference"],
   id: "travelBatch",
   label: "Travel in Series",
-};
+} satisfies SheetField;
 
 /** Parent/Guardian columns (ADR 0018); a minor is linked to up to two matching adults. */
 const GUARDIAN_FIELDS = [
@@ -556,12 +556,37 @@ export const TEMPLATE_FIELDS: readonly SheetField[] = [
 
 /** The traveller master, which alone needs the permission that a guest's email takes. */
 export const TRAVELLER_FIELDS: readonly SheetField[] = [
-  ...TEMPLATE_FIELDS,
+  ...TEMPLATE_FIELDS.filter((field) => field !== TRAVEL_BATCH),
+  // Only here is a group the trip's: a passenger sheet has one of its own beside it.
+  {
+    ...TRAVEL_BATCH,
+    also: [
+      ...TRAVEL_BATCH.also,
+      "group",
+      "groupname",
+      "groupno",
+      "groupnumber",
+      "groupcode",
+      "travelgroup",
+      "tourgroup",
+      "batch",
+      "batchname",
+      "batchno",
+      "batchnumber",
+      "batchcode",
+    ],
+  },
   {
     also: ["email", "emailaddress", "emailaddresses", "mailid", "emailids", "mail"],
     headings: ["Email id"],
     id: "email",
     label: "Email",
+  },
+  {
+    also: ["hotelname", "nameofhotel", "nameofthehotel", "hotelallocated", "hotelallotted"],
+    headings: ["Hotel", "Hotel Allocation"],
+    id: "hotelAllocation",
+    label: "Hotel",
   },
 ];
 

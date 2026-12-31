@@ -250,6 +250,7 @@ export const logPassengerImportActivity = internalMutation({
     importedCount: v.number(),
     importKind: v.string(),
     jobCardId: v.id("jobCards"),
+    operationId: v.optional(v.id("passengerImportOperations")),
   },
   handler: logPassengerImportActivityHandler,
   returns: v.null(),

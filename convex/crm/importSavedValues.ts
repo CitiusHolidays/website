@@ -1,0 +1,392 @@
+import type { Doc } from "../_generated/dataModel";
+import { resolveRoomCategory } from "../lib/roomTypes";
+import { propertiesWhen } from "../lib/runtimeValues";
+import type { InternalPassengerImportRow } from "./importRows";
+import { fullNameKey, namesAfterRow, sameTravellerName } from "./lib/travellerNames";
+import { normalizeContact } from "./travellerGuardianPolicy";
+
+/**
+ * What a sheet does to the values a guest has saved, one rule for every field:
+ * - an empty one is filled;
+ * - one the last upload wrote, and nobody touched since, follows the sheet;
+ * - any other that differs stays, unless the person uploading chose the sheet's after seeing both.
+ * `importedValues` on the guest holds a fingerprint of what the last upload wrote. Guests from before
+ * December 2026 have none, so for them every difference stays and is shown.
+ */
+
+/** What is known of a row and its guest beside their own fields. */
+export interface RowContext {
+  /** The row's age group on the trip's first day; undefined when it does not tell. */
+  isMinor?: boolean;
+  /** The reference of the Travel Batch the row names; empty when there is none. */
+  travelBatchReference: string;
+  /** The notes on the guest's visa record. */
+  visaNotes: string;
+}
+
+interface SavedField {
+  label: string;
+  said: (row: InternalPassengerImportRow, context: RowContext) => string;
+  /** The guest's value; empty also for a stand-in that nobody chose. */
+  saved: (guest: Doc<"travellers">, context: RowContext) => string;
+  /** The row's fields that write it: without them the saved value stays. */
+  silence: readonly (keyof InternalPassengerImportRow)[];
+}
+
+type TextField =
+  | "biometricAppointmentDate"
+  | "foodPreference"
+  | "gender"
+  | "guestType"
+  | "paymentType"
+  | "sourceDealerCode"
+  | "sourceDealerName"
+  | "sourceDescription"
+  | "sourceGroup"
+  | "sourceRsoName"
+  | "sourceSoName"
+  | "specialRequests"
+  | "travelHub";
+
+const textField = (field: TextField, label: string): SavedField => ({
+  label,
+  said: (row) => row[field]?.trim() ?? "",
+  saved: (guest) => guest[field]?.trim() ?? "",
+  silence: [field],
+});
+
+const yesOrNo = (value: boolean | undefined) => {
+  if (value === undefined) {
+    return "";
+  }
+  return value ? "Yes" : "No";
+};
+const flagField = (
+  field: "domesticTravelRequired" | "visaRequired",
+  label: string
+): SavedField => ({
+  label,
+  said: (row) => yesOrNo(row[field]),
+  saved: (guest) => yesOrNo(guest[field]),
+  silence: [field],
+});
+
+const ageGroup = (isMinor: boolean | undefined) => {
+  if (isMinor === undefined) {
+    return "";
+  }
+  return isMinor ? "Minor" : "Adult";
+};
+/** A rooming sheet leaves its room type as the allocation of a guest without a hotel. */
+const hotelName = (value: string | undefined) =>
+  resolveRoomCategory(value) ? "" : (value?.trim() ?? "");
+
+const SAVED_FIELDS = {
+  biometricAppointmentDate: textField("biometricAppointmentDate", "Biometric date"),
+  contactNo: {
+    label: "Phone",
+    said: (row) => row.contactNo?.trim() ?? "",
+    saved: (guest) => guest.contactNo?.trim() ?? "",
+    silence: ["contactNo"],
+  },
+  domesticTravelRequired: flagField("domesticTravelRequired", "Domestic travel"),
+  foodPreference: textField("foodPreference", "Food"),
+  gender: textField("gender", "Gender"),
+  guestType: textField("guestType", "Guest type"),
+  hotelAllocation: {
+    label: "Hotel",
+    said: (row) => hotelName(row.hotelAllocation),
+    saved: (guest) => hotelName(guest.hotelAllocation),
+    silence: ["hotelAllocation"],
+  },
+  isMinor: {
+    label: "Age group",
+    said: (_row, { isMinor }) => ageGroup(isMinor),
+    saved: ({ isMinor }) => ageGroup(isMinor),
+    silence: ["minorStatus", "ageYears", "birthDate"],
+  },
+  paymentType: textField("paymentType", "Payment"),
+  roomType: {
+    label: "Room type",
+    said: (row) => resolveRoomCategory(row.roomType) ?? row.roomType ?? "",
+    saved: ({ roomType }) => resolveRoomCategory(roomType) ?? roomType ?? "",
+    silence: ["roomType"],
+  },
+  sourceDealerCode: textField("sourceDealerCode", "Dealer code"),
+  sourceDealerName: textField("sourceDealerName", "Dealer name"),
+  sourceDescription: textField("sourceDescription", "Description"),
+  sourceGroup: textField("sourceGroup", "Group"),
+  sourceRsoName: textField("sourceRsoName", "RSO name"),
+  sourceSoName: textField("sourceSoName", "SO name"),
+  specialRequests: textField("specialRequests", "Special requests"),
+  travelBatch: {
+    label: "Travel in Series",
+    said: (_row, { travelBatchReference }) => travelBatchReference,
+    saved: (guest) => guest.travelBatchReference ?? "",
+    silence: ["travelBatchId", "travelBatchReference"],
+  },
+  travelHub: textField("travelHub", "Hub"),
+  visaNotes: {
+    label: "Visa notes",
+    said: (row) => (row.importKind === "visa" ? (row.visaNotes?.trim() ?? "") : ""),
+    saved: (_guest, { visaNotes }) => visaNotes.trim(),
+    silence: ["visaNotes"],
+  },
+  visaRequired: flagField("visaRequired", "Visa required"),
+  visaStatus: {
+    label: "Visa status",
+    said: (row) => (row.importKind === "visa" ? (row.visaStatus ?? "") : ""),
+    saved: ({ visaStatus }) => (visaStatus === "Not Started" ? "" : (visaStatus ?? "")),
+    silence: ["visaStatus", "visaRequired"],
+  },
+} satisfies Record<string, SavedField>;
+/** In the order of the guest's own form. */
+const ORDER = [
+  "gender",
+  "contactNo",
+  "isMinor",
+  "guestType",
+  "foodPreference",
+  "paymentType",
+  "roomType",
+  "hotelAllocation",
+  "travelHub",
+  "specialRequests",
+  "travelBatch",
+  "domesticTravelRequired",
+  "visaRequired",
+  "visaStatus",
+  "biometricAppointmentDate",
+  "visaNotes",
+  "sourceDealerCode",
+  "sourceDealerName",
+  "sourceDescription",
+  "sourceGroup",
+  "sourceRsoName",
+  "sourceSoName",
+] as const satisfies readonly (keyof typeof SAVED_FIELDS)[];
+const FIELDS = ORDER.map((field): [string, SavedField] => [field, SAVED_FIELDS[field]]);
+
+/** A guest's value the sheet has another one for, as the import window shows it. */
+export interface ValueDifference {
+  field: string;
+  label: string;
+  saved: string;
+  /** Says which saved value was shown, so that a later one is not overwritten unseen. */
+  seen: string;
+  sheet: string;
+}
+
+/** What the person uploading chose for a row. */
+export interface RowChoice {
+  /** Add the guest again whom staff removed. */
+  addRemoved?: boolean;
+  /** The fields to take from the sheet, each with the `seen` of its difference. */
+  takeSheet?: Record<string, string>;
+}
+
+const SPACES = /\s+/g;
+const comparable = (field: string, value: string) => {
+  const phone = field === "contactNo" ? normalizeContact(value).phone : "";
+  return phone || value.replace(SPACES, " ").toLowerCase();
+};
+
+/** Two 32-bit halves over the text (cyrb53): enough to tell one saved value from another. */
+export function fingerprint(text: string) {
+  let high = 0xde_ad_be_ef;
+  let low = 0x41_c6_ce_57;
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+    // biome-ignore lint/suspicious/noBitwiseOperators: a hash is made of bit operations.
+    high = Math.imul(high ^ code, 2_654_435_761);
+    // biome-ignore lint/suspicious/noBitwiseOperators: a hash is made of bit operations.
+    low = Math.imul(low ^ code, 1_597_334_677);
+  }
+  // biome-ignore lint/suspicious/noBitwiseOperators: a hash is made of bit operations.
+  return `${(high >>> 0).toString(36)}-${(low >>> 0).toString(36)}`;
+}
+
+const NAME = "name";
+const nameText = ({ fullName, givenName = "", surname = "" }: Doc<"travellers">) =>
+  [fullName, givenName, surname].join("|");
+const partsText = ({ givenName = "", surname = "" }: { givenName?: string; surname?: string }) =>
+  `surname “${surname}”, given name “${givenName}”`;
+
+/** What the row says of the name: nothing new, a part that was missing, or another name. */
+function nameNews(row: InternalPassengerImportRow, guest: Doc<"travellers">) {
+  const after = namesAfterRow(row, guest);
+  if (sameTravellerName(guest, after)) {
+    return "same";
+  }
+  const isSameFullName = fullNameKey(after) === fullNameKey(guest);
+  const addsPart =
+    isSameFullName &&
+    [
+      [guest.surname, after.surname],
+      [guest.givenName, after.givenName],
+    ].every(([saved, said]) => !saved?.trim() || saved === said);
+  const addsSurname =
+    !guest.surname?.trim() && fullNameKey({ fullName: row.givenName ?? "" }) === fullNameKey(guest);
+  return addsPart || addsSurname ? "fill" : "other";
+}
+
+function nameDifference(
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">
+): ValueDifference {
+  const hasSameFullName = fullNameKey(row) === fullNameKey(guest);
+  return {
+    field: NAME,
+    label: "Name",
+    saved: hasSameFullName ? partsText(guest) : guest.fullName,
+    seen: fingerprint(nameText(guest)),
+    sheet: hasSameFullName ? partsText(row) : row.fullName.trim(),
+  };
+}
+
+/** Whether a difference is the person's choice, the last upload's own value, or stays. */
+function verdictOf(
+  { field, seen }: ValueDifference,
+  guest: Doc<"travellers">,
+  choice: RowChoice | undefined
+) {
+  if (guest.importedValues?.[field] === seen) {
+    return "follows";
+  }
+  const chosen = choice?.takeSheet?.[field];
+  if (chosen === undefined) {
+    return "stays";
+  }
+  return chosen === seen ? "taken" : "changedSince";
+}
+
+/** The row's differences with its guest, by what becomes of them. */
+export interface RowDifferences {
+  changedSince: ValueDifference[];
+  follows: ValueDifference[];
+  stays: ValueDifference[];
+  taken: ValueDifference[];
+}
+
+/** A row for a guest who is there already, without the values that stay as they are saved. */
+export function settleRow(
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">,
+  context: RowContext,
+  choice?: RowChoice
+) {
+  const differences: RowDifferences = { changedSince: [], follows: [], stays: [], taken: [] };
+  const silent: (keyof InternalPassengerImportRow)[] = [];
+  const held = new Set<string>();
+  let fills = 0;
+  for (const [field, { label, said, saved, silence }] of FIELDS) {
+    const sheet = said(row, context);
+    const value = saved(guest, context);
+    if (sheet === "" || sheet === value) {
+      continue;
+    }
+    if (value === "") {
+      fills += 1;
+      continue;
+    }
+    if (comparable(field, sheet) !== comparable(field, value)) {
+      const difference = { field, label, saved: value, seen: fingerprint(value), sheet };
+      const verdict = verdictOf(difference, guest, choice);
+      differences[verdict].push(difference);
+      if (verdict === "follows" || verdict === "taken") {
+        continue;
+      }
+    }
+    held.add(field);
+    silent.push(...silence);
+  }
+  // The room type of a rooming sheet is its allocation, too, and would bring the room back.
+  if (held.has("roomType") && resolveRoomCategory(row.hotelAllocation)) {
+    silent.push("hotelAllocation");
+  }
+  const news = nameNews(row, guest);
+  fills += news === "fill" ? 1 : 0;
+  let keepsName = false;
+  if (news === "other") {
+    const difference = nameDifference(row, guest);
+    const verdict = verdictOf(difference, guest, choice);
+    differences[verdict].unshift(difference);
+    keepsName = verdict === "stays" || verdict === "changedSince";
+  }
+  if (keepsName) {
+    held.add(NAME);
+  }
+  return {
+    differences,
+    held,
+    /** Whether the row writes anything the guest does not have. */
+    isNews: fills + differences.follows.length + differences.taken.length > 0,
+    keepsBatch: held.has("travelBatch"),
+    row: {
+      ...row,
+      ...Object.fromEntries(silent.map((field) => [field, undefined])),
+      ...propertiesWhen(keepsName, () => ({
+        fullName: guest.fullName,
+        givenName: guest.givenName,
+        surname: guest.surname,
+      })),
+    },
+  };
+}
+
+/**
+ * What the last upload wrote, for the next one. A new guest gets the whole record, the usual values
+ * included; for a saved one only the values that now are the sheet's change.
+ */
+export function importedValuesAfter(
+  row: InternalPassengerImportRow,
+  before: Doc<"travellers"> | null,
+  after: Doc<"travellers">,
+  context: RowContext,
+  held: ReadonlySet<string>
+) {
+  const written = FIELDS.filter(
+    ([field, { said }]) => !held.has(field) && (!before || said(row, context) !== "")
+  ).map(([field, { said, saved }]) => {
+    const value = field === "visaNotes" ? said(row, context) : saved(after, context);
+    return [field, value] as const;
+  });
+  return {
+    ...before?.importedValues,
+    ...Object.fromEntries(
+      written.flatMap(([field, value]) => (value ? [[field, fingerprint(value)]] : []))
+    ),
+    ...propertiesWhen(!held.has(NAME), () => ({ [NAME]: fingerprint(nameText(after)) })),
+  };
+}
+
+/** The record of a guest whose every value the last upload wrote. */
+export const everyValueOf = (guest: Doc<"travellers">) => ({
+  ...Object.fromEntries(
+    FIELDS.flatMap(([field, { saved }]) => {
+      const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
+      return value ? [[field, fingerprint(value)]] : [];
+    })
+  ),
+  [NAME]: fingerprint(nameText(guest)),
+});
+
+const labels = (differences: ValueDifference[]) =>
+  differences
+    .map(({ label }) => label.toLowerCase().replace("travel in series", "Travel in Series"))
+    .join(", ");
+
+/** What the report says of a saved guest: what was kept, and what was taken. */
+export function keptMessage(guest: Doc<"travellers">, differences: RowDifferences) {
+  const { changedSince, stays, taken } = differences;
+  return [
+    (guest.cancellation || guest.lastMinuteDrop) &&
+      "This guest is cancelled on the Job Card and stays so.",
+    stays.length > 0 && `Kept as saved: ${labels(stays)}. The sheet has other values.`,
+    changedSince.length > 0 &&
+      `Kept, because it changed on the Job Card after the check: ${labels(changedSince)}.`,
+    taken.length > 0 && `Taken from the sheet: ${labels(taken)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

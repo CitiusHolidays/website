@@ -4,6 +4,8 @@ import { useRef } from "react";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import {
   combinePassengerImportBatchResults,
+  groupsOfBatches,
+  inTurns,
   type PassengerImportBatchProgress,
   passengerImportCommitRequests,
   passengerImportPreviewRequests,
@@ -245,9 +247,7 @@ export function usePortalWorkspaceMutations() {
     args: Parameters<typeof previewPassengerImportBatch>[0]
   ) => {
     const requests = await passengerImportPreviewRequests(args.jobCardId, args.rows);
-    const results = await Promise.all(
-      requests.map((request) => previewPassengerImportBatch(request))
-    );
+    const results = await inTurns(requests, (request) => previewPassengerImportBatch(request));
     const roomSummary: Record<string, number> = {};
     for (const result of results) {
       // SAFETY: previewPassengerImportBatch validates roomSummary as a numeric count dictionary.
@@ -257,7 +257,11 @@ export function usePortalWorkspaceMutations() {
         roomSummary[roomType] = (roomSummary[roomType] ?? 0) + count;
       }
     }
-    return { roomSummary, rows: results.flatMap((result) => result.rows) };
+    return {
+      groupsNotFound: groupsOfBatches(results.map((result) => result.groupsNotFound)),
+      roomSummary,
+      rows: results.flatMap((result) => result.rows),
+    };
   };
 
   const commitPassengerImport = async (
@@ -267,7 +271,8 @@ export function usePortalWorkspaceMutations() {
     const requests = await passengerImportCommitRequests(
       args.jobCardId,
       args.rows,
-      crypto.randomUUID()
+      crypto.randomUUID(),
+      args.choices
     );
     const results = await runPassengerImportBatchSequence(
       requests,

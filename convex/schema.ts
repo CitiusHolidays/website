@@ -974,6 +974,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_initiatedBy_updatedAt", ["initiatedBy", "updatedAt"])
+    .index("by_jobCardId", ["jobCardId"])
     .index("by_initiatedBy_jobCardId_sourceDigest", ["initiatedBy", "jobCardId", "sourceDigest"]),
 
   passengerImportOperationBatches: defineTable({
@@ -1005,6 +1006,16 @@ export default defineSchema({
     .index("by_operationId_batchIndex", ["operationId", "batchIndex"])
     .index("by_operationId_batchId", ["operationId", "batchId"])
     .index("by_operationId", ["operationId"]),
+
+  // Guests without a passport number whom staff deleted, so that a sheet does not bring them back.
+  // Only a hash of the row that added them is kept. It goes with the Job Card.
+  removedImportGuests: defineTable({
+    importKeyHash: v.string(),
+    jobCardId: v.id("jobCards"),
+    removedAt: v.number(),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_importKeyHash", ["importKeyHash"]),
 
   passengerExportOperations: defineTable({
     attemptCount: v.number(),
@@ -2416,6 +2427,8 @@ export default defineSchema({
     encryptedPayload: v.string(),
     expiryDate: v.optional(v.string()),
     fileName: v.optional(v.string()),
+    // The `updatedAt` of the last upload's own write: any later write moves the other one on.
+    importedAt: v.optional(v.number()),
     lastFour: v.optional(v.string()),
     mimeType: v.optional(v.string()),
     passportNumberHash: v.optional(v.string()),
@@ -3625,6 +3638,9 @@ export default defineSchema({
     guestType,
     hasPassportScan: v.optional(v.boolean()),
     hotelAllocation: v.optional(v.string()),
+    // A fingerprint of each value the last upload wrote (importSavedValues.ts). A value that still
+    // has it follows the next sheet; any other stays. Guests from before December 2026 have none.
+    importedValues: v.optional(v.record(v.string(), v.string())),
     importKey: v.optional(v.string()),
     importSource: v.optional(v.string()),
     // Under 18 on the trip's start date; undefined means the age is not recorded.

@@ -1,6 +1,8 @@
+import type { FunctionReturnType } from "convex/server";
 import { expect } from "vitest";
 import { api } from "../convex/_generated/api";
 import type { PassengerKind } from "../convex/crm/passengerKindPolicy";
+import type { PassengerImportChoice } from "../src/lib/portal/passengerImportClient";
 import { toPassengerImportInput } from "../src/lib/portal/passengerImportRows";
 import {
   parsePassengerWorkbook,
@@ -42,9 +44,29 @@ export function rowsOfSheet(kind: PassengerKind, header: string[], ...cells: str
   return parsed.rows.map(toPassengerImportInput);
 }
 
+type PreviewRow = FunctionReturnType<
+  typeof api.crm.importActions.previewPassengerImport
+>["rows"][number];
+type Choose = (row: PreviewRow) => PassengerImportChoice;
+
+/** The import window's "Take the sheet's" for a guest, and "Add" for one whom staff removed. */
+export const takeSheet: Choose = ({ differences = [], isRemoved }) => ({
+  ...(isRemoved && { addRemoved: true }),
+  takeSheet: Object.fromEntries(differences.map(({ field, seen }) => [field, seen])),
+});
+
 /** Previews and commits a sheet, and says what each did with the rows. */
-export async function importSheet(
+export const importSheet = (
   f: Harness,
+  kind: PassengerKind,
+  header: string[],
+  ...cells: string[][]
+) => importSheetChoosing(f, () => ({}), kind, header, ...cells);
+
+/** The same, with what the person uploading chose for each row. */
+export async function importSheetChoosing(
+  f: Harness,
+  choose: Choose,
   kind: PassengerKind,
   header: string[],
   ...cells: string[][]
@@ -52,7 +74,10 @@ export async function importSheet(
   const args = { jobCardId: f.jobCardId, rows: rowsOfSheet(kind, header, ...cells) };
   const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, args);
   expect(preview.rows).toHaveLength(args.rows.length);
-  const result = await f.ops.action(api.crm.importActions.commitPassengerImport, args);
+  const result = await f.ops.action(api.crm.importActions.commitPassengerImport, {
+    ...args,
+    choices: Object.fromEntries(preview.rows.map((row) => [row.id, choose(row)])),
+  });
   return {
     messages: result.rowResults.map(({ message }) => message),
     previewed: preview.rows.map(({ action }) => action),

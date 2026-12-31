@@ -308,6 +308,8 @@ export async function logPassengerImportActivityHandler(
     importedCount: number;
     importKind: string;
     jobCardId: Id<"jobCards">;
+    /** The upload whose batches count together; `importedCount` is the last one's. */
+    operationId?: Id<"passengerImportOperations">;
   }
 ) {
   if (!canManagePassengerKinds(args.access, [args.importKind])) {
@@ -321,6 +323,9 @@ export async function logPassengerImportActivityHandler(
   if (!job) {
     throw new ConvexError("FORBIDDEN");
   }
+  const operation =
+    args.operationId && (await ctx.db.get("passengerImportOperations", args.operationId));
+  const count = operation ? operation.created + operation.updated : args.importedCount;
   let importedLabel = `${args.importKind} rows`;
   if (args.importKind === "passenger") {
     importedLabel = "passengers";
@@ -331,7 +336,7 @@ export async function logPassengerImportActivityHandler(
     action: "imported",
     entityId: jobCardId,
     entityType: "traveller",
-    message: `${args.importedCount} ${importedLabel} imported for ${job.jobCode}`,
+    message: `${count} ${importedLabel} imported for ${job.jobCode}`,
   });
   return null;
 }

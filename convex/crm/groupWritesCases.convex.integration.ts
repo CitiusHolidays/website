@@ -1,4 +1,5 @@
 // @vitest-environment node
+
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
@@ -6,6 +7,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { addTraveller, everything, NOW, outcome, type World, world } from "./groupWrites.fixture";
 import type { PublicPassengerImportRow } from "./importRows";
+import { everyValueOf } from "./importSavedValues";
 import { commitPassengerImportAction } from "./passengerImportCommit";
 
 // Synthetic data only. More cases of the write rule in `groupWrites`.
@@ -369,6 +371,11 @@ describe("receipts of an import", () => {
     await makeOld(w);
     await byHand(w);
     await w.t.run(async (ctx) => {
+      // A value the last upload wrote follows the sheet: that shows whether the row is read again.
+      const guest = await ctx.db.get("travellers", w.mine.travellerId);
+      if (guest) {
+        await ctx.db.patch("travellers", guest._id, { importedValues: everyValueOf(guest) });
+      }
       const operation = await ctx.db.query("passengerImportOperations").first();
       if (operation) {
         await ctx.db.patch("passengerImportOperations", operation._id, { initiatedBy: "other" });

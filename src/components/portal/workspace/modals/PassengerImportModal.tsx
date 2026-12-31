@@ -13,7 +13,11 @@ import { formatCount } from "@/lib/countMessage";
 import { buildPassengerImportReportRows } from "@/lib/portal/importReconciliation";
 import type { PassengerImportMutationResult } from "@/lib/portal/importResultMessages";
 import { buildPassengerImportResultMessage } from "@/lib/portal/importResultMessages";
-import type { PassengerImportBatchProgress } from "@/lib/portal/passengerImportClient";
+import type {
+  PassengerImportBatchProgress,
+  PassengerImportChoice,
+  PassengerImportChoices,
+} from "@/lib/portal/passengerImportClient";
 import { toPassengerImportInput } from "@/lib/portal/passengerImportRows";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
@@ -22,10 +26,13 @@ import type { SheetChoices } from "@/lib/portal/sheetReading";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
+import { ImportChoiceList, isPicked, NO_PICKS } from "./ImportChoiceList";
 import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
 import { SheetReadingPanel } from "./SheetReadingPanel";
 import {
+  type ImportPicks,
+  type ImportValueDifference,
   jobCardSelectOptions,
   NO_SHEET_CHOICES,
   PASSENGER_IMPORT_INITIAL,
@@ -47,6 +54,7 @@ export interface PassengerImportModalProps {
   close: () => void;
   commitPassengerImport: (
     args: {
+      choices: PassengerImportChoices;
       jobCardId: Id<"jobCards">;
       rows: ReturnType<typeof toPassengerImportInput>[];
     },
@@ -85,7 +93,11 @@ export interface PassengerImportModalProps {
   previewPassengerImport: (args: {
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof toPassengerImportInput>[];
-  }) => Promise<{ roomSummary?: Record<string, number>; rows?: SpreadsheetImportPreviewRow[] }>;
+  }) => Promise<{
+    groupsNotFound?: { guests: number; name: string }[];
+    roomSummary?: Record<string, number>;
+    rows?: SpreadsheetImportPreviewRow[];
+  }>;
   successLabel?: string;
   title?: string;
   uploadLabel?: string;
@@ -100,6 +112,32 @@ const IMPORT_ACTION = {
 } as const;
 
 type ImportAction = keyof typeof IMPORT_ACTION;
+
+/** What the picks in the window tell the server, by row; saved values stay for every other row. */
+function choicesOf(
+  rows: SpreadsheetImportPreviewRow[],
+  addAgain: ImportPicks,
+  takeSheet: ImportPicks
+): PassengerImportChoices {
+  return Object.fromEntries(
+    rows.flatMap(({ differences = [], id, isRemoved }): [string, PassengerImportChoice][] => {
+      const key = String(id);
+      if (isRemoved && isPicked(addAgain, key)) {
+        return [[key, { addRemoved: true }]];
+      }
+      return differences.length > 0 && isPicked(takeSheet, key)
+        ? [
+            [
+              key,
+              {
+                takeSheet: Object.fromEntries(differences.map(({ field, seen }) => [field, seen])),
+              },
+            ],
+          ]
+        : [];
+    })
+  );
+}
 
 function previewAction(action: string | undefined, isPreviewing: boolean): ImportAction {
   if (isPreviewing) {
@@ -133,6 +171,7 @@ function usePassengerImportModal({
   const [importState, patchImportState, , dispatchImport] =
     usePatchReducer(PASSENGER_IMPORT_INITIAL);
   const {
+    addAgain,
     choices,
     jobCardId,
     fileName,
@@ -143,8 +182,13 @@ function usePassengerImportModal({
     isSaving,
     importProgress,
     error,
+    takeSheet,
   } = importState;
-  const setJobCardId = (value: string) => patchImportState({ jobCardId: value });
+  // What was picked was picked for the guests of the other Job Card.
+  const setJobCardId = (value: string) =>
+    patchImportState({ addAgain: NO_PICKS, jobCardId: value, takeSheet: NO_PICKS });
+  const setAddAgain = (picks: ImportPicks) => patchImportState({ addAgain: picks });
+  const setTakeSheet = (picks: ImportPicks) => patchImportState({ takeSheet: picks });
 
   const rows = parsed?.rows || EMPTY_PASSENGER_IMPORT_ROWS;
   const skipped = parsed?.skipped || [];
@@ -156,13 +200,16 @@ function usePassengerImportModal({
       row,
     ])
   );
-  const createCount = previewRows.filter(
-    (row: SpreadsheetImportPreviewRow) => row.action === "create"
-  ).length;
+  const removedRows = previewRows.filter(({ isRemoved }) => isRemoved);
+  const addedAgainCount = removedRows.filter(({ id }) => isPicked(addAgain, String(id))).length;
+  const createCount =
+    addedAgainCount + previewRows.filter(({ action }) => action === "create").length;
   const updateCount = previewRows.filter(
     (row: SpreadsheetImportPreviewRow) => row.action === "update"
   ).length;
-  const refusedCount = previewRows.filter((row) => row.action === "refuse").length;
+  const refusedCount =
+    previewRows.filter(({ action }) => action === "refuse").length - removedRows.length;
+  const leftOutCount = removedRows.length - addedAgainCount;
   const selectedJob = jobCards.find((job) => job.id === jobCardId);
   const recentOperation = importOperations?.find((operation) =>
     operation.importKinds.includes(importKind)
@@ -233,12 +280,14 @@ function usePassengerImportModal({
       return;
     }
     patchImportState({
+      addAgain: NO_PICKS,
       choices: NO_SHEET_CHOICES,
       error: "",
       fileName: file.name,
       isParsing: true,
       parsed: null,
       preview: null,
+      takeSheet: NO_PICKS,
     });
     try {
       patchImportState({ parsed: await parseWorkbookFile(file) });
@@ -266,6 +315,7 @@ function usePassengerImportModal({
       const importRows = rows.map(toPassengerImportInput);
       const result = await commitPassengerImport(
         {
+          choices: choicesOf(previewRows, addAgain, takeSheet),
           // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
           jobCardId: jobCardId as Id<"jobCards">,
           rows: importRows,
@@ -319,6 +369,7 @@ function usePassengerImportModal({
   };
 
   return {
+    addAgain,
     choices,
     chooseReading,
     closeReconciliation,
@@ -336,6 +387,7 @@ function usePassengerImportModal({
     isSaving,
     jobCardId,
     jobCards,
+    leftOutCount,
     open,
     parsed,
     preview,
@@ -348,9 +400,12 @@ function usePassengerImportModal({
     requestClose,
     rows,
     selectedJob,
+    setAddAgain,
     setJobCardId,
+    setTakeSheet,
     showRoomSummary,
     skipped,
+    takeSheet,
     title,
     updateCount,
     uploadLabel,
@@ -410,6 +465,7 @@ const PASSENGER_IMPORT_COLUMNS: PortalGridColumn<PassengerImportPreviewTableRow>
 function readyStatus({
   createCount,
   errors,
+  leftOutCount,
   preview,
   refusedCount,
   rows,
@@ -417,9 +473,16 @@ function readyStatus({
   updateCount,
 }: Pick<
   PassengerImportView,
-  "createCount" | "errors" | "preview" | "refusedCount" | "rows" | "skipped" | "updateCount"
+  | "createCount"
+  | "errors"
+  | "leftOutCount"
+  | "preview"
+  | "refusedCount"
+  | "rows"
+  | "skipped"
+  | "updateCount"
 >) {
-  const notUploaded = skipped.length + errors.length + refusedCount;
+  const notUploaded = skipped.length + errors.length + refusedCount + leftOutCount;
   return [
     preview
       ? `${createCount} to add, ${updateCount} to update`
@@ -524,13 +587,99 @@ function PassengerImportPreviewTable({
  */
 function rowsWithMessage({ previewById, rows }: PassengerImportView) {
   const listed = rows.flatMap(({ id, sourceRowNumber, sourceSheet }) => {
-    const { action, message } = previewById.get(String(id)) ?? {};
-    return message ? [{ action, id: String(id), message, sourceRowNumber, sourceSheet }] : [];
+    const { action, isRemoved, message } = previewById.get(String(id)) ?? {};
+    return message && !isRemoved
+      ? [{ action, id: String(id), message, sourceRowNumber, sourceSheet }]
+      : [];
   });
   return {
     refused: listed.filter(({ action }) => action === "refuse"),
     uploaded: listed.filter(({ action }) => action !== "refuse"),
   };
+}
+
+/** Passport details other than the number are named without their values. */
+const valueLine = ({ label, saved, sheet }: ImportValueDifference) =>
+  saved || sheet ? `${label}: saved ${saved}, in the sheet ${sheet}` : `${label}: differs`;
+
+/** What of the saved guests the person uploading decides, and what follows the sheet by itself. */
+function SavedGuests({ view }: { view: PassengerImportView }) {
+  const placed = view.rows.flatMap(({ fullName = "", id, sourceRowNumber, sourceSheet }) => {
+    const shown = view.previewById.get(String(id));
+    const place = `${sourceSheet} row ${sourceRowNumber}`;
+    return shown ? [{ fullName, id: String(id), place, shown, sourceRowNumber, sourceSheet }] : [];
+  });
+  const differing = placed.flatMap(({ fullName, id, place, shown }) =>
+    shown.differences?.length
+      ? [
+          {
+            id,
+            lines: shown.differences.map(valueLine),
+            name: shown.travellerName || fullName,
+            place,
+          },
+        ]
+      : []
+  );
+  const removed = placed.flatMap(({ fullName, id, place, shown }) =>
+    shown.isRemoved ? [{ id, lines: [shown.message ?? ""], name: fullName, place }] : []
+  );
+  const following = placed.flatMap(({ id, shown, sourceRowNumber, sourceSheet }) =>
+    shown.changes?.length
+      ? [
+          {
+            id,
+            message: shown.changes
+              .map(({ label, saved, sheet }) => `${label} ${saved} becomes ${sheet}`)
+              .join(", "),
+            sourceRowNumber,
+            sourceSheet,
+          },
+        ]
+      : []
+  );
+  return (
+    <>
+      <ImportChoiceList
+        labels={{
+          all: "For all of these guests",
+          leave: "Keep what is saved",
+          pick: "Take the sheet's",
+          pickOne: "Take the sheet's",
+        }}
+        note="The sheet has other values than these guests. What is saved stays unless you take the sheet's."
+        onChange={view.setTakeSheet}
+        picks={view.takeSheet}
+        rows={differing}
+        title="Different from what is saved"
+      />
+      <ImportChoiceList
+        labels={{
+          all: "For all of these guests",
+          leave: "Leave them out",
+          pick: "Add them again",
+          pickOne: "Add again",
+        }}
+        note="Staff removed these guests from the Job Card, so the sheet does not bring them back by itself."
+        onChange={view.setAddAgain}
+        picks={view.addAgain}
+        rows={removed}
+        title="Removed from this Job Card"
+      />
+      <ImportIssueList rows={following} title="New values from the sheet" uploaded />
+    </>
+  );
+}
+
+/** The groups of the sheet that nobody made yet. */
+function GroupsNotFound({ groups = [] }: { groups?: { guests: number; name: string }[] }) {
+  return groups.length > 0 ? (
+    <FormNote>
+      These groups are not on this Job Card yet:{" "}
+      {groups.map(({ guests, name }) => `${name} (${guests})`).join(", ")}. The guests are saved
+      without a group. Make the groups on the Job Card, then upload the sheet again.
+    </FormNote>
+  ) : null;
 }
 
 function PassengerImportPreview({ view }: { view: PassengerImportView }) {
@@ -547,7 +696,7 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
       <ImportSummary
         isBusy={isPreviewing}
         totals={[
-          ["Ready", rows.length - refusedCount],
+          ["Ready", rows.length - refusedCount - view.leftOutCount],
           ["Will be added", isKnown ? createCount : null],
           ["Will be updated", isKnown ? updateCount : null],
           ["Skipped", skipped.length],
@@ -559,6 +708,12 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         rows={isKnown ? refused : []}
         title="Rows that could change the wrong guest"
       />
+      {isKnown ? (
+        <>
+          <GroupsNotFound groups={preview?.groupsNotFound} />
+          <SavedGuests view={view} />
+        </>
+      ) : null}
       <ImportIssueList rows={skipped} title="Skipped rows" />
       <ImportIssueList rows={isKnown ? uploaded : []} title="Saved passport details" uploaded />
       {view.showRoomSummary ? (

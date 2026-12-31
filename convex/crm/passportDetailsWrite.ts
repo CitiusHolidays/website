@@ -16,6 +16,7 @@ import {
   knownPassportFields,
   mergedPassportFields,
   PASSPORT_DETAIL_FIELDS,
+  type PassportDetailField,
   type PassportFields,
   passportFieldNames,
   passportFieldWords,
@@ -114,6 +115,8 @@ export type PassportWritePlan =
   | { kind: "needsMerge"; message?: string; storedPayload: string }
   | {
       details: StoredPassportDetails;
+      /** The fields that arrived with another value and were left out. */
+      differs?: PassportDetailField[];
       kind: "keep" | "save";
       message?: string;
       warnings?: Doc<"passportDetails">["checkWarnings"];
@@ -123,10 +126,10 @@ export type PassportWritePlan =
 const UNREADABLE_DETAILS_MESSAGE =
   "The saved passport details cannot be opened, so this row's were not added. Open the passport check and enter them there.";
 
-function arrivingDetailsMessage(arriving: ArrivingPassportDetails) {
+function arrivingDetailsMessage(arriving: ArrivingPassportDetails, isVerified: boolean) {
   switch (arriving.kind) {
     case "keep":
-      return `The verified passport details stay as they are. This row has a different ${passportFieldWords(arriving.differs)}.`;
+      return `The ${isVerified ? "verified" : "saved"} passport details stay as they are. This row has a different ${passportFieldWords(arriving.differs)}.`;
     case "merge":
       return `This row changes the saved ${passportFieldWords(arriving.differs)}. The passport then needs a staff check.`;
     case "replace":
@@ -157,6 +160,8 @@ export async function planPassportWrite(input: {
   incoming: StoredPassportDetails;
   /** Fields already read from `incoming.encryptedPayload`, null when it cannot be opened. */
   incomingFields?: PassportFields | null;
+  /** The saved details stay: they are not the last upload's, and nobody chose the sheet's. */
+  keepsSaved?: boolean;
   mergedPayload?: string;
   verified: boolean;
 }): Promise<PassportWritePlan> {
@@ -180,12 +185,25 @@ export async function planPassportWrite(input: {
   if (!(fields && stored)) {
     return { kind: "unreadable", message: UNREADABLE_DETAILS_MESSAGE };
   }
-  const arriving = arrivingPassportDetails({ incoming: fields, stored, verified });
+  const arriving = arrivingPassportDetails({
+    incoming: fields,
+    keepsSaved: input.keepsSaved,
+    stored,
+    verified,
+  });
   // Filling in a record that held no details changes nothing staff saved.
   const message =
-    passportFieldNames(stored).length > 0 ? arrivingDetailsMessage(arriving) : undefined;
+    passportFieldNames(stored).length > 0
+      ? arrivingDetailsMessage(arriving, existing.checkStatus === "verified")
+      : undefined;
   if (arriving.kind === "same" || arriving.kind === "keep") {
-    return { details: kept, kind: "keep", message, warnings: existing.checkWarnings };
+    return {
+      details: kept,
+      differs: arriving.kind === "keep" ? arriving.differs : undefined,
+      kind: "keep",
+      message,
+      warnings: existing.checkWarnings,
+    };
   }
   if (arriving.kind === "replace") {
     return { details: incoming, kind: "save", message };

@@ -140,6 +140,7 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     guestCompanions: undefined,
     hasPassportScan: false,
     hotelAllocation: undefined,
+    importedValues: undefined,
     importKey: undefined,
     marketingConsentNote: undefined,
     passportCheckStatus: undefined,

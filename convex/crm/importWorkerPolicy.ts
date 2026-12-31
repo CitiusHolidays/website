@@ -26,6 +26,10 @@ export const LONGER_NAME_MESSAGE =
 export const GUEST_ON_ANOTHER_ROW_MESSAGE =
   "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
 
+/** The same name and phone with another passport number, and no birth date to tell. */
+export const OTHER_NUMBER_MESSAGE =
+  "A guest with this name and phone is on the Job Card with another passport number. If the number was corrected or the passport is new, change it on that guest, then import again. If it is another person, add them on the Job Card.";
+
 /** Two staff uploaded one sheet at once, and the other was first with this row. */
 export const ALREADY_THERE_MESSAGE =
   "Already there: another upload added this guest with the same details a moment ago.";
@@ -44,6 +48,7 @@ const RETRYABLE_REFUSALS = new Set([
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   LONGER_NAME_MESSAGE,
+  OTHER_NUMBER_MESSAGE,
   ROW_OUTSIDE_GROUP_MESSAGE,
   SAME_NAME_GUESTS_MESSAGE,
 ]);

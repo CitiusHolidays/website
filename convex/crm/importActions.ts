@@ -26,6 +26,7 @@ import {
   preparePassengerRows,
   publicPassengerImportRow,
 } from "./importRows";
+import { importRowChoiceValidator } from "./importRowValidators";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
@@ -80,6 +81,12 @@ export function passengerExportPaginationOptions(cursor: string | null): Paginat
   };
 }
 
+/** The preview's row as the import window gets it. */
+const publicRow = <Row extends object>(row: Row) => {
+  const { isNews: _isNews, ...shown }: Row & { isNews?: boolean } = row;
+  return shown;
+};
+
 export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
@@ -113,9 +120,12 @@ export const previewPassengerImport = action({
     }
 
     return {
+      groupsNotFound: batchResults.flatMap((result) => result.groupsNotFound ?? []),
       roomSummary,
       rows: batchResults.flatMap((result) =>
-        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
+        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) =>
+          publicRow(row)
+        )
       ),
     };
   },
@@ -124,6 +134,8 @@ export const previewPassengerImport = action({
 
 export const commitPassengerImport = action({
   args: {
+    /** By row id. A row without a choice keeps what is saved, and adds nobody whom staff removed. */
+    choices: v.optional(v.record(v.string(), importRowChoiceValidator)),
     initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
     jobCardId: v.id("jobCards"),
     operation: v.optional(

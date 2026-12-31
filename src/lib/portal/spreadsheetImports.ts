@@ -806,8 +806,8 @@ function travelBatchReferenceFromRow(row: WorkbookRow, headers: HeaderMap): stri
   if (index === undefined) {
     return;
   }
+  // The import takes an empty cell as saying nothing, too: the guest stays in their batch.
   const reference = clean(row[index]);
-  // A blank cell takes the guest out of their batch on purpose; "NA" says nothing.
   if (!PLACEHOLDER_RE.test(reference)) {
     return reference;
   }
@@ -830,7 +830,9 @@ function templateRowBase({
   const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
   const validForTravel = isPassportValidForTravel(cell("passportValid"));
   const placeOfIssue = clean(cell("placeOfIssue"));
-  const email = importKind === "traveller" ? emailFromCell(cell("email")) : "";
+  const isMaster = importKind === "traveller";
+  const email = isMaster ? emailFromCell(cell("email")) : "";
+  const hotel = isMaster ? clean(cell("hotelAllocation")) : "";
   const remarks = clean(cell("remarks"));
   const roomType = normalizeRoomType(cell("roomType"), "") || undefined;
   const visaStatus = normalizeVisaStatus(cell("visaStatus"));
@@ -844,7 +846,7 @@ function templateRowBase({
     fullName,
     gender: genderFromCell(cell("gender")),
     givenName: nameParts.givenName,
-    hotelAllocation: importKind === "rooming" ? roomType : undefined,
+    hotelAllocation: importKind === "rooming" ? roomType : hotel || undefined,
     id: `${sheetName}:${sourceRowNumber}`,
     importKey: templateImportKey({ contactNo, dateOfBirth, fullName, passportNumber }),
     importKind,

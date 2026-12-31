@@ -51,6 +51,7 @@ const stageDefinitions = [
   ["invoices", "invoices", "invoice"],
   ["additionalServices", "additionalServices", "additionalService"],
   ["expenseEntries", "expenseEntries", "expense"],
+  ["removedImportGuests", "removedImportGuests", "removedImportGuest"],
 ] as const;
 
 type JobCardCascadeStage = (typeof stageDefinitions)[number][0];

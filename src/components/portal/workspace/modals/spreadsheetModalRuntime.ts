@@ -21,7 +21,24 @@ export interface PassengerSheetResult {
   skipped?: SpreadsheetImportIssueRow[];
 }
 
+/** Every row or none, but for the ones named. */
+export interface ImportPicks {
+  all: boolean;
+  except: readonly string[];
+}
+
+/** A saved value and the sheet's other one; `seen` tells the server which saved value was shown. */
+export interface ImportValueDifference {
+  field: string;
+  label: string;
+  saved: string;
+  seen: string;
+  sheet: string;
+}
+
 interface PassengerImportState {
+  /** The removed guests to add again. */
+  addAgain: ImportPicks;
   choices: SheetChoices;
   error: string;
   fileName: string;
@@ -32,14 +49,18 @@ interface PassengerImportState {
   jobCardId: string;
   parsed: PassengerSheetResult | null;
   preview: {
+    groupsNotFound?: { guests: number; name: string }[];
     roomSummary?: Record<string, number>;
     rows?: SpreadsheetImportPreviewRow[];
   } | null;
+  /** The guests to take the sheet's values for. */
+  takeSheet: ImportPicks;
 }
 
 export const NO_SHEET_CHOICES: SheetChoices = {};
 
 export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
+  addAgain: { all: false, except: [] },
   choices: NO_SHEET_CHOICES,
   error: "",
   fileName: "",
@@ -50,6 +71,7 @@ export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
   jobCardId: "",
   parsed: null,
   preview: null,
+  takeSheet: { all: false, except: [] },
 };
 
 interface FlightImportState {
@@ -103,9 +125,15 @@ export interface SpreadsheetImportIssueRow {
 
 export interface SpreadsheetImportPreviewRow {
   action?: string;
+  /** What the last upload wrote and nobody touched since: the sheet's new values. */
+  changes?: ImportValueDifference[];
+  /** Saved values that stay unless the sheet's are chosen. */
+  differences?: ImportValueDifference[];
   foodPreference?: string;
   fullName?: string;
   id: Key;
+  /** Staff deleted the guest this row once added. */
+  isRemoved?: boolean;
   /** What the preview says about the row, for example about the guest's saved passport details. */
   message?: string;
   passport?: { number?: string };
@@ -114,6 +142,8 @@ export interface SpreadsheetImportPreviewRow {
   sourceSheet?: string;
   travelBatchReference?: string;
   travelHub?: string;
+  /** The guest the row means, as saved. */
+  travellerName?: string;
   visaRequired?: boolean;
   visaStatus?: string;
   willingToGo?: string;

@@ -457,7 +457,7 @@ describe("A guest whose save was cut off", () => {
       ["SHAH", "KIRAN", "P2", ""],
       ["RAO", "MEERA", "P1", "B01"],
     ];
-    const rows = rowsOfSheet("traveller", headings, ...sheet);
+    const rows = rowsOfSheet("rooming", headings, ...sheet);
     const counted = async (uploadId: string) => {
       const { created, failed, updated } = await upload(f, rows, uploadId);
       return { created, failed, updated };
@@ -471,7 +471,7 @@ describe("A guest whose save was cut off", () => {
     const f = await setup();
     const headings = ["SURNAME", "GIVEN NAME", "Passport Number", "Travel Batch"];
     const sheet = ["RAO", "MEERA", "P1", "B01"];
-    const refused = await importSheet(f, "traveller", headings, sheet);
+    const refused = await importSheet(f, "rooming", headings, sheet);
     expect(refused.messages).toEqual(["Travel Batch not found for B01"]);
     await f.t.run((ctx) =>
       ctx.db.insert("travelBatches", {
@@ -485,7 +485,7 @@ describe("A guest whose save was cut off", () => {
         updatedAt: 0,
       })
     );
-    await importSheet(f, "traveller", headings, sheet);
+    await importSheet(f, "rooming", headings, sheet);
     expect(await travellersOf(f)).toHaveLength(1);
   });
 });

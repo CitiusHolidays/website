@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { isRuntimeString } from "../lib/runtimeValues";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { everyValueOf } from "./importSavedValues";
 
 // Synthetic data only. One Job Card in two groups, and a second Job Card with a group of its own.
 // Everybody below can open the first Job Card; what differs is how much of it is theirs.
@@ -79,8 +80,8 @@ export const addTraveller = (
   fullName: string,
   fields: Partial<Doc<"travellers">> = {}
 ) =>
-  t.run((ctx) =>
-    ctx.db.insert("travellers", {
+  t.run(async (ctx) => {
+    const id = await ctx.db.insert("travellers", {
       ...stamps,
       callingStatus: "Pending",
       contactNo: "+910000000001",
@@ -97,8 +98,14 @@ export const addTraveller = (
       visaRequired: true,
       visaStatus: "Not Started",
       ...fields,
-    })
-  );
+    });
+    // As an upload saved them, and nobody touched them since.
+    const saved = await ctx.db.get("travellers", id);
+    if (saved) {
+      await ctx.db.patch("travellers", id, { importedValues: everyValueOf(saved) });
+    }
+    return id;
+  });
 
 const addPnr = (t: TestDb, jobCardId: Id<"jobCards">, pnrCode: string) =>
   t.run((ctx) =>

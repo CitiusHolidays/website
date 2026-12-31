@@ -5,13 +5,14 @@ import { propertiesWhen } from "../lib/runtimeValues";
 import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
 import {
   fitsByNameParts,
-  importedPassportMessage,
   PassportMergeNeeded,
-  planImportedPassport,
+  previewUpdate,
   processImportRows,
   rowRepeatsGuest,
   summarizeRoomTypesFromRows,
+  travelBatchNamed,
 } from "./importProcessor";
+import { removedGuestMessage, removedRows } from "./importRemovedGuests";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
   ALREADY_THERE_MESSAGE,
@@ -175,6 +176,26 @@ async function introducedPassportsOf(
   };
 }
 
+/** The groups that these rows name and the Job Card does not have, with how many guests name each. */
+async function groupsNotOnJobCard(
+  ctx: QueryCtx,
+  jobCardId: Id<"jobCards">,
+  rows: PassengerImportRow[]
+) {
+  const guests = new Map<string, number>();
+  for (const { importKind, travelBatchReference } of rows) {
+    const name = importKind === "traveller" && travelBatchReference?.trim();
+    if (name) {
+      guests.set(name, (guests.get(name) ?? 0) + 1);
+    }
+  }
+  const names = [...guests.keys()];
+  const batches = await Promise.all(names.map((name) => travelBatchNamed(ctx, jobCardId, name)));
+  return names
+    .filter((_name, position) => !batches[position])
+    .map((name) => ({ guests: guests.get(name) ?? 0, name }));
+}
+
 export async function previewPassengerImportRowsHandler(
   ctx: QueryCtx,
   args: {
@@ -209,7 +230,7 @@ export async function previewPassengerImportRowsHandler(
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
   }
-  const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
+  const { job, scope } = await requireWritableJob(ctx, args.access, jobCardId);
   const operationId = await previewOperationId(ctx, args.access, jobCardId, args);
   const { conflictedRowIds, conflictsKept, introducedPassports, provenanceIncomplete } =
     await introducedPassportsOf(ctx, args.access, operationId, jobCardId);
@@ -231,12 +252,23 @@ export async function previewPassengerImportRowsHandler(
   if (unopenedGuests.length > 0) {
     return { guestsWithNumberOnSheet: [], roomSummary: {}, rows: [], unopenedGuests };
   }
+  const [removed, groupsNotFound] = await Promise.all([
+    removedRows(
+      ctx,
+      jobCardId,
+      args.rows.filter((_row, position) => !(matches[position].match || matches[position].refusal))
+    ),
+    groupsNotOnJobCard(ctx, jobCardId, args.rows),
+  ]);
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
       const { basis, match, note, refusal, sameNameTravellerIds } = matches[position];
+      const removedAt = removed.get(row.id);
+      const isRemoved = removedAt !== undefined;
       const guest = {
         basis,
         id: row.id,
+        ...propertiesWhen(isRemoved, () => ({ isRemoved })),
         sameNameTravellerIds,
         travellerId: match?._id ?? null,
         travellerName: match?.fullName ?? "",
@@ -244,18 +276,35 @@ export async function previewPassengerImportRowsHandler(
       if (refusal) {
         return { ...guest, action: "refuse" as const, message: refusal };
       }
-      const saved = match ? await index.passportOf(match._id) : undefined;
-      const passportMessage =
-        saved && importedPassportMessage(row, match, saved, await planImportedPassport(row, saved));
-      const message = [note, passportMessage].filter(Boolean).join(" ");
+      if (isRemoved && !row.choice?.addRemoved) {
+        return { ...guest, action: "refuse" as const, message: removedGuestMessage(removedAt) };
+      }
+      const [stored, passport] = match
+        ? await Promise.all([ctx.db.get("travellers", match._id), index.passportOf(match._id)])
+        : [null, null];
+      if (!stored) {
+        return {
+          ...guest,
+          action: "create" as const,
+          ...propertiesWhen(note, () => ({ message: note })),
+        };
+      }
+      const update = await previewUpdate(ctx, row, stored, job, passport);
+      const message = [note, update.message].filter(Boolean).join(" ");
       return {
         ...guest,
-        action: match ? ("update" as const) : ("create" as const),
+        action: "update" as const,
+        ...propertiesWhen(update.changes.length > 0, () => ({ changes: update.changes })),
+        ...propertiesWhen(update.differences.length > 0, () => ({
+          differences: update.differences,
+        })),
+        ...propertiesWhen(update.isNews, () => ({ isNews: true })),
         ...propertiesWhen(message, () => ({ message })),
       };
     })
   );
   return {
+    groupsNotFound,
     guestsWithNumberOnSheet,
     roomSummary: summarizeRoomTypesFromRows(args.rows),
     rows: results,

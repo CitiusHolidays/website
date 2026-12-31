@@ -21,6 +21,7 @@ import {
   prepareOtherRows,
   preparePassengerRows,
 } from "./importRows";
+import type { RowChoice } from "./importSavedValues";
 import {
   classifyImportError,
   IMPORT_CONFLICT_MESSAGE,
@@ -98,6 +99,8 @@ interface PassengerImportOperationManifest {
 }
 
 export interface PassengerImportCommitArgs {
+  /** What the person uploading chose, by row id. */
+  choices?: Record<string, RowChoice>;
   /** Tickets every row of the sheet makes on each brand-new PNR, so all its batches agree. */
   initialPnrSeats?: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: Id<"jobCards">;
@@ -552,17 +555,19 @@ async function processClaimedBatch(
     if (earlier?.status !== "completed") {
       throw new ConvexError("Completed passenger import receipt has no completed batch ledger");
     }
-    // The receipt answers a request that comes twice. Once a guest it saved is gone, staff deleted
-    // them and import the sheet to have them back, as the import window says it will.
-    // A row that never got saved is always tried again.
+    // The receipt answers a request that comes twice. Once the Job Card is no longer as it was left,
+    // the sheet is read again: a guest is gone, a group was made since, or the person uploading chose
+    // the sheet's values. A row that never got saved is always tried again.
     const failedRows = new Set(earlier.errors.map(({ id }) => rowIndexOf(batchId, id)));
-    const isGuestGone = preview.rows.some(
-      ({ action }, index) => action === "create" && !failedRows.has(index)
+    const hasNews = preview.rows.some(
+      (row, index) =>
+        ("isNews" in row && row.isNews) ||
+        ((row.action === "create" || row.isRemoved) && !failedRows.has(index))
     );
-    if (!isGuestGone && failedRows.size === 0) {
+    if (!hasNews && failedRows.size === 0) {
       return earlier;
     }
-    if (!isGuestGone) {
+    if (!hasNews) {
       resumable = reopenFailedRows(earlier);
     }
   }
@@ -633,7 +638,8 @@ async function logCompletedImport(
   access: PortalAccess,
   args: PassengerImportCommitArgs,
   kinds: string[],
-  importedCount: number
+  importedCount: number,
+  operationId: Id<"passengerImportOperations">
 ) {
   if (args.operation && !args.operation.complete) {
     return;
@@ -644,6 +650,7 @@ async function logCompletedImport(
       importedCount,
       importKind: kinds[0] ?? "passenger",
       jobCardId: args.jobCardId,
+      operationId,
     });
   } catch (activityError) {
     console.error("Failed to log completed passenger import:", activityError);
@@ -689,7 +696,11 @@ export async function commitPassengerImportAction(
       operationId,
       batchIndex,
       batchId,
-      batch,
+      // The choices are no part of the sheet, so its batch keeps its name whatever they are.
+      batch.map((row) => {
+        const choice = args.choices?.[row.id];
+        return choice ? { ...row, choice } : row;
+      }),
       otherRowsOfSheet,
       initialPnrSeats,
       manifest?.uploadId
@@ -699,7 +710,14 @@ export async function commitPassengerImportAction(
   const summary = summarizeImportBatchResults(batchResults);
   await ctx.runMutation(completePassengerImportOperationRef, { operationId });
   const guardianLinks = await resolveGuardianLinksAfterFinalBatch(ctx, access, args);
-  await logCompletedImport(ctx, access, args, kinds, summary.created + summary.updated);
+  await logCompletedImport(
+    ctx,
+    access,
+    args,
+    kinds,
+    summary.created + summary.updated,
+    operationId
+  );
   return {
     ...summary,
     batches: batchResults.map(({ batchId, errors, status }) => ({
