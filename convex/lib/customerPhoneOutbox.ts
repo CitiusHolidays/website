@@ -5,7 +5,7 @@ import { resolveOperationalControl } from "../crm/lib/operationalControls";
 import { phoneConsentFailure, phoneContact, travellerAgreedAt } from "./customerPhoneConsent";
 import type { PhoneChannel } from "./phoneCountries";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
-import { sentSettings } from "./sentSettings";
+import { type PhoneTemplate, sentSettings } from "./sentSettings";
 
 /**
  * The outbox for customers' phones, beside the email one (docs/CUSTOMER_PHONE_MESSAGES.md). Its rows
@@ -15,6 +15,7 @@ import { sentSettings } from "./sentSettings";
 type Ctx = QueryCtx | MutationCtx;
 
 export const PHONE_MESSAGES_CONTROL = "messages.customer_phone" as const;
+export const TRIP_REMINDERS_CONTROL = "messages.trip_reminders" as const;
 /** Checks that a message was picked up, and later that its worker reported back. */
 export const PHONE_RECOVERY_MS = 60_000;
 
@@ -44,12 +45,13 @@ export async function schedulePhoneRecovery(
   await ctx.scheduler.runAfter(PHONE_RECOVERY_MS, recoverRef, { messageId });
 }
 
-/** Why phone messages do not leave now, or null when they do. */
-export async function phoneMessagesOff(ctx: Ctx, at: number) {
-  if (!sentSettings()) {
+/** Why this phone message does not leave now, or null when it does. */
+export async function phoneMessagesOff(ctx: Ctx, at: number, template: PhoneTemplate) {
+  if (!sentSettings(process.env, template)) {
     return "provider_not_configured" as const;
   }
-  const control = await resolveOperationalControl(ctx, PHONE_MESSAGES_CONTROL, { at });
+  const key = template === "trip_invite" ? PHONE_MESSAGES_CONTROL : TRIP_REMINDERS_CONTROL;
+  const control = await resolveOperationalControl(ctx, key, { at });
   return control.enabled ? null : ("delivery_control_disabled" as const);
 }
 
@@ -104,7 +106,7 @@ export async function enqueuePhoneInvite(
   }: { channel: PhoneChannel; inviteId: Id<"customerTripInvites">; to: string }
 ) {
   const now = Date.now();
-  if (await phoneMessagesOff(ctx, now)) {
+  if (await phoneMessagesOff(ctx, now, "trip_invite")) {
     return "not_set_up" as const;
   }
   const existing = await ctx.db
@@ -124,20 +126,33 @@ export async function enqueuePhoneInvite(
   if (reach.failure !== null || reach.channel !== channel) {
     return "not_allowed" as const;
   }
-  const messageId = await ctx.db.insert("customerPhoneMessages", {
-    attempts: 0,
+  await queuePhoneMessage(ctx, {
     channel,
     contactId: reach.contact._id,
-    createdAt: now,
     inviteId,
     jobCardId: invite.jobCardId,
-    nextAttemptAt: now,
-    status: "queued",
     template: "trip_invite",
     travellerId: invite.travellerId,
+  });
+  return "queued" as const;
+}
+
+type MessageAbout = Pick<
+  Doc<"customerPhoneMessages">,
+  "channel" | "codeId" | "inviteId" | "jobCardId" | "planId" | "reminderId" | "travellerId"
+> & { contactId: Id<"customerPhoneContacts">; template: PhoneTemplate };
+
+/** Puts one message in the outbox. The caller has checked that it may go; the claim checks again. */
+export async function queuePhoneMessage(ctx: MutationCtx, about: MessageAbout) {
+  const now = Date.now();
+  const messageId = await ctx.db.insert("customerPhoneMessages", {
+    ...about,
+    attempts: 0,
+    createdAt: now,
+    nextAttemptAt: now,
+    status: "queued",
     updatedAt: now,
   });
   await schedulePhoneDispatch(ctx, messageId);
   await schedulePhoneRecovery(ctx, messageId);
-  return "queued" as const;
 }

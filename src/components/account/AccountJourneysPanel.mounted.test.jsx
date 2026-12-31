@@ -19,6 +19,7 @@ beforeAll(() => {
 
 afterEach(() => {
   document.body.replaceChildren();
+  dom.window.history.replaceState(null, "", "/account");
 });
 
 afterAll(() => dom.window.close());
@@ -57,6 +58,7 @@ const upcomingJourney = {
     slug: "kailash-journey",
     startDate: "2099-06-10",
   },
+  tripKey: "upcomingtripkey0000001",
 };
 
 const pastJourney = {
@@ -75,6 +77,7 @@ const pastJourney = {
     slug: "kathmandu-discovery",
     startDate: "2025-03-12",
   },
+  tripKey: "pasttripkey00000000001",
 };
 
 const loadUpcomingJourney = () => Promise.resolve(upcomingJourney);

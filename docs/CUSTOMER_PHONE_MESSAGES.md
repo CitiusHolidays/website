@@ -1,7 +1,8 @@
 # Customer phone messages
 
-Messages to customers' phones go through [Sent.dm](https://docs.sent.dm). The first one is the invite
-to the customer app. It is built and tested against a fake Sent, and switched off. No real message
+Messages to customers' phones go through [Sent.dm](https://docs.sent.dm). There are three: the invite
+to the customer app, a code that proves a phone number, and a reminder that a trip has a new day
+plan. All are built and tested against a fake Sent, and switched off. No real message
 has been sent yet.
 
 ## Which channel
@@ -55,10 +56,34 @@ refused, and one from before a stop does not end that stop.
 
 The invite list still uses its words for emails, such as "The email service did not accept it".
 
-## The switch and the settings
+## Trip reminders and the code
+
+In the Travel Account a customer can ask, for each confirmed trip, to be told when its day plan is
+published or changed (`convex/customerTripReminders.ts`). Bookings made on the site have no such
+moment, so they have no reminder.
+
+1. **The number is proved first.** The customer types it with its country code and gets six digits on
+   it. The code lasts ten minutes, five wrong tries end it, and a newer one ends the older. It is
+   worked out from its row's id and `BETTER_AUTH_SECRET`, and only a digest is stored. Three codes a
+   day may go to one number, five from one account, and 200 in all.
+2. **A yes is for one trip, one channel and one number**, and is kept in `customerPhoneConsents` with
+   its wording. Proving another number switches every reminder off.
+3. **Publishing the trip's own plan** queues one message per reminder and plan, however often the job
+   runs. A Travel Batch's own plan is not in the Account, so nobody is told of it.
+4. Right before it leaves, these are checked again: both switches, the settings, the reminder, the
+   proved number, a stop, the customer's access to the trip, and that no newer plan is out.
+5. **Off always works**, also while the switches are off, without access to the trip, or before Sent
+   is set up. A STOP from the phone shows as off. The customer's own later yes opens it again.
+
+A code cannot go to a number that has a stop, because whoever asks has not shown that it is theirs.
+A number that nobody proved is forgotten a day after its code. START does not count on a number that
+an Account agreed for; the reminder is switched on again in the Account.
+
+## The switches and the settings
 
 The switch is **Customer phone messages** (`messages.customer_phone`) in Live Feature Controls, off by
-default. The switch for invite emails still pauses all invites.
+default. The switch for invite emails still pauses all invites. **Trip reminders by phone**
+(`messages.trip_reminders`), also off by default, lets reminders and codes out and needs the first one.
 
 Set these on the Convex deployment. While the first three are not all there, invites go by email.
 
@@ -67,6 +92,8 @@ Set these on the Convex deployment. While the first three are not all there, inv
 | `SENT_DM_API_KEY` | API key, role `developer` |
 | `SENT_WEBHOOK_SECRET` | The webhook's `whsec_` secret, shown once |
 | `SENT_TRIP_INVITE_TEMPLATE` | The approved template's id or slug |
+| `SENT_PHONE_CODE_TEMPLATE` | The same for the code. Without it nobody can prove a number |
+| `SENT_DAY_PLAN_TEMPLATE` | The same for the day plan reminder. Without it none can be switched on |
 | `SENT_WHATSAPP_SENDER` | Optional: the WhatsApp number to send from |
 | `SENT_SANDBOX` | Optional: anything but `false` makes Sent check messages and deliver none |
 
@@ -88,6 +115,33 @@ Category **Utility**, language English. The variable names must stay as they are
 | `trip` | Srinagar trip |
 | `until` | 31 Dec 2026 |
 | `invite_code` | 43 letters, digits, `-` and `_` |
+
+### The code
+
+Category **Authentication**, language English. WhatsApp fixes the words of these, and only the code is
+filled in (`convex/lib/customerPhoneCode.ts`). For RCS, submit the same words as Utility.
+
+> {{code}} is your Citius Holidays code. It works for 10 minutes. Do not share it.
+
+| Variable | Example |
+| --- | --- |
+| `code` | 402913 |
+
+### The day plan reminder
+
+Category **Utility**, language English.
+
+> Hi {{first_name}}, there is a new day plan for your {{trip}}. You can read it in your Citius Travel
+> Account.
+>
+> Button: **Open your account**, `https://<site>/account`
+>
+> Footer, WhatsApp only: Reply STOP to get no more messages.
+
+| Variable | Example |
+| --- | --- |
+| `first_name` | Asha |
+| `trip` | Srinagar trip |
 
 ## When the account exists
 

@@ -2,28 +2,23 @@ import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { travelDates } from "./customerApp";
 import {
   optOutForSent,
-  phoneConsentFailure,
   recordPhoneStop,
   refusedForKnownStop,
   scheduleContactSync,
-  travellerAgreedAt,
 } from "./lib/customerPhoneConsent";
+import { phoneMessageContent } from "./lib/customerPhoneMessageContent";
 import {
   PHONE_RECOVERY_MS,
   phoneMessagesOff,
   schedulePhoneDispatch,
   schedulePhoneRecovery,
 } from "./lib/customerPhoneOutbox";
-import { phoneChannelValidator } from "./lib/customerPhoneTables";
-import { emailedInviteToken, firstName, hashTripInviteToken } from "./lib/customerTripInvites";
+import { phoneChannelValidator, phoneTemplateValidator } from "./lib/customerPhoneTables";
+import { hashTripInviteToken } from "./lib/customerTripInvites";
 import { afterPhoneEvent, phoneEventStatusValidator } from "./lib/phoneMessageState";
-import { phoneRoute, readPhoneNumber } from "./lib/phoneNumber";
 import { sentSettings } from "./lib/sentSettings";
-import { openInvite, serverMadeLinkWorks } from "./lib/tripInviteDelivery";
-import { tripInviteParameters } from "./lib/tripInviteMessage";
 
 /**
  * Sending phone messages and following them (docs/CUSTOMER_PHONE_MESSAGES.md). A message leaves at
@@ -66,51 +61,32 @@ async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
   if (now >= message.createdAt + MAX_WAIT_MS) {
     return { failure: "waited_too_long" };
   }
-  const off = await phoneMessagesOff(ctx, now);
+  const off = await phoneMessagesOff(ctx, now, message.template);
   if (off) {
     return { failure: off };
   }
-  const [contact, open] = await Promise.all([
-    message.contactId ? ctx.db.get("customerPhoneContacts", message.contactId) : null,
-    openInvite(ctx, message.inviteId),
-  ]);
+  const contact = message.contactId
+    ? await ctx.db.get("customerPhoneContacts", message.contactId)
+    : null;
   if (!contact) {
     return { failure: "contact_deleted" };
   }
-  const refused = phoneConsentFailure(
-    contact,
-    await travellerAgreedAt(ctx, message.travellerId, contact._id, message.channel)
-  );
-  if (refused) {
-    return { failure: refused };
-  }
-  const reading = readPhoneNumber(open?.traveller.contactNo ?? "");
-  const route = phoneRoute(contact.phone);
-  if (
-    !open ||
-    reading.kind !== "international" ||
-    reading.number !== contact.phone ||
-    route.kind !== "channel" ||
-    route.channel !== message.channel ||
-    !(await serverMadeLinkWorks(open.invite))
-  ) {
-    return { failure: "invite_no_longer_valid" };
-  }
-  return { contact, failure: null, open };
+  const content = await phoneMessageContent(ctx, message, contact);
+  return content.failure === null ? { ...content, contact } : content;
 }
 
 /**
  * What the request says besides the number, which was checked already: a retry may not differ from
- * the first try, or Sent's key no longer protects it. The link's secret is in it, so the digest gives
+ * the first try, or Sent's key no longer protects it. The secret part is in it, so the digest gives
  * nothing away.
  */
 async function digestOfRequest(
-  message: Message,
-  parameters: ReturnType<typeof tripInviteParameters>
+  template: Message["template"],
+  parameters: Record<string, string>,
+  secret: string
 ) {
-  const { apiKey: _apiKey, ...settings } = sentSettings() ?? { apiKey: "" };
-  const token = await emailedInviteToken(process.env.BETTER_AUTH_SECRET ?? "", message.inviteId);
-  return await hashTripInviteToken(JSON.stringify([settings, parameters, token]));
+  const { apiKey: _apiKey, ...settings } = sentSettings(process.env, template) ?? { apiKey: "" };
+  return await hashTripInviteToken(JSON.stringify([settings, parameters, secret]));
 }
 
 /** Hands a waiting message to one worker, with what it says, or ends it with the reason. */
@@ -127,15 +103,9 @@ export const claim = internalMutation({
       await endMessage(ctx, message, "skipped", ready.failure);
       return null;
     }
-    const { contact, open } = ready;
+    const { contact, parameters, secret } = ready;
     const attempt = message.attempts + 1;
-    const { batch } = await travelDates(ctx, open.jobCard, open.traveller);
-    const parameters = tripInviteParameters({
-      destination: (batch?.destination || open.jobCard.destination || "").trim(),
-      expiresAt: open.invite.expiresAt,
-      firstName: firstName(open.traveller.fullName),
-    });
-    const requestDigest = await digestOfRequest(message, parameters);
+    const requestDigest = await digestOfRequest(message.template, parameters, secret);
     if (message.requestDigest !== undefined && message.requestDigest !== requestDigest) {
       await endMessage(ctx, message, "skipped", "changed_before_retry");
       return null;
@@ -157,8 +127,10 @@ export const claim = internalMutation({
     return {
       attempt,
       channel: message.channel,
+      codeId: message.codeId,
       inviteId: message.inviteId,
       parameters,
+      template: message.template,
       to: contact.phone,
     };
   },
@@ -167,8 +139,10 @@ export const claim = internalMutation({
     v.object({
       attempt: v.number(),
       channel: phoneChannelValidator,
-      inviteId: v.id("customerTripInvites"),
-      parameters: v.object({ first_name: v.string(), trip: v.string(), until: v.string() }),
+      codeId: v.optional(v.id("customerPhoneCodes")),
+      inviteId: v.optional(v.id("customerTripInvites")),
+      parameters: v.record(v.string(), v.string()),
+      template: phoneTemplateValidator,
       to: v.string(),
     })
   ),

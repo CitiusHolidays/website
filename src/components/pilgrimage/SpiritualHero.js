@@ -96,7 +96,7 @@ function RouteCard({ route }) {
 /**
  * The Spiritual Trails hero: a low-poly WebGL Mount Kailash with the kora traced round its base,
  * over a flat picture of the same view that is the first paint and the reduced-motion fallback.
- * The two 2026 programmes rise over the lake as cards; each card's banner is a crop of a real
+ * The two Kailash programmes rise over the lake as cards; each card's banner is a crop of a real
  * photograph from the spiritual gallery.
  */
 export default function SpiritualHero() {
@@ -134,7 +134,7 @@ export default function SpiritualHero() {
         titleId="pilgrimage-title"
       />
 
-      <section aria-label="The 2026 Kailash programmes" className="relative z-10 pb-4">
+      <section aria-label="The two Kailash programmes, dates TBD" className="relative z-10 pb-4">
         <div className={`${PUBLIC_FRAME} -mt-28 sm:-mt-36`}>
           <ul className="mx-auto grid max-w-[64rem] gap-5 md:grid-cols-2 lg:gap-6">
             {routes.map((route) => (

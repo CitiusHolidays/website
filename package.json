@@ -42,6 +42,7 @@
     "lint:ratchet": "bun config/release/lint-ratchet.ts",
     "lint:ratchet:update": "bun config/release/lint-ratchet.ts --write-baseline",
     "migration:rehearsal": "bun config/release/migration-rehearsal.ts",
+    "office-maps:generate": "bun scripts/generate-office-maps.ts",
     "optimize-images": "node scripts/full-optimize-images.mjs",
     "performance:backend:collect": "bun config/release/collect-staff-workspace-backend-cost.ts",
     "performance:backend:ingest": "bun config/release/ingest-staff-workspace-backend-cost.ts",

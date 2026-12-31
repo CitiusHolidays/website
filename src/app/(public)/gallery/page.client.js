@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/publicFrame";
 import GalleryFanHero from "./GalleryFanHero";
 
+const PHOTOS_AT_A_TIME = 12;
+
 export default function GalleryPageClient({ images = [] }) {
   const count = images.length;
   const viewer = useGalleryViewer();
@@ -32,7 +34,7 @@ export default function GalleryPageClient({ images = [] }) {
               <h2 className="sr-only" id="gallery-photographs-title">
                 Photographs
               </h2>
-              <GalleryGrid images={images} viewer={viewer} />
+              <GalleryGrid images={images} pageSize={PHOTOS_AT_A_TIME} viewer={viewer} />
             </>
           ) : (
             <>

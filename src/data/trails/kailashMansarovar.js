@@ -11,10 +11,10 @@ export const kailashMansarovarTrail = {
     batches: [
       {
         dates: [
-          "June — September 2026 (multiple batches)",
+          "June to September, dates TBD (multiple batches)",
           "Exact departure dates on request — early registration recommended",
         ],
-        name: "Summer 2026",
+        name: "Summer season TBD",
       },
     ],
   },
@@ -423,10 +423,11 @@ export const kailashMansarovarTrail = {
     ],
   },
   relatedBlogSlugs: [],
+  season: "Dates TBD",
   slug: "kailash-mansarovar-14day",
   status: "published",
   subtitle: "A Sacred Himalayan Expedition of Inner Transformation",
   tagline: "Ex-Kathmandu | 14 Days | Max Altitude 5,650m",
   testimonialIds: [1, 3],
-  title: "Kailash Mansarovar Yatra 2026",
+  title: "Kailash Mansarovar Yatra",
 };

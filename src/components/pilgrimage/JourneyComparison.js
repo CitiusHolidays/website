@@ -1,139 +1,108 @@
 "use client";
 
-import { MountainSnow, Plane } from "lucide-react";
+import { ArrowRight, MountainSnow, Plane } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
 import AnimatedSection from "@/components/layout/AnimatedSection";
+import { BANNER_CARD_PRIMARY, BANNER_CARD_SECONDARY } from "@/components/ui/PublicBannerCard";
 import {
   PUBLIC_FRAME,
   PUBLIC_PAPER_TEXTURE,
   PUBLIC_SECTION_TITLE,
 } from "@/components/ui/publicFrame";
+import { programmesOnSale } from "@/data/trails/programmes";
+import { PILGRIMAGE_CONTACT_HREFS } from "@/lib/public/contactIntent";
 import { cn } from "@/lib/utils";
 
-const comparisonData = [
-  {
-    aerial: "2N/3D",
-    aerialDesc: "Weekend retreat",
-    label: "Duration",
-    yatra: "14 Days",
-    yatraDesc: "Complete immersion",
-  },
-  {
-    aerial: "32,000 ft (flight)",
-    aerialDesc: "Comfortable altitude",
-    label: "Max Altitude",
-    yatra: "5,650m (trek)",
-    yatraDesc: "Physical challenge",
-  },
-  {
-    aerial: "Minimal - Road & air",
-    aerialDesc: "No walking required",
-    label: "Physical Effort",
-    yatra: "High - Trekking",
-    yatraDesc: "3 days of Kora",
-  },
-  {
-    aerial: "Seniors, families, busy professionals",
-    aerialDesc: "All ages welcome",
-    label: "Ideal For",
-    yatra: "Fit yatris, adventurers",
-    yatraDesc: "Ages 15-70, fit",
-  },
-  {
-    aerial: "Aerial darshan + Temple",
-    aerialDesc: "Divine sight from sky",
-    label: "Experience",
-    yatra: "Full Kora + Lake dip",
-    yatraDesc: "Complete pilgrimage",
-  },
-];
+const PROGRAMMES = programmesOnSale();
+const banner = (programme) =>
+  programme.isAerial
+    ? "/images/pilgrimage/route-aerial.webp"
+    : "/images/pilgrimage/route-yatra.webp";
+const iconOf = (programme) => (programme.isAerial ? Plane : MountainSnow);
+const NOT_STATED = "Ask us";
 
-function ColumnHead({ icon: Icon, children }) {
+function Actions({ programme }) {
   return (
-    <th className="px-4 pt-7 pb-5 text-left align-bottom sm:px-6" scope="col">
-      <span className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-citius-orange"
-        >
-          <Icon className="size-5 text-public-night" strokeWidth={2} />
-        </span>
-        <span className="font-heading font-semibold text-lg text-white tracking-[-0.02em]">
-          {children}
-        </span>
-      </span>
-    </th>
-  );
-}
-
-function ComparisonTable() {
-  return (
-    <div className="mt-12 hidden overflow-x-auto rounded-[1.75rem] bg-public-night text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] ring-1 ring-white/8 sm:block lg:mt-16">
-      <table className="w-full min-w-[36rem] border-collapse text-left">
-        <caption className="sr-only">14-Day Yatra compared with the 2N/3D Aerial programme</caption>
-        <thead>
-          <tr className="border-white/12 border-b">
-            <th className="w-[24%] px-4 pt-7 pb-5 sm:px-6" scope="col">
-              <span className="sr-only">Feature</span>
-            </th>
-            <ColumnHead icon={MountainSnow}>14-Day Yatra</ColumnHead>
-            <ColumnHead icon={Plane}>2N/3D Aerial</ColumnHead>
-          </tr>
-        </thead>
-        <tbody>
-          {comparisonData.map((row) => (
-            <tr className="border-white/8 border-b align-top last:border-b-0" key={row.label}>
-              <th className="px-4 py-5 font-medium text-sm text-white/60 sm:px-6" scope="row">
-                {row.label}
-              </th>
-              <td className="px-4 py-5 sm:px-6">
-                <p className="font-medium text-white">{row.yatra}</p>
-                <p className="mt-1 text-sm text-white/60">{row.yatraDesc}</p>
-              </td>
-              <td className="px-4 py-5 sm:px-6">
-                <p className="font-medium text-white">{row.aerial}</p>
-                <p className="mt-1 text-sm text-white/60">{row.aerialDesc}</p>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Link className={BANNER_CARD_PRIMARY} href={programme.href}>
+        View itinerary
+        <ArrowRight aria-hidden="true" className="size-4" />
+        <span className="sr-only">for the {programme.title}</span>
+      </Link>
+      <Link className={BANNER_CARD_SECONDARY} href={PILGRIMAGE_CONTACT_HREFS.enquiry}>
+        Ask about it
+        <span className="sr-only">: {programme.title}</span>
+      </Link>
     </div>
   );
 }
 
-/** Phones get the same rows as stacked pairs, so nothing scrolls sideways. */
-function ComparisonStack() {
+/** One dark table with the pictures as its heads. A phone keeps both programmes side by side too. */
+function ComparisonTable() {
+  const [first] = PROGRAMMES;
   return (
-    <div className="mt-10 rounded-[1.75rem] bg-public-night p-5 text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] sm:hidden">
-      <div aria-hidden="true" className="grid grid-cols-2 gap-4 border-white/12 border-b pb-4">
-        <p className="flex items-center gap-2 font-heading font-semibold text-sm">
-          <MountainSnow className="size-4 text-citius-orange" />
-          14-Day Yatra
-        </p>
-        <p className="flex items-center gap-2 font-heading font-semibold text-sm">
-          <Plane className="size-4 text-citius-orange" />
-          2N/3D Aerial
-        </p>
-      </div>
-      <dl>
-        {comparisonData.map((row) => (
-          <div className="border-white/8 border-b py-4 last:border-b-0 last:pb-0" key={row.label}>
-            <dt className="font-medium text-white/60 text-xs">{row.label}</dt>
-            <dd className="mt-2 grid grid-cols-2 gap-4">
-              <p>
-                <span className="sr-only">14-Day Yatra: </span>
-                <span className="block font-medium text-sm">{row.yatra}</span>
-                <span className="mt-0.5 block text-white/60 text-xs">{row.yatraDesc}</span>
-              </p>
-              <p>
-                <span className="sr-only">2N/3D Aerial: </span>
-                <span className="block font-medium text-sm">{row.aerial}</span>
-                <span className="mt-0.5 block text-white/60 text-xs">{row.aerialDesc}</span>
-              </p>
-            </dd>
-          </div>
-        ))}
-      </dl>
+    <div className="mt-12 overflow-hidden rounded-[1.75rem] bg-public-night text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] ring-1 ring-white/8 lg:mt-16">
+      <table className="w-full table-fixed border-collapse text-left">
+        <caption className="sr-only">
+          {PROGRAMMES.map(({ title }) => title).join(" compared with ")}
+        </caption>
+        <thead>
+          <tr className="align-top">
+            <td className="hidden w-[20%] lg:table-cell" />
+            {PROGRAMMES.map((programme) => {
+              const Icon = iconOf(programme);
+              return (
+                <th className="p-0 font-normal" key={programme.slug} scope="col">
+                  <span className="relative block h-28 sm:h-44">
+                    <Image
+                      alt=""
+                      className="object-cover"
+                      fill
+                      sizes="(max-width: 1023px) 50vw, 540px"
+                      src={banner(programme)}
+                    />
+                    <span className="absolute -bottom-5 left-4 grid size-11 place-items-center rounded-full bg-citius-orange ring-4 ring-public-night sm:left-6">
+                      <Icon aria-hidden="true" className="size-5 text-public-night" />
+                    </span>
+                  </span>
+                  <span className="block px-4 pt-9 pb-5 font-heading font-semibold text-base leading-snug tracking-[-0.02em] sm:px-6 sm:text-2xl">
+                    {programme.title}
+                  </span>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {first.facts.map(({ label }, row) => (
+            <tr className="border-white/10 border-t align-top" key={label}>
+              <th
+                className="hidden px-6 py-4.5 font-medium text-sm text-white/60 lg:table-cell"
+                scope="row"
+              >
+                {label}
+              </th>
+              {PROGRAMMES.map((programme) => (
+                <td className="px-4 py-4 sm:px-6 sm:py-4.5" key={programme.slug}>
+                  <span className="mb-1 block text-white/60 text-xs lg:hidden">{label}</span>
+                  <span className="text-pretty font-medium text-sm leading-6 sm:text-base">
+                    {programme.facts[row].value ?? NOT_STATED}
+                  </span>
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr className="border-white/10 border-t">
+            <td className="hidden lg:table-cell" />
+            {PROGRAMMES.map((programme) => (
+              <td className="p-3 sm:p-6" key={programme.slug}>
+                <Actions programme={programme} />
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -162,9 +131,7 @@ export default function JourneyComparison({ className }) {
             it is approached on foot or seen from the air.
           </p>
         </div>
-
         <ComparisonTable />
-        <ComparisonStack />
       </div>
     </AnimatedSection>
   );

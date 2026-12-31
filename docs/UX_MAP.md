@@ -45,7 +45,7 @@ layout, or a client component.
 | Request | Result | Evidence |
 | --- | --- | --- |
 | Signed out, `/portal` or any `/portal/*` | `/auth/connect?returnTo=<path and query>` | `src/app/portal/PortalAuthBoundary.js` reads the proxy header and passes it to `requireAuth` (`src/lib/auth-server.js`), which keeps it only if `resolveAuthReturnPath` accepts it. Seen locally for `/portal/queries?open=x` |
-| Signed out, `/account` (with or without `?tab=`) | `/auth/guest?returnTo=/account`, with `?tab=` kept when it names a real tab | `src/app/(authenticated)/account/page.js`. Seen locally for `?tab=settings` |
+| Signed out, `/account` (with or without `?tab=` or `?trip=`) | `/auth/guest?returnTo=/account`, with `?tab=` kept when it names a real tab and `?trip=` kept when it has a trip key's shape | `src/app/(authenticated)/account/page.js`. Seen locally for `?tab=settings` |
 | Signed out, `/vendor` | `/auth/vendor` | `src/app/(authenticated)/vendor/page.js`. Seen locally |
 | `/auth` (legacy) | `/auth/guest`, or the variant whose `href` equals `callbackUrl`; keeps `error` and `mode` only | `src/lib/auth-login-pages.js`. Seen locally |
 | Signed in, any login page | `returnTo` if it is inside that variant's area, else the variant home (`/portal`, `/account`, `/vendor`) | `src/lib/auth-login-pages.js`, `src/lib/auth-return-path.js`. Seen locally for staff and customer |
@@ -156,11 +156,14 @@ Reachable by any session; it carries no staff authority ([context](customer-acco
 
 | State | Behaviour | Evidence |
 | --- | --- | --- |
-| Signed out | → `/auth/guest?returnTo=/account` (with `?tab=` kept) | Seen locally |
+| Signed out | → `/auth/guest?returnTo=/account` (with `?tab=` or `?trip=` kept) | Seen locally |
+| Trip address | `/account?trip=<key>` opens one trip. The key is made from the booking id and does not contain it (`src/lib/account/tripKey.server.js`), and only a trip in the signed-in customer's own list opens. Any other key shows "This link does not open a trip in your account" above their own list and names nothing | Covered by `account/page.client.mounted.test.jsx` |
 | Identity link not `linked` | "Your account needs a quick check": the sign-in could not be matched to one traveller record; Contact us → `/contact` and Sign out → `/` (an error alert if sign-out fails). No journey or profile query runs (`page.js`, `src/components/account/AccountIdentityReview.js`) | Covered by `account/page.test.js` |
 | Tabs | `journeys` (default), `profile`, `settings` from `?tab=`; switching does not update the URL (`page.client.js`) | Journeys and `?tab=settings` seen locally |
 | No journeys | "No upcoming trips … will appear here." and "Completed trips appear here." with no next step (`AccountJourneysPanel.js`) | Seen locally |
 | Journey detail | Loading, unavailable and failed states; Back to journeys (`AccountJourneysPanel.js`) | Code-verified only (no seeded journey on this deployment) |
+| Arrival Pack | Behind the switch `customer.arrival_pack`, off by default. A trip that is confirmed, not over and has a day plan gets "Download Arrival Pack": one web page file with the dates, the plan as the Account shows it and the office numbers. Access is looked up at each download; a lost trip says there is no pack any more | Seen locally with made-up trips, also with the network off |
+| Day plan reminders | Behind `messages.trip_reminders`, off by default. On a confirmed trip: a number is proved with a code, then a switch per trip; it can always be switched off ([rules](CUSTOMER_PHONE_MESSAGES.md#trip-reminders-and-the-code)) | Seen locally against a stand-in for Sent |
 | Tax invoice | Plain download link; route errors (401/404/409/503, `src/app/api/account/journeys/[bookingId]/invoice/route.ts`) are not surfaced in the UI | Code-verified only |
 | Account deletion | Loading, staff (contact HR), re-auth (signs out and returns via `returnTo`), ready (type DELETE), deleted (reference + Return to home), unavailable (`AccountDeletionSection.tsx`) | Code-verified only |
 | Sign out | → `/`; a failure only resets the button (`page.client.js`) | Code-verified only |

@@ -8,8 +8,8 @@ const CASES = [
     path: "/",
   },
   {
-    finalHeading: "Kailash Mansarovar Yatra 2026",
-    instantHeading: /Spiritual Trail|Kailash Mansarovar Yatra 2026/i,
+    finalHeading: "Kailash Mansarovar Yatra",
+    instantHeading: /Spiritual Trail|Kailash Mansarovar Yatra/i,
     path: "/pilgrimage/kailash-mansarovar-14day",
   },
 ] as const;

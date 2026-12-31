@@ -1,4 +1,5 @@
 import { anyApi } from "convex/server";
+import { withConfirmedTripKeys } from "@/lib/account/tripKey.server";
 import { fetchAuthQuery, getToken } from "@/lib/auth-server";
 import { withApiRequestLogging } from "@/lib/observability/api-log";
 
@@ -20,7 +21,9 @@ async function handleConfirmedTrips(request: Request) {
       { paginationOpts: { cursor, numItems: CONFIRMED_TRIP_PAGE_SIZE } },
       { token }
     );
-    return Response.json(page, { headers: { "cache-control": "private, no-store" } });
+    return Response.json(withConfirmedTripKeys(page), {
+      headers: { "cache-control": "private, no-store" },
+    });
   } catch {
     return Response.json(
       { error: "Confirmed trips could not be loaded. Please try again." },

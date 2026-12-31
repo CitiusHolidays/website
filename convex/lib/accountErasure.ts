@@ -451,6 +451,25 @@ async function erasePartUploads(ctx: MutationCtx, target: AccountErasureTarget) 
   await Promise.all(rows.map((row) => discardPartUpload(ctx, row)));
 }
 
+/** What the Travel Account keeps for its own reminders by phone. */
+async function accountPhoneRows(ctx: MutationCtx, authUserId: string) {
+  const [codes, reminders, verified] = await Promise.all([
+    ctx.db
+      .query("customerPhoneCodes")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .take(MAX_ROWS_PER_STORE),
+    ctx.db
+      .query("customerTripReminders")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .take(MAX_ROWS_PER_STORE),
+    ctx.db
+      .query("customerVerifiedPhones")
+      .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+      .take(MAX_ROWS_PER_STORE),
+  ]);
+  return { codes, reminders, verified };
+}
+
 /**
  * What we and Sent.dm hold to message this person's phone: the number on their profiles, and the one
  * of the Traveller they are in the app as. Read before the other steps detach those rows.
@@ -484,7 +503,19 @@ async function erasePhoneContacts(ctx: MutationCtx, target: AccountErasureTarget
         .take(MAX_ROWS_PER_STORE)
     )
   );
-  const contactIds = new Set(messages.flat().flatMap((row) => row.contactId ?? []));
+  const owned = await Promise.all(target.identityIds.map((id) => accountPhoneRows(ctx, id)));
+  await Promise.all(
+    owned.flatMap(({ codes, reminders, verified }) => [
+      ...codes.map((row) => ctx.db.delete("customerPhoneCodes", row._id)),
+      ...reminders.map((row) => ctx.db.delete("customerTripReminders", row._id)),
+      ...verified.map((row) => ctx.db.delete("customerVerifiedPhones", row._id)),
+    ])
+  );
+  const contactIds = new Set([
+    ...messages.flat().flatMap((row) => row.contactId ?? []),
+    // A number that was only typed in, and never proved, may be a stranger's: its code clears it up.
+    ...owned.flatMap(({ verified }) => verified.map((row) => row.contactId)),
+  ]);
   const contacts = await Promise.all(
     [...contactIds].map((contactId) => ctx.db.get("customerPhoneContacts", contactId))
   );

@@ -17,15 +17,15 @@ import AlpineScene from "./AlpineScene";
 const SHORT_SCREEN_HIDDEN = "[@media(max-height:760px)]:hidden";
 
 const ITINERARY = [
-  { day: 1, plan: "Arrive Zurich, coach to Lucerne" },
-  { day: 2, plan: "Mount Pilatus and a lake cruise" },
-  { day: 3, plan: "Glacier 3000 day excursion" },
+  { day: 1, plan: "Arrive, evening cruise on the Marina" },
+  { day: 2, plan: "Old Dubai by abra, then the Burj Khalifa" },
+  { day: 3, plan: "Desert drive and dinner at a camp" },
 ];
 
 const COSTS = [
-  { amount: "₹1,85,000", label: "Land" },
-  { amount: "₹68,000", label: "Airfare" },
-  { amount: "₹9,500", label: "Visa" },
+  { amount: "₹60,000", label: "Land" },
+  { amount: "₹32,000", label: "Airfare" },
+  { amount: "₹6,000", label: "Visa" },
 ];
 
 function PlanTimeline() {
@@ -50,7 +50,7 @@ function PlanTimeline() {
           aria-hidden="true"
           className="size-6 shrink-0 rounded-full border-2 border-white/35 border-dashed"
         />
-        <p className="text-white/50">4 more days, ending in Interlaken</p>
+        <p className="text-white/50">3 more days, then the flight home</p>
       </li>
     </ol>
   );
@@ -59,13 +59,14 @@ function PlanTimeline() {
 function ProposalCard() {
   return (
     <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/75 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_80%,transparent)]">
-      <figcaption className="sr-only">
-        A sample of the proposal we send back. The figures are illustrative.
-      </figcaption>
-      <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">
-        Switzerland
-      </p>
-      <p className="mt-1 text-white/55 text-xs">6 nights · 30 travellers · from Mumbai</p>
+      <figcaption className="sr-only">The kind of proposal we send back.</figcaption>
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">Dubai</p>
+        <span className="shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 font-medium text-[11px] text-white leading-4 ring-1 ring-white/25">
+          Sample prices
+        </span>
+      </div>
+      <p className="mt-1 text-white/55 text-xs">5 nights · 30 travellers · from Mumbai</p>
 
       <PlanTimeline />
 
@@ -73,7 +74,7 @@ function ProposalCard() {
         <div className="flex items-baseline justify-between">
           <dt className="font-medium text-citius-orange">Per person</dt>
           <dd className="font-heading font-semibold text-base text-citius-orange tabular-nums">
-            ₹2,62,500
+            ₹98,000
           </dd>
         </div>
         <div

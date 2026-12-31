@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 export const operationalControlKeyValidator = v.union(
   v.literal("ai.concierge"),
   v.literal("ai.journey_planner"),
+  v.literal("customer.arrival_pack"),
   v.literal("email.auth.account_deleted"),
   v.literal("email.auth.password_reset"),
   v.literal("email.auth.staff_setup"),
@@ -43,6 +44,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("jobs.retire_financial_records"),
   v.literal("jobs.run_workflow_nudges"),
   v.literal("messages.customer_phone"),
+  v.literal("messages.trip_reminders"),
   v.literal("notifications.crm_bell"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
@@ -53,6 +55,7 @@ export const operationalControlKeyValidator = v.union(
 export type OperationalControlKey =
   | "ai.concierge"
   | "ai.journey_planner"
+  | "customer.arrival_pack"
   | "email.auth.account_deleted"
   | "email.auth.password_reset"
   | "email.auth.staff_setup"
@@ -91,6 +94,7 @@ export type OperationalControlKey =
   | "jobs.retire_financial_records"
   | "jobs.run_workflow_nudges"
   | "messages.customer_phone"
+  | "messages.trip_reminders"
   | "notifications.crm_bell"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
@@ -381,6 +385,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
   },
   {
     availability: "available",
+    category: "Public",
+    dependencies: [],
+    description:
+      "Let customers download an Arrival Pack from their Account: one file with the dates and day plan their trip already shows, for reading without internet. Off until an Admin switches it on. Files already downloaded keep working.",
+    enforcement: "Customer Account page and Arrival Pack download route",
+    key: "customer.arrival_pack",
+    label: "Arrival Pack download",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
     category: "CRM",
     dependencies: [],
     description:
@@ -388,6 +403,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Invite send command and phone outbox claim",
     key: "messages.customer_phone",
     label: "Customer phone messages",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["messages.customer_phone"],
+    description:
+      "Let customers ask, trip by trip in their Account, for a phone message when a day plan is published or changed, and send the code that proves their number. Off until an Admin switches it on. While off, nobody can switch a reminder on, everyone can still switch theirs off, and a message claimed while off is skipped, not sent later.",
+    enforcement: "Travel Account reminder commands and phone outbox claim",
+    key: "messages.trip_reminders",
+    label: "Trip reminders by phone",
     standardEnabled: false,
   },
   {

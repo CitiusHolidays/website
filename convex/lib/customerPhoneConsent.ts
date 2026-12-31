@@ -96,7 +96,12 @@ export function refusedForKnownStop(
   return stopNotLifted === true || (stoppedAt !== undefined && stopWins(stoppedAt, leftAt));
 }
 
-async function openContact(ctx: MutationCtx, phone: string, channel: PhoneChannel, now: number) {
+export async function openContact(
+  ctx: MutationCtx,
+  phone: string,
+  channel: PhoneChannel,
+  now: number
+) {
   const existing = await phoneContact(ctx, phone);
   if (existing) {
     return existing;
@@ -168,9 +173,34 @@ export async function recordPhoneAgreement(
   }
 }
 
+/** Records a yes given in the Travel Account, on a number that account has proved. */
+export async function recordAccountAgreement(
+  ctx: MutationCtx,
+  contact: Contact,
+  {
+    channel,
+    reminderId,
+    ...given
+  }: PhoneConsentInput & { channel: PhoneChannel; reminderId: Id<"customerTripReminders"> }
+) {
+  await ctx.db.insert("customerPhoneConsents", {
+    ...given,
+    action: "agreed",
+    channel,
+    contactId: contact._id,
+    reminderId,
+  });
+  const agreedAt = Math.max(contact.agreedAt ?? 0, given.at);
+  await ctx.db.patch("customerPhoneContacts", contact._id, { agreedAt, updatedAt: Date.now() });
+  if (optOutForSent({ ...contact, agreedAt }) === false) {
+    await scheduleContactSync(ctx, contact);
+  }
+}
+
 /**
  * Someone answered START. A number does not say who, so it counts only when one Traveller alone ever
- * agreed on it; with several, staff ask and record it.
+ * agreed on it; with several, staff ask and record it. A yes from a Travel Account counts as another
+ * person: they switch their reminder on again there.
  */
 export async function renewAgreementByPhone(
   ctx: MutationCtx,
@@ -184,6 +214,9 @@ export async function renewAgreementByPhone(
     .query("customerPhoneConsents")
     .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
     .take(MAX_ROWS);
+  if (said.some((row) => row.reminderId)) {
+    return;
+  }
   const [travellerId, another] = new Set(said.flatMap((row) => row.travellerId ?? []));
   const traveller = travellerId && !another ? await ctx.db.get("travellers", travellerId) : null;
   const reading = readPhoneNumber(traveller?.contactNo ?? "");
@@ -235,7 +268,19 @@ export async function scheduleSentRemoval(ctx: MutationCtx, phone: string) {
 
 /** Removes everything held for one number here, drops its waiting messages and tells Sent. */
 export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
-  const [consents, messages] = await Promise.all([
+  const [codes, reminders, verified, consents, messages] = await Promise.all([
+    ctx.db
+      .query("customerPhoneCodes")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
+    ctx.db
+      .query("customerTripReminders")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
+    ctx.db
+      .query("customerVerifiedPhones")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
     ctx.db
       .query("customerPhoneConsents")
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
@@ -247,6 +292,9 @@ export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
   ]);
   const now = Date.now();
   await Promise.all([
+    ...codes.map((row) => ctx.db.delete("customerPhoneCodes", row._id)),
+    ...reminders.map((row) => ctx.db.delete("customerTripReminders", row._id)),
+    ...verified.map((row) => ctx.db.delete("customerVerifiedPhones", row._id)),
     ...consents.map((row) => ctx.db.delete("customerPhoneConsents", row._id)),
     ...messages.map((row) =>
       ctx.db.patch(
@@ -301,7 +349,15 @@ export async function forgetUnusedPhone(
   await Promise.all(agreements.map((row) => ctx.db.delete("customerPhoneConsents", row._id)));
   const reading = readPhoneNumber(traveller.contactNo ?? "");
   const contact = reading.kind === "international" ? await phoneContact(ctx, reading.number) : null;
-  if (contact && contact.updatedAt < cutoff) {
+  if (!contact || contact.updatedAt >= cutoff) {
+    return;
+  }
+  const account = await ctx.db
+    .query("customerVerifiedPhones")
+    .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+    .first();
+  // An account that proved this number still uses it. It goes when that account does.
+  if (!account) {
     await forgetPhoneContact(ctx, contact);
   }
 }

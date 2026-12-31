@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/application-button";
 import { Field, Input } from "@/components/ui/application-field";
 import { Status } from "@/components/ui/application-status";
 import { Switch } from "@/components/ui/application-switch";
+import { ITINERARY_FLIGHT } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
 import Logo from "@/static/logos/logo.webp";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
@@ -48,7 +49,6 @@ export const ACCOUNT_ITEM_VARIANTS = {
 const ACCOUNT_INK = "var(--account-ink)";
 const ACCOUNT_NIGHT = "var(--account-night)";
 const ACCOUNT_GOLD = "var(--account-gold)";
-const ITINERARY_FLIGHT_RE = /flight|airport|arrival|departure/i;
 
 function getEntryLocation(entry) {
   if (isRuntimeString(entry.location)) {
@@ -152,7 +152,7 @@ function getItineraryIcon(entry) {
   if (entry.accommodation) {
     return BedDouble;
   }
-  if (ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)) {
+  if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
     return Plane;
   }
   return Compass;
@@ -220,7 +220,7 @@ export function CoverImage({ trip, image, className = "", sizes = "100vw", eager
   );
 }
 
-export function JourneyOverviewCard({ booking, onOpen }) {
+export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
   const { trip, booking: bookingData } = booking;
   const destination = getTripDestination(trip);
   const nights = getTripNights(trip);
@@ -256,6 +256,7 @@ export function JourneyOverviewCard({ booking, onOpen }) {
           </p>
           <Button
             className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--account-night)] px-5 font-semibold text-sm text-white shadow-lg transition-colors hover:bg-[var(--account-ink)]"
+            data-trip-key={tripKey}
             onClick={onOpen}
             surface="account"
             type="button"
@@ -342,7 +343,7 @@ export function ItinerarySnapshot({ trip }) {
     if (entry.accommodation) {
       return <BedDouble aria-hidden="true" size={15} strokeWidth={1.6} />;
     }
-    if (ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)) {
+    if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
       return <Plane aria-hidden="true" size={15} strokeWidth={1.6} />;
     }
     return <Compass aria-hidden="true" size={15} strokeWidth={1.6} />;
@@ -415,7 +416,7 @@ export function TravelInfoPlaceholder({ kind, trip }) {
   const matchingEntries = itinerary
     .filter((entry) =>
       isFlight
-        ? ITINERARY_FLIGHT_RE.test(`${entry.title} ${entry.desc}`)
+        ? ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)
         : Boolean(entry.accommodation)
     )
     .slice(0, 2);
@@ -508,7 +509,7 @@ export function EmptyInfoCard({ icon, title, text }) {
   );
 }
 
-export function PastJourneyCard({ booking, bookingId, onOpen }) {
+export function PastJourneyCard({ booking, onOpen, tripKey }) {
   const { trip } = booking;
   const nights = getTripNights(trip);
   const content = (
@@ -542,7 +543,7 @@ export function PastJourneyCard({ booking, bookingId, onOpen }) {
     <Button
       aria-label={`Open itinerary for ${trip.name}`}
       className={`min-h-0 ${className}`}
-      data-booking-id={bookingId}
+      data-trip-key={tripKey}
       onClick={onOpen}
       surface="account"
       type="button"
@@ -611,27 +612,17 @@ export function ProfileField({ label, value }) {
   );
 }
 
-export function SettingRow({ title, description, action }) {
-  return (
-    <div className="flex flex-col items-start justify-between gap-4 p-6 transition-colors hover:bg-[var(--account-paper)] sm:flex-row sm:items-center">
-      <div>
-        <h4 className="font-medium text-[var(--account-ink)]">{title}</h4>
-        <p className="mt-1 text-[var(--account-muted)] text-sm leading-5">{description}</p>
-      </div>
-      <div>{action}</div>
-    </div>
-  );
-}
-
-export function Toggle({ disabled = false, label = "Account notifications" }) {
-  const [isOn, setIsOn] = useState(true);
+/** Keeps its own state unless the caller passes `checked` and `onChange`. */
+export function Toggle({ checked, disabled = false, label = "Account notifications", onChange }) {
+  const [ownState, setOwnState] = useState(true);
+  const isOn = checked ?? ownState;
   return (
     <Switch
-      aria-label={`${label}: ${isOn ? "On" : "Off"}${disabled ? ". Planned" : ""}`}
+      aria-label={`${label}: ${isOn ? "On" : "Off"}${disabled && checked === undefined ? ". Planned" : ""}`}
       checked={isOn}
-      className="account-focus relative h-6 w-11 rounded-full bg-[var(--account-border)] transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] before:absolute before:-inset-y-2.5 before:content-[''] data-[disabled]:cursor-not-allowed data-[checked]:bg-[var(--account-night)] data-[disabled]:opacity-60 motion-reduce:transition-none"
+      className="account-focus relative h-6 w-11 shrink-0 rounded-full bg-[var(--account-border)] transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] before:absolute before:-inset-y-2.5 before:content-[''] data-[disabled]:cursor-not-allowed data-[checked]:bg-[var(--account-night)] data-[disabled]:opacity-60 motion-reduce:transition-none"
       disabled={disabled}
-      onCheckedChange={setIsOn}
+      onCheckedChange={onChange ?? setOwnState}
       surface="account"
       thumbClassName="absolute top-1 left-1 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
     />

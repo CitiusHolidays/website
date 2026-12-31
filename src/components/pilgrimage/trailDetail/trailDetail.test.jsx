@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getTrailBySlug } from "@/data/trails";
+import TrailHero from "../TrailHeroSlideshow";
 import DepartureCard, { seasonFromBatches } from "./DepartureCard";
 import TrailBooking from "./TrailBooking";
 
@@ -17,7 +18,9 @@ const COMING_SOON = {
 
 describe("Departure card", () => {
   test("Reads the season from the date lines as written", () => {
-    expect(seasonFromBatches([{ dates: ["June — September 2026 (multiple batches)"] }])).toEqual({
+    expect(
+      seasonFromBatches([{ dates: ["June to September, dates TBD (multiple batches)"] }])
+    ).toEqual({
       first: 5,
       last: 8,
     });
@@ -46,6 +49,14 @@ describe("Departure card", () => {
   });
 });
 
+describe("Trail hero", () => {
+  test("Shows the season beside a published trail and nothing on a trail without one", () => {
+    const hero = (trail) => renderToStaticMarkup(<TrailHero trail={trail} />);
+    expect(hero(getTrailBySlug("kailash-mansarovar-14day"))).toContain("Dates TBD");
+    expect(hero(COMING_SOON)).not.toContain("TBD");
+  });
+});
+
 describe("Trail booking band", () => {
   test("Asks for interest, not a brochure, on a coming-soon trail", () => {
     const markup = renderToStaticMarkup(<TrailBooking trail={COMING_SOON} />);
@@ -60,6 +71,7 @@ describe("Trail booking band", () => {
     const trail = getTrailBySlug("kailash-mansarovar-14day");
     const markup = renderToStaticMarkup(<TrailBooking trail={trail} />);
     expect(markup).toContain("Request detailed brochure");
+    expect(markup).toContain("June–September, dates TBD");
     expect(markup).toContain(ENQUIRY_HREF);
     for (const option of trail.bookingOptions) {
       expect(markup).toContain(renderToStaticMarkup(option.label));

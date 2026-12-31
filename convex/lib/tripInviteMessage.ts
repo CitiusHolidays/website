@@ -17,7 +17,7 @@ export function tripInviteParameters(content: {
   };
 }
 
-export const withInviteCode = (
-  parameters: ReturnType<typeof tripInviteParameters>,
-  token: string
-) => ({ ...parameters, invite_code: token });
+export const withInviteCode = (parameters: Record<string, string>, token: string) => ({
+  ...parameters,
+  invite_code: token,
+});

@@ -1,0 +1,38 @@
+{
+  "bengaluru": [
+    {
+      "angle": -10,
+      "left": 24,
+      "text": "3rd Cross Road",
+      "top": 51.8
+    },
+    {
+      "angle": 21,
+      "left": 75.4,
+      "text": "Outer Ring Road",
+      "top": 31.2
+    },
+    {
+      "angle": -15,
+      "left": 78.4,
+      "text": "Banaswadi Main Road",
+      "top": 60.9
+    }
+  ],
+  "kolkata": [
+    {
+      "angle": 3,
+      "left": 19.5,
+      "text": "Rajdanga Main Road",
+      "top": 58.4
+    }
+  ],
+  "mumbai": [
+    {
+      "angle": 39,
+      "left": 85,
+      "text": "Pokhran Road 2",
+      "top": 68.2
+    }
+  ]
+}

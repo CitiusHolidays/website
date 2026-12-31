@@ -27,7 +27,7 @@ const CARD_FACTS = [
 ];
 
 /**
- * The season the batches run in, read from the date lines as written ("June — September 2026"):
+ * The season the batches run in, read from the date lines as written ("June to September, dates TBD"):
  * the first and last month named. Null when the lines name no month.
  */
 export function seasonFromBatches(batches) {

@@ -92,4 +92,58 @@ describe("Mounted GalleryGrid", () => {
 
     await act(async () => root.unmount());
   });
+
+  test("Shows twelve photos, then twelve more with the keyboard on the first new one", async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      _key: `photo-${index}`,
+      alt: `Photo number ${index + 1}`,
+      asset: { url: `/photo-${index}.webp` },
+    }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<GalleryGrid images={many} pageSize={12} />));
+    const tiles = () => [...container.querySelectorAll("[data-gallery-index]")];
+    const loadMore = () =>
+      [...container.querySelectorAll("button")].find((node) =>
+        node.textContent.includes("Load more")
+      );
+    const said = () => container.querySelector('[role="status"]').textContent;
+
+    expect(tiles()).toHaveLength(12);
+    expect(said()).toBe("Showing 12 of 30 photos");
+    const [first] = tiles();
+    await act(async () => loadMore().click());
+    expect(tiles()).toHaveLength(24);
+    expect(tiles()[0]).toBe(first);
+    expect(document.activeElement).toBe(tiles()[12]);
+    expect(said()).toBe("Showing 24 of 30 photos");
+
+    await act(async () => loadMore().click());
+    expect(tiles()).toHaveLength(30);
+    expect(document.activeElement).toBe(tiles()[24]);
+    expect(loadMore()).toBeUndefined();
+    await act(async () => root.unmount());
+  });
+
+  test("The viewer reaches the photos that are not loaded yet", async () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({
+      _key: `photo-${index}`,
+      alt: `Photo number ${index + 1}`,
+      asset: { url: `/photo-${index}.webp` },
+    }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<GalleryGrid images={many} pageSize={12} />));
+    await act(async () => container.querySelector('[data-gallery-index="0"]').click());
+    await until(() => document.body.querySelector('[role="dialog"]'));
+    const dialog = document.body.querySelector('[role="dialog"]');
+    await act(async () =>
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowLeft" }))
+    );
+    expect(dialog.textContent).toContain("14 / 14");
+    expect(dialog.textContent).toContain("Photo number 14");
+    await act(async () => root.unmount());
+  });
 });

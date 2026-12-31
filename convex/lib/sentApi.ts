@@ -127,7 +127,7 @@ export async function sendSentMessage(
           ? { whatsapp: [{ from: [settings.senderNumber] }] }
           : undefined,
       sandbox: settings.sandbox ? true : undefined,
-      template: { ...settings.tripInviteTemplate, parameters: message.parameters },
+      template: { ...settings.template, parameters: message.parameters },
       to: [to],
     },
     idempotencyKey: message.idempotencyKey,

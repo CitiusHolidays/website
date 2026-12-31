@@ -3,6 +3,7 @@
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { cn } from "@/lib/utils";
 import {
@@ -301,15 +302,68 @@ export function GalleryViewer({ images = EMPTY_IMAGES, viewer }) {
   );
 }
 
+/** One group of tiles in its own columns, so photos already on screen stay put when more arrive. */
+function GalleryPage({ images, onOpen, selectedIndex, start }) {
+  const shouldReduceMotion = !!useReducedMotion();
+  return (
+    <div className="columns-2 gap-3 sm:gap-4 lg:columns-3 lg:gap-5">
+      {images.map((item, offset) => {
+        const index = start + offset;
+        const identity = imageIdentity(item);
+        const label = imageLabel(item, index);
+        return (
+          <m.button
+            aria-expanded={selectedIndex === index}
+            aria-haspopup="dialog"
+            aria-label={`Open ${label}`}
+            className="group relative mb-3 block w-full cursor-zoom-in scroll-mt-28 break-inside-avoid rounded-[0.85rem] bg-white p-1.5 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_16px_30px_-20px_rgb(15_23_42/0.5)] ring-1 ring-public-ink/8 transition-shadow duration-300 fine-hover:hover:shadow-[0_1px_2px_rgb(15_23_42/0.1),0_24px_40px_-20px_rgb(15_23_42/0.55)] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4 sm:mb-4 sm:p-2 lg:mb-5"
+            data-gallery-index={index}
+            key={identity || `${item.asset?.url || "gallery"}-${label}`}
+            layoutId={shouldReduceMotion || !identity ? undefined : `image-container-${identity}`}
+            onClick={onOpen}
+            type="button"
+          >
+            <span
+              className="relative block overflow-hidden rounded-[0.55rem] bg-public-ink/5"
+              style={{ aspectRatio: imageAspectRatio(item.asset?.url || "") }}
+            >
+              <Image
+                alt={item.alt || ""}
+                className="object-cover transition-transform duration-500 ease-out fine-hover:group-hover:scale-[1.03] motion-reduce:transform-none"
+                fill
+                loader={loaderFor(item.asset?.url || "")}
+                loading="lazy"
+                sizes="(max-width: 1023px) 50vw, 420px"
+                src={item.asset?.url || ""}
+              />
+            </span>
+          </m.button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
- * Every photograph as a print on a white mat, in masonry columns. Pass `viewer` (from
- * `useGalleryViewer`) when another part of the page opens the same lightbox; render
- * `GalleryViewer` once beside it. Without `viewer` the grid owns its lightbox.
+ * Every photograph as a print on a white mat, in masonry columns, `pageSize` at a time. The viewer
+ * always reaches all of them. Pass `viewer` (from `useGalleryViewer`) when another part of the page
+ * opens the same lightbox; render `GalleryViewer` once beside it. Without `viewer` the grid owns
+ * its lightbox.
  */
-export default function GalleryGrid({ images = EMPTY_IMAGES, className, viewer: sharedViewer }) {
+export default function GalleryGrid({
+  images = EMPTY_IMAGES,
+  className,
+  pageSize = Number.POSITIVE_INFINITY,
+  viewer: sharedViewer,
+}) {
   const ownViewer = useGalleryViewer();
   const viewer = sharedViewer ?? ownViewer;
-  const shouldReduceMotion = !!useReducedMotion();
+  const gridRef = useRef(null);
+  const [pageCount, setPageCount] = useState(1);
+  const shown = Math.min(pageCount * pageSize, images.length);
+  const pageStarts = Number.isFinite(pageSize)
+    ? Array.from({ length: Math.ceil(shown / pageSize) }, (_, page) => page * pageSize)
+    : [0];
   const handleTileClick = (event) => {
     viewer.open(
       Number(event.currentTarget.dataset.galleryIndex),
@@ -317,43 +371,41 @@ export default function GalleryGrid({ images = EMPTY_IMAGES, className, viewer: 
       "grid"
     );
   };
+  const handleLoadMore = () => {
+    // The new tiles must be on the page before one of them can take the keyboard.
+    flushSync(() => setPageCount((count) => count + 1));
+    gridRef.current?.querySelector(`[data-gallery-index="${shown}"]`)?.focus();
+  };
 
   return (
     <>
-      <div className={cn("columns-2 gap-3 sm:gap-4 lg:columns-3 lg:gap-5", className)}>
-        {images.map((item, index) => {
-          const identity = imageIdentity(item);
-          const label = imageLabel(item, index);
-          return (
-            <m.button
-              aria-expanded={viewer.selectedIndex === index}
-              aria-haspopup="dialog"
-              aria-label={`Open ${label}`}
-              className="group relative mb-3 block w-full cursor-zoom-in break-inside-avoid rounded-[0.85rem] bg-white p-1.5 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_16px_30px_-20px_rgb(15_23_42/0.5)] ring-1 ring-public-ink/8 transition-shadow duration-300 fine-hover:hover:shadow-[0_1px_2px_rgb(15_23_42/0.1),0_24px_40px_-20px_rgb(15_23_42/0.55)] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4 sm:mb-4 sm:p-2 lg:mb-5"
-              data-gallery-index={index}
-              key={identity || `${item.asset?.url || "gallery"}-${label}`}
-              layoutId={shouldReduceMotion || !identity ? undefined : `image-container-${identity}`}
-              onClick={handleTileClick}
+      <div className={className} ref={gridRef}>
+        {pageStarts.map((start) => (
+          <GalleryPage
+            images={images.slice(start, Math.min(start + pageSize, shown))}
+            key={start}
+            onOpen={handleTileClick}
+            selectedIndex={viewer.selectedIndex}
+            start={start}
+          />
+        ))}
+      </div>
+      {images.length > pageSize ? (
+        <div className="mt-8 flex flex-col items-center gap-4 sm:mt-10">
+          <p className="text-public-muted text-sm tabular-nums" role="status">
+            Showing {shown} of {images.length} photos
+          </p>
+          {shown < images.length ? (
+            <button
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-citius-blue px-7 font-semibold text-sm text-white transition-colors duration-200 fine-hover:hover:bg-[#2452a3] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4"
+              onClick={handleLoadMore}
               type="button"
             >
-              <span
-                className="relative block overflow-hidden rounded-[0.55rem] bg-public-ink/5"
-                style={{ aspectRatio: imageAspectRatio(item.asset?.url || "") }}
-              >
-                <Image
-                  alt={item.alt || ""}
-                  className="object-cover transition-transform duration-500 ease-out fine-hover:group-hover:scale-[1.03] motion-reduce:transform-none"
-                  fill
-                  loader={loaderFor(item.asset?.url || "")}
-                  loading="lazy"
-                  sizes="(max-width: 1023px) 50vw, 420px"
-                  src={item.asset?.url || ""}
-                />
-              </span>
-            </m.button>
-          );
-        })}
-      </div>
+              Load more photos
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {sharedViewer ? null : <GalleryViewer images={images} viewer={ownViewer} />}
     </>

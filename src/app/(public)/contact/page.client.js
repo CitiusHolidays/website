@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/publicFrame";
 import { getPublicOffices } from "@/data/publicContacts";
 import ContactHero from "./ContactHero";
+import OfficeMap from "./OfficeMap";
 
 const offices = getPublicOffices("contact");
 
@@ -72,6 +73,7 @@ function OfficeCard({ office }) {
         <Phone aria-hidden="true" className="size-4 text-citius-orange" />
         {office.displayPhone}
       </a>
+      <OfficeMap office={office} />
     </PublicBannerCard>
   );
 }

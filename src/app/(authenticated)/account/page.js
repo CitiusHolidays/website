@@ -1,7 +1,10 @@
 import { anyApi } from "convex/server";
 import { connection } from "next/server";
 import AccountIdentityReview from "@/components/account/AccountIdentityReview";
+import { accountHref, readAccountAddress } from "@/lib/account/accountAddress";
+import { withConfirmedTripKeys, withTripKeys } from "@/lib/account/tripKey.server";
 import { fetchAuthMutation, fetchAuthQuery, getToken, requireAuth } from "@/lib/auth-server";
+import { resolveOperationalControl } from "@/lib/operationalControls/runtimeService";
 import { captureRequestReferenceNow } from "@/lib/requestReferenceTime";
 import AccountClient from "./page.client.js";
 
@@ -13,18 +16,41 @@ export const metadata = {
   title: "My Account",
 };
 
-const ACCOUNT_TABS = new Set(["journeys", "profile", "settings"]);
+/** The Account opens without the download when its switch cannot be read. */
+async function arrivalPacksAreOn() {
+  try {
+    return (await resolveOperationalControl("customer.arrival_pack")).enabled;
+  } catch {
+    return false;
+  }
+}
+
+/** Without an answer the Account opens and shows no reminders. */
+async function loadReminders(referenceNow, authOptions) {
+  try {
+    return await fetchAuthQuery(
+      anyApi.customerTripReminders.getMine,
+      { referenceNow },
+      authOptions
+    );
+  } catch {
+    return null;
+  }
+}
 
 export default async function AccountPage({ searchParams } = {}) {
   // Account data is identity-scoped. Explicitly wait for a real request so a
   // Cache Components shell can never be reused across customer sessions.
   await connection();
   const query = (await searchParams) ?? {};
-  const requestedTab = ACCOUNT_TABS.has(query.tab) ? query.tab : null;
+  const initialQuery = new URLSearchParams(
+    Object.entries(query).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))
+  ).toString();
+  const address = readAccountAddress(initialQuery);
   const token = await getToken();
   const authOptions = { token };
-  // A signed-out visitor comes back to the tab they asked for after signing in.
-  const returnPath = requestedTab ? `/account?tab=${requestedTab}` : "/account";
+  // A signed-out visitor comes back to the tab or trip they asked for after signing in.
+  const returnPath = accountHref(address);
   const { user } = await requireAuth("/account", authOptions, { returnPath });
   // Commit a conflict/quarantine result before any later mutation could throw
   // and roll its transaction back.
@@ -39,21 +65,25 @@ export default async function AccountPage({ searchParams } = {}) {
   }
   await fetchAuthMutation(anyApi.userProfiles.ensureMyProfile, {}, authOptions);
   const referenceNow = captureRequestReferenceNow();
-  const [journeys, confirmedTripPage] = await Promise.all([
+  const [journeys, confirmedTripPage, hasArrivalPacks, reminders] = await Promise.all([
     fetchAuthQuery(anyApi.bookings.getMyJourneySummaries, { referenceNow }, authOptions),
     fetchAuthQuery(
       anyApi.customerConfirmedTrips.getMyConfirmedTripPackets,
       { paginationOpts: { cursor: null, numItems: 20 } },
       authOptions
     ),
+    arrivalPacksAreOn(),
+    loadReminders(referenceNow, authOptions),
   ]);
 
   return (
     <AccountClient
-      confirmedTripPage={confirmedTripPage}
-      initialTab={requestedTab ?? "journeys"}
-      journeys={journeys}
+      confirmedTripPage={withConfirmedTripKeys(confirmedTripPage)}
+      hasArrivalPacks={hasArrivalPacks}
+      initialQuery={initialQuery}
+      journeys={withTripKeys(journeys)}
       portalUnauthorized={query.portal === "unauthorized"}
+      reminders={reminders}
       user={user}
     />
   );

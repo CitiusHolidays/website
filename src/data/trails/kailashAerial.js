@@ -7,10 +7,10 @@ export const kailashAerialTrail = {
     batches: [
       {
         dates: [
-          "June — September 2026 (subject to weather and permits)",
+          "June to September, dates TBD (subject to weather and permits)",
           "Minimum 25 passengers per charter — join a waitlist early",
         ],
-        name: "Charter season 2026",
+        name: "Charter season TBD",
       },
     ],
   },
@@ -236,6 +236,7 @@ export const kailashAerialTrail = {
     route: "Lucknow → Nepalgunj → Aerial Darshan → Return",
   },
   relatedBlogSlugs: [],
+  season: "Dates TBD",
   slug: "kailash-aerial-3day",
   status: "published",
   subtitle: "Ex-Lucknow | 2N/3D aerial darshan | Altitude 32,000 ft",

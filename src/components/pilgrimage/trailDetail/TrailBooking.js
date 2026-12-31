@@ -18,7 +18,7 @@ function bookingCopy({ isAerial, isComingSoon }) {
     action: "Request detailed brochure",
     body: isAerial
       ? "Limited seats per charter. Book early for preferred dates."
-      : "Multiple departure batches June–September 2026. Early registration recommended.",
+      : "Multiple departure batches June–September, dates TBD. Early registration recommended.",
     title: "Book your place",
   };
 }
