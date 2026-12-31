@@ -702,7 +702,6 @@ export const getStaffForOnboarding = internalQuery({
       return null;
     }
     return {
-      active: staff.active,
       authUserId: staff.authUserId,
       email: staff.email,
       name: staff.name,
@@ -741,7 +740,6 @@ export const getStaffPendingPasswordSetup = internalQuery({
       return null;
     }
     return {
-      active: staff.active,
       authUserId: staff.authUserId,
       email: staff.email,
       name: staff.name,

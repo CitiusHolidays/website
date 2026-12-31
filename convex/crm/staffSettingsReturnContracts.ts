@@ -136,7 +136,6 @@ export const staffOnboardingResultValidator = v.object({
 export const staffOnboardingRecordResultValidator = v.union(
   v.null(),
   v.object({
-    active: v.boolean(),
     authUserId: v.optional(v.string()),
     email: v.string(),
     name: v.string(),

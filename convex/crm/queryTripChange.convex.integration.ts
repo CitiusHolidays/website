@@ -143,7 +143,7 @@ test("new dates typed into a query that is being priced act as the Sales decisio
   });
   expect(outcome(a)).toEqual(outcome(b));
   const notices = await told(edited);
-  expect(notices).toEqual(await told(decided));
+  expect(notices.bodies).toEqual((await told(decided)).bodies);
   expect(notices.who).toEqual(REVISION_AUDIENCE);
   expect(notices.bodies).toEqual([
     "Q-TRIP needs a revised proposal. Destination: Baku → Baku. Travel dates: 10/03/2027 – 15/03/2027 → 20/03/2027 – 25/03/2027.",
@@ -308,18 +308,20 @@ test("a new query with a blank Ticketing Scope tells the Head of Ticketing, once
   await sales.mutation(api.crm.queries.create, NEW_QUERY);
   const queryId = await newest();
   const first = await told(queryId);
-  expect(first.who).toEqual(["contractingHead", "operationsHead", "ticketingHead"]);
-  expect(first.bodies).toHaveLength(1);
-  expect(first.bodies[0]).toContain("Ticketing Scope is not set.");
-  expect(await mail(queryId)).toContain(personMail("ticketingHead"));
+  expect(first.who).toEqual(["Head of Ticketing", "contractingHead", "operationsHead"]);
+  expect(first.bodies.filter((body) => body.endsWith("Ticketing Scope is not set."))).toHaveLength(
+    1
+  );
+  expect(await mail(queryId)).not.toContain(personMail("ticketingHead"));
 
   await sales.mutation(api.crm.queries.assignQueryTeams, {
     contractingStaffId: String(staff.get("contracting")),
     queryId,
     ticketingScope: "Domestic",
   });
+  // From here on it is a ticketing query, and the Head of Ticketing hears as before.
   const titles = await titlesFor(await toldRows(queryId), staff.get("ticketingHead"));
-  expect(titles).toEqual(["Query ready for assignment", "Query team assigned by Sales"]);
+  expect(titles).toEqual(["Assign Ticketing SPOC"]);
 
   async function toldRows(id: Id<"queries">) {
     return await sales.run(

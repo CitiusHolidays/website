@@ -267,10 +267,6 @@ export const addCollaborator = mutation({
       );
     }
     const collaborators = new Set((proposal.collaboratorStaffIds ?? []).map(String));
-    if (collaborators.has(String(staffId))) {
-      // They have it and were told when it was shared.
-      return { id: proposalId };
-    }
     collaborators.add(String(staffId));
     await Promise.all([
       patchWithE2eOwnership(ctx, "proposals", proposalId, {

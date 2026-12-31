@@ -119,7 +119,7 @@ const TEAM = {
 } satisfies Record<string, Person>;
 
 describe("New dates on a query whose work has begun", () => {
-  test("reach somebody who holds two parts once, by bell and by email", async () => {
+  test("reach somebody who holds two parts once", async () => {
     const o = await office({
       alerts: { emailAlertRoles: ["Contracting Head", "Operations Head"], roles: ["Directors"] },
       head: { roles: ["Contracting Head", "Operations Head"] },
@@ -128,7 +128,7 @@ describe("New dates on a query whose work has begun", () => {
     const queryId = await o.query({ contractingOwnerId: o.idOf("head") });
     await o.as("sales").mutation(api.crm.queries.update, { queryId, ...NEW_DATES });
     expect(await o.bells()).toEqual(["head: Revise proposal"]);
-    expect(await o.mail()).toEqual(["alerts", "head"]);
+    expect(await o.mail()).toEqual([]);
   });
 
   test("do not come back to whoever typed them", async () => {
@@ -151,7 +151,7 @@ describe("New dates on a query whose work has begun", () => {
     await o.as("sales").mutation(api.crm.queries.update, { queryId, ...NEW_DATES });
     expect(await o.bells()).toContain("ticketingHead: Sales revision — ticketing oversight");
     expect((await o.bodies()).filter((body) => body.endsWith("Scope is not set."))).toHaveLength(1);
-    expect(await o.mail()).toEqual(["contracting", "contractinghead", "operationshead"]);
+    expect(await o.mail()).toEqual([]);
   });
 
   test("leave the Head of Ticketing out when no ticketing is needed", async () => {
@@ -165,39 +165,48 @@ describe("New dates on a query whose work has begun", () => {
 test.each([
   ["with other dates", NEW_DATES, true],
   ["as it was", {}, false],
-] as const)("an order confirmed %s: everybody told of it is told so", async (_, edit, changed) => {
-  const o = await office(TEAM);
-  const queryId = await o.query({
-    contractingOwnerId: o.idOf("contracting"),
-    ticketingOwnerId: o.idOf("ticketing"),
-  });
-  const { id: proposalId } = await o.as("contracting").mutation(api.crm.proposals.create, {
-    clientName: "Made-up client",
-    itinerarySummary: "Five nights",
-    landCostPerPax: 10,
-    queryIds: [queryId],
-    sellingPrice: 20,
-  });
-  await o.as("contracting").mutation(api.crm.proposals.sendToSales, {
-    commandId: crypto.randomUUID(),
-    proposalId,
-    proposalRevision: 1,
-    queryId,
-  });
-  await o.as("sales").mutation(api.crm.queries.applySalesDecision, {
-    commandId: crypto.randomUUID(),
-    confirmedPax: 10,
-    proposalId,
-    proposalRevision: 1,
-    queryId,
-    salesStatus: "Order Confirmed",
-    ...edit,
-  });
-  const rows = await o.t.run((ctx) => ctx.db.query("notifications").collect());
-  const work = rows.filter((row) => /^Order confirmed (—|on)/.test(row.title));
-  expect(work.length).toBeGreaterThanOrEqual(6);
-  expect(work.every((row) => row.body.includes("20/03/2027") === changed)).toBe(true);
-});
+] as const)(
+  "an order confirmed %s: everybody told of it hears that too, in the app",
+  async (_, edit, changed) => {
+    const o = await office(TEAM);
+    const queryId = await o.query({
+      contractingOwnerId: o.idOf("contracting"),
+      ticketingOwnerId: o.idOf("ticketing"),
+    });
+    const { id: proposalId } = await o.as("contracting").mutation(api.crm.proposals.create, {
+      clientName: "Made-up client",
+      itinerarySummary: "Five nights",
+      landCostPerPax: 10,
+      queryIds: [queryId],
+      sellingPrice: 20,
+    });
+    await o.as("contracting").mutation(api.crm.proposals.sendToSales, {
+      commandId: crypto.randomUUID(),
+      proposalId,
+      proposalRevision: 1,
+      queryId,
+    });
+    await o.as("sales").mutation(api.crm.queries.applySalesDecision, {
+      commandId: crypto.randomUUID(),
+      confirmedPax: 10,
+      proposalId,
+      proposalRevision: 1,
+      queryId,
+      salesStatus: "Order Confirmed",
+      ...edit,
+    });
+    const told = (await o.bells()).filter((bell) => bell.endsWith(CHANGED));
+    const everybody = [
+      "accounts",
+      "contracting",
+      "contractingHead",
+      "operationsHead",
+      "ticketing",
+      "ticketingHead",
+    ];
+    expect(told).toEqual(changed ? everybody.map((name) => `${name}: ${CHANGED}`) : []);
+  }
+);
 
 describe("Changes that are told in the app only", () => {
   const confirmed = {
@@ -211,7 +220,7 @@ describe("Changes that are told in the app only", () => {
     await o.job({ operationsOwnerId: o.idOf("operations"), queryId });
     await o.as("sales").mutation(api.crm.queries.update, { queryId, ...NEW_DATES });
     expect(await o.bells()).toEqual([`contracting: ${CHANGED}`, `operations: ${CHANGED}`]);
-    expect(await o.mail()).toEqual(["contracting"]);
+    expect(await o.mail()).toEqual([]);
   });
 
   test("and the Operations Head while there is no Job Card", async () => {

@@ -27,6 +27,7 @@ import {
 } from "./queryCreation";
 import {
   notifyAssignedQueryOwners,
+  notifyConfirmedTripChange,
   notifyJobCardCreators,
   notifyOrderConfirmedWorkflow,
   notifyQueryAssignmentHeads,
@@ -43,7 +44,6 @@ import {
   buildQueryStatusNotificationPlan,
   buildSalesDecisionPatch,
   type ContractingProgressCommand,
-  describeTripDetailsChange,
   type SalesDecisionCommand,
   stageChangeStamps,
   tripDetailsChange,
@@ -451,23 +451,6 @@ export async function handleUpdateContractingProgress(
   return { id: queryId };
 }
 
-/** Sales can confirm with other dates than the ones everybody has been working with, so they are told. */
-async function tellOfConfirmation(
-  ctx: MutationCtx,
-  query: Doc<"queries">,
-  args: SalesDecisionCommand,
-  plan: Parameters<typeof publishQueryStatusNotifications>[1]
-) {
-  const tripChange = tripDetailsChange(query, args)
-    ? ` It was confirmed with a change. ${describeTripDetailsChange(query, args)}`
-    : "";
-  await Promise.all([
-    notifyJobCardCreators(ctx, query, query._id, tripChange),
-    notifyOrderConfirmedWorkflow(ctx, query, query._id, tripChange),
-    publishQueryStatusNotifications(ctx, plan, query._id),
-  ]);
-}
-
 export async function handleApplySalesDecision(
   ctx: MutationCtx,
   { seen, ...args }: SalesDecisionCommand & { seen?: SeenValues }
@@ -549,6 +532,17 @@ export async function handleApplySalesDecision(
   } else if (isLost) {
     activityAction = "lost";
   }
+  const workflowNotifications: Promise<unknown>[] = [];
+  if (isNewlyConfirmed) {
+    workflowNotifications.push(
+      notifyJobCardCreators(ctx, current, queryId),
+      notifyOrderConfirmedWorkflow(ctx, current, queryId),
+      tripDetailsChange(current, args)
+        ? notifyConfirmedTripChange(ctx, access, current, args)
+        : Promise.resolve()
+    );
+  }
+
   await Promise.all([
     createActivity(ctx, access, {
       action: activityAction,
@@ -557,9 +551,8 @@ export async function handleApplySalesDecision(
       message: `${current.queryCode} status updated`,
       metadata: { ...patch, confirmedOfferId },
     }),
-    isNewlyConfirmed
-      ? tellOfConfirmation(ctx, current, args, notificationPlan)
-      : tellEachPersonOnce(ctx, access, notificationPlan, queryId),
+    ...workflowNotifications,
+    publishQueryStatusNotifications(ctx, notificationPlan, queryId),
   ]);
 
   if (receipt && args.commandId) {

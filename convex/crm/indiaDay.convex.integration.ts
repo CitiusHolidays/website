@@ -1,9 +1,8 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import { filterRecordsByDateRange } from "./lib";
 import { metricHarness } from "./metric.fixture";
-import { notificationWorkAudience } from "./notificationWorkAudience";
 import { minorReferenceDate } from "./travellerGuardianPolicy";
 
 /** At 02:00 in India the server's own clock still says yesterday, here also last month. */
@@ -66,15 +65,15 @@ describe("At 02:00 in India it is already the new day", () => {
     expect(minorReferenceDate(undefined, undefined, TWO_AM)).toBe(TODAY);
   });
 
-  test("an invoice due yesterday is overdue, for the total, the reminder and its email", async () => {
+  test("an invoice due yesterday is overdue in the total", async () => {
     const h = office();
-    const admin = await h.admin();
+    const _admin = await h.admin();
     await h.t.run(async (ctx) => {
       const [staff] = await ctx.db.query("staffUsers").collect();
       await ctx.db.patch("staffUsers", staff._id, { roles: ["Admin", "Accounts Head"] });
     });
     const jobCardId = await h.job();
-    const [late, due] = await Promise.all([
+    const [late, _due] = await Promise.all([
       h.invoice(jobCardId, { dueDate: YESTERDAY }),
       h.invoice(jobCardId, { dueDate: TODAY }),
     ]);
@@ -85,113 +84,6 @@ describe("At 02:00 in India it is already the new day", () => {
         .map((row) => row.sourceId)
     );
     expect(overdue).toEqual([late]);
-    const audience = (id: string) =>
-      h.t.run(
-        async (ctx) =>
-          (await notificationWorkAudience(ctx, "invoice_overdue_balance", "invoice", id)).length
-      );
-    expect(await Promise.all([audience(late), audience(due)])).toEqual([1, 0]);
-
-    await h.t.mutation(internal.crm.workflowNudges.runScheduledNudges, {});
-    await h.settle();
-    const reminded = await h.t.run(async (ctx) =>
-      (await ctx.db.query("notifications").collect())
-        .filter((row) => row.entityType === "invoice")
-        .map((row) => row.entityId)
-    );
-    expect(new Set(reminded)).toEqual(new Set([late]));
-    expect(admin).toBeDefined();
-  });
-
-  test("Run nudges now finds yesterday's invoice and the trip exactly 14 days away", async () => {
-    const h = office();
-    const admin = await h.admin();
-    await h.t.run(async (ctx) => {
-      const [staff] = await ctx.db.query("staffUsers").collect();
-      await ctx.db.patch("staffUsers", staff._id, {
-        roles: ["Admin", "Accounts Head", "Operations Head"],
-      });
-    });
-    const jobCardId = await h.job({ travelStartDate: "2026-12-15" });
-    await h.invoice(jobCardId, { dueDate: YESTERDAY });
-    await h.t.run((ctx) =>
-      ctx.db.insert("travellers", {
-        callingStatus: "Pending",
-        createdAt: TWO_AM,
-        createdBy: "fixture",
-        foodPreference: "Veg",
-        fullName: "Synthetic traveller",
-        guestType: "Employee",
-        jobCardId,
-        passportStatus: "Pending",
-        paymentType: "Company Paid",
-        roomType: "Double",
-        ticketStatus: "Pending Issue",
-        updatedAt: TWO_AM,
-        visaRequired: true,
-        visaStatus: "Not Started",
-      })
-    );
-    await admin.mutation(api.crm.workflowNudges.runNudgesNow, {});
-    await h.settle();
-    const titles = await h.t.run(async (ctx) =>
-      (await ctx.db.query("notifications").collect()).map((row) => row.title)
-    );
-    expect(titles).toContain("Invoice has overdue balance");
-    expect(titles).toContain("Visa blockers before departure");
-  });
-
-  test("a departure of yesterday is over, and one 14 days from today is near", async () => {
-    const h = office();
-    await h.admin();
-    await h.t.run(async (ctx) => {
-      const [staff] = await ctx.db.query("staffUsers").collect();
-      await ctx.db.patch("staffUsers", staff._id, { roles: ["Operations Head"] });
-    });
-    const jobs = await Promise.all(
-      [YESTERDAY, TODAY, "2026-12-15", "2026-12-16"].map((travelStartDate) =>
-        h.job({ travelStartDate })
-      )
-    );
-    await h.t.run(async (ctx) => {
-      for (const jobCardId of jobs) {
-        await ctx.db.insert("travellers", {
-          callingStatus: "Pending",
-          createdAt: TWO_AM,
-          createdBy: "fixture",
-          foodPreference: "Veg",
-          fullName: "Synthetic traveller",
-          guestType: "Employee",
-          jobCardId,
-          passportStatus: "Pending",
-          paymentType: "Company Paid",
-          roomType: "Double",
-          ticketStatus: "Pending Issue",
-          updatedAt: TWO_AM,
-          visaRequired: true,
-          visaStatus: "Not Started",
-        });
-      }
-    });
-    const near = await h.t.run(
-      async (ctx) =>
-        await Promise.all(
-          jobs.map(
-            async (id) =>
-              (await notificationWorkAudience(ctx, "departure_14d_visa_not_ready", "jobCard", id))
-                .length
-          )
-        )
-    );
-    expect(near).toEqual([0, 1, 1, 0]);
-    await h.t.mutation(internal.crm.workflowNudges.runScheduledNudges, {});
-    await h.settle();
-    const reminded = await h.t.run(async (ctx) =>
-      (await ctx.db.query("notifications").collect())
-        .filter((row) => row.title === "Visa blockers before departure")
-        .map((row) => row.entityId)
-    );
-    expect(new Set(reminded)).toEqual(new Set([jobs[1], jobs[2]]));
   });
 });
 

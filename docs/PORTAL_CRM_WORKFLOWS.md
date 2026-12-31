@@ -87,12 +87,11 @@ Sales Decision. Before that, and on a confirmed or lost Query, no status changes
 assigned to the Query are told: Contracting SPOC, Ticketing SPOC unless ticketing is not required,
 and Job Card creator. New dates or a new destination on a Job Card tell its Contracting, Ticketing
 and Operations SPOCs. Whoever typed the change is not told, and saving the same values tells nobody.
-A new head count on a query that has been priced tells its Contracting and Ticketing SPOCs, in the app
-only. New dates on begun work, and a lost order, reach each person once, by the first part they hold.
-In the app only: the Head of Ticketing hears of new dates while the scope is blank, Operations hears of
-new dates on a confirmed query, and the SPOCs hear of new dates on Travel in Series and of another Tour
-Manager on the Job Card. A confirmation with other dates or another destination says so to everybody it
-tells.
+All of these are bells in the app only, and so are these: a new head count on a priced query and a new
+price on a sent proposal, the Head of Ticketing while a new or changed query has a blank scope, Operations
+for new dates on a confirmed query, the SPOCs for new dates on Travel in Series and another Tour Manager
+on the Job Card, everybody told of a confirmation that changed the dates, and a decided leave. Emails are
+sent only where they were before: `emailsStayTheSame.convex.integration.ts` holds who gets which.
 
 Approx. margin stays empty until Order Confirmed and is entered manually by Sales. It must not be auto-calculated from budget or contracting costs.
 

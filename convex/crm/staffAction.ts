@@ -236,18 +236,7 @@ export const provisionStaffUser = internalAction({
     name: v.string(),
     staffId: v.id("staffUsers"),
   },
-  handler: async (ctx, { staffId }): Promise<Infer<typeof provisionResultValidator>> => {
-    // The person as they are now: the office may have corrected the email, or let them go, since
-    // this was planned.
-    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
-    if (!staff?.active) {
-      return { message: "Staff member is not active", ok: false, step: "error" };
-    }
-    const { email, name } = staff;
-    const result = await provisionStaffCore(ctx, { email, name, staffId });
-    await inviteIfCorrectedSince(ctx, staffId, email);
-    return result;
-  },
+  handler: async (ctx, args) => provisionStaffCore(ctx, args),
   returns: provisionResultValidator,
 });
 
@@ -259,7 +248,7 @@ export const sendPasswordSetupAfterVerification = internalAction({
     const staff = await ctx.runQuery(internal.crm.staff.getStaffPendingPasswordSetup, {
       email: args.email,
     });
-    if (!staff?.active) {
+    if (!staff) {
       return { reason: "staff_not_pending" as const, sent: false };
     }
 
@@ -405,26 +394,6 @@ async function startOnboarding(
   };
 }
 
-async function inviteUnverified(ctx: ActionCtx, staffId: Id<"staffUsers">) {
-  const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
-  // Somebody who left is not invited back by a correction to their record.
-  if (!(staff?.active && staff.authUserId)) {
-    return;
-  }
-  const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
-  if (account && !account.emailVerified) {
-    await startOnboarding(ctx, staff);
-  }
-}
-
-/** For an email corrected while its first invitation was made, before there was an account to move. */
-async function inviteIfCorrectedSince(ctx: ActionCtx, staffId: Id<"staffUsers">, email: string) {
-  const latest = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
-  if (latest && latest.email !== email) {
-    await inviteUnverified(ctx, staffId);
-  }
-}
-
 /**
  * Runs after the office changes a staff email. Someone who never verified the old address has no
  * way in yet, so they are invited at the new one, as if it had been right from the start. Someone
@@ -433,7 +402,14 @@ async function inviteIfCorrectedSince(ctx: ActionCtx, staffId: Id<"staffUsers">,
 export const inviteAtCorrectedEmail = internalAction({
   args: { staffId: v.id("staffUsers") },
   handler: async (ctx, args) => {
-    await inviteUnverified(ctx, args.staffId);
+    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, args);
+    if (!staff?.authUserId) {
+      return null;
+    }
+    const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
+    if (account && !account.emailVerified) {
+      await startOnboarding(ctx, staff);
+    }
     return null;
   },
   returns: v.null(),

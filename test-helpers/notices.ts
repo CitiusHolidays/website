@@ -136,6 +136,13 @@ const NOTICES: NoticeKind[] = [
     titles: ["Job Card assigned", "Order confirmed — open Job Card"],
   },
   {
+    // Accounts opens the Job Card from its own list and has no Queries page.
+    closedTo: ["Accounts"],
+    entityType: "query",
+    readers: JOB_CARD_CREATORS,
+    titles: ["Travel dates or destination changed"],
+  },
+  {
     closedTo: ["Finance"],
     entityType: "query",
     readers: [...JOB_CARD_CREATORS, "Finance"],

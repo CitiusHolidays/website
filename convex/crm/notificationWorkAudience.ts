@@ -5,7 +5,6 @@ import type { notificationWorkKeyValidator } from "../lib/notificationEmailValid
 import { canSeeQueryRecord } from "./lib/recordScope";
 import { type PortalAccess, portalAccessForStaff } from "./lib/staffAccess";
 import { classifyPassportExpiryUrgency } from "./passportExpiry";
-import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
 import {
   resolveTravellerGroupScope,
   type TravellerGroupScope,
@@ -104,8 +103,10 @@ function intendedWorkRecipients(key: NotificationWorkKey, work: WorkContext) {
     }
     case "query_intake":
       heads.add("Contracting Head").add("Operations Head").add("Directors").add("Admin");
-      // Until somebody says that a Query needs no ticketing, a blank scope counts as work.
-      if (work.query?.ticketingScope !== "Not required") {
+      if (
+        work.query?.ticketingScope !== "Not required" &&
+        (work.query?.ticketingScope || work.query?.ticketingOwnerId)
+      ) {
         heads.add("Head of Ticketing");
       }
       break;
@@ -203,7 +204,7 @@ async function workStillPending(ctx: QueryCtx, key: NotificationWorkKey, work: W
       work.invoice &&
         work.invoice.balanceAmount > 0 &&
         work.invoice.dueDate &&
-        work.invoice.dueDate < indiaCalendarDate(Date.now())
+        work.invoice.dueDate < new Date().toISOString().slice(0, 10)
     );
   }
   return await departureWorkPending(ctx, key, work.job, WHOLE_JOB_CARD);
@@ -215,13 +216,13 @@ async function departureWorkPending(
   job: Doc<"jobCards"> | null | undefined,
   scope: TravellerGroupScope
 ) {
-  const today = indiaCalendarDate(Date.now());
+  const today = new Date().toISOString().slice(0, 10);
   if (!(job?.travelStartDate && job.travelStartDate >= today)) {
     return false;
   }
   if (
     key !== "passport_expiry_blocks_departure" &&
-    job.travelStartDate > shiftCalendarDate(today, 14)
+    job.travelStartDate > new Date(Date.now() + 14 * 24 * 3_600_000).toISOString().slice(0, 10)
   ) {
     return false;
   }

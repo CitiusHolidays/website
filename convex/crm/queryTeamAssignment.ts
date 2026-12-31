@@ -17,8 +17,7 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 import { refreshProposalLinkProjections } from "./proposalLinkProjection";
-import { ticketingWasAskedAtIntake } from "./queryNotifications";
-import { SCOPE_NOT_SET, stageChangeStamps } from "./queryStatusPolicy";
+import { stageChangeStamps } from "./queryStatusPolicy";
 import { TICKETING_SCOPES, type TicketingScope } from "./queryValidators";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 
@@ -200,42 +199,6 @@ function applyAssignmentOwners(
   }
 }
 
-async function assignmentNotice(
-  ctx: MutationCtx,
-  access: PortalAccess,
-  current: Doc<"queries">,
-  assigned: {
-    contracting: AssignableStaff | null;
-    ticketing: AssignableStaff | null;
-    ticketingScope: TicketingScope | undefined;
-  }
-) {
-  const { contracting, ticketing, ticketingScope } = assigned;
-  const spoc =
-    contracting?.staff.name.trim() || current.contractingOwnerName || "a Contracting SPOC";
-  let scope = ".";
-  if (ticketingScope) {
-    scope = ` with Ticketing Scope: ${ticketingScope}.`;
-  } else if (!(current.ticketingScope || current.ticketingOwnerId || ticketing)) {
-    scope = `. ${SCOPE_NOT_SET}`;
-  }
-  let title = "Query team assignment updated";
-  if (isSalesAssignmentAccess(access)) {
-    const needsTicketingSpoc =
-      !ticketing && Boolean(ticketingScope && ticketingScope !== "Not required");
-    title =
-      needsTicketingSpoc && !(await ticketingWasAskedAtIntake(ctx, current._id))
-        ? "Assign Ticketing SPOC"
-        : "Query team assigned by Sales";
-  }
-  return {
-    body: `${current.queryCode} was assigned to ${spoc}${scope}`,
-    entityId: current._id,
-    entityType: "query" as const,
-    title,
-  };
-}
-
 export async function applyQueryTeamAssignments(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -340,11 +303,22 @@ export async function applyQueryTeamAssignments(
   }
   await Promise.all(directNotifications);
 
-  await publishWorkNotification(
-    ctx,
-    "query_intake",
-    await assignmentNotice(ctx, access, current, { contracting, ticketing, ticketingScope })
-  );
+  const ticketingAssignmentRequired =
+    isSalesAssignmentAccess(access) &&
+    !ticketing &&
+    Boolean(ticketingScope && ticketingScope !== "Not required");
+  let assignmentTitle = "Query team assignment updated";
+  if (ticketingAssignmentRequired) {
+    assignmentTitle = "Assign Ticketing SPOC";
+  } else if (isSalesAssignmentAccess(access)) {
+    assignmentTitle = "Query team assigned by Sales";
+  }
+  await publishWorkNotification(ctx, "query_intake", {
+    body: `${current.queryCode} was assigned to ${contracting?.staff.name.trim() || current.contractingOwnerName || "a Contracting SPOC"}${ticketingScope ? ` with Ticketing Scope: ${ticketingScope}` : ""}.`,
+    entityId: queryId,
+    entityType: "query",
+    title: assignmentTitle,
+  });
 
   return { id: queryId };
 }

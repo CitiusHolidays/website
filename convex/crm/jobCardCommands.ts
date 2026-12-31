@@ -202,10 +202,6 @@ export async function handleAddCollaborator(
   }
   await assertWholeJobCard(ctx, access, job, linkedQuery);
   const collaborators = new Set((job.collaboratorStaffIds ?? []).map(String));
-  if (collaborators.has(String(staffId))) {
-    // They have it and were told when it was shared.
-    return { id: jobCardId };
-  }
   collaborators.add(String(staffId));
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {

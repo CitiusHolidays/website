@@ -16,7 +16,11 @@ import {
 import { insertWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildQueryListSearchText, markListSearchDirty } from "./listSearch";
 import { QUERY_COMMERCIAL_PROJECTION_VERSION } from "./queryCommercialProjection";
-import { notifyQueryIntake } from "./queryNotifications";
+import {
+  notifyQueryAssignmentHeads,
+  notifyTicketingHeadOnQueryIntake,
+  tellTicketingOfBlankScope,
+} from "./queryNotifications";
 import { applyQueryTeamAssignments } from "./queryTeamAssignment";
 import type { QuerySource, QueryType, TravelType } from "./queryValidators";
 
@@ -182,8 +186,23 @@ export async function handleQueryCreate(
       ticketingScope: args.ticketingScope,
     });
   } else {
-    await notifyQueryIntake(ctx, queryCode, id);
+    await notifyQueryAssignmentHeads(
+      ctx,
+      { ticketingScope: args.ticketingScope },
+      {
+        body: `${queryCode} was raised by Sales. Review and assign contracting and ticketing teams.`,
+        entityId: id,
+        entityType: "query",
+        title: "Query ready for assignment",
+      }
+    );
+    await notifyTicketingHeadOnQueryIntake(
+      ctx,
+      { queryCode, ticketingScope: args.ticketingScope },
+      id
+    );
   }
+  await tellTicketingOfBlankScope(ctx, { queryCode, ticketingScope: args.ticketingScope }, id);
 
   return { id, queryCode };
 }

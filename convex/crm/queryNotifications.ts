@@ -7,17 +7,13 @@ import {
   publishWorkflowNotification,
   type WorkflowNotificationPlan,
 } from "./lib";
-import {
-  expandNotificationEmailRoles,
-  isWorkflowRoleEmailRecipient,
-  notifyStaffInApp,
-  publishWorkNotification,
-} from "./lib/notifications";
+import { notifyStaffInApp, publishWorkNotification } from "./lib/notifications";
 import {
   type buildQueryStatusNotificationPlan,
   describeTripDetailsChange,
   SCOPE_NOT_SET,
 } from "./queryStatusPolicy";
+import { requiresTicketingSpocAssignment } from "./ticketingIntakePolicy";
 
 const OPS_START_ROLES = ["Contracting Head", "Operations Head", "Head of Ticketing"] as const;
 
@@ -29,9 +25,12 @@ export function isJobCardCreatorNotificationTarget(staff: { active?: boolean; ro
   );
 }
 
-export function queryAssignmentHeadRoles(query: { ticketingScope?: string }) {
+export function queryAssignmentHeadRoles(query: {
+  ticketingOwnerId?: string;
+  ticketingScope?: string;
+}) {
   const roles = ["Contracting Head", "Operations Head"];
-  if (query.ticketingScope !== "Not required") {
+  if (query.ticketingOwnerId || (query.ticketingScope && query.ticketingScope !== "Not required")) {
     roles.push("Head of Ticketing");
   }
   return roles;
@@ -60,11 +59,16 @@ export async function notifyQueryOwner(
   });
 }
 
+const staffWithRoles = (staff: Doc<"staffUsers">[], roles: readonly string[]): string[] =>
+  staff
+    .filter((member) => member.active && member.roles.some((role) => roles.includes(role)))
+    .map(({ _id }) => _id);
+
 type StatusNotificationPlan = ReturnType<typeof buildQueryStatusNotificationPlan>;
 
 /**
- * New dates, or an order lost: each person hears once, by the first part they hold, SPOC before head,
- * and whoever made the change does not hear of it.
+ * New dates typed into a Query: a bell for everybody the Sales Decision of the same name would tell.
+ * Each hears once, by the first part they hold, SPOC before head, and whoever made the change does not.
  */
 export async function tellEachPersonOnce(
   ctx: NotificationCtx,
@@ -72,48 +76,35 @@ export async function tellEachPersonOnce(
   plan: StatusNotificationPlan,
   queryId: Id<"queries">
 ) {
-  const entity = { entityId: queryId, entityType: "query" as const };
-  const told = new Set<string>(access.staffId ? [access.staffId] : []);
-  const owners = plan.ownerNotifications.filter(({ ownerId }) => {
-    const isNew = !told.has(ownerId);
-    told.add(ownerId);
-    return isNew;
-  });
-  const staff = (await ctx.db.query("staffUsers").collect()).filter(({ active }) => active);
-  const heads = plan.roleNotifications.map(({ body, emailRoles, roles, title }) => {
-    const alertRoles = emailRoles ?? roles;
-    const waiting = staff.filter(({ _id }) => !told.has(_id));
-    const bells = waiting.filter((member) => member.roles.some((role) => roles.includes(role)));
-    const emails =
-      alertRoles.length > 0
-        ? waiting.filter((member) => isWorkflowRoleEmailRecipient(member, alertRoles))
-        : [];
-    for (const { _id } of [...bells, ...emails]) {
-      told.add(_id);
+  const staff = await ctx.db.query("staffUsers").collect();
+  const parts = [
+    ...plan.ownerNotifications.map(({ ownerId, ...notice }) => ({
+      ...notice,
+      staffIds: [ownerId],
+    })),
+    ...plan.roleNotifications.map(({ roles, ...notice }) => ({
+      ...notice,
+      staffIds: staffWithRoles(staff, roles),
+    })),
+  ];
+  const told = new Set<string>();
+  const notices = parts.map(({ body, staffIds, title }) => {
+    const waiting = staffIds.filter((staffId) => !told.has(staffId));
+    for (const staffId of waiting) {
+      told.add(staffId);
     }
-    return { alertRoles, bells, content: { body, title, ...entity }, emails };
+    return { body, title, waiting };
   });
-  await Promise.all([
-    ...owners.map(({ assignmentField, body, ownerId, title }) =>
-      notifyQueryOwner(ctx, ownerId, { body, title, ...entity }, assignmentField)
-    ),
-    ...heads
-      .filter(({ bells, emails }) => bells.length + emails.length > 0)
-      .map(({ alertRoles, bells, content, emails }) =>
-        publishWorkflowNotification(ctx, {
-          bellTargets: { kind: "exactStaff", staffIds: bells.map(({ _id }) => _id) },
-          content,
-          emailRecipientPurpose:
-            emails.length > 0
-              ? { kind: "roles", roles: expandNotificationEmailRoles(alertRoles) }
-              : undefined,
-          emailTargets:
-            emails.length > 0
-              ? { kind: "staff", staffIds: emails.map(({ _id }) => _id) }
-              : { kind: "none" },
-        })
-      ),
-  ]);
+  await Promise.all(
+    notices.map(({ body, title, waiting }) =>
+      notifyStaffInApp(ctx, access, waiting, {
+        body,
+        entityId: queryId,
+        entityType: "query",
+        title,
+      })
+    )
+  );
 }
 
 /** Tells the roles and SPOCs that a Sales Decision concerns. */
@@ -128,7 +119,10 @@ export async function publishQueryStatusNotifications(
       publishWorkflowNotification(ctx, {
         bellTargets: { kind: "roles", roles: notification.roles },
         content: { body: notification.body, title: notification.title, ...entity },
-        emailTargets: { kind: "roles", roles: notification.emailRoles ?? notification.roles },
+        emailTargets:
+          notification.emailRoles?.length === 0
+            ? { kind: "none" }
+            : { kind: "roles", roles: notification.emailRoles ?? notification.roles },
       })
     ),
     ...plan.ownerNotifications.map((notification) =>
@@ -142,9 +136,11 @@ export async function publishQueryStatusNotifications(
   ]);
 }
 
+const TRIP_CHANGED = "Travel dates or destination changed";
+
 type TripDetailsEdit = Parameters<typeof describeTripDetailsChange>[1];
 
-/** Tells the people assigned about new dates or a new destination, except whoever typed them in. */
+/** Tells the people assigned, in the app, about new dates or a new destination. */
 async function notifyAssignedOfTripChange(
   ctx: NotificationCtx,
   access: Pick<PortalAccess, "name" | "staffId">,
@@ -156,17 +152,43 @@ async function notifyAssignedOfTripChange(
   },
   edit: TripDetailsEdit
 ) {
-  await Promise.all(
-    Array.from(new Set(assigned), (ownerId) =>
-      ownerId === access.staffId
-        ? undefined
-        : notifyQueryOwner(ctx, ownerId, {
-            body: `${record.code} was changed by ${access.name}. ${describeTripDetailsChange(record, edit)}`,
-            entityId: record.entityId,
-            entityType: record.entityType,
-            title: "Travel dates or destination changed",
-          })
-    )
+  await notifyStaffInApp(ctx, access, assigned, {
+    body: `${record.code} was changed by ${access.name}. ${describeTripDetailsChange(record, edit)}`,
+    entityId: record.entityId,
+    entityType: record.entityType,
+    title: TRIP_CHANGED,
+  });
+}
+
+/**
+ * Sales can confirm with other dates than the ones everybody has been working with. Whoever hears of
+ * the confirmation gets these in the app beside it.
+ */
+export async function notifyConfirmedTripChange(
+  ctx: NotificationCtx,
+  access: PortalAccess,
+  query: Doc<"queries">,
+  edit: TripDetailsEdit
+) {
+  const staff = await ctx.db.query("staffUsers").collect();
+  const heads = OPS_START_ROLES.filter(
+    (role) => role !== "Head of Ticketing" || query.ticketingScope !== "Not required"
+  );
+  await notifyStaffInApp(
+    ctx,
+    access,
+    [
+      query.contractingOwnerId,
+      query.ticketingScope === "Not required" ? undefined : query.ticketingOwnerId,
+      ...staffWithRoles(staff, heads),
+      ...staff.filter(isJobCardCreatorNotificationTarget).map(({ _id }) => _id),
+    ],
+    {
+      body: `${query.queryCode} was confirmed with a change by ${access.name}. ${describeTripDetailsChange(query, edit)}`,
+      entityId: query._id,
+      entityType: "query",
+      title: TRIP_CHANGED,
+    }
   );
 }
 
@@ -183,25 +205,22 @@ async function notifyOperationsOfTripChange(
     .withIndex("by_queryId", (q) => q.eq("queryId", query._id))
     .first();
   const change = `was changed by ${access.name}. ${describeTripDetailsChange(query, edit)}`;
-  const title = "Travel dates or destination changed";
   const notTold = (staffId: string | undefined) => !alreadyTold.includes(staffId);
   if (job?.operationsOwnerId) {
     await notifyStaffInApp(ctx, access, [job.operationsOwnerId].filter(notTold), {
       body: `${query.queryCode}, the query of ${job.jobCode}, ${change}`,
       entityId: job._id,
       entityType: "jobCard",
-      title,
+      title: TRIP_CHANGED,
     });
     return;
   }
-  const heads = (await ctx.db.query("staffUsers").collect()).filter(
-    (member) => member.active && member.roles.includes("Operations Head")
-  );
-  await notifyStaffInApp(ctx, access, heads.map(({ _id }) => _id).filter(notTold), {
+  const heads = staffWithRoles(await ctx.db.query("staffUsers").collect(), ["Operations Head"]);
+  await notifyStaffInApp(ctx, access, heads.filter(notTold), {
     body: `${query.queryCode} ${change}`,
     entityId: query._id,
     entityType: "query",
-    title,
+    title: TRIP_CHANGED,
   });
 }
 
@@ -289,8 +308,7 @@ export async function notifyOrderConfirmedWorkflow(
     ticketingOwnerId?: string;
     ticketingScope?: string;
   },
-  queryId: Id<"queries">,
-  tripChange: string
+  queryId: Id<"queries">
 ) {
   const entity = { entityId: queryId, entityType: "query" as const };
   const roles = OPS_START_ROLES.filter(
@@ -300,14 +318,14 @@ export async function notifyOrderConfirmedWorkflow(
     publishWorkflowNotification(ctx, {
       bellTargets: { kind: "roles", roles: [...roles] },
       content: {
-        body: `${query.queryCode} was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.${tripChange}`,
+        body: `${query.queryCode} was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.`,
         title: "Order confirmed — prepare operations",
         ...entity,
       },
       emailTargets: { kind: "roles", roles: [...roles] },
     }),
     notifyQueryOwner(ctx, query.contractingOwnerId, {
-      body: `${query.queryCode} was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.${tripChange}`,
+      body: `${query.queryCode} was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.`,
       title: "Order confirmed on your query",
       ...entity,
     }),
@@ -315,7 +333,7 @@ export async function notifyOrderConfirmedWorkflow(
       ctx,
       query.ticketingScope === "Not required" ? undefined : query.ticketingOwnerId,
       {
-        body: `${query.queryCode} was confirmed. Prepare ticketing once the Job Card opens.${tripChange}`,
+        body: `${query.queryCode} was confirmed. Prepare ticketing once the Job Card opens.`,
         title: "Order confirmed on your query",
         ...entity,
       }
@@ -326,8 +344,7 @@ export async function notifyOrderConfirmedWorkflow(
 export async function notifyJobCardCreators(
   ctx: NotificationCtx,
   query: { queryCode: string },
-  queryId: Id<"queries">,
-  tripChange: string
+  queryId: Id<"queries">
 ) {
   const staffRows = await ctx.db.query("staffUsers").collect();
   const notifications: Promise<unknown>[] = [];
@@ -339,7 +356,7 @@ export async function notifyJobCardCreators(
       publishWorkflowNotification(ctx, {
         bellTargets: { kind: "staff", staffIds: [staff._id] },
         content: {
-          body: `${query.queryCode} is confirmed. Create the Job Card in Accounts.${tripChange}`,
+          body: `${query.queryCode} is confirmed. Create the Job Card in Accounts.`,
           entityId: queryId,
           entityType: "query",
           title: "Order confirmed — open Job Card",
@@ -359,31 +376,48 @@ export async function notifyQueryAssignmentHeads(
   await publishWorkNotification(ctx, "query_intake", notification);
 }
 
-const INTAKE_TITLE = "Query ready for assignment";
-
-/** Tells the heads about a new Query. Ticketing hears of a blank scope too, and that it is blank. */
-export async function notifyQueryIntake(
+export async function notifyTicketingHeadOnQueryIntake(
   ctx: NotificationCtx,
-  queryCode: string,
+  query: {
+    queryCode: string;
+    ticketingScope?: string;
+  },
   queryId: Id<"queries">
 ) {
-  await publishWorkNotification(ctx, "query_intake", {
-    body: `${queryCode} was raised by Sales. Review and assign contracting and ticketing teams. ${SCOPE_NOT_SET}`,
-    entityId: queryId,
-    entityType: "query",
-    title: INTAKE_TITLE,
+  if (!requiresTicketingSpocAssignment(query.ticketingScope)) {
+    return;
+  }
+  await publishWorkflowNotification(ctx, {
+    bellTargets: { kind: "roles", roles: ["Head of Ticketing"] },
+    content: {
+      body: `${query.queryCode} was raised by Sales with Ticketing Scope ${query.ticketingScope}. Assign a Ticketing SPOC before proposal work completes.`,
+      entityId: queryId,
+      entityType: "query",
+      title: "Assign Ticketing SPOC",
+    },
+    emailTargets: { kind: "roles", roles: ["Head of Ticketing"] },
   });
 }
 
-/** Whether the intake notice already asked the Head of Ticketing for a SPOC, before there was a scope. */
-export async function ticketingWasAskedAtIntake(ctx: NotificationCtx, queryId: Id<"queries">) {
-  const notices = await ctx.db
-    .query("notifications")
-    .withIndex("by_entity", (q) => q.eq("entityType", "query").eq("entityId", String(queryId)))
-    .take(100);
-  return notices.some(
-    (notice) => notice.title === INTAKE_TITLE && notice.body.endsWith(SCOPE_NOT_SET)
-  );
+/** A blank scope may turn out to need ticketing, so its Head sees the new Query in the app. */
+export async function tellTicketingOfBlankScope(
+  ctx: NotificationCtx,
+  query: { queryCode: string; ticketingScope?: string },
+  queryId: Id<"queries">
+) {
+  if (query.ticketingScope) {
+    return;
+  }
+  await publishWorkflowNotification(ctx, {
+    bellTargets: { kind: "roles", roles: ["Head of Ticketing"] },
+    content: {
+      body: `${query.queryCode} was raised by Sales. ${SCOPE_NOT_SET}`,
+      entityId: queryId,
+      entityType: "query",
+      title: "Query ready for assignment",
+    },
+    emailTargets: { kind: "none" },
+  });
 }
 
 export async function notifyAssignedQueryOwners(

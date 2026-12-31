@@ -517,16 +517,17 @@ describe("Query intake notification roles", () => {
   test("Routes query intake to assignment heads without the whole contracting team", async () => {
     const { queryAssignmentHeadRoles } = await import("./queries");
 
-    expect(queryAssignmentHeadRoles({})).toEqual([
-      "Contracting Head",
-      "Operations Head",
-      "Head of Ticketing",
-    ]);
+    expect(queryAssignmentHeadRoles({})).toEqual(["Contracting Head", "Operations Head"]);
     expect(queryAssignmentHeadRoles({ ticketingScope: "Not required" })).toEqual([
       "Contracting Head",
       "Operations Head",
     ]);
     expect(queryAssignmentHeadRoles({ ticketingScope: "Domestic" })).toEqual([
+      "Contracting Head",
+      "Operations Head",
+      "Head of Ticketing",
+    ]);
+    expect(queryAssignmentHeadRoles({ ticketingOwnerId: "staff_ticketing" })).toEqual([
       "Contracting Head",
       "Operations Head",
       "Head of Ticketing",
