@@ -52,7 +52,9 @@ panel.
   received" mark, unresolved guardian names, import key, the fingerprints of imported values and import names (dealer, RSO, SO,
   description), the marketing consent note, and the copies of the passport expiry and check. Passport details and scans
   still left are deleted, and so are the encrypted details of them in Passport Name Scan rows; meal preference rows are deleted; rooming, seat and visa notes and the
-  rooming "sharing with" text are cleared; the traveller's bell rows are deleted.
+  rooming "sharing with" text are cleared; the traveller's bell rows are deleted. The
+  marks of who changed a value last (`lastChanges`, with the value before it: group, room, food, visa state and
+  its dates and the like, never passport data or notes) are removed. Before that no screen, sheet or export shows them.
   `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
   counts, so they stay. Tickets keep their number as a financial reference. A minor on a later
   Travel Batch keeps its link to an anonymised guardian until the minor's own trip is past the

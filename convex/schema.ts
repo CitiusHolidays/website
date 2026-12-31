@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { fieldPassportVariantValidator } from "./crm/fieldPassportOpenPolicy";
 import { leaveTypeValidator } from "./crm/leavePolicy";
+import { changeMarkValidator } from "./crm/lib/changeMarks";
 import {
   passportCheckDecisionValidator,
   passportCheckStatusValidator,
@@ -3870,6 +3871,11 @@ export default defineSchema({
     // Under 18 on the trip's start date; undefined means the age is not recorded.
     isMinor: v.optional(v.boolean()),
     jobCardId: v.id("jobCards"),
+    /**
+     * Which press changed a value last and what was there before, newest first, for the way back
+     * (`crm/lib/changeMarks`). Never leaves the server. Absent on rows nobody changed since it exists.
+     */
+    lastChanges: v.optional(v.record(v.string(), v.array(changeMarkValidator))),
     lastMinuteDrop: v.optional(v.boolean()),
     listSearchText: v.optional(v.string()),
     marketingConsent: v.optional(
@@ -4118,6 +4124,8 @@ export default defineSchema({
     undoingUntil: v.optional(v.number()),
     undoneAt: v.optional(v.number()),
     undoneByName: v.optional(v.string()),
+    /** People its way back has taken out so far: it goes in parts, and `undoneAt` comes with the last. */
+    undonePeople: v.optional(v.number()),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"]),
