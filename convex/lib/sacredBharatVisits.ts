@@ -287,6 +287,9 @@ export async function removeEverything(ctx: MutationCtx, owner: PassportOwner, n
   ]);
 }
 
+/** A time for each thing that is saved together, a millisecond apart, so that they keep their order. */
+const inTurn = (now: number, index: number, count: number) => now - (count - 1 - index);
+
 /**
  * Adds a guest's visits to an account. The result is the same whichever came first and however
  * often it runs: one row per place, with the best date known for it.
@@ -321,12 +324,12 @@ export async function addVisits(
     }),
     ...visits
       .filter(({ templeId }) => !groups.has(templeId))
-      .map(({ templeId, visitedOn }) =>
+      .map(({ templeId, visitedOn }, index, added) =>
         insertWithE2eOwnership(ctx, "sacredBharatVisits", {
           authUserId: owner.authUserId,
           source: "self",
           templeId,
-          visitedAt: now,
+          visitedAt: inTurn(now, index, added.length),
           visitedOn,
         })
       ),
@@ -421,6 +424,8 @@ export async function addPlanned(
     ]),
     ...mergePlanned(items)
       .filter((item) => !groups.has(plannedKey(item)))
-      .map((item) => insertPlanned(ctx, owner, item, now)),
+      .map((item, index, added) =>
+        insertPlanned(ctx, owner, item, inTurn(now, index, added.length))
+      ),
   ]);
 }

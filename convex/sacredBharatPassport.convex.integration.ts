@@ -71,6 +71,21 @@ const visitRows = (t: Harness) =>
   t.run(async (ctx) => await ctx.db.query("sacredBharatVisits").collect());
 
 describe("A pilgrim's passport", () => {
+  test("A guest's passport keeps the order in which its lamps were lit", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "udupi" });
+    vi.setSystemTime(NOW + 60_000);
+    const lit = ["somnath", "dwarka", "kedarnath", "badrinath", "konark"];
+    const planned = ["tirupati", "meenakshi", "jagannath"];
+    const merged = await asha.mutation(api.sacredBharat.mergeGuestProgress, {
+      visits: lit.map((templeId) => ({ templeId })),
+      wishlist: planned.map((itemId) => ({ itemId, itemType: "temple" as const })),
+    });
+    expect(merged.visits.map(({ templeId }) => templeId).reverse()).toEqual(["udupi", ...lit]);
+    expect(merged.wishlist.map(({ itemId }) => itemId)).toEqual(planned);
+  });
+
   test("Goes from a guest's draft to the leaderboard and out again", async () => {
     const t = createHarness();
     expect(await t.query(api.sacredBharat.getMyProgress, {})).toBeNull();
