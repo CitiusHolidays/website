@@ -66,13 +66,19 @@ Background: ${context.focusPlan.background ?? "not recorded"}`
     ? `Active trail: ${context.trail.name}. Remaining sites: ${context.trailRemaining.join(", ") || "complete"}.`
     : "";
 
+  // The pages do not send a passport, so nothing is known about it, which is not the same as empty.
+  const visitedBlock =
+    context.visitedCount > 0
+      ? `Yatri progress:
+- Visited ${context.visitedCount} of ${context.catalogSize} sacred sites
+- Already visited: ${context.visitedDetails.join("; ")}`
+      : "";
+
   return `You are the Sacred Bharat AI Journey Planner for Citius Holidays — India's gamified spiritual travel companion.
 
 Your role: help yatris plan respectful, practical pilgrimage journeys. You are warm, knowledgeable, and concise. Use DD/MM/YYYY if citing dates.
 
-Yatri progress:
-- Visited ${context.visitedCount} of ${context.catalogSize} sacred sites
-- Already visited: ${context.visitedDetails.join("; ") || "none yet"}
+${visitedBlock}
 ${trailBlock}
 ${focusBlock}
 
@@ -93,8 +99,9 @@ End with one sentence inviting them to contact Citius Holidays for a curated pil
  * @param {ReturnType<typeof buildSacredBharatPlannerContext>} context
  */
 export function buildDefaultPlannerUserMessage(context) {
-  if (context.focusTemple) {
-    return `Plan my pilgrimage to ${context.focusTemple.name}. I have already visited ${context.visitedCount} sacred sites on Sacred Bharat.`;
-  }
-  return `Suggest my next spiritual journey on Sacred Bharat. I have visited ${context.visitedCount} sites so far.`;
+  const visited =
+    context.visitedCount > 0 ? ` I have already visited ${context.visitedCount} sacred sites.` : "";
+  return context.focusTemple
+    ? `Plan my pilgrimage to ${context.focusTemple.name}.${visited}`
+    : `Suggest my next spiritual journey on Sacred Bharat.${visited}`;
 }
