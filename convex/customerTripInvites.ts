@@ -225,7 +225,7 @@ export async function endInviteOnPhoneChange(
   }: {
     job: Doc<"jobCards">;
     nextPhone: string | undefined;
-    traveller: Doc<"travellers">;
+    traveller: Pick<Doc<"travellers">, "_id" | "contactNo">;
   }
 ) {
   const [current, next] = [traveller.contactNo ?? "", nextPhone ?? ""].map(readPhoneNumber);

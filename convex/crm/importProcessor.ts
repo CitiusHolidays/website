@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { endInviteOnPhoneChange } from "../customerTripInvites";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
@@ -1452,6 +1453,11 @@ async function saveImportedTraveller(
         authUserId: access.authUserId,
       })),
     };
+    await endInviteOnPhoneChange(ctx, access, {
+      job,
+      nextPhone: includeText(row.contactNo) ? row.contactNo : undefined,
+      traveller: match,
+    });
     await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
       authUserId: access.authUserId,
     });
