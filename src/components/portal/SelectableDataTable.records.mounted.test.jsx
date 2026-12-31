@@ -5,6 +5,7 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 
 const noop = () => undefined;
 // The Columns menu of a page's main table asks for its saved layouts, and there are none here.
@@ -12,7 +13,7 @@ const NO_LAYOUTS = [];
 mock.module("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: () => noop,
-  useQueries: () => ({ answer: NO_LAYOUTS }),
+  useQueries: queriesFrom(() => NO_LAYOUTS),
   useQuery: () => NO_LAYOUTS,
 }));
 mock.module("@/components/portal/PortalConfirmDialog", () => ({ usePortalConfirm: () => ({}) }));

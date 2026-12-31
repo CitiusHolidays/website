@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
+import { queriesFrom } from "../../../../../test-helpers/queriesFrom";
 import type { PortalTeamDirectoryRow } from "../portalViewTypes";
 
 const noLayouts = () => [];
@@ -9,7 +10,7 @@ const noLayouts = () => [];
 mock.module("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: () => noLayouts,
-  useQueries: () => ({ answer: noLayouts() }),
+  useQueries: queriesFrom(noLayouts),
   useQuery: noLayouts,
 }));
 mock.module("@/components/portal/PortalConfirmDialog", () => ({ usePortalConfirm: () => ({}) }));

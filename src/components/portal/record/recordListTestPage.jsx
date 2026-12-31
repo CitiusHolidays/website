@@ -3,11 +3,11 @@ import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
 import { act, useState, useSyncExternalStore } from "react";
 import { canAccessPage, getPermissionsForRoles } from "@/lib/portal/permissions";
+import { queriesFrom } from "../../../../test-helpers/queriesFrom";
 
 /** A real list page with its record drawer, over a made-up server. For the recordLists tests. */
 
 const noop = () => undefined;
-const NO_LAYOUTS = { answer: [] };
 const EMPTY_PAGE = { loadMore: noop, results: [], status: "Exhausted" };
 const READINESS = {
   tables: { jobCards: true, proposals: true, queries: true, travellers: true },
@@ -91,6 +91,13 @@ export function openTestBrowser() {
     server.calls.push({ args, name });
     return await server.onCall(name, args);
   };
+  const useQuery = (reference, args) => {
+    if (args === "skip") {
+      return;
+    }
+    const name = getFunctionName(reference);
+    return name === "crm/listSearch:getReadiness" ? READINESS : server.reads[name]?.(args);
+  };
   mock.module("convex/react", () => ({
     useAction: send,
     useConvex: () => undefined,
@@ -106,15 +113,8 @@ export function openTestBrowser() {
       }
       return results ? { ...EMPTY_PAGE, results } : EMPTY_PAGE;
     },
-    // Only the saved layouts are read this way on a list, and there are none.
-    useQueries: () => NO_LAYOUTS,
-    useQuery: (reference, args) => {
-      if (args === "skip") {
-        return;
-      }
-      const name = getFunctionName(reference);
-      return name === "crm/listSearch:getReadiness" ? READINESS : server.reads[name]?.(args);
-    },
+    useQueries: queriesFrom(useQuery),
+    useQuery,
   }));
 }
 
