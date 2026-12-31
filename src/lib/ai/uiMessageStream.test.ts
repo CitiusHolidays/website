@@ -1,126 +1,72 @@
 import { describe, expect, test } from "bun:test";
-import {
-  applyClientAiStreamEvent,
-  consumeUiMessageSse,
-  createClientAiMessage,
-  markClientAiMessageTerminal,
-} from "./uiMessageStream";
+import { readAnswerStream } from "./uiMessageStream";
 
-function sseResponse(events: unknown[], chunkAt = Number.POSITIVE_INFINITY) {
-  const body = `${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")}data: [DONE]\n\n`;
-  const encoded = new TextEncoder().encode(body);
-  return new Response(
-    new ReadableStream({
-      start(controller) {
-        for (let index = 0; index < encoded.length; index += chunkAt) {
-          controller.enqueue(encoded.slice(index, Math.min(index + chunkAt, encoded.length)));
-        }
-        controller.close();
-      },
-    }),
-    { headers: { "Content-Type": "text/event-stream" } }
+function sse(events: readonly unknown[], chunkSize = Number.POSITIVE_INFINITY) {
+  const bytes = new TextEncoder().encode(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")
   );
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let index = 0; index < bytes.length; index += chunkSize) {
+        controller.enqueue(bytes.slice(index, index + chunkSize));
+      }
+      controller.close();
+    },
+  });
 }
 
-describe("Client AI message stream", () => {
-  test("Preserves text, reasoning, tool, status, and stable part identifiers", () => {
-    let message = createClientAiMessage("assistant-1");
-    const events = [
-      { messageId: "server-message", type: "start" },
-      { type: "start-step" },
-      { id: "reasoning-1", type: "reasoning-start" },
-      { delta: "Checking destination fit", id: "reasoning-1", type: "reasoning-delta" },
-      { id: "reasoning-1", type: "reasoning-end" },
-      { toolCallId: "tool-1", toolName: "searchCitiusOfferings", type: "tool-input-start" },
-      {
-        input: { category: "mice" },
-        toolCallId: "tool-1",
-        toolName: "searchCitiusOfferings",
-        type: "tool-input-available",
-      },
-      { output: { destinations: ["Goa"] }, toolCallId: "tool-1", type: "tool-output-available" },
-      { id: "text-1", type: "text-start" },
-      { delta: "Goa is a strong fit.", id: "text-1", type: "text-delta" },
-    ];
-
-    for (const event of events) {
-      message = applyClientAiStreamEvent(message, event);
-    }
-    const textPart = message.parts.find((part) => part.type === "text");
-    const textIdBeforeGrowth = textPart?.id;
-    message = applyClientAiStreamEvent(message, {
-      delta: " It has proven MICE inventory.",
-      id: "text-1",
-      type: "text-delta",
-    });
-
-    expect(message.id).toBe("server-message");
-    expect(message.parts.map((part) => part.type)).toEqual(["status", "reasoning", "tool", "text"]);
-    expect(message.parts.find((part) => part.type === "text")?.id).toBe(textIdBeforeGrowth);
-    expect(message.parts.find((part) => part.type === "text")?.text).toBe(
-      "Goa is a strong fit. It has proven MICE inventory."
-    );
-    expect(message.parts.find((part) => part.type === "tool")).toMatchObject({
-      id: "tool-1",
-      status: "output-available",
-      toolName: "searchCitiusOfferings",
-    });
+async function read(stream: ReadableStream<Uint8Array>) {
+  let text = "";
+  const statuses: string[] = [];
+  const end = await readAnswerStream(stream, {
+    onStatus: (status) => statuses.push(status),
+    onText: (delta) => {
+      text += delta;
+    },
   });
+  return { end, statuses, text };
+}
 
-  test("Distinguishes complete, cancelled, interrupted, and failed terminal states", () => {
-    const generating = applyClientAiStreamEvent(createClientAiMessage("a"), {
-      delta: "Partial",
-      id: "text-1",
-      type: "text-delta",
-    });
-    expect(
-      applyClientAiStreamEvent(generating, { finishReason: "stop", type: "finish" }).terminalState
-    ).toBe("complete");
-    expect(markClientAiMessageTerminal(generating, "cancelled").terminalState).toBe("cancelled");
-    expect(
-      applyClientAiStreamEvent(generating, { reason: "timeout", type: "abort" }).terminalState
-    ).toBe("interrupted");
-    expect(
-      applyClientAiStreamEvent(generating, { errorText: "Provider failed", type: "error" })
-        .terminalState
-    ).toBe("failed");
-  });
+const words = (delta: string) => ({ delta, id: "answer", type: "text-delta" });
 
-  test("Parses arbitrarily split SSE and persists partial terminal output", async () => {
-    const updates: any[] = [];
-    const response = sseResponse(
+describe("Reading an answer", () => {
+  test("survives chunks cut anywhere, also inside a letter", async () => {
+    const stream = sse(
       [
-        { messageId: "server-id", type: "start" },
-        { id: "text-1", type: "text-start" },
-        { delta: "Partial itinerary", id: "text-1", type: "text-delta" },
-        { reason: "timeout", type: "abort" },
+        { data: { text: "Taking longer" }, type: "data-status" },
+        words("लद्दाख "),
+        words("🏔️"),
+        { type: "finish" },
       ],
-      7
+      5
     );
-    const result = await consumeUiMessageSse({
-      messageId: "client-id",
-      onMessage: (message) => updates.push(message),
-      response,
+    expect(await read(stream)).toEqual({
+      end: { kind: "complete" },
+      statuses: ["Taking longer"],
+      text: "लद्दाख 🏔️",
     });
-
-    expect(result.message.id).toBe("server-id");
-    expect(result.message.terminalState).toBe("interrupted");
-    expect(result.streamedVisibleText).toBe(true);
-    expect(updates.at(-1).parts.find((part: any) => part.type === "text").text).toBe(
-      "Partial itinerary"
-    );
   });
 
-  test("Marks a disconnected stream interrupted instead of complete", async () => {
-    const response = sseResponse([
-      { type: "start" },
-      { id: "text-1", type: "text-start" },
-      { delta: "Only the first half", id: "text-1", type: "text-delta" },
-    ]);
-    const result = await consumeUiMessageSse({ messageId: "a", response });
-    expect(result.message.terminalState).toBe("interrupted");
-    expect(result.message.parts.find((part) => part.type === "text")?.text).toBe(
-      "Only the first half"
-    );
+  test("tells a lost stream from a refused one", async () => {
+    expect((await read(sse([words("Half")]))).end).toEqual({ kind: "lost" });
+    expect((await read(sse([words("Half"), { type: "abort" }]))).end).toEqual({ kind: "lost" });
+    expect((await read(sse([{ errorText: "Sorry.", type: "error" }]))).end).toEqual({
+      kind: "failed",
+      text: "Sorry.",
+    });
+  });
+
+  test("is done at the end of the answer, not when the server hangs up", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"type":"finish"}\n\n'));
+      },
+    });
+    expect((await read(stream)).end).toEqual({ kind: "complete" });
+    expect(cancelled).toBe(false);
   });
 });
