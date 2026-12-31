@@ -11,7 +11,7 @@ import { flowElapsed, passTime, realNow, realWait } from "./clock";
 import { FlowHistory, installNavigation } from "./history";
 import { searches } from "./locator";
 import { answerOfSpec, answerRequest, type RouteHandler } from "./network";
-import { type PageState, readPageState, writePageState } from "./pageState";
+import { isCodeLoading, type PageState, readPageState, writePageState } from "./pageState";
 import {
   currentDevice,
   type Device,
@@ -294,7 +294,10 @@ export class FlowTab {
       // biome-ignore lint/performance/noAwaitInLoops: one turn after another, until nothing moves.
       await turn();
       const { person } = this;
-      const isBusy = (person && (!person.backend.idle() || person.isBusy())) || this.requests > 0;
+      const isBusy =
+        (person && (!person.backend.idle() || person.isBusy())) ||
+        this.requests > 0 ||
+        isCodeLoading();
       still = isBusy ? 0 : still + 1;
       if (person && !isBusy) {
         await person.hearScheduled();

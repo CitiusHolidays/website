@@ -48,6 +48,8 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
   };
 }
 
+/** Opens every page as every role. It takes as long as all the others, so it is a part of its own. */
+const PAGES_SPEC = "**/journeys/serverPages.spec.ts";
 /** Measures bytes and times, so nothing else may run beside it, and it has a run of its own. */
 const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
 const inSpecs = (names: readonly string[]) => names.map((name) => `**/specs/${name}`);
@@ -65,7 +67,13 @@ function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestCon
     ...shared,
     fullyParallel: true,
     projects: [
-      { ...chromium, name: "real browser", testIgnore: BUDGET_SPEC, testMatch: real },
+      { ...chromium, name: "real browser", testIgnore: [BUDGET_SPEC, PAGES_SPEC], testMatch: real },
+      {
+        ...chromium,
+        name: "pages",
+        testMatch: PAGES_SPEC,
+        use: { ...chromium?.use, trace: "off" },
+      },
       {
         ...chromium,
         name: "budgets",

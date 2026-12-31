@@ -21,6 +21,8 @@ export type PageState = Map<Module, ModuleValues>;
 const modules: Module[] = [];
 const LET = /^(?:export )?let ([\w$]+)/gm;
 const HOLDER = /^(?:export )?const ([\w$]+)(?::[^=]+)? = new (?:Map|Set)(?:<.*>)?\(\);/gm;
+/** An `import()` that loads code, and not one that names a type. */
+const LATE = /(?<!typeof\s+)\bimport\(\s*("[^"]+")\s*\)(?!\.[A-Z])/g;
 const SOURCE = /\.[jt]sx?$/;
 const NOT_SHIPPED =
   /\.(?:test|integration|d)\.|[tT]est(?:Dom|Harness|Page|Waits|Data)|\.flow\.|\/flows\//;
@@ -75,7 +77,31 @@ export function writePageState(state?: PageState) {
 const namesIn = (source: string, pattern: RegExp) =>
   [...source.matchAll(pattern)].flatMap(([, name]) => name ?? []);
 
-function rewritten(source: string) {
+let partsOnTheirWay = 0;
+/** Whether the page waits for a part of the app's own code. Its time stands still until that is there. */
+export const isCodeLoading = () => partsOnTheirWay > 0;
+
+/**
+ * Around each `import()` in a rewritten module.
+ * @public
+ */
+export function lateCode<Code>(code: Promise<Code>) {
+  partsOnTheirWay += 1;
+  const end = () => {
+    partsOnTheirWay -= 1;
+  };
+  code.then(end, end);
+  return code;
+}
+
+const SELF = JSON.stringify(import.meta.filename);
+
+function withLateCode(source: string) {
+  const marked = source.replace(LATE, "__lateCode(import($1))");
+  return marked === source ? null : `${marked}\nimport { lateCode as __lateCode } from ${SELF};\n`;
+}
+
+function withPageState(source: string) {
   const lets = namesIn(source, LET);
   const holders = namesIn(source, HOLDER);
   if (lets.length + holders.length === 0) {
@@ -85,13 +111,13 @@ function rewritten(source: string) {
     (name) => `if (${JSON.stringify(name)} in v) ${name} = v[${JSON.stringify(name)}];`
   );
   return `${source}
-import { rememberModule as __remember } from ${JSON.stringify(import.meta.filename)};
+import { rememberModule as __remember } from ${SELF};
 __remember({ read: () => ({ ${[...lets, ...holders].join(", ")} }), write: (v) => { ${write.join(" ")} } });
 `;
 }
 
-/** The app's modules that remember something, with the code that lets a flow read and set it. */
-export function modulesThatRemember(root: string) {
+/** The app's modules that remember something or load more code, with what a flow needs to know of it. */
+export function rewrittenModules(root: string) {
   const found = new Map<string, { contents: string; loader: "jsx" | "ts" | "tsx" }>();
   const loaders = { ".js": "jsx", ".jsx": "jsx", ".ts": "ts", ".tsx": "tsx" } as const;
   const visit = (folder: string) => {
@@ -100,7 +126,9 @@ export function modulesThatRemember(root: string) {
       if (entry.isDirectory()) {
         visit(path);
       } else if (SOURCE.test(entry.name) && !NOT_SHIPPED.test(path)) {
-        const contents = rewritten(readFileSync(path, "utf8"));
+        const source = readFileSync(path, "utf8");
+        const late = withLateCode(source);
+        const contents = withPageState(late ?? source) ?? late;
         if (contents) {
           found.set(path, {
             contents,
@@ -110,7 +138,7 @@ export function modulesThatRemember(root: string) {
       }
     }
   };
-  for (const folder of ["components", "lib"]) {
+  for (const folder of ["app", "components", "lib"]) {
     visit(join(root, "src", folder));
   }
   return found;

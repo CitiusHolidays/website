@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPlaywrightConfig } from "../../../playwright.config";
-import { isRuntimeObject } from "../../../src/lib/runtimeValues";
+import { hasOwnKey, isRuntimeObject } from "../../../src/lib/runtimeValues";
 import { assertPinnedDownload } from "./backend";
 import { createRunEnvironment } from "./environment";
 import {
@@ -130,14 +130,21 @@ describe("Signed-in specs", () => {
   });
 
   test("Refuses a spec that nobody would run", () => {
-    const read = (spec: string) => (spec === "auth-smoke.spec.ts" ? "// test(" : "test(");
+    const read = (spec: string) => {
+      const only = {
+        "auth-smoke.spec.ts": "// test();",
+        "live-connection.spec.ts": "/*\ntest();\n*/",
+      };
+      return hasOwnKey(only, spec) ? only[spec] : "test();";
+    };
     const files = specs.filter((spec) => spec !== "tour-photos.spec.ts");
     expect(problemsWithSpecs([...files, "hr-leave.test.ts"], read)).toEqual([
       "hr-leave.test.ts does not end in .spec.ts, so nothing runs it",
       "auth-smoke.spec.ts holds no test",
+      "live-connection.spec.ts holds no test",
       "tour-photos.spec.ts is named in realBrowserSpecs.ts and is not there",
     ]);
-    expect(problemsWithSpecs(specs, () => "  test(")).toEqual([]);
+    expect(problemsWithSpecs(specs, () => "  test();")).toEqual([]);
   });
 
   test("Never retries, and measures the budgets with nothing beside them", () => {
@@ -145,9 +152,13 @@ describe("Signed-in specs", () => {
     expect(retries).toBe(0);
     const budgets = projects.find(({ name }) => name === "budgets");
     expect(budgets?.workers).toBe(1);
-    expect(projects.find(({ name }) => name === "real browser")?.testIgnore).toBe(
-      String(budgets?.testMatch)
+  });
+
+  test("Gives every real browser spec to exactly one part", () => {
+    const [browser, ...own] = ["real browser", "budgets", "pages"].map((part) =>
+      projects.find(({ name }) => name === part)
     );
+    expect(browser?.testIgnore).toEqual(own.map((project) => project?.testMatch));
   });
 });
 

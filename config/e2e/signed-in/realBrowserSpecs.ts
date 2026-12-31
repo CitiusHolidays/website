@@ -14,15 +14,13 @@ export const REAL_BROWSER_SPECS = {
   "live-connection.spec.ts": "A live connection: one person saves and another's open page changes",
   "passport-upload.spec.ts":
     "A file through the browser to Convex storage, which refuses a wrong one",
+  "sacred-bharat-guest-merge.spec.ts": "A guest's own browser storage, and a customer's sign-in",
   "staff-workspace-performance.spec.ts": "Bytes and times of the production build",
   "tour-photos.spec.ts": "Photos through the browser to Convex storage, from staff and a traveller",
 } as const;
 
 /** In no signed-in run. docs/E2E_TESTING.md says why. */
-export const UNUSED_SPECS = [
-  "public-interface-accessibility.spec.ts",
-  "sacred-bharat-guest-merge.spec.ts",
-] as const;
+export const UNUSED_SPECS = ["public-interface-accessibility.spec.ts"] as const;
 
 const NOT_IN_MEMORY: readonly string[] = [...Object.keys(REAL_BROWSER_SPECS), ...UNUSED_SPECS];
 
@@ -31,6 +29,9 @@ export const runsInMemory = (spec: string) =>
   spec.endsWith(".spec.ts") && !NOT_IN_MEMORY.includes(spec);
 
 const HOLDS_TEST = /^\s*test\(/m;
+/** Bun leaves comments out as it reads a file, so a test inside one is none. */
+const withoutComments = (source: string) =>
+  new globalThis.Bun.Transpiler({ loader: "ts" }).transformSync(source);
 
 /** A spec that nobody runs must not look like one that passed. One in memory says so as it loads. */
 export function problemsWithSpecs(files: readonly string[], read: (spec: string) => string) {
@@ -41,7 +42,7 @@ export function problemsWithSpecs(files: readonly string[], read: (spec: string)
     if (!files.includes(spec)) {
       return [`${spec} is named in realBrowserSpecs.ts and is not there`];
     }
-    return HOLDS_TEST.test(read(spec)) ? [] : [`${spec} holds no test`];
+    return HOLDS_TEST.test(withoutComments(read(spec))) ? [] : [`${spec} holds no test`];
   });
   return [...misnamed, ...named];
 }

@@ -1,8 +1,9 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { TRAVELLER_APP_PARTS } from "../../../src/components/portal/travellerApp/travellerAppParts";
 import { test } from "../../fixtures/portalTest";
-import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
+import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
 import {
   expectLoadedWithoutError,
   recordRows,
@@ -12,6 +13,8 @@ import {
 
 const PAGE_FILE = /(?:^|\/)page\.[jt]sx?$/;
 const ROUTE_GROUP = /\/\([^)]+\)/g;
+const JOB_CARDS = "/portal/job-cards";
+const TOURS = "/portal/post-tour-feedback";
 
 /** Every page of the Staff Workspace, from its files, so a new one is opened without a line here. */
 const ROUTES = readdirSync(join(process.cwd(), "src/app/portal"), {
@@ -21,57 +24,103 @@ const ROUTES = readdirSync(join(process.cwd(), "src/app/portal"), {
   .filter((file) => PAGE_FILE.test(file))
   .map((file) => `/portal/${file.replace(PAGE_FILE, "")}`.replace(ROUTE_GROUP, ""))
   .map((route) => (route.endsWith("/") ? route.slice(0, -1) : route))
-  .sort();
+  // Answers "not found", which a browser logs as an error. portalNotFound.test.jsx owns it.
+  .filter((route) => route !== "/portal/[...missing]");
 
-/** Answers "not found", which a browser logs as an error. src/app/portal/portalNotFound.test.jsx owns it. */
-const NOT_FOUND = "/portal/[...missing]";
-
-/** An address with an id in it, by the list that has one, or for a record that is gone. */
-const WITH_ID = new Map<string, { gone: string } | { list: string }>([
-  ["/portal/destination-pages/[guideId]", { list: "/portal/destination-pages" }],
-  ["/portal/expenses/approval/[approvalId]", { gone: "/portal/expenses/approval/gone" }],
-  ["/portal/job-cards/[jobCardId]", { list: "/portal/job-cards" }],
-  [
-    "/portal/job-cards/tour-manager/[assignmentId]",
-    { gone: "/portal/job-cards/tour-manager/gone" },
-  ],
+/** A page with an id in its address, by the list whose first row has one. */
+const BY_LIST = new Map([
+  ["/portal/destination-pages/[guideId]", "/portal/destination-pages"],
+  ["/portal/job-cards/[jobCardId]", JOB_CARDS],
+]);
+/** These look for a record on the server and lead on to it. For one that is gone they say so. */
+const GONE = new Map([
+  ["/portal/expenses/approval/[approvalId]", "/portal/expenses/approval/gone"],
+  ["/portal/job-cards/tour-manager/[assignmentId]", "/portal/job-cards/tour-manager/gone"],
 ]);
 
-const roleFor = (route: string) =>
-  E2E_ROLE_PROFILE_KEYS.find((role) =>
-    workspaceOf(role).pages.some(({ href }) => route === href)
-  ) ?? "admin";
+const inMenuOf = (role: E2eRoleProfileKey) =>
+  new Set(workspaceOf(role).pages.map(({ href }) => href));
+const inAnyMenu = new Set(E2E_ROLE_PROFILE_KEYS.flatMap((role) => [...inMenuOf(role)]));
 
-async function addressOf(page: Page, route: string) {
-  if (!route.includes("[")) {
-    return route;
+/** The addresses that other addresses lead to: a page's tabs, and the first record of a list. */
+async function addressesOn(page: Page, role: E2eRoleProfileKey, address: string) {
+  const main = workspaceMain(page);
+  const { pathname } = new URL(page.url());
+  const tabs = await main
+    .locator('[data-tab-id]:not([aria-selected="true"])')
+    .evaluateAll((found) => found.map((tab) => tab.getAttribute("data-tab-id")));
+  const next = tabs.map((tab) => `${pathname}?tab=${tab}`);
+  if (address.includes("?")) {
+    return [];
   }
-  const place = WITH_ID.get(route);
-  if (!place) {
-    throw new Error(
-      `${route} is new here. Say in serverPages.spec.ts where an id for it comes from`
-    );
+  const rows = recordRows(page);
+  const id = (await rows.count()) > 0 && (await rows.first().getAttribute("data-record-opener"));
+  if (id && [...BY_LIST.values()].includes(address)) {
+    next.push(`${address}/${id}`);
   }
-  if ("gone" in place) {
-    return place.gone;
+  if (id && address === TOURS) {
+    // Roles differ in what they may do with the report. The other two views are the same for all.
+    const views = role === "admin" ? ["managers", "report", "travellers"] : ["report"];
+    next.push(...views.map((view) => `${TOURS}?view=${view}&open=tourFeedback&id=${id}`));
   }
-  await page.goto(place.list);
-  const id = await recordRows(page).first().getAttribute("data-record-opener");
-  return `${place.list}/${id}`;
+  if (id && address === "/portal/queries" && inMenuOf(role).has("/portal/accounts/job-cards")) {
+    next.push(`/portal/accounts/job-cards?open=jobCard&queryId=${id}`);
+  }
+  // The parts of the traveller app differ by trip and not by role, so one role opens them.
+  if (role === "admin" && address.startsWith(`${JOB_CARDS}/`) && !address.endsWith("/gone")) {
+    next.push(...TRAVELLER_APP_PARTS.map((part) => `${pathname}?tab=app&part=${part.id}`));
+  }
+  return next;
 }
 
+/** So that two jobs, and the workers of each, get even shares. */
+const GROUP = 6;
+// A page in nobody's menu still opens, for a Director.
+const others = ROUTES.filter((route) => !(route.includes("[") || inAnyMenu.has(route)));
+const groups = E2E_ROLE_PROFILE_KEYS.flatMap((role) => {
+  const addresses = [
+    ...inMenuOf(role),
+    ...(role === "admin" ? [...others, ...GONE.values()] : []),
+  ].sort();
+  return Array.from({ length: Math.ceil(addresses.length / GROUP) }, (_, index) => ({
+    addresses: addresses.slice(index * GROUP, (index + 1) * GROUP),
+    role,
+  }));
+});
+
+test("Every page is one that this spec knows how to open", () => {
+  const unknown = ROUTES.filter(
+    (route) => route.includes("[") && !(BY_LIST.has(route) || GONE.has(route))
+  );
+  expect(unknown, "new pages with an id: name their list in BY_LIST").toEqual([]);
+});
+
 // The server draws a page first, and React takes that over. What only a browser has, such as `window`,
-// fails there, and so does a page that the server and the browser draw differently.
-for (const route of ROUTES.filter((each) => each !== NOT_FOUND)) {
-  test(`${route} opens by its address as the server drew it`, async ({ openAs }) => {
-    const page = await openAs(roleFor(route), { saveData: true });
-    const answer = await page.goto(await addressOf(page, route));
-    expect(answer?.status()).toBe(200);
-    const main = workspaceMain(page);
-    await expect(main.getByRole("heading").filter({ visible: true }).first()).toBeVisible();
-    const place = WITH_ID.get(route);
-    if (!(place && "gone" in place)) {
-      await expectLoadedWithoutError(main);
+// fails there, and so does a page that the two draw differently. Roles get other parts of one page.
+for (const { addresses, role } of groups) {
+  test(`${role}: ${addresses.join(", ")} and their tabs open as the server drew them`, async ({
+    openAs,
+  }) => {
+    test.setTimeout(120_000);
+    const page = await openAs(role, { cached: true, saveData: true });
+    const line = [...addresses];
+    const problems: string[] = [];
+    // The line grows with the tabs and records that its pages hold.
+    for (const address of line) {
+      try {
+        const answer = await page.goto(address);
+        expect(answer?.status()).toBe(200);
+        const main = workspaceMain(page);
+        await expect(main.getByRole("heading").filter({ visible: true }).first()).toBeVisible();
+        if (!address.endsWith("/gone")) {
+          await expectLoadedWithoutError(main);
+        }
+        line.push(...(await addressesOn(page, role, address)));
+      } catch (error) {
+        problems.push(`${address}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
+    expect(problems, "addresses that did not open").toEqual([]);
+    test.info().annotations.push({ description: `${line.length} addresses`, type: "opened" });
   });
 }

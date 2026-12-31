@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { modulesThatRequire } from "./convexRuntime";
-import { modulesThatRemember } from "./pageState";
+import { rewrittenModules } from "./pageState";
 
 const NEXT_HEADERS = /node_modules\/next\/headers\.js$/;
 const NEXT_NAVIGATOR = /next\/dist\/client\/components\/navigator\.js$/;
@@ -40,7 +40,7 @@ const anyOf = (paths: Iterable<string>) =>
   );
 
 export function installStandIns() {
-  const remembering = modulesThatRemember(process.cwd());
+  const remembering = rewrittenModules(process.cwd());
   const requiring = modulesThatRequire(process.cwd());
   globalThis.Bun.plugin({
     name: "flow stand-ins",

@@ -28,12 +28,21 @@ const CLI = {
     "started. `bun run test:crm-flows` runs all the others. " +
     "Needs no secret and no outside service.",
   options: [
-    { choices: ["browser", "budgets"], name: "part", type: "string" },
+    { choices: ["browser", "budgets", "pages"], name: "part", type: "string" },
     { name: "grep", type: "string" },
+    { name: "shard", type: "string" },
     { name: "workers", type: "string" },
     { name: "serve", type: "boolean" },
   ],
 } as const;
+
+/** The Playwright projects of a part. Without one all run but the budgets, which need the machine alone. */
+function projectsOf(part: string) {
+  if (part === "browser") {
+    return ["real browser"];
+  }
+  return part ? [part] : ["real browser", "pages"];
+}
 
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;
 /**
@@ -46,6 +55,8 @@ const BUILT_PAGES = [
   "app/(auth)/**/page.js",
   "app/(authenticated)/**/page.js",
   "app/tour-feedback/page.tsx",
+  "app/(public)/sacred-bharat/leaderboard/page.tsx",
+  "app/(public)/sacred-bharat/passport/page.tsx",
   "!app/**/*.test.*",
 ].join(",");
 
@@ -232,7 +243,8 @@ async function main() {
     // A chosen few run by themselves, also those that otherwise run in memory.
     ...(values.grep
       ? ["--no-deps", "--grep", String(values.grep)]
-      : ["--project", values.part === "budgets" ? "budgets" : "real browser"]),
+      : projectsOf(String(values.part ?? "")).flatMap((name) => ["--project", name])),
+    ...(values.shard ? ["--shard", String(values.shard)] : []),
     ...(values.workers ? ["--workers", String(values.workers)] : []),
   ];
   const code = await runSpecs(environment, args);

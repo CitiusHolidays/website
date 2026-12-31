@@ -66,6 +66,12 @@ jobs:
         include:
           - label: Real sign-in, live connection and files
             part: browser
+          - label: Every page as the server draws it (1/2)
+            part: pages
+            shard: --shard 1/2
+          - label: Every page as the server draws it (2/2)
+            part: pages
+            shard: --shard 2/2
           - label: Speed budgets
             part: budgets
     steps:
@@ -81,7 +87,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Install the headless browser
         run: bunx playwright install --only-shell chromium
-      # v6.1.0. A build that finds this takes about 5 seconds instead of 40. Both jobs read it, and one
+      # v6.1.0. A build that finds this takes about 5 seconds instead of 40. These jobs read it, and one
       # saves it: the key names the commit, so a new commit starts from the newest it may read.
       - name: Read the app's build cache
         id: build-cache
@@ -92,7 +98,7 @@ jobs:
           restore-keys: |
             signed-in-crm-build-${{ runner.os }}-${{ hashFiles('bun.lock') }}-
       - name: Sign in and run the specs that need a real browser
-        run: bun run test:e2e:signed-in --part ${{ matrix.part }}
+        run: bun run test:e2e:signed-in --part ${{ matrix.part }} ${{ matrix.shard }}
       - name: Save the app's build cache
         if: matrix.part == 'browser' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -104,7 +110,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: signed-in-crm-${{ matrix.part }}
+          name: signed-in-crm-${{ matrix.part }}-${{ strategy.job-index }}
           path: |
             .scratch/playwright-results/
             .scratch/signed-in-crm/run/*.log
