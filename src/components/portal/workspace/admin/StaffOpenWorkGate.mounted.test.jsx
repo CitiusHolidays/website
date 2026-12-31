@@ -145,7 +145,7 @@ describe("the question before a staff member is deleted", () => {
     await settled.unmount();
   });
 
-  test("says when Not every record that may name Meera Joshi could be looked at, and keeps Delete off", async () => {
+  test("says when not every record could be looked at, and keeps Delete off", async () => {
     const work = { complete: false, groups: [], name: "Meera Joshi" };
     const view = await ask({ data: work, status: "success" });
     expect(view.dialog().textContent).toContain(

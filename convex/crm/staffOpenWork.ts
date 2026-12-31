@@ -462,17 +462,16 @@ async function queriesUnderOldNames(
     const other = personNameKey(name);
     return other !== key && !otherNames.has(other);
   };
+  const readLogin = async (id: string, status: QueryOutcome) => {
+    const list = queriesOfLogin(ctx, id, status);
+    const names = await namesIn(work, list, { after: undefined, before: undefined }, isOldName);
+    const batches = await Promise.all(
+      [undefined, ...names].map((name) => work.read(list.of(name), queryLimit(status)))
+    );
+    return batches.flat();
+  };
   const rows = await Promise.all(
-    [...ids].flatMap((id) =>
-      QUERY_OUTCOMES.map(async (status) => {
-        const list = queriesOfLogin(ctx, id, status);
-        const names = await namesIn(work, list, { after: undefined, before: undefined }, isOldName);
-        const batches = await Promise.all(
-          [undefined, ...names].map((name) => work.read(list.of(name), queryLimit(status)))
-        );
-        return batches.flat();
-      })
-    )
+    [...ids].flatMap((id) => QUERY_OUTCOMES.map((status) => readLogin(id, status)))
   );
   return rows.flat();
 }

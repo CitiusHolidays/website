@@ -639,7 +639,7 @@ describe("deleting a staff member who still owns open work", () => {
   test("leave and places that wait for other people do not count against anybody", async () => {
     const c = await company();
     await c.t.run(async (ctx) => {
-      for (let row = 0; row < 1100; row += 1) {
+      const rows = Array.from({ length: 1100 }, async () => {
         await ctx.db.insert("staffLeaveRecords", {
           ...STAMPS,
           endDate: "2027-01-06",
@@ -656,7 +656,8 @@ describe("deleting a staff member who still owns open work", () => {
           name: "Mohan Das",
           status: "Assigned",
         });
-      }
+      });
+      await Promise.all(rows);
     });
     expect(await c.remove()).toBe("saved");
   }, 60_000);

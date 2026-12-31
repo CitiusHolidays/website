@@ -49,8 +49,8 @@ function OpenWorkList({ work }: { work: OpenWork }) {
       ) : null}
       {work.complete ? null : (
         <p className="mb-3 text-pretty text-brand-dark">
-          {work.name} is on so many records that not every record could be looked at, so open work
-          may be missing here.{hasWork ? null : " Switch them off in Edit staff instead."}
+          Not every record that may name {work.name} could be looked at, so open work may be missing
+          here.{hasWork ? null : " Switch them off in Edit staff instead."}
         </p>
       )}
       <ul>
