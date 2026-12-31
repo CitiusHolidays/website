@@ -59,13 +59,14 @@ export interface ConfirmedTrip {
 export const ITINERARY_FLIGHT = /flight|airport|arrival|departure/i;
 /**
  * Where a day starts, as the installed apps read it (convex/lib/dayPlan.ts): "Day 2:", "Day 4-5 (7 Dec) -",
- * "Day 1 arrival". A dash with spaces round it makes a range only before a mark, so that
- * "Day 1 - 2 nights by the lake" stays one day.
+ * "Day 1 arrival", and "Day 1 & 2:", "Days 1 to 3:". With spaces round it a dash or a word makes a range
+ * only before a mark, so that "Day 1 - 2 nights by the lake" stays one day.
  */
 const DAY_HEADING =
-  /^[-•*·\s]*(day\s*\d{1,3}(?:[-–]\d{1,3}(?!\d|[:.]\d)|\s+[-–]\s+\d{1,3}(?=\s*(?:[:.)([|–-]|$)))?)\s*(?:[([]([^)\]]*)[)\]])?\s*[:.)\-–—|]*\s*(.*)$/i;
+  /^[-•*·\s]*(days?\s*\d{1,3}(?:[-–]\d{1,3}(?!\d|[:.]\d)|\s+(?:[-–&]|and|to)\s+\d{1,3}(?=\s*(?:[:.)([|–-]|$)))?)\s*(?:[([]([^)\]]*)[)\]])?\s*[:.)\-–—|]*\s*(.*)$/i;
 /** A day that starts inside a line: "Day 1: Arrive. Day 2: Fort." */
-const NEXT_DAY = /([.;!?])\s+(?=day\s*\d{1,3}\s*(?:[([]|[:\-–—)]))/gi;
+const NEXT_DAY =
+  /([.;!?])\s+(?=days?\s*\d{1,3}(?:\s*(?:[-–&]|and|to)\s*\d{1,3})?\s*(?:[([]|[:\-–—)]))/gi;
 /** Stops with times, or several of them, are what happens that day and not its name. */
 const SAYS_MORE = /^\d{1,2}[:.]\d{2}|[.!?]\s+\S/;
 const LAST_FULL_STOP = /\.$/;
