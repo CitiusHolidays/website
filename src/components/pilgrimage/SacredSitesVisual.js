@@ -29,21 +29,33 @@ const GROUND = "[--ground:color-mix(in_srgb,var(--color-public-night)_55%,#102a8
 /**
  * How far down each stop's name hangs under the line, in percent of the drawing. On phones the names
  * step down from right to left, and the pass, with no room below it, carries its name above.
+ *
+ * The container widths below are in rem, so they shrink as a reader enlarges the text: a wide screen
+ * then takes the phone's steps, and where even those would run together the names leave the drawing
+ * for a list under it (NAMES_IN_DRAWING, NAMES_UNDER_DRAWING).
  */
 const LABELS = {
   drolmala: {
-    className: "-right-[22cqi] bottom-2 sm:-right-28 text-right lg:right-2 lg:bottom-0",
+    className:
+      "-right-[22cqi] bottom-2 sm:max-lg:@min-[30rem]:-right-28 text-right lg:right-2 lg:bottom-0 lg:@max-[60rem]:right-auto lg:@max-[60rem]:bottom-2 lg:@max-[60rem]:left-2 lg:@max-[60rem]:text-left",
     phone: 0,
     wide: 61,
   },
   gaurikunda: {
-    className: "right-2 bottom-0 text-right lg:right-auto lg:left-2 lg:text-left",
+    className:
+      "right-2 bottom-0 text-right lg:@min-[60rem]:right-auto lg:@min-[60rem]:left-2 lg:@min-[60rem]:text-left",
     phone: 46,
     wide: 52,
   },
   mansarovar: { className: "bottom-0 left-2", phone: 74, wide: 52 },
   yamadwar: { className: "bottom-0 left-2", phone: 60, wide: 52 },
 };
+
+const NAMES_IN_DRAWING = "@max-[16rem]:hidden lg:@max-[42rem]:hidden";
+const NAMES_UNDER_DRAWING = "hidden @max-[16rem]:flex lg:@max-[42rem]:flex";
+
+const isNamed = (stop) => Boolean(stop.siteId) || stop.metres === GROUND_METRES;
+const heightOf = (stop) => `${METRES.format(stop.metres)}m`;
 
 const KAILASH = sacredSites.find((site) => site.id === "kailash");
 const STOPS = sacredSites.filter((site) => site.id !== "kailash");
@@ -71,26 +83,26 @@ const STOP_LAYOUT = {
   },
   pashupatinath: {
     article:
-      "md:grid md:grid-cols-12 md:items-center md:gap-x-6 md:col-span-12 lg:col-span-8 lg:col-start-3 lg:-mt-[min(15.4cqi,13.6rem)] lg:grid-cols-8",
+      "md:max-lg:@min-[30rem]:grid lg:@min-[60rem]:grid md:grid-cols-12 md:items-center md:gap-x-6 md:col-span-12 lg:col-span-8 lg:col-start-3 lg:@min-[60rem]:-mt-[min(15.4cqi,13.6rem)] lg:grid-cols-8",
     photo:
       "aspect-[4/5] sm:aspect-[3/2] md:col-span-7 md:aspect-[4/3] lg:col-span-4 lg:aspect-[4/3] xl:col-span-5 xl:aspect-[1.64/1]",
     picture: "md:object-[50%_58%]",
     sizes: "(max-width: 767px) 100vw, 540px",
-    text: "md:col-span-5 md:mt-0 lg:col-span-4 xl:col-span-3",
+    text: "md:col-span-5 md:max-lg:@min-[30rem]:mt-0 lg:@min-[60rem]:mt-0 lg:col-span-4 xl:col-span-3",
   },
   yamadwar: {
     article:
-      "md:grid md:grid-cols-12 md:items-center md:gap-x-6 md:col-span-12 lg:col-span-3 lg:block",
+      "md:max-lg:@min-[30rem]:grid md:grid-cols-12 md:items-center md:gap-x-6 md:col-span-12 lg:col-span-3 lg:block",
     photo: "aspect-[4/5] sm:aspect-[3/2] md:col-span-7 md:aspect-[4/3] lg:aspect-[1.33/1]",
     picture: "object-[50%_45%]",
     sizes: "(max-width: 767px) 100vw, 410px",
-    text: "md:col-span-5 md:mt-0 lg:mt-6",
+    text: "md:col-span-5 md:max-lg:@min-[30rem]:mt-0 lg:mt-6",
   },
 };
 
 function SiteWords({ className, site }) {
   return (
-    <div className={className}>
+    <div className={cn("wrap-anywhere min-w-0", className)}>
       <div>
         <h3
           className="text-balance font-heading font-semibold text-2xl tracking-[-0.025em] lg:text-[1.75rem]"
@@ -146,17 +158,17 @@ function YatraProfile() {
           />
         </svg>
       ))}
-      <ol aria-label="Heights along the route" className="absolute inset-0">
+      <ol aria-label="Heights along the route" className={cn("absolute inset-0", NAMES_IN_DRAWING)}>
         {yatraProfile.map((stop, i) => {
           const label = LABELS[stop.siteId];
           const y = depth(stop.metres);
           const isGround = stop.metres === GROUND_METRES;
-          const height = `${METRES.format(stop.metres)}m`;
+          const height = heightOf(stop);
           return (
             <li
               className={cn(
                 "absolute top-(--y) left-(--x) lg:left-(--wide-x)",
-                label && "h-(--drop) border-white/35 border-l lg:h-(--wide-drop)"
+                label && "h-(--drop) border-white/35 border-l lg:@min-[60rem]:h-(--wide-drop)"
               )}
               key={PHONE_X[i]}
               style={{
@@ -167,13 +179,6 @@ function YatraProfile() {
                 "--y": `${y}%`,
               }}
             >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-citius-orange",
-                  stop.siteId ? "size-3 ring-(--ground) ring-3" : "hidden size-1.5 lg:block"
-                )}
-              />
               {label ? (
                 <span
                   className={cn(
@@ -190,8 +195,11 @@ function YatraProfile() {
                     "absolute top-3 whitespace-nowrap leading-tight",
                     isGround
                       ? "left-3 font-medium text-[0.8125rem] sm:text-base lg:left-0"
-                      : "sr-only text-white/75 text-xs xl:not-sr-only xl:absolute xl:left-2",
-                    !isGround && (i > PASS ? "xl:top-auto xl:bottom-1" : "xl:top-2"),
+                      : "sr-only text-white/75 text-xs xl:@min-[60rem]:not-sr-only xl:@min-[60rem]:absolute xl:@min-[60rem]:left-2",
+                    !isGround &&
+                      (i > PASS
+                        ? "xl:@min-[60rem]:top-auto xl:@min-[60rem]:bottom-1"
+                        : "xl:@min-[60rem]:top-2"),
                     isGround && i > 0 && "right-2 left-auto text-right lg:right-0 lg:left-auto"
                   )}
                 >
@@ -201,6 +209,47 @@ function YatraProfile() {
             </li>
           );
         })}
+      </ol>
+      {yatraProfile.map((stop, i) => (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute top-(--y) left-(--x) -translate-x-1/2 -translate-y-1/2 rounded-full bg-citius-orange lg:left-(--wide-x)",
+            stop.siteId ? "size-3 ring-(--ground) ring-3" : "hidden size-1.5 lg:block",
+            // Centred on the stem, which starts a pixel in.
+            LABELS[stop.siteId] && "ml-px"
+          )}
+          key={PHONE_X[i]}
+          style={{
+            "--wide-x": `${WIDE_X[i]}%`,
+            "--x": `${PHONE_X[i]}%`,
+            "--y": `${depth(stop.metres)}%`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The same names in the same order under the drawing, for text too large to stand inside it. */
+function YatraNames() {
+  return (
+    <div className={cn("bg-(--ground)", NAMES_UNDER_DRAWING)}>
+      <ol
+        aria-label="Heights along the route"
+        className={`${PUBLIC_FRAME} flex flex-wrap gap-x-6 gap-y-3 pt-8`}
+      >
+        {yatraProfile.map((stop, i) => (
+          <li
+            className={cn(
+              "font-medium text-[0.8125rem] leading-tight sm:text-base",
+              !isNamed(stop) && "sr-only"
+            )}
+            key={PHONE_X[i]}
+          >
+            {stop.place} <span className="block text-white/75 tabular-nums">{heightOf(stop)}</span>
+          </li>
+        ))}
       </ol>
     </div>
   );
@@ -251,15 +300,16 @@ export default function SacredSitesVisual({ className }) {
         <SiteWords className="lg:col-span-4 lg:col-start-9" site={KAILASH} />
       </div>
 
-      <div className="relative isolate mt-10 lg:-mt-[min(6cqi,5.3rem)]">
+      <div className="relative isolate mt-10 lg:@min-[60rem]:-mt-[min(6cqi,5.3rem)]">
         <YatraProfile />
+        <YatraNames />
 
-        <div className="relative pt-28 pb-20 lg:pt-0">
+        <div className="relative pt-28 pb-20 lg:@min-[60rem]:pt-0">
           <div aria-hidden="true" className="absolute inset-0 -z-10 bg-(--ground)">
             <div className={`${PUBLIC_DOODLE_LAYER} opacity-35`} />
           </div>
           <div className="absolute inset-x-0 top-0 mx-auto max-w-[40rem] lg:max-w-[88rem]">
-            <p className="absolute top-15 left-4 text-pretty text-white/75 text-xs leading-4 sm:top-18 lg:right-[4%] lg:left-auto lg:w-40 lg:text-right">
+            <p className="absolute top-15 left-4 text-pretty text-white/75 text-xs leading-4 sm:top-18 lg:@min-[60rem]:right-[4%] lg:@min-[60rem]:left-auto lg:@min-[60rem]:w-40 lg:@min-[60rem]:text-right">
               Heights are to scale. The line shows the order of the days, not distance.
             </p>
           </div>
