@@ -490,11 +490,12 @@ describe("what is due", () => {
     await a.pay();
     const { links } = await a.state();
     await a.run(async (ctx) => {
-      const job = await ctx.db.query("jobCards").first();
-      const staff = await ctx.db.query("staffUsers").first();
-      const organizer = (await ctx.db.query("customerJourneyEntitlements").collect()).find(
-        ({ role }) => role === "organizer"
-      );
+      const [job, staff, grants] = await Promise.all([
+        ctx.db.query("jobCards").first(),
+        ctx.db.query("staffUsers").first(),
+        ctx.db.query("customerJourneyEntitlements").collect(),
+      ]);
+      const organizer = grants.find(({ role }) => role === "organizer");
       if (!(job && organizer && staff)) {
         throw new Error("The fixture has no organizer");
       }
