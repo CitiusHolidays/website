@@ -180,7 +180,7 @@ test("nothing to check, for the whole company and for somebody who sees some inv
   await open({ first: page([]) });
   expect(text()).toContain("Every payment on record matches.");
   expect(text()).toContain(
-    "a payment whose notice never came or could not be read, and for an older website payment without a booking"
+    "a payment whose notice never came or was refused here, and for an older website payment without a booking"
   );
   await act(async () => root.unmount());
   await open({ first: page([], { wholeCompany: false }) }, "Operations Head");
