@@ -1177,6 +1177,7 @@ describe("Imports", () => {
       preview.rows.map((shown) => ({
         ...shown,
         changes: undefined,
+        check: undefined,
         isUnchanged: undefined,
         saved: undefined,
       }))

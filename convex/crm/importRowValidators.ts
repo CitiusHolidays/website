@@ -98,6 +98,17 @@ export const importRowChoiceValidator = v.object({
   takeSheet: v.optional(v.record(v.string(), v.string())),
 });
 
+/** What the check showed for a row: the guest, and a fingerprint of each value the row can write. */
+export const shownGuestFields = {
+  seen: v.optional(v.record(v.string(), v.string())),
+  travellerId: v.union(v.id("travellers"), v.null()),
+};
+/** One check of a sheet. Its rows are a list, for a sheet's name may have letters no key can have. */
+export const importCheckValidator = v.object({
+  id: v.string(),
+  rows: v.array(v.object({ ...shownGuestFields, id: v.string() })),
+});
+
 /**
  * A field that is absent or blank is one the sheet does not say. It leaves a saved guest as they
  * are, and a new guest gets the usual value (`travellerCreateDefaults`).
@@ -108,6 +119,8 @@ export const internalPassengerImportRow = v.object({
   // Calendar-checked date of birth used only to decide minor status; it is never stored on
   // the Traveller (the passport payload stays the encrypted copy).
   birthDate: v.optional(v.string()),
+  /** What the check showed before this upload (`importLateUpload.ts`). */
+  check: v.optional(v.object({ ...shownGuestFields, id: v.string() })),
   /** What the person uploading chose for this row (`importSavedValues.ts`). */
   choice: v.optional(importRowChoiceValidator),
   contactNo: v.optional(v.string()),

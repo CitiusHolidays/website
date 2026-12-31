@@ -114,7 +114,11 @@ async function upload(
     f.jobCardId,
     rows,
     `00000000-0000-4000-8000-${String(uploads).padStart(12, "0")}`,
-    choices
+    choices,
+    {
+      id: `check-${uploads}`,
+      rows: preview.map(({ check: seen, id, travellerId }) => ({ id, seen, travellerId })),
+    }
   );
   const result = combinePassengerImportBatchResults(
     await runPassengerImportBatchSequence(commits, (request) =>

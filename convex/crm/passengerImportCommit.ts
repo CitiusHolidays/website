@@ -10,6 +10,7 @@ import { keyedHash, keyedHashOfPlain, mergePassportPayloads } from "../lib/encry
 import { propertiesWhen } from "../lib/runtimeValues";
 import { type EarlierImport, passportHashesOf } from "./earlierImportValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
+import { CHANGED_SINCE_CHECK_MESSAGE, ChangedSinceCheck } from "./importLateUpload";
 import { previewImportRows } from "./importPreview";
 import { summarizeRoomTypesFromRows } from "./importProcessor";
 import {
@@ -103,7 +104,11 @@ interface PassengerImportOperationManifest {
   uploadId?: string;
 }
 
+type RowCheck = NonNullable<InternalPassengerImportRow["check"]>;
+
 export interface PassengerImportCommitArgs {
+  /** What the check showed for each row of this request. */
+  check?: { id: string; rows: RowCheck[] };
   /** What the person uploading chose, by row id. */
   choices?: Record<string, RowChoice>;
   /** Tickets every row of the sheet makes on each brand-new PNR, so all its batches agree. */
@@ -351,7 +356,8 @@ function recordFailedRow(
   row: InternalPassengerImportRow,
   cause: unknown
 ) {
-  const kind = classifyImportError(cause);
+  const isLate = cause instanceof ChangedSinceCheck;
+  const kind = isLate ? "terminal" : classifyImportError(cause);
   const message = publicImportErrorMessage(cause);
   const rowId = `${batchId}:row:${rowIndex}`;
   result.failed += 1;
@@ -359,7 +365,7 @@ function recordFailedRow(
     result.processed += 1;
     result.remaining -= 1;
   }
-  result.errors.push({ id: rowId, kind, message });
+  result.errors.push({ id: rowId, kind, message: isLate ? CHANGED_SINCE_CHECK_MESSAGE : message });
   result.rowResults = (result.rowResults ?? []).concat(failedRowResult(row, message));
 }
 
@@ -387,6 +393,9 @@ async function commitRow(
     );
     if ("conflictMessage" in result) {
       throw new ConvexError(result.conflictMessage);
+    }
+    if (result.changedSinceCheck !== undefined) {
+      throw new ChangedSinceCheck(result.changedSinceCheck);
     }
     if (result.mergePassportWith === undefined) {
       return result;
@@ -731,6 +740,8 @@ export async function commitPassengerImportAction(
     total: manifest ? manifest.total : preparedRows.length,
   });
   const batchResults: ImportBatchResult[] = [];
+  const { check } = args;
+  const shown = new Map(check?.rows.map((row) => [row.id, { ...row, id: check.id }]));
   const otherRowsOfSheet = prepareOtherRows(args);
   const initialPnrSeats = args.initialPnrSeats ?? newPnrSeatsForRows(preparedRows);
   for (const [index, batch] of batches.entries()) {
@@ -745,10 +756,10 @@ export async function commitPassengerImportAction(
       batchIndex,
       batchId,
       earlier.batches[index]?.batchIds ?? [],
-      // The choices are no part of the sheet, so its batch keeps its name whatever they are.
+      // Neither is a part of the sheet, so its batch keeps its name whatever they are.
       batch.map((row) => {
         const choice = args.choices?.[row.id];
-        return choice ? { ...row, choice } : row;
+        return { ...row, check: shown.get(row.id), choice };
       }),
       otherRowsOfSheet,
       initialPnrSeats,

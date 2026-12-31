@@ -138,6 +138,7 @@ export const commitPassengerImportRow = internalMutation({
       travellerId: v.id("travellers"),
       updated: v.number(),
     }),
+    v.object({ changedSinceCheck: v.string() }),
     v.object({ mergePassportWith: v.string() }),
     v.object({ conflictMessage: v.string() })
   ),

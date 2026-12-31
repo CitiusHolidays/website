@@ -1,4 +1,6 @@
+import type { Id } from "@convex/_generated/dataModel";
 import type { Key } from "react";
+import type { PassengerImportCheck } from "@/lib/portal/passengerImportClient";
 import type { SheetChoices, SheetReading } from "@/lib/portal/sheetReading";
 import type {
   FlightWorkbookParseResult,
@@ -54,6 +56,8 @@ interface PassengerImportState {
   jobCardId: string;
   parsed: PassengerSheetResult | null;
   preview: {
+    /** What this check showed of each guest, for the upload to bring back. */
+    check?: PassengerImportCheck<Id<"travellers">>;
     groupsNotFound?: { guests: number; name: string }[];
     groupsOnJobCard?: { code: string; label: string }[];
     roomSummary?: Record<string, number>;

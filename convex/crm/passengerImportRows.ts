@@ -11,6 +11,7 @@ import {
   passportHashesOf,
 } from "./earlierImportValues";
 import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
+import { ChangedSinceCheck } from "./importLateUpload";
 import {
   fitsByNameParts,
   isBatchNamed,
@@ -341,6 +342,7 @@ export async function previewPassengerImportRowsHandler(
       return {
         ...guest,
         action: "update" as const,
+        check: update.check,
         ...propertiesWhen(update.changes.length > 0, () => ({ changes: update.changes })),
         ...propertiesWhen(update.differences.length > 0, () => ({
           differences: update.differences,
@@ -889,9 +891,12 @@ export async function commitPassengerImportRowHandler(
       scope,
     });
   } catch (error) {
-    // It is thrown before the row's first write, so there is nothing to undo.
+    // Both are thrown before the row's first write, so there is nothing to undo.
     if (error instanceof PassportMergeNeeded) {
       return { mergePassportWith: error.storedPayload };
+    }
+    if (error instanceof ChangedSinceCheck) {
+      return { changedSinceCheck: error.message };
     }
     throw error;
   }

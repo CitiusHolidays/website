@@ -130,7 +130,14 @@ export interface PassengerImportChoice {
 }
 export type PassengerImportChoices = Record<string, PassengerImportChoice>;
 
-interface PassengerImportCommitRequest<JobCardId, Row> {
+/** One check of a sheet: what the window showed of the guest of each row, for the upload. */
+export interface PassengerImportCheck<TravellerId extends string = string> {
+  id: string;
+  rows: { id: string; seen?: Record<string, string>; travellerId: TravellerId | null }[];
+}
+
+interface PassengerImportCommitRequest<JobCardId, Row, TravellerId extends string> {
+  check?: PassengerImportCheck<TravellerId>;
   choices?: PassengerImportChoices;
   initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>;
   jobCardId: JobCardId;
@@ -186,11 +193,13 @@ export async function passengerImportPreviewRequests<
 export async function passengerImportCommitRequests<
   JobCardId extends string,
   Row extends PassportNumberRow & PassengerImportCommitRow,
+  TravellerId extends string = never,
 >(
   jobCardId: JobCardId,
   rows: readonly Row[],
   uploadId?: string,
-  choices: PassengerImportChoices = {}
+  choices: PassengerImportChoices = {},
+  check?: PassengerImportCheck<TravellerId>
 ) {
   const batches = passengerImportBatches(rows);
   if (batches.length === 0) {
@@ -200,8 +209,13 @@ export async function passengerImportCommitRequests<
   const importKinds = Array.from(
     new Set(rows.map((row) => String(row.importKind ?? "passenger")))
   ).sort();
+  const shown = new Map(check?.rows.map((row) => [row.id, row]));
   return batches.map(
-    (batch, batchIndex): PassengerImportCommitRequest<JobCardId, Row> => ({
+    (batch, batchIndex): PassengerImportCommitRequest<JobCardId, Row, TravellerId> => ({
+      check: check && {
+        id: check.id,
+        rows: batch.rows.flatMap(({ id }) => shown.get(id) ?? []),
+      },
       choices: Object.fromEntries(
         batch.rows.flatMap(({ id }) => (choices[id] ? [[id, choices[id]]] : []))
       ),

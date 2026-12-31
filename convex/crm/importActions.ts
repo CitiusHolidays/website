@@ -26,7 +26,7 @@ import {
   preparePassengerRows,
   publicPassengerImportRow,
 } from "./importRows";
-import { importRowChoiceValidator } from "./importRowValidators";
+import { importCheckValidator, importRowChoiceValidator } from "./importRowValidators";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
@@ -133,6 +133,8 @@ export const previewPassengerImport = action({
 
 export const commitPassengerImport = action({
   args: {
+    /** What the check showed, so that nothing saved since is overwritten unseen. */
+    check: v.optional(importCheckValidator),
     /** By row id. A row without a choice keeps what is saved, and adds nobody whom staff removed. */
     choices: v.optional(v.record(v.string(), importRowChoiceValidator)),
     initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),

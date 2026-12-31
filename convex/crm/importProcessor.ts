@@ -6,15 +6,31 @@ import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
-import { importKeysOf, keyOfBefore, passportHashesOf } from "./earlierImportValues";
+import {
+  currentNumberHash,
+  importKeysOf,
+  keyOfBefore,
+  passportHashesOf,
+} from "./earlierImportValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
+import {
+  addedMessage,
+  ChangedSinceCheck,
+  goneMessage,
+  otherPersonMessage,
+  passportChangedMessage,
+} from "./importLateUpload";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   fingerprint,
+  hasOtherName,
   importedValuesAfter,
+  isRenamedSince,
   keptMessage,
   type RowContext,
   settleRow,
+  shownBefore,
+  shownOf,
   type ValueDifference,
 } from "./importSavedValues";
 import {
@@ -331,6 +347,7 @@ export async function previewUpdate(
   const patch = travellerPatchForImport(settled.row, guest, job, Date.now(), given?._id, given);
   return {
     changes: follows,
+    check: { ...shownOf(row, guest, context), [PASSPORT]: passportSeen(passport) },
     differences: [...stays, ...changedSince, ...(ofPassport ? [ofPassport] : [])],
     isNews: settled.isNews || (plan !== null && plan.kind !== "keep" && plan.kind !== "unreadable"),
     message: [
@@ -354,6 +371,8 @@ export async function previewUpdate(
   };
 }
 
+const OTHER_GROUP_MESSAGE = "Travel Batch must belong to the selected Job Card";
+
 export async function resolveImportTravelBatchId(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
@@ -363,11 +382,11 @@ export async function resolveImportTravelBatchId(
   if (rawId) {
     const travelBatchId = ctx.db.normalizeId("travelBatches", rawId);
     if (!travelBatchId) {
-      throw new Error("Invalid Travel Batch id");
+      throw new ConvexError(OTHER_GROUP_MESSAGE);
     }
     const batch = await ctx.db.get("travelBatches", travelBatchId);
     if (!batch || String(batch.jobCardId) !== String(jobCardId)) {
-      throw new Error("Travel Batch must belong to the selected Job Card");
+      throw new ConvexError(OTHER_GROUP_MESSAGE);
     }
     return travelBatchId;
   }
@@ -378,7 +397,9 @@ export async function resolveImportTravelBatchId(
   }
   const match = await travelBatchNamed(ctx, jobCardId, reference);
   if (!match) {
-    throw new Error(`Travel Batch not found for ${reference}`);
+    throw new ConvexError(
+      `Travel Batch not found for ${reference}. Add it to the Job Card or correct the sheet, then import again.`
+    );
   }
   return match._id;
 }
@@ -1559,8 +1580,13 @@ async function rowForGuest(
   const sheetBatch = await rowTravelBatch(ctx, job._id, sheetRow);
   // SAFETY: the index of a save holds the stored traveller row itself.
   const guest = match as Doc<"travellers"> | null;
-  const context = await rowContextOf(ctx, sheetRow, guest, job, sheetBatch);
-  const settled = guest && (await settleRow(sheetRow, guest, context, sheetRow.choice));
+  const [context, shown] = await Promise.all([
+    rowContextOf(ctx, sheetRow, guest, job, sheetBatch),
+    shownBefore(sheetRow, guest),
+  ]);
+  // Of another guest than the one who was shown, nothing was shown.
+  const seen = shown && (shown.travellerId === guest?._id ? (shown.seen ?? {}) : {});
+  const settled = guest && (await settleRow(sheetRow, guest, context, sheetRow.choice, seen));
   const travelBatch = settled?.keepsBatch ? null : sheetBatch;
   if (!match || travelBatch) {
     assertRowInGroup(scope, { travelBatchId: travelBatch?._id });
@@ -1570,10 +1596,13 @@ async function rowForGuest(
     keptNote: guest && settled ? keptMessage(guest, settled.differences) : "",
     match,
     row: settled?.row ?? sheetRow,
+    settled,
+    shown,
     travelBatch,
     valuesAfter: async (after: Doc<"travellers">) => {
       const kept = guest && (await oldValue(ctx, "importedValues", guest._id));
-      const remembered = kept?.before.importedValues ?? guest?.importedValues;
+      const { check: _check, ...remembered } =
+        kept?.before.importedValues ?? guest?.importedValues ?? {};
       const held = settled?.held ?? new Set<string>();
       return await importedValuesAfter(sheetRow, guest, after, context, held, remembered);
     },
@@ -1597,6 +1626,53 @@ async function keepGuestBefore(
       before: { importedValues: importedValuesBefore },
     }),
   ]);
+}
+
+/**
+ * Refuses a row whose guest is not who the check showed: gone, added, renamed or given a passport
+ * since. A guest who has all of the row already is no such case, whoever saved them.
+ */
+async function assertAsShown(
+  ctx: MutationCtx,
+  {
+    jobCardId,
+    guest,
+    passport,
+    settled,
+    sheetRow,
+    shown,
+  }: {
+    guest: Doc<"travellers"> | null;
+    jobCardId: Id<"jobCards">;
+    passport: ImportedPassport | null;
+    settled: Awaited<ReturnType<typeof settleRow>> | null;
+    sheetRow: InternalPassengerImportRow;
+    shown: InternalPassengerImportRow["check"];
+  }
+) {
+  if (!shown) {
+    return;
+  }
+  if (!(guest && settled)) {
+    if (shown.travellerId) {
+      throw new ChangedSinceCheck(await goneMessage(ctx, sheetRow, shown.travellerId, jobCardId));
+    }
+    return;
+  }
+  const isShownGuest = shown.travellerId === guest._id;
+  const writesPassport = passport !== null && !["keep", "unreadable"].includes(passport.plan.kind);
+  if (hasOtherName(sheetRow, guest) && !(isShownGuest && !isRenamedSince(shown.seen, guest))) {
+    const held = passport?.existing?.passportNumberHash;
+    const hasNumber =
+      held !== undefined && (await currentNumberHash(held)) === sheetRow.passportNumberHash;
+    throw new ChangedSinceCheck(otherPersonMessage(sheetRow, guest, hasNumber));
+  }
+  if (!isShownGuest && (writesPassport || settled.differences.changedSince.length > 0)) {
+    throw new ChangedSinceCheck(addedMessage(guest));
+  }
+  if (writesPassport && shown.seen?.[PASSPORT] !== passportSeen(passport.existing)) {
+    throw new ChangedSinceCheck(passportChangedMessage(guest));
+  }
 }
 
 async function saveImportedTraveller(
@@ -1623,12 +1699,13 @@ async function saveImportedTraveller(
     scope: TravellerGroupScope;
   }
 ): Promise<ImportedTravellerOutcome> {
-  const { guest, keptNote, match, row, travelBatch, valuesAfter } = await rowForGuest(ctx, {
-    job,
-    matchIndex,
-    scope,
-    sheetRow,
-  });
+  const { guest, keptNote, match, row, settled, shown, travelBatch, valuesAfter } =
+    await rowForGuest(ctx, {
+      job,
+      matchIndex,
+      scope,
+      sheetRow,
+    });
   const importKind = row.importKind ?? "passenger";
   const travelBatchId = travelBatch?._id;
   const travellerPatch = travellerPatchForImport(row, match, job, now, travelBatchId, travelBatch);
@@ -1642,6 +1719,7 @@ async function saveImportedTraveller(
     row,
     mergedPassportPayload
   );
+  await assertAsShown(ctx, { guest, jobCardId, passport, settled, sheetRow, shown });
   if (passport?.plan.kind === "needsMerge") {
     throw new PassportMergeNeeded(passport.plan.storedPayload);
   }
