@@ -77,7 +77,7 @@ describe("details that arrive beside stored ones", () => {
       found.flatMap((set) => [
         set,
         { ...set, [field]: FULL[field] },
-        { ...set, [field]: `OTHER ${field}` },
+        { ...set, [field]: field === "number" ? "Y7654321" : `OTHER ${field}` },
       ]),
     [{}]
   );

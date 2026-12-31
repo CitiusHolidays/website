@@ -213,8 +213,8 @@ async function trip({
     await t.run(async (ctx) => {
       const guests = await ctx.db.query("travellers").collect();
       await Promise.all(
-        guests.map((guest) =>
-          ctx.db.patch("travellers", guest._id, { importedValues: everyValueOf(guest) })
+        guests.map(async (guest) =>
+          ctx.db.patch("travellers", guest._id, { importedValues: await everyValueOf(guest) })
         )
       );
     });

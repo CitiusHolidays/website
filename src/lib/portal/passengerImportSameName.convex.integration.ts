@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { api } from "../../../convex/_generated/api";
+import { keyedHash } from "../../../convex/lib/encryption";
 import {
   type Harness,
   installImportEncryptionKey,
@@ -190,16 +191,26 @@ describe("two new guests sharing a passport number in one sheet", () => {
 
   test("never collapse into one guest or rename the first to the second", async () => {
     const f = await setup();
-    const { previewed, result } = await importSheet(f, "passenger", PASSENGER, BOB, ANNA);
+    // The window lists the second as a duplicate, however the number is written.
+    const window = await importSheet(f, "passenger", PASSENGER, BOB, ANNA);
+    expect(window.previewed).toEqual(["create"]);
+    expect((await travellersOf(f)).map(({ fullName }) => fullName)).toEqual(["OTHER BOB"]);
 
-    expect(previewed).toEqual(["create", "create"]);
+    // A window of before sends both.
+    const [bobRow] = rowsOfSheet("passenger", PASSENGER, BOB);
+    const [annaRow] = rowsOfSheet("passenger", PASSENGER, ANNA);
+    const both = await setup();
+    const result = await both.ops.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: both.jobCardId,
+      rows: [bobRow, { ...annaRow, id: "second", sourceRowNumber: 3 }],
+    });
     expect(result).toMatchObject({ created: 2, failed: 0, updated: 0 });
-    const guests = await travellersOf(f);
+    const guests = await travellersOf(both);
     expect(guests.map(({ fullName }) => fullName).sort()).toEqual(["ERIKSSON ANNA", "OTHER BOB"]);
     const bob = guests.find(({ fullName }) => fullName === "OTHER BOB");
     expect(bob?.passportStatus).toBe("Received");
     expect(
-      (await passportsOf(f)).filter((details) => details.travellerId === bob?._id)
+      (await passportsOf(both)).filter((details) => details.travellerId === bob?._id)
     ).toHaveLength(1);
   });
 
@@ -234,9 +245,8 @@ describe("two new guests sharing a passport number in one sheet", () => {
       run(numbered, blank),
     ]);
     expect(blankFirst).toEqual(passportFirst);
-    expect(blankFirst.map(({ importKey }) => importKey)).toEqual([
-      "passport:Z1234567",
-      "ravi-shah|1980-06-12|9811100001",
-    ]);
+    expect(new Set(blankFirst.map(({ importKey }) => importKey))).toEqual(
+      new Set(["passport:Z1234567", "ravi-shah|1980-06-12|9811100001"].map(keyedHash))
+    );
   });
 });

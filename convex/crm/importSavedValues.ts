@@ -1,4 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
+import { isPlainValue } from "../lib/keyedHashFormat";
+import { keyedHashOf } from "../lib/passportPayloadCrypto";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { propertiesWhen } from "../lib/runtimeValues";
 import type { InternalPassengerImportRow } from "./importRows";
@@ -10,8 +12,9 @@ import { normalizeContact } from "./travellerGuardianPolicy";
  * - an empty one is filled;
  * - one the last upload wrote, and nobody touched since, follows the sheet;
  * - any other that differs stays, unless the person uploading chose the sheet's after seeing both.
- * `importedValues` on the guest holds a fingerprint of what the last upload wrote. Guests from before
- * December 2026 have none, so for them every difference stays and is shown.
+ * `importedValues` on the guest holds a fingerprint of what the last upload wrote, keyed like a
+ * passport number: a copy of the database is enough to try every phone against a plain one. Guests
+ * from before December 2026 have none, so for them every difference stays and is shown.
  */
 
 /** What is known of a row and its guest beside their own fields. */
@@ -207,6 +210,8 @@ export function fingerprint(text: string) {
 }
 
 const NAME = "name";
+/** The check behind the last upload that wrote the guest. */
+const CHECK = "check";
 const nameText = ({ fullName, givenName = "", surname = "" }: Doc<"travellers">) =>
   [fullName, givenName, surname].join("|");
 const partsText = ({ givenName = "", surname = "" }: { givenName?: string; surname?: string }) =>
@@ -244,13 +249,31 @@ function nameDifference(
   };
 }
 
+/** Whether the last upload wrote this value. Before the rebuild a record can still be plain. */
+async function isImportedValue(guest: Doc<"travellers">, field: string, seen: string) {
+  const stored = guest.importedValues?.[field];
+  return stored !== undefined && (stored === seen || stored === (await keyedHashOf(seen)));
+}
+
+/** A record of imported values as it is stored now, whatever of it is still plain. */
+export async function keyedImportedValues(values: Record<string, string>) {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(values).map(
+        async ([field, stored]) =>
+          [field, isPlainValue(stored) ? await keyedHashOf(stored) : stored] as const
+      )
+    )
+  );
+}
+
 /** Whether a difference is the person's choice, the last upload's own value, or stays. */
-function verdictOf(
+async function verdictOf(
   { field, seen }: ValueDifference,
   guest: Doc<"travellers">,
   choice: RowChoice | undefined
-) {
-  if (guest.importedValues?.[field] === seen) {
+): Promise<keyof RowDifferences> {
+  if (await isImportedValue(guest, field, seen)) {
     return "follows";
   }
   const chosen = choice?.takeSheet?.[field];
@@ -260,6 +283,75 @@ function verdictOf(
   return chosen === seen ? "taken" : "changedSince";
 }
 
+const guardiansText = (guest: Doc<"travellers">) => {
+  const guardians = [
+    guest.firstGuardianTravellerId,
+    guest.secondGuardianTravellerId,
+    guest.guardianImportReferences,
+  ].filter(Boolean);
+  return guardians.length > 0 ? JSON.stringify(guardians) : "";
+};
+/** What a row can write without being compared, so only a change since the check keeps it. */
+const UNCOMPARED = [
+  {
+    field: "guardians",
+    label: "Guardians",
+    print: guardiansText,
+    silence: ["guardians"],
+  },
+  {
+    field: "parentalConsent",
+    label: "Parental consent",
+    print: ({ parentalConsent }) => (parentalConsent ? JSON.stringify(parentalConsent) : ""),
+    silence: ["parentalConsentReceived"],
+  },
+  { field: "email", label: "Email", print: ({ email }) => email?.trim() ?? "", silence: ["email"] },
+] as const satisfies readonly {
+  field: string;
+  label: string;
+  print: (guest: Doc<"travellers">) => string;
+  silence: readonly (keyof InternalPassengerImportRow)[];
+}[];
+const says = (row: InternalPassengerImportRow, silence: readonly (keyof typeof row)[]) =>
+  silence.some((field) => row[field] !== undefined);
+
+/** A fingerprint of every value of a guest that the row can write, for the upload to bring back. */
+export function shownOf(
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">,
+  context: RowContext
+) {
+  return {
+    ...Object.fromEntries(
+      FIELDS.flatMap(([field, { said, saved }]) =>
+        said(row, context) ? [[field, fingerprint(saved(guest, context))]] : []
+      )
+    ),
+    ...Object.fromEntries(
+      UNCOMPARED.flatMap(({ field, print, silence }) =>
+        says(row, silence) ? [[field, fingerprint(print(guest))]] : []
+      )
+    ),
+    [NAME]: fingerprint(nameText(guest)),
+  };
+}
+
+/** The check's fingerprints, unless the guest is as this very upload left them. */
+export async function shownBefore(
+  { check }: InternalPassengerImportRow,
+  guest: Doc<"travellers"> | null
+) {
+  return check && !(guest && (await isImportedValue(guest, CHECK, check.id))) ? check : undefined;
+}
+
+/** Whether the row has another name for the guest than the saved one. */
+export const hasOtherName = (row: InternalPassengerImportRow, guest: Doc<"travellers">) =>
+  nameNews(row, guest) !== "same";
+export const isRenamedSince = (
+  seen: Record<string, string> | undefined,
+  guest: Doc<"travellers">
+) => seen?.[NAME] !== fingerprint(nameText(guest));
+
 /** The row's differences with its guest, by what becomes of them. */
 export interface RowDifferences {
   changedSince: ValueDifference[];
@@ -268,39 +360,103 @@ export interface RowDifferences {
   taken: ValueDifference[];
 }
 
-/** A row for a guest who is there already, without the values that stay as they are saved. */
-export function settleRow(
+/** What becomes of one field of a row, when the sheet says something of it. */
+async function settleField(
+  [field, { label, said, saved }]: (typeof FIELDS)[number],
   row: InternalPassengerImportRow,
   guest: Doc<"travellers">,
   context: RowContext,
-  choice?: RowChoice
+  choice?: RowChoice,
+  seen?: Record<string, string>
 ) {
+  const sheet = said(row, context);
+  const value = saved(guest, context);
+  if (sheet === "" || sheet === value) {
+    return null;
+  }
+  const difference = { field, label, saved: value, seen: fingerprint(value), sheet };
+  const isOther = comparable(field, sheet) !== comparable(field, value);
+  if (isOther && seen && seen[field] !== difference.seen) {
+    return { difference, verdict: "changedSince" as const };
+  }
+  if (value === "") {
+    return { difference, verdict: "fills" as const };
+  }
+  return isOther
+    ? { difference, verdict: await verdictOf(difference, guest, choice) }
+    : { difference, verdict: "same" as const };
+}
+
+/**
+ * What the row says beside the compared fields, and the check showed another value for. Those of a
+ * guest who was not shown at all stay without a word: nothing says that they differ.
+ */
+function uncomparedSince(
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">,
+  seen: Record<string, string>
+) {
+  return UNCOMPARED.flatMap(({ field, label, print, silence }) => {
+    const saved = print(guest);
+    const wasShown = seen[field] !== undefined;
+    const isKept = wasShown ? seen[field] !== fingerprint(saved) : saved !== "";
+    return says(row, silence) && isKept
+      ? [
+          {
+            difference: { field, label, saved, seen: fingerprint(saved), sheet: "" },
+            silence,
+            wasShown,
+          },
+        ]
+      : [];
+  });
+}
+
+type RowSettled = Awaited<ReturnType<typeof settleField>>;
+/** The fields of a row by what becomes of them, and those that stay out of the save. */
+function sortSettled(settled: RowSettled[]) {
   const differences: RowDifferences = { changedSince: [], follows: [], stays: [], taken: [] };
-  const silent: (keyof InternalPassengerImportRow)[] = [];
   const held = new Set<string>();
-  // An email only fills in a missing one, so it is no difference to decide about.
-  let fills = row.importKind === "traveller" && row.email?.trim() && !guest.email?.trim() ? 1 : 0;
-  for (const [field, { label, said, saved, silence }] of FIELDS) {
-    const sheet = said(row, context);
-    const value = saved(guest, context);
-    if (sheet === "" || sheet === value) {
-      continue;
-    }
-    if (value === "") {
+  let fills = 0;
+  for (const entry of settled) {
+    if (entry?.verdict === "fills") {
       fills += 1;
-      continue;
-    }
-    if (comparable(field, sheet) !== comparable(field, value)) {
-      const difference = { field, label, saved: value, seen: fingerprint(value), sheet };
-      const verdict = verdictOf(difference, guest, choice);
-      differences[verdict].push(difference);
-      if (verdict === "follows" || verdict === "taken") {
-        continue;
+    } else if (entry) {
+      const { difference, verdict } = entry;
+      if (verdict !== "same") {
+        differences[verdict].push(difference);
+      }
+      if (!(verdict === "follows" || verdict === "taken")) {
+        held.add(difference.field);
       }
     }
-    held.add(field);
-    silent.push(...silence);
   }
+  return { differences, fills, held };
+}
+
+/** A row for a guest who is there already, without the values that stay as they are saved. */
+export async function settleRow(
+  row: InternalPassengerImportRow,
+  guest: Doc<"travellers">,
+  context: RowContext,
+  choice?: RowChoice,
+  /** What the check showed, when the guest may have changed since. */
+  seen?: Record<string, string>
+) {
+  const { differences, held, ...sorted } = sortSettled(
+    await Promise.all(FIELDS.map((entry) => settleField(entry, row, guest, context, choice, seen)))
+  );
+  // An email only fills in a missing one, so it is no difference to decide about.
+  const fillsEmail = row.importKind === "traveller" && row.email?.trim() && !guest.email?.trim();
+  let fills = sorted.fills + (fillsEmail ? 1 : 0);
+  const others = seen ? uncomparedSince(row, guest, seen) : [];
+  differences.changedSince.push(
+    ...others.filter(({ wasShown }) => wasShown).map(({ difference }) => difference)
+  );
+  const silent: (keyof InternalPassengerImportRow)[] = [
+    ...FIELDS.flatMap(([field, { silence }]) => (held.has(field) ? silence : [])),
+    ...others.flatMap(({ silence }) => silence),
+  ];
   // The room type of a rooming sheet is its allocation, too, and would bring the room back.
   if (held.has("roomType") && resolveRoomCategory(row.hotelAllocation)) {
     silent.push("hotelAllocation");
@@ -310,7 +466,7 @@ export function settleRow(
   let keepsName = false;
   if (news === "other") {
     const difference = nameDifference(row, guest);
-    const verdict = verdictOf(difference, guest, choice);
+    const verdict = await verdictOf(difference, guest, choice);
     differences[verdict].unshift(difference);
     keepsName = verdict === "stays" || verdict === "changedSince";
   }
@@ -339,12 +495,14 @@ export function settleRow(
  * What the last upload wrote, for the next one. A new guest gets the whole record, the usual values
  * included; for a saved one only the values that now are the sheet's change.
  */
-export function importedValuesAfter(
+export async function importedValuesAfter(
   row: InternalPassengerImportRow,
   before: Doc<"travellers"> | null,
   after: Doc<"travellers">,
   context: RowContext,
-  held: ReadonlySet<string>
+  held: ReadonlySet<string>,
+  /** The guest's record as the code of before would have it. */
+  rememberedBefore: Record<string, string> = {}
 ) {
   const written = FIELDS.filter(
     ([field, { said }]) => !held.has(field) && (!before || said(row, context) !== "")
@@ -352,25 +510,35 @@ export function importedValuesAfter(
     const value = field === "visaNotes" ? said(row, context) : saved(after, context);
     return [field, value] as const;
   });
-  return {
-    ...before?.importedValues,
+  const { [CHECK]: _earlierCheck, ...remembered } = before?.importedValues ?? {};
+  const news = {
     ...Object.fromEntries(
       written.flatMap(([field, value]) => (value ? [[field, fingerprint(value)]] : []))
     ),
     ...propertiesWhen(!held.has(NAME), () => ({ [NAME]: fingerprint(nameText(after)) })),
   };
+  return {
+    importedValues: await keyedImportedValues({
+      ...remembered,
+      ...propertiesWhen(row.check, () => ({ [CHECK]: row.check?.id ?? "" })),
+      ...news,
+    }),
+    // The code of before knows no check.
+    importedValuesBefore: { ...rememberedBefore, ...news },
+  };
 }
 
 /** The record of a guest whose every value the last upload wrote. */
-export const everyValueOf = (guest: Doc<"travellers">) => ({
-  ...Object.fromEntries(
-    FIELDS.flatMap(([field, { saved }]) => {
-      const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
-      return value ? [[field, fingerprint(value)]] : [];
-    })
-  ),
-  [NAME]: fingerprint(nameText(guest)),
-});
+export const everyValueOf = async (guest: Doc<"travellers">) =>
+  await keyedImportedValues({
+    ...Object.fromEntries(
+      FIELDS.flatMap(([field, { saved }]) => {
+        const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
+        return value ? [[field, fingerprint(value)]] : [];
+      })
+    ),
+    [NAME]: fingerprint(nameText(guest)),
+  });
 
 const labels = (differences: ValueDifference[]) =>
   differences

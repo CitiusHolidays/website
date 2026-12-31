@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import type { FunctionReference } from "convex/server";
+import { withTestEncryptionKeySync } from "../../test-helpers/encryptionKey";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
@@ -43,8 +44,11 @@ function manifest(overrides: Partial<NonNullable<PassengerImportCommitArgs["oper
 }
 
 describe("Passenger import server request verification", () => {
+  const prepare = (args: PassengerImportCommitArgs) =>
+    withTestEncryptionKeySync(() => preparePassengerImportCommit(args));
+
   test("Accepts a batch whose kinds are a subset of a mixed-kind manifest", () => {
-    const result = preparePassengerImportCommit({
+    const result = prepare({
       jobCardId: "jobCards_1",
       operation: manifest({ importKinds: ["passenger", "visa"] }),
       rows: [importRow()],
@@ -55,7 +59,7 @@ describe("Passenger import server request verification", () => {
 
   test("Rejects duplicate stable import identities before operation writes", () => {
     expect(() =>
-      preparePassengerImportCommit({
+      prepare({
         jobCardId: "jobCards_1",
         operation: manifest({ total: 2 }),
         rows: [importRow(), importRow({ id: "Master list:3", sourceRowNumber: 3 })],
@@ -65,7 +69,7 @@ describe("Passenger import server request verification", () => {
 
   test("Rejects a malformed browser manifest before operation writes", () => {
     expect(() =>
-      preparePassengerImportCommit({
+      prepare({
         jobCardId: "jobCards_1",
         operation: manifest({ batchIndex: 1, sourceDigest: "browser-controlled" }),
         rows: [importRow()],

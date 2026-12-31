@@ -89,7 +89,8 @@ export async function openImportPassportsHandler(
 /** The Job Card's guests as the preview looks them up. */
 export interface GuestIndex {
   byId: Map<Id<"travellers">, ImportGuest>;
-  byImportKey: Map<string, ImportGuest>;
+  /** The guests with each saved import key. Two only when something went wrong: nobody is meant. */
+  byImportKey: Map<string, ImportGuest[]>;
   /** The guests under each of their `sharedNameKeys`; one key may name several. */
   byName: Map<string, ImportGuest[]>;
   /** Every guest holding each passport number hash; two guests can hold the same one. */
@@ -150,7 +151,7 @@ export function guestIndexOf(ctx: QueryCtx, pages: readonly ImportGuest[][]): Gu
   for (const guest of pages.flat()) {
     index.byId.set(guest._id, guest);
     if (guest.importKey) {
-      index.byImportKey.set(guest.importKey, guest);
+      addTo(index.byImportKey, guest.importKey, guest);
     }
     for (const key of sharedNameKeys(guest)) {
       addTo(index.byName, key, guest);

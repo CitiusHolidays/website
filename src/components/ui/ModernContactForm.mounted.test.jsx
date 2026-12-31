@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { getContactIntentPrefill } from "@/lib/public/contactIntent";
 
 let createRoot;
 let ModernContactForm;
@@ -520,3 +521,36 @@ test("Photo Booth destination stays editable and creates no lead before explicit
   ]);
   await act(() => root.unmount());
 });
+
+test.each(["trip-like-this", "event-photo-booth"])(
+  "%s: the subject and the message follow the place until the visitor edits them",
+  async (intent) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(() =>
+      root.render(
+        <ModernContactForm
+          initialValues={getContactIntentPrefill(intent, "Bali")}
+          intent={intent}
+        />
+      )
+    );
+    const field = (name) => container.querySelector(`[name="${name}"]`);
+    const change = (name, value) => act(() => setInputValue(field(name), value));
+    await change("destination", "Goa");
+    expect(field("subject").value).toBe("Travel enquiry: Goa");
+    expect(field("message").value).toBe(getContactIntentPrefill(intent, "Goa").message);
+    // Typed letter by letter, the place may be empty for a moment.
+    await change("destination", "");
+    await change("destination", "Kerala");
+    expect(field("subject").value).toBe("Travel enquiry: Kerala");
+
+    await change("subject", "Honeymoon in May");
+    await change("destination", "Japan");
+    expect(field("subject").value).toBe("Honeymoon in May");
+    expect(field("message").value).toContain("Japan");
+    await act(() => root.unmount());
+    container.remove();
+  }
+);

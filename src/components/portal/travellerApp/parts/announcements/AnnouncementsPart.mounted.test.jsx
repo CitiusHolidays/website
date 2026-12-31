@@ -119,8 +119,19 @@ beforeAll(async () => {
     },
     useQueries: (asked) => {
       follow(() => sent.reach);
+      follow(() => sent.choices);
+      follow(() => sent.recipients);
+      const answers = {
+        "crm/officeAnnouncements:choices": () => sent.choices,
+        "crm/officeAnnouncements:preview": ({ travelBatchId, travellerIds }) =>
+          reach(travelBatchId, travellerIds),
+        "crm/officeAnnouncements:sentTo": () => sent.recipients,
+      };
       return Object.fromEntries(
-        Object.entries(asked).map(([key, { args }]) => [key, reach(args.travelBatchId)])
+        Object.entries(asked).map(([key, { args, query }]) => [
+          key,
+          answers[getFunctionName(query)](args),
+        ])
       );
     },
     useQuery: (reference) => follow(() => sent[getFunctionName(reference)]),
@@ -151,11 +162,18 @@ const whole = (rows, status = "Exhausted") => ({ rows, status });
 async function open({ groups = [A, B], page = false, rows = [] } = {}) {
   answer = ({ expectedRecipientCount }) => ({ id: "new", recipientCount: expectedRecipientCount });
   loadMore = nothing;
-  reach = (group) => people(group ? 86 : 178);
+  reach = (group, chosen) =>
+    chosen ? people(chosen.length, chosen.length) : people(group ? 86 : 178);
   sent = {
+    choices: [
+      { fullName: "Asha Rao", travelBatchId: "batch-a", travellerId: "asha" },
+      { fullName: "Ravi Iyer", travelBatchId: "batch-b", travellerId: "ravi" },
+      { fullName: "Zoya Khan", travelBatchId: null, travellerId: "zoya" },
+    ],
     "crm/fieldSync:listAnnouncements": whole(rows),
     "crm/jobCards:getAppPilot": { canManage: true, enabled: false },
     "crm/jobCards:listTravelBatches": whole(groups),
+    recipients: undefined,
   };
   host = document.body.appendChild(document.createElement("div"));
   root = parts.createRoot(host);
@@ -425,4 +443,96 @@ test("Sent holds the office's own only, looks on for them, and shows ten at a ti
   await press("Show older ones");
   expect(sentRows()).toHaveLength(13);
   expect(named("Show older ones")).toBeUndefined();
+});
+
+const boxes = () => [...host.querySelectorAll('[role="checkbox"]')];
+const tick = (name) =>
+  settled(() =>
+    boxes()
+      .find(({ textContent }) => textContent.startsWith(name))
+      .click()
+  );
+const search = (value) =>
+  settled(() => {
+    const input = host.querySelector('input[type="search"]');
+    const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    set.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+test("travellers found by name or group and ticked are the only ones it goes to", async () => {
+  await open();
+  await write(TEXT);
+  await press("Chosen travellers");
+  expect(host.textContent).toContain("Tick who gets it.");
+  expect(named("Check and send").disabled).toBe(true);
+  await search("sri-b");
+  expect(boxes().map(({ textContent }) => textContent)).toEqual(["Ravi IyerSRI-B"]);
+  await tick("Ravi");
+  await search("zoya");
+  await tick("Zoya");
+  // What was ticked stays, also while the search hides it.
+  expect(host.textContent).toContain("2 chosen: Ravi Iyer and Zoya Khan");
+  await ask();
+  expect(dialog().textContent).toContain("This goes to 2 people; all of them have the app.");
+  expect(dialog().textContent).toContain("Only Ravi Iyer and Zoya Khan.");
+  await press("Send to 2 people");
+  await until(dialogIsGone);
+  expect(calls).toMatchObject([
+    { expectedRecipientCount: 2, travelBatchId: undefined, travellerIds: ["ravi", "zoya"] },
+  ]);
+  // The next message does not go to the same people by itself.
+  expect(boxes().some((box) => box.getAttribute("aria-checked") === "true")).toBe(false);
+});
+
+test("someone ticked who drops out is taken off, and the smaller number is asked", async () => {
+  await open();
+  await write(TEXT);
+  await press("Chosen travellers");
+  await tick("Asha");
+  await tick("Zoya");
+  await ask();
+  answer = ({ expectedRecipientCount, travellerIds }) => {
+    if (travellerIds.length !== expectedRecipientCount) {
+      throw new ConvexError("The list of travellers changed: this would now go to 1");
+    }
+    return { id: "new", recipientCount: expectedRecipientCount };
+  };
+  await change({ choices: sent.choices.slice(0, 2) });
+  // The number that was read stays on the button until the server has refused it.
+  await press("Send to 2 people");
+  await until(alertText);
+  expect(dialog().textContent).toContain("Only Asha Rao.");
+  await press("Send to 1 person");
+  await until(dialogIsGone);
+  expect(calls.map(({ travellerIds }) => travellerIds)).toEqual([["asha"], ["asha"]]);
+});
+
+test("the form says who dropped out, and a list that cannot be read keeps the text", async () => {
+  await open({ groups: [] });
+  await write(TEXT);
+  await press("Chosen travellers");
+  await tick("Zoya");
+  await change({ choices: sent.choices.slice(0, 2) });
+  expect(host.textContent).toContain("1 you ticked no longer travels");
+  expect(named("Check and send").disabled).toBe(true);
+  await change({ choices: new Error("Server Error") });
+  expect(host.textContent).toContain("The travellers could not be read");
+  expect(field().value).toBe(TEXT);
+  await press("Whole trip");
+  expect(named("Check and send").disabled).toBe(false);
+});
+
+test("a sent one to chosen travellers says who got it, and is on nobody else's phone", async () => {
+  await open({ rows: [row("few", { chosen: true, recipientCount: 2 }), row("all")] });
+  expect(sentRows()[0]).toContain("Chosen travellers, 2");
+  expect(phone()).toContain("Message all");
+  expect(phone()).not.toContain("Message few");
+  await press("See who got it");
+  await change({
+    recipients: { gone: 1, people: [{ fullName: "Asha Rao", travellerId: "asha" }] },
+  });
+  expect(sentRows()[0]).toContain("Asha Rao1 more was on the trip then and is deleted now.");
+  await press("Hide who got it");
+  expect(sentRows()[0]).not.toContain("Asha Rao");
 });

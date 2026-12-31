@@ -14,11 +14,15 @@ import type {
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { decryptPassportDetails, EncryptionConfigurationError, hash } from "../lib/encryption";
+import { decryptPassportDetails, EncryptionConfigurationError, keyedHash } from "../lib/encryption";
 import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import { classifyImportError } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
-import { knownPassportFields, type PassportFields } from "./lib/passportFields";
+import {
+  comparedPassportNumber,
+  knownPassportFields,
+  type PassportFields,
+} from "./lib/passportFields";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
 import {
   continuePassengerExportRef,
@@ -165,8 +169,6 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
   };
 }
 
-const PASSPORT_NUMBER_SPACES = /\s+/g;
-
 export function passportFactsOf(row: PassengerExportPassportRow): PassportFacts {
   return {
     ...readPassportDetails(row.encryptedPassportPayload),
@@ -189,12 +191,12 @@ export function mapPassportExceptionRow(
     ...passportFactsOf(row),
     hasNameParts: Boolean(clean(row.surname) || clean(row.givenName)),
   };
-  const number = facts.fields.number?.replace(PASSPORT_NUMBER_SPACES, "").toUpperCase();
+  const number = comparedPassportNumber(facts.fields.number);
   return {
     contactNo: row.contactNo,
     createdAt: row.createdAt,
     exception: {
-      numberHash: number ? hash(number) : undefined,
+      numberHash: number ? keyedHash(number) : undefined,
       problems: passportProblems(facts, today),
       status: PASSPORT_READINESS_LABELS[passportReadiness(facts)],
     },

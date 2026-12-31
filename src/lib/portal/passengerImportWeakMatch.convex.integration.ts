@@ -9,7 +9,7 @@ import {
 } from "../../../convex/crm/importWorkerPolicy";
 import { OPERATION_STALL_THRESHOLD_MS } from "../../../convex/crm/operationTimePolicy";
 import { commitPassengerImportAction } from "../../../convex/crm/passengerImportCommit";
-import { encryptPassportFields, hash } from "../../../convex/lib/encryption";
+import { encryptPassportFields, keyedHash as hash } from "../../../convex/lib/encryption";
 import {
   commitRows,
   type Guest,
@@ -309,20 +309,25 @@ describe("two rows of one sheet that share a passport number, one with a space",
     SURNAME: "FILLER",
   });
 
-  const sheet = (...cells: Record<string, string>[]) => {
-    const parsed = parsePassportWorkbook({
-      SheetNames: ["Passport"],
-      Sheets: {
-        Passport: [
-          PASSPORT_EXPORT_HEADERS,
-          ...cells.map((row) => PASSPORT_EXPORT_HEADERS.map((header) => row[header] ?? "")),
-        ],
-      },
+  /**
+   * The rows as the server may get them. The window lists the second row with one number as a
+   * duplicate, however it is written, so each row is read from a sheet of its own, at its own place.
+   */
+  const sheet = (...cells: Record<string, string>[]) =>
+    cells.flatMap((row, index): SheetRow[] => {
+      const parsed = parsePassportWorkbook({
+        SheetNames: ["Passport"],
+        Sheets: {
+          Passport: [
+            PASSPORT_EXPORT_HEADERS,
+            ...Array.from({ length: index }, () => PASSPORT_EXPORT_HEADERS.map(() => "")),
+            PASSPORT_EXPORT_HEADERS.map((header) => row[header] ?? ""),
+          ],
+        },
+      });
+      expect(parsed).toMatchObject({ errors: [], skipped: [] });
+      return parsed.rows.map(toPassengerImportInput);
     });
-    expect(parsed).toMatchObject({ errors: [], skipped: [] });
-    const rows: SheetRow[] = parsed.rows.map(toPassengerImportInput);
-    return rows;
-  };
 
   const twoAnnas = () =>
     setup(
@@ -1670,7 +1675,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
         "Passport Number": "Y7654321",
         SURNAME: "OTHER",
       }),
-      importKey: annaRow.importKey,
+      importKey: hash(annaRow.importKey),
     };
     const { injected, result } = await commitWithInjectedRow(f, request, bobRow);
     expect(injected).toBe(true);
@@ -1691,7 +1696,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       _id: bob._id,
       fullName: "OTHER BOB",
       givenName: "BOB",
-      importKey: annaRow.importKey,
+      importKey: hash(annaRow.importKey),
       surname: "OTHER",
     });
     const bobDetailsBefore = await detailsOf(f, bob._id);
@@ -2081,7 +2086,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       sourceDigest: "c".repeat(64),
       total: 1,
     });
-    const batchId = `passenger:${f.jobCardId}:0:${"c".repeat(16)}`;
+    const batchId = `passenger:${f.jobCardId}:0:k1:${"c".repeat(16)}`;
     await f.t.mutation(internal.crm.imports.claimPassengerImportOperationBatch, {
       batchId,
       batchIndex: 0,
@@ -2410,7 +2415,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       sourceDigest: "b".repeat(64),
       total: 1,
     });
-    const batchId = `passenger:${f.jobCardId}:0:${"b".repeat(16)}`;
+    const batchId = `passenger:${f.jobCardId}:0:k1:${"b".repeat(16)}`;
     await f.t.mutation(internal.crm.imports.claimPassengerImportOperationBatch, {
       batchId,
       batchIndex: 0,

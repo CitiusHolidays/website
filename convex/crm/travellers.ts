@@ -78,6 +78,7 @@ import {
   holdsPassportReadAuthority,
 } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
+import { forgetKeptOf } from "./personalHashKept";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -1401,6 +1402,7 @@ export async function deleteTravellerRecord(
     forgetHeldTraveller(ctx, travellerId),
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
+    forgetKeptOf(ctx, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
@@ -1510,6 +1512,9 @@ export const continueTravellerCleanup = internalMutation({
             return;
           }
           await ctx.db.delete(args.stage, row._id);
+          if (args.stage === "passportDetails") {
+            await forgetKeptOf(ctx, [row._id]);
+          }
           if (args.stage === "tickets" || args.stage === "visaRecords") {
             await scheduleCrmMetricSync(ctx, args.stage, String(row._id));
           }

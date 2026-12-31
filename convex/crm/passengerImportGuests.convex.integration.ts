@@ -17,7 +17,11 @@ import {
   UPDATED,
 } from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
-import { decryptPassportDetails, encryptPassportFields, hash } from "../lib/encryption";
+import {
+  decryptPassportDetails,
+  encryptPassportFields,
+  keyedHash as hash,
+} from "../lib/encryption";
 import { everyValueOf } from "./importSavedValues";
 import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 
@@ -214,8 +218,8 @@ describe("guests on one Job Card with the same full name", () => {
         await ctx.db.insert("travellers", {
           ...fields,
           fullName: "ERIKSSON MARIA",
-          importedValues: everyValueOf({ ...stored, fullName: "ERIKSSON MARIA" }),
-          importKey: second.importKey,
+          importedValues: await everyValueOf({ ...stored, fullName: "ERIKSSON MARIA" }),
+          importKey: hash(second.importKey),
         });
       });
       const result = await commitRows(f, [second, { ...last, sourceRowNumber: 3 }]);
@@ -376,7 +380,7 @@ describe("the saved passport details of the guest a row updates", () => {
     // The row is this guest's by its import key, and brings a new passport.
     const [guest] = f.ids;
     const row = rowWith({ dateOfBirth: "1990-01-01", number: "Y7654321" });
-    await f.t.run((ctx) => ctx.db.patch("travellers", guest, { importKey: row.importKey }));
+    await f.t.run((ctx) => ctx.db.patch("travellers", guest, { importKey: hash(row.importKey) }));
     expect(await importAndTell(f, row)).toBe(
       "This row has another passport number, so its details replace the saved ones. The passport then needs a staff check."
     );

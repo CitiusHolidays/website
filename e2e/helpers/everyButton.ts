@@ -265,7 +265,12 @@ async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void
       () => line.click({ timeout: 5000 }),
       async () =>
         page.url() !== address ||
-        (await page.locator('[role="dialog"], [role="alertdialog"]').last().isVisible()) ||
+        (await page
+          .locator(
+            '[role="dialog"]:not([data-testid="portal-record-drawer"]), [role="alertdialog"]'
+          )
+          .last()
+          .isVisible()) ||
         (await shownOn(page)) !== before
     );
     if (!answered) {

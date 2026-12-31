@@ -1,10 +1,12 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
 import { useQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useState } from "react";
 import { useTrackedPaginatedQuery } from "@/lib/portal/trackedConvexSubscriptions";
-import type { Group, Reach } from "./announcementWords";
+import type { Audience, Group, Person, Reach } from "./announcementWords";
 
 const GROUPS_PAGE = 100;
 const SENT_PAGE = 20;
@@ -60,8 +62,62 @@ function useReaches(jobCardId: string, choices: readonly string[]) {
   return useQueries(choices.length > 0 ? asked : NOTHING) as Record<string, ReachAnswer>;
 }
 
-export const useReach = (jobCardId: string, groupId: string | null): ReachAnswer =>
-  useReaches(jobCardId, [groupId ?? ""])[groupId ?? WHOLE];
+const NOBODY: Reach = { recipientCount: 0, withAppCount: 0 };
+
+/** The same for the travellers chosen by name. Nothing is asked while nobody is. */
+function useChosenReach(jobCardId: string, chosen: Audience["chosen"]): ReachAnswer {
+  const key = (chosen ?? []).map(({ travellerId }) => travellerId).join(" ");
+  const asked = useMemo(
+    () =>
+      key
+        ? {
+            chosen: {
+              args: { jobCardId, travellerIds: key.split(" ") },
+              query: api.crm.officeAnnouncements.preview,
+            },
+          }
+        : NOTHING,
+    [jobCardId, key]
+  );
+  // SAFETY: as above, `preview` or an Error.
+  const answers = useQueries(asked) as Record<string, ReachAnswer>;
+  return key ? answers.chosen : NOBODY;
+}
+
+const ALL_OF_IT = [""];
+const NO_CHOICE: readonly string[] = [];
+
+export function useReach(jobCardId: string, { chosen, group }: Audience): ReachAnswer {
+  const groupId = group?.id ?? "";
+  const byName = useChosenReach(jobCardId, chosen);
+  const whole = groupId ? [groupId] : ALL_OF_IT;
+  const byGroup = useReaches(jobCardId, chosen ? NO_CHOICE : whole);
+  return chosen ? byName : byGroup[groupId || WHOLE];
+}
+
+/** Everyone who can be chosen by name, asked for once that is wanted. */
+export function usePeople(jobCardId: string, wanted: boolean) {
+  const asked = useMemo(
+    () => ({ people: { args: { jobCardId }, query: api.crm.officeAnnouncements.choices } }),
+    [jobCardId]
+  );
+  // SAFETY: the one query asked for here is `choices`, and `useQueries` gives its answer or an Error.
+  return useQueries(wanted ? asked : NOTHING).people as Error | Person[] | undefined;
+}
+
+export type SentPeople = FunctionReturnType<typeof api.crm.officeAnnouncements.sentTo>;
+
+/** Who a sent announcement went to, asked for when someone opens it. */
+export function useRecipients(announcementId: Id<"fieldAnnouncements">) {
+  const asked = useMemo(
+    () => ({
+      sent: { args: { announcementId }, query: api.crm.officeAnnouncements.sentTo },
+    }),
+    [announcementId]
+  );
+  // SAFETY: the one query asked for here is `sentTo`, or its Error.
+  return useQueries(asked).sent as Error | SentPeople | undefined;
+}
 
 /** How many people travel in each group; null until all are known, or when there are too many groups. */
 export function useGroupCounts(jobCardId: string, groups: readonly Group[]) {

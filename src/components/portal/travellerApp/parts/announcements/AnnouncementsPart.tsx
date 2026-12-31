@@ -15,43 +15,56 @@ import { PartNotice } from "../../PartNotice";
 import { usePartPlace } from "../../partPlace";
 import { TravellersSeeTrip } from "../../TravellersSeeTrip";
 import {
+  type Audience,
   appMoment,
+  CHOSEN,
   type Group,
   inThousands,
   MESSAGE_LIMIT,
   messageProblem,
+  type Person,
   people,
   reachLine,
   refusalOf,
   type SentRow,
   WHOLE_TRIP,
 } from "./announcementWords";
+import { ChooseTravellers } from "./ChooseTravellers";
 import { SendDialog } from "./SendDialog";
 import { SentList } from "./SentList";
 import { UpdatesScreen } from "./UpdatesScreen";
-import { type ReachAnswer, useGroups, useReach, useSentAnnouncements } from "./useAnnouncements";
+import {
+  type ReachAnswer,
+  useGroups,
+  usePeople,
+  useReach,
+  useSentAnnouncements,
+} from "./useAnnouncements";
 import { useSending } from "./useSending";
 
 const TRIP = "trip";
+const BY_NAME = "chosen";
 const MOST_TABS = 4;
 const NO_GROUPS: Group[] = [];
+const NO_PEOPLE: Person[] = [];
+const NOBODY: ReadonlySet<string> = new Set();
 
-/** The whole trip or one group. More than a few groups go into a menu. */
+/** The whole trip, one group or travellers by name. More than a few groups go into a menu. */
 function WhoGetsIt({
   groups,
   onChange,
   value,
 }: {
   groups: readonly Group[];
-  onChange: (group: Group | null) => void;
+  onChange: (value: string) => void;
   value: string;
 }) {
   const label = "Who gets it";
   const options = [
     { label: WHOLE_TRIP, value: TRIP },
     ...groups.map(({ code, id }) => ({ label: code, value: id })),
+    { label: CHOSEN, value: BY_NAME },
   ];
-  const choose = (next: string) => onChange(groups.find(({ id }) => id === next) ?? null);
   return (
     <div>
       <p aria-hidden="true" className="mb-1.5 font-medium text-brand-dark text-sm">
@@ -61,30 +74,38 @@ function WhoGetsIt({
         <Select
           aria-label={label}
           className="portal-field w-full max-w-64"
-          onValueChange={choose}
+          onValueChange={onChange}
           options={options}
           value={value}
         />
       ) : (
-        <PortalViewToggle fill label={label} onChange={choose} options={options} value={value} />
+        <PortalViewToggle fill label={label} onChange={onChange} options={options} value={value} />
       )}
     </div>
   );
 }
 
 /** How many people get it, or what has to happen before anyone can. */
-function ReachLine({ reach }: { reach: ReachAnswer }) {
+function ReachLine({ chosen, reach }: { chosen: Audience["chosen"]; reach: ReachAnswer }) {
   const { jobCardId, page } = usePartPlace();
+  if (chosen?.length === 0) {
+    return (
+      <p className="min-h-11 text-brand-muted text-sm" role="status">
+        Tick who gets it.
+      </p>
+    );
+  }
   if (!(reach instanceof Error)) {
     return (
       <div aria-busy={reach ? undefined : true} className="min-h-11 min-w-0" role="status">
-        {reach ? (
+        {reach || chosen ? (
           <>
+            {/* Those ticked are counted here already; the server adds who has the app. */}
             <p className="font-semibold text-brand-dark text-sm tabular-nums">
-              {people(reach.recipientCount)}
+              {people(reach?.recipientCount ?? chosen?.length ?? 0)}
             </p>
-            <p className="mt-0.5 text-pretty text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
-              {reachLine(reach)}
+            <p className="mt-0.5 min-h-4 text-pretty text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+              {reach ? reachLine(reach) : null}
             </p>
           </>
         ) : (
@@ -117,7 +138,9 @@ function usePhoneWords(rows: readonly SentRow[], group: Group | null, draft: str
   const access = usePortalServerAccess();
   const today = useActiveLocalReferenceDate(true);
   const messages = rows
-    .filter(({ travelBatchId }) => !travelBatchId || travelBatchId === group?.id)
+    .filter(
+      ({ chosen, travelBatchId }) => !(chosen || travelBatchId) || travelBatchId === group?.id
+    )
     .map(({ authorName, body, id, sharedAt }) => ({
       body,
       from: `From ${authorName} · ${appMoment(sharedAt, today)}`,
@@ -128,38 +151,73 @@ function usePhoneWords(rows: readonly SentRow[], group: Group | null, draft: str
     : messages;
 }
 
-function phoneCaption(draft: string, groups: readonly Group[], group: Group | null, tm: boolean) {
+function phoneCaption(
+  draft: string,
+  groups: readonly Group[],
+  group: Group | null,
+  { shown, withManagers: tm }: ReturnType<typeof useSentAnnouncements>
+) {
   return [
     draft ? "The first message is not sent yet." : "",
     groups.length > 0 && !group ? "Messages to one group show only on its own phones." : "",
+    shown.some(({ chosen }) => chosen)
+      ? "Messages to chosen travellers show only on their own phones."
+      : "",
     tm ? "Tour managers' messages show here too." : "",
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-/** A message from the office to everyone on the trip or to one group, and the ones already sent. */
+/** Who gets it, as chosen on the form. Someone ticked who stops travelling is off the list at once. */
+function useAudience(jobCardId: string, groups: Group[] | undefined) {
+  const [who, setWho] = useState(TRIP);
+  /** Kept apart from the list: a group that is removed meanwhile keeps its name in the notice. */
+  const [group, setGroup] = useState<Group | null>(null);
+  const [ticked, setTicked] = useState(NOBODY);
+  const byName = who === BY_NAME;
+  const travelling = usePeople(jobCardId, byName);
+  const listed = Array.isArray(travelling) ? travelling : NO_PEOPLE;
+  const chosen = listed.filter(({ travellerId }) => ticked.has(travellerId));
+  const audience: Audience = { chosen: byName ? chosen : null, group };
+  return {
+    audience,
+    choose: (next: string) => {
+      setWho(next);
+      setGroup(groups?.find(({ id }) => id === next) ?? null);
+    },
+    clear: () => setTicked(NOBODY),
+    // A group that was removed meanwhile must never turn into the whole trip by itself.
+    gone: group && groups && !groups.some(({ id }) => id === group.id) ? group : null,
+    setTicked,
+    ticked,
+    travelling,
+    who,
+  };
+}
+
+/** A message from the office to the whole trip, one group or chosen travellers, and the ones already sent. */
 export default function AnnouncementsPart() {
   const { jobCardId } = usePartPlace();
   const loadedGroups = useGroups(jobCardId);
   const groups = loadedGroups ?? NO_GROUPS;
   const list = useSentAnnouncements(jobCardId);
   const [text, setText] = useState("");
-  const [group, setGroup] = useState<Group | null>(null);
-  // A group that was removed meanwhile must never turn into the whole trip by itself.
-  const gone = group && loadedGroups && !loadedGroups.some(({ id }) => id === group.id);
-  const reach = useReach(jobCardId, group?.id ?? null);
-  const sending = useSending({
-    group,
+  const { audience, choose, clear, gone, setTicked, ticked, travelling, who } = useAudience(
     jobCardId,
-    live: reach,
-    onSent: () => setText(""),
-    text,
-  });
+    loadedGroups
+  );
+  const { chosen, group } = audience;
+  const reach = useReach(jobCardId, audience);
+  const startOver = () => {
+    setText("");
+    clear();
+  };
+  const sending = useSending({ audience, jobCardId, live: reach, onSent: startOver, text });
   useUnsavedChangesGuard({
     busy: () => sending.busy,
-    close: () => setText(""),
-    unsaved: text.trim() !== "",
+    close: startOver,
+    unsaved: text.trim() !== "" || Boolean(chosen?.length),
   });
   const body = text.trim();
   const messages = usePhoneWords(list.shown, group, body);
@@ -168,10 +226,7 @@ export default function AnnouncementsPart() {
     <PartFrame
       help="Shows under Updates in the app. A sent message cannot be changed."
       phone={
-        <UpdatesScreen
-          caption={phoneCaption(body, groups, group, list.withManagers)}
-          messages={messages}
-        />
+        <UpdatesScreen caption={phoneCaption(body, groups, group, list)} messages={messages} />
       }
     >
       <PortalForm
@@ -190,19 +245,26 @@ export default function AnnouncementsPart() {
             onChange={setText}
             value={text}
           />
-          {groups.length > 0 ? (
-            <WhoGetsIt groups={groups} onChange={setGroup} value={group?.id ?? TRIP} />
+          <WhoGetsIt groups={groups} onChange={choose} value={who} />
+          {chosen ? (
+            <ChooseTravellers
+              chosen={chosen}
+              groups={groups}
+              onChange={setTicked}
+              people={travelling}
+              ticked={ticked}
+            />
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-brand-border border-t pt-4">
             <div
               className={`min-w-0 flex-1 ${gone || reach instanceof Error ? "basis-72" : "basis-44"}`}
             >
               {gone ? (
-                <PartNotice title={`${group.code} is no longer on this trip`} urgent>
+                <PartNotice title={`${gone.code} is no longer on this trip`} urgent>
                   Choose who gets this. Your text is still here.
                 </PartNotice>
               ) : (
-                <ReachLine reach={reach} />
+                <ReachLine chosen={chosen} reach={reach} />
               )}
             </div>
             <Button
@@ -217,8 +279,8 @@ export default function AnnouncementsPart() {
       </PortalForm>
       <SentList groups={groups} list={list} />
       <SendDialog
+        audience={audience}
         body={body}
-        group={group}
         groups={groups}
         jobCardId={jobCardId}
         sending={sending}

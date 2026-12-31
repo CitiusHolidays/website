@@ -12,10 +12,14 @@ import { commitPassengerImportAction } from "./passengerImportCommit";
 // look at one write at a time.
 
 beforeEach(() => {
+  vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const NO = "FORBIDDEN";
 const HOURS = 60 * 60 * 1000;

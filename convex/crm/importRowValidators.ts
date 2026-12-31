@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
+import { earlierRowValuesValidator } from "./earlierImportValues";
 
 const importKindValidator = v.union(
   v.literal("passenger"),
@@ -97,6 +98,17 @@ export const importRowChoiceValidator = v.object({
   takeSheet: v.optional(v.record(v.string(), v.string())),
 });
 
+/** What the check showed for a row: the guest, and a fingerprint of each value the row can write. */
+export const shownGuestFields = {
+  seen: v.optional(v.record(v.string(), v.string())),
+  travellerId: v.union(v.id("travellers"), v.null()),
+};
+/** One check of a sheet. Its rows are a list, for a sheet's name may have letters no key can have. */
+export const importCheckValidator = v.object({
+  id: v.string(),
+  rows: v.array(v.object({ ...shownGuestFields, id: v.string() })),
+});
+
 /**
  * A field that is absent or blank is one the sheet does not say. It leaves a saved guest as they
  * are, and a new guest gets the usual value (`travellerCreateDefaults`).
@@ -107,10 +119,14 @@ export const internalPassengerImportRow = v.object({
   // Calendar-checked date of birth used only to decide minor status; it is never stored on
   // the Traveller (the passport payload stays the encrypted copy).
   birthDate: v.optional(v.string()),
+  /** What the check showed before this upload (`importLateUpload.ts`). */
+  check: v.optional(v.object({ ...shownGuestFields, id: v.string() })),
   /** What the person uploading chose for this row (`importSavedValues.ts`). */
   choice: v.optional(importRowChoiceValidator),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
+  /** What a guest saved before may be found by; never stored (`earlierImportValues.ts`). */
+  earlier: v.optional(earlierRowValuesValidator),
   /** Taken from a traveller master only, and only for a guest who has none. */
   email: v.optional(v.string()),
   encryptedPassportPayload: v.optional(v.string()),
@@ -122,6 +138,8 @@ export const internalPassengerImportRow = v.object({
   hotelAllocation: v.optional(v.string()),
   id: v.string(),
   importKey: v.string(),
+  /** The key says no more than the name, which its hash no longer tells. */
+  importKeyIsName: v.optional(v.boolean()),
   importKind: v.optional(importKindValidator),
   passportContentFingerprint: v.optional(v.string()),
   passportExpiryDate: v.optional(v.string()),
