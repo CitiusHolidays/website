@@ -13,12 +13,15 @@ import { logout } from "@/lib/auth-client";
 
 const CLOCK_MS = 60_000;
 
-/** The invoices as they are now, from the server's first answer until the live one is there. */
+/**
+ * The invoices of the trip in the address, as the server last gave them: with the page, or live. An
+ * answer counts only for the trip and the page it came for, so another trip's never stands in.
+ */
 function useInvoices(journeyId, initial, initialNow) {
   const router = useRouter();
   const { isAuthenticated } = useConvexAuth();
   const [referenceNow, setReferenceNow] = useState(initialNow);
-  const [held, setHeld] = useState(initial);
+  const [last, setLast] = useState({ initial, invoices: initial, journeyId });
   useEffect(() => {
     const timer = setInterval(() => setReferenceNow(Date.now()), CLOCK_MS);
     return () => clearInterval(timer);
@@ -27,8 +30,10 @@ function useInvoices(journeyId, initial, initialNow) {
     api.customerPayments.listMyInvoices,
     journeyId && isAuthenticated ? { journeyId, referenceNow } : "skip"
   );
-  if (live && live !== held) {
-    setHeld(live);
+  const kept = last.journeyId === journeyId && last.initial === initial ? last.invoices : initial;
+  const invoices = live === undefined ? kept : live;
+  if (last.journeyId !== journeyId || last.initial !== initial || last.invoices !== invoices) {
+    setLast({ initial, invoices, journeyId });
   }
   const closed = live === null && initial !== null;
   useEffect(() => {
@@ -37,7 +42,7 @@ function useInvoices(journeyId, initial, initialNow) {
       router.refresh();
     }
   }, [closed, router]);
-  return closed ? null : held;
+  return invoices;
 }
 
 function TripChoice({ journeys }) {
@@ -127,6 +132,8 @@ export default function PaymentsClient({
           <InvoicePayments
             firstId={invoiceIdOfPayment}
             invoices={invoices}
+            // Nothing a person did or read on one trip or payment goes along to the next.
+            key={`${journeyId} ${paymentId}`}
             name={user.name || "Customer"}
             paymentId={paymentId}
             returnPath={returnPath}

@@ -59,7 +59,7 @@ async function putProfile(name, phoneNumber) {
       };
     }
     const data = await response.json();
-    return { ok: true, user: data.user };
+    return { ok: true, phoneMessagesEnded: data.phoneMessagesEnded === true, user: data.user };
   } catch {
     return { message: formatProfileUpdateError(), ok: false };
   }
@@ -76,6 +76,22 @@ async function saveMessagesAnswer(answer, phoneNumber) {
   } catch {
     return false;
   }
+}
+
+function savedAlert({ answerSaved, ended }) {
+  if (!answerSaved) {
+    return {
+      message:
+        "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.",
+      type: "error",
+    };
+  }
+  return {
+    message: ended
+      ? "Profile updated successfully. Messages to your old number have ended."
+      : "Profile updated successfully.",
+    type: "success",
+  };
 }
 
 /** `phoneMessages`: this person can be asked about messages on their phone. */
@@ -190,13 +206,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       patch: {
         isEditingProfile: false,
         isSavingProfile: false,
-        profileAlert: answerSaved
-          ? { message: "Profile updated successfully.", type: "success" }
-          : {
-              message:
-                "Your details are saved, but your choice about phone messages is not. Edit your details and choose again.",
-              type: "error",
-            },
+        profileAlert: savedAlert({ answerSaved, ended: result.phoneMessagesEnded }),
         profileForm: {
           name: result.user?.name || "",
           phoneNumber: result.user?.phoneNumber || "",
@@ -313,6 +323,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
                 disabled={isSavingProfile}
                 onAnswer={setMessagesAnswer}
                 phone={profileForm.phoneNumber}
+                savedPhone={profileData.phoneNumber || ""}
               />
             ) : null}
           </div>

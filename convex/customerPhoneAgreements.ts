@@ -5,6 +5,7 @@ import { mutation, query } from "./_generated/server";
 import { createActivity, PERMISSIONS, type PortalAccess, requireStaff } from "./crm/lib";
 import { resolveOperationalControl } from "./crm/lib/operationalControls";
 import { loadWritableJob, travellerInGroupScope } from "./crm/tourManagerGroupScope";
+import { travelDates } from "./customerApp";
 import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import {
   phoneConsentFailure,
@@ -114,9 +115,47 @@ function onNumber(travellers: Traveller[], number: string) {
   });
 }
 
+const tripValidator = v.object({
+  destination: v.string(),
+  /** Whose trip it is, as the app shows it: tells apart two to one place on the same day. */
+  groupName: v.string(),
+  startDate: v.string(),
+  travellerId: v.id("travellers"),
+});
+
+/** How a trip is named beside the tick, so that nobody has to guess which one a yes is for. */
+async function tripOf(ctx: Ctx, traveller: Traveller) {
+  const job = await ctx.db.get("jobCards", traveller.jobCardId);
+  const { batch, travelStartDate } = job
+    ? await travelDates(ctx, job, traveller)
+    : { batch: null, travelStartDate: null };
+  return {
+    destination: (batch?.destination || job?.destination || "").trim(),
+    groupName: job?.clientName ?? "",
+    startDate: travelStartDate ?? "",
+    travellerId: traveller._id,
+  };
+}
+
+/** The caller's own Travellers on this number, each with whether its yes stands. */
+async function standingOn(
+  ctx: Ctx,
+  travellers: Traveller[],
+  reach: { channel: PhoneChannel; number: string }
+) {
+  const mine = onNumber(travellers, reach.number);
+  const agreements = await Promise.all(mine.map(({ _id }) => agreementOn(ctx, _id, reach)));
+  const isAgreed = (index: number) => agreements[index]?.state === "agreed";
+  return {
+    agreed: mine.filter((_, index) => isAgreed(index)),
+    open: mine.filter((_, index) => !isAgreed(index)),
+  };
+}
+
 /**
  * For the tick under the caller's own phone field. Null while phone messages are switched off, and
- * for someone who is no Traveller on any trip: there is nothing for them to agree to.
+ * for someone who is no Traveller on any trip: there is nothing for them to agree to. `agreed` names
+ * every trip whose yes counts now, and `open` those on this number that have none.
  */
 export const getMine = query({
   args: { phone: v.string() },
@@ -130,24 +169,27 @@ export const getMine = query({
     }
     const reach = reachable(phone);
     if (reach.problem !== null) {
-      return { agreed: false, channel: null, onOtherNumber: false, problem: reach.problem };
+      return { agreed: [], channel: null, onOtherNumber: false, open: [], problem: reach.problem };
     }
-    const mine = onNumber(travellers, reach.number);
-    const agreements = await Promise.all(mine.map(({ _id }) => agreementOn(ctx, _id, reach)));
+    const { agreed, open } = await standingOn(ctx, travellers, reach);
+    const count = agreed.length + open.length;
+    const named = (rows: Traveller[]) => Promise.all(rows.map((row) => tripOf(ctx, row)));
     return {
-      agreed: mine.length > 0 && agreements.every(({ state }) => state === "agreed"),
-      channel: mine.length > 0 ? reach.channel : null,
+      agreed: await named(agreed),
+      channel: count > 0 ? reach.channel : null,
       /** Staff hold another number for some trip, which this tick does not cover. */
-      onOtherNumber: mine.length < travellers.length,
+      onOtherNumber: count < travellers.length,
+      open: await named(open),
       problem: null,
     };
   },
   returns: v.union(
     v.null(),
     v.object({
-      agreed: v.boolean(),
+      agreed: v.array(tripValidator),
       channel: v.union(phoneChannelValidator, v.null()),
       onOtherNumber: v.boolean(),
+      open: v.array(tripValidator),
       problem: v.union(
         v.null(),
         v.literal("country_code_missing"),
@@ -158,6 +200,33 @@ export const getMine = query({
   ),
 });
 
+/**
+ * The caller saves another number, or none. Their yes was for the old one, so it ends there at once.
+ * Like every stop it covers everyone on that number. Says whether there was a yes to end.
+ */
+export async function endAgreementOnOldNumber(
+  ctx: MutationCtx,
+  { from, to }: { from: string; to: string }
+) {
+  const [old, next] = [reachable(from), reachable(to)];
+  if (old.problem !== null || (next.problem === null && next.number === old.number)) {
+    return false;
+  }
+  const { travellers } = await myTravellers(ctx);
+  const { agreed } = await standingOn(ctx, travellers, old);
+  if (agreed.length === 0) {
+    return false;
+  }
+  await recordPhoneStop(ctx, {
+    at: Date.now(),
+    channel: "any",
+    phone: old.number,
+    place: ACCOUNT_PLACE,
+    wording: PHONE_MESSAGE_WORDING,
+  });
+  return true;
+}
+
 function requireWording(wording: string) {
   if (wording !== PHONE_MESSAGE_WORDING) {
     throw new ConvexError("PHONE_WORDING_CHANGED");
@@ -166,11 +235,22 @@ function requireWording(wording: string) {
 
 /**
  * The caller ticks or clears the box. It is for the number saved in their own profile, and only for
- * the Travellers they are themselves. Clearing it works while phone messages are switched off too.
+ * the Travellers they are themselves. A yes counts for the trips they were shown, so one they joined
+ * meanwhile still asks. A stop is the number's, and works while phone messages are switched off too.
  */
 export const chooseMine = mutation({
-  args: { agree: v.boolean(), channel: phoneChannelValidator, wording: v.string() },
-  handler: async (ctx, { agree, channel, wording }) => {
+  args: {
+    choice: v.union(
+      v.object({
+        channel: phoneChannelValidator,
+        kind: v.literal("agree"),
+        travellerIds: v.array(v.id("travellers")),
+      }),
+      v.object({ kind: v.literal("stop") })
+    ),
+    wording: v.string(),
+  },
+  handler: async (ctx, { choice, wording }) => {
     const { identityIds, travellers } = await myTravellers(ctx);
     const profiles = await Promise.all(
       identityIds.map((authUserId) =>
@@ -184,23 +264,28 @@ export const chooseMine = mutation({
     if (reach.problem !== null) {
       throw new ConvexError("PHONE_NOT_REACHABLE");
     }
-    const mine = onNumber(travellers, reach.number);
-    if (mine.length === 0) {
+    const { agreed, open } = await standingOn(ctx, travellers, reach);
+    if (agreed.length + open.length === 0) {
       throw new ConvexError("PHONE_NOT_ON_A_TRIP");
     }
     const given = { at: Date.now(), place: ACCOUNT_PLACE, wording };
-    const states = await Promise.all(mine.map(({ _id }) => agreementOn(ctx, _id, reach)));
-    if (!agree) {
-      if (states.some(({ state }) => state === "agreed")) {
+    if (choice.kind === "stop") {
+      if (agreed.length > 0) {
         await recordPhoneStop(ctx, { ...given, channel: "any", phone: reach.number });
       }
       return null;
     }
     requireWording(wording);
+    const { channel, travellerIds } = choice;
     if (channel !== reach.channel || !(await phoneMessagesAreOn(ctx))) {
       throw new ConvexError("PHONE_CHANNEL_CHANGED");
     }
-    const [first, ...others] = mine.filter((_, index) => states[index]?.state !== "agreed");
+    const shown = new Set(travellerIds);
+    const mine = new Set([...agreed, ...open].map(({ _id }) => _id));
+    if (travellerIds.some((id) => !mine.has(id))) {
+      throw new ConvexError("PHONE_NOT_ON_A_TRIP");
+    }
+    const [first, ...others] = open.filter(({ _id }) => shown.has(_id));
     if (first) {
       // Alone: it may have to make the contact row that the others then share.
       await recordPhoneAgreement(ctx, first, { ...given, channel });

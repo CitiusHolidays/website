@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   getInvoiceAttention,
   invoiceDueDatePresentation,
-  overpaidText,
+  overpaidAmount,
 } from "./invoiceListPresentation";
 
 afterEach(() => {
@@ -47,13 +47,13 @@ describe("Invoice list presentation", () => {
 
   test("Says how much came in beyond the invoice, and marks it without asking anyone to act", () => {
     const over = { balanceAmount: 0, expectedAmount: 5000, receivedAmount: 5500 };
-    expect(overpaidText(over)).toBe("INR 500 over");
-    expect(getInvoiceAttention(over)).toEqual({ label: "Overpaid: INR 500 over", tone: "neutral" });
+    expect(overpaidAmount(over)).toBe("INR 500");
+    expect(getInvoiceAttention(over)).toEqual({ label: "Overpaid: INR 500", tone: "neutral" });
     for (const receivedAmount of [0, 4999.99, 5000]) {
-      expect(overpaidText({ expectedAmount: 5000, receivedAmount })).toBe("");
+      expect(overpaidAmount({ expectedAmount: 5000, receivedAmount })).toBe("");
     }
     // 0.1 + 0.2 is a little more than 0.3 in floating point.
-    expect(overpaidText({ expectedAmount: 0.3, receivedAmount: 0.1 + 0.2 })).toBe("");
-    expect(overpaidText({ expectedAmount: 100, receivedAmount: 100.5 })).toBe("INR 0.5 over");
+    expect(overpaidAmount({ expectedAmount: 0.3, receivedAmount: 0.1 + 0.2 })).toBe("");
+    expect(overpaidAmount({ expectedAmount: 100, receivedAmount: 100.5 })).toBe("INR 0.5");
   });
 });

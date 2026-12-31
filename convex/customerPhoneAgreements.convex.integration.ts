@@ -56,13 +56,26 @@ async function trip({ switchedOn = true } = {}) {
     });
   });
   const later = () => vi.setSystemTime(Date.now() + 2000);
-  const mine = (who: "asha" | "ravi", phone = PHONE) =>
+  const shown = (who: "asha" | "ravi", phone = PHONE) =>
     actor(t, who).query(api.customerPhoneAgreements.getMine, { phone });
-  const choose = async (who: "asha" | "ravi", agree: boolean) => {
+  /** The same, with only whether any trip counts as agreed. */
+  const mine = async (who: "asha" | "ravi", phone = PHONE) => {
+    const answer = await shown(who, phone);
+    if (!answer) {
+      return null;
+    }
+    const { agreed, channel, onOtherNumber, problem } = answer;
+    return { agreed: agreed.length > 0, channel, onOtherNumber, problem };
+  };
+  /** Ticks for the trips the screen shows without a yes, or clears the box. */
+  const choose = async (
+    who: "asha" | "ravi",
+    agree: boolean,
+    travellerIds: Id<"travellers">[] = [travellerOf[who]]
+  ) => {
     later();
     await actor(t, who).mutation(api.customerPhoneAgreements.chooseMine, {
-      agree,
-      channel: "whatsapp",
+      choice: agree ? { channel: "whatsapp", kind: "agree", travellerIds } : { kind: "stop" },
       wording: WORDING,
     });
   };
@@ -97,7 +110,20 @@ async function trip({ switchedOn = true } = {}) {
       travellerId,
       wording: WORDING,
     });
-  return { choose, forTraveller, later, meera, mine, reach, record, staff, t, travellerOf };
+  return {
+    choose,
+    forTraveller,
+    jobCardId,
+    later,
+    meera,
+    mine,
+    reach,
+    record,
+    shown,
+    staff,
+    t,
+    travellerOf,
+  };
 }
 
 describe("a customer's own tick", () => {
@@ -169,8 +195,7 @@ describe("a customer's own tick", () => {
     expect(await t.query(api.customerPhoneAgreements.getMine, { phone: PHONE })).toBeNull();
     await expect(
       t.mutation(api.customerPhoneAgreements.chooseMine, {
-        agree: true,
-        channel: "whatsapp",
+        choice: { channel: "whatsapp", kind: "agree", travellerIds: [] },
         wording: WORDING,
       })
     ).rejects.toThrow("PHONE_NOT_REACHABLE");
@@ -185,12 +210,80 @@ describe("a customer's own tick", () => {
     const { mine, t } = await trip();
     await expect(
       actor(t, "asha").mutation(api.customerPhoneAgreements.chooseMine, {
-        agree: true,
-        channel: "whatsapp",
+        choice: { channel: "whatsapp", kind: "agree", travellerIds: [] },
         wording: "2020-01-01",
       })
     ).rejects.toThrow("PHONE_WORDING_CHANGED");
     expect(await mine("asha")).toMatchObject({ agreed: false });
+  });
+});
+
+describe("what a tick shows is what counts", () => {
+  /** Asha joins a second trip with the same number. */
+  async function secondTrip(a: Awaited<ReturnType<typeof trip>>) {
+    const second = await addTraveller(a.t, a.jobCardId, { contactNo: PHONE, fullName: "Asha" });
+    await a.t.run((ctx) =>
+      ctx.db.insert("customerJourneyEntitlements", {
+        authUserId: "https://day-plans.test|asha",
+        capabilities: ["view_confirmed_trip"],
+        createdAt: NOW,
+        jobCardId: a.jobCardId,
+        role: "traveller",
+        source: "trip_invite",
+        travellerId: second,
+        updatedAt: NOW,
+      })
+    );
+    return second;
+  }
+  const idsOf = (rows: { travellerId: Id<"travellers"> }[] = []) =>
+    rows.map(({ travellerId }) => travellerId);
+
+  test("a trip joined later asks for its own yes, and clearing the box stops both", async () => {
+    const a = await trip();
+    const first = a.travellerOf.asha;
+    await a.choose("asha", true);
+    const second = await secondTrip(a);
+    const before = await a.shown("asha");
+    expect(idsOf(before?.agreed)).toEqual([first]);
+    expect(idsOf(before?.open)).toEqual([second]);
+    expect(before?.agreed[0]).toMatchObject({ destination: "Srinagar", startDate: "2026-12-10" });
+    expect(await a.reach(second)).toMatchObject({ failure: "no_agreement" });
+    await a.choose("asha", true, [second]);
+    expect(idsOf((await a.shown("asha"))?.agreed).sort()).toEqual([first, second].sort());
+    await a.choose("asha", false);
+    expect(await a.reach(first)).toMatchObject({ failure: "stopped" });
+    expect(await a.reach(second)).toMatchObject({ failure: "stopped" });
+  });
+
+  test("a yes counts for the trips that were shown, and for nobody else's", async () => {
+    const a = await trip();
+    const second = await secondTrip(a);
+    await a.choose("asha", true, [a.travellerOf.asha]);
+    expect(idsOf((await a.shown("asha"))?.open)).toEqual([second]);
+    await expect(a.choose("asha", true, [a.meera])).rejects.toThrow("PHONE_NOT_ON_A_TRIP");
+    expect(await a.reach(a.meera)).toMatchObject({ failure: "no_agreement" });
+  });
+
+  test("saving another number, or none, ends the yes on the old one and says so", async () => {
+    for (const next of ["+91 99999 00009", ""]) {
+      const a = await trip();
+      const save = (phoneNumber: string) => {
+        a.later();
+        return actor(a.t, "asha").mutation(api.userProfiles.updateMyProfile, {
+          name: "Asha",
+          phoneNumber,
+        });
+      };
+      expect(await save(PHONE)).toMatchObject({ phoneMessagesEnded: false });
+      await a.choose("asha", true);
+      expect(await save("0091 (99999) 00001")).toMatchObject({ phoneMessagesEnded: false });
+      expect(await a.reach(a.travellerOf.asha)).toMatchObject({ failure: null });
+      expect(await save(next)).toMatchObject({ phoneMessagesEnded: true });
+      expect(await a.reach(a.travellerOf.asha)).toMatchObject({ failure: "stopped" });
+      expect(await save(PHONE)).toMatchObject({ phoneMessagesEnded: false });
+      expect(await a.mine("asha")).toMatchObject({ agreed: false });
+    }
   });
 });
 

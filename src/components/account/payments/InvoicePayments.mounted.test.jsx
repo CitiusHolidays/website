@@ -252,3 +252,72 @@ describe("a payment page the server named earlier", () => {
     expect(page.button("Pay ₹1,50,000.00").disabled).toBe(false);
   });
 });
+
+describe("after a press", () => {
+  test("Try again asks for the sum its page asks for, not for all that is due", async () => {
+    const originalTimeout = globalThis.setTimeout;
+    let wake;
+    globalThis.setTimeout = (work, ms, ...more) => {
+      if (ms === 120_000) {
+        wake = work;
+        return 0;
+      }
+      return originalTimeout(work, ms, ...more);
+    };
+    try {
+      answers = [
+        refused("payment_unconfirmed"),
+        Response.json({
+          payment: {
+            amountMinor: 3_000_000,
+            openUrl: "https://pay.example.test/3",
+            paymentId: "payment_3",
+          },
+        }),
+      ];
+      const page = await show({
+        invoices: [
+          {
+            ...INVOICE,
+            openPayments: [
+              { amountMinor: 3_000_000, madeBy: "citius" },
+              { amountMinor: 2_000_000, madeBy: "citius" },
+            ],
+          },
+        ],
+      });
+      await page.press("Pay ₹30,000.00");
+      await act(() => wake());
+      await page.press("Try again");
+      expect(requests).toHaveLength(2);
+      expect(page.text()).not.toContain("The amount changed");
+    } finally {
+      globalThis.setTimeout = originalTimeout;
+    }
+  });
+
+  test("Pay comes back when the invoice changes after a refusal", async () => {
+    answers = [refused("nothing_due")];
+    const page = await show();
+    await page.press("Pay");
+    expect(page.button("Pay")).toBeUndefined();
+    await page.again({ invoices: [{ ...INVOICE, dueMinor: 6_000_000 }] });
+    expect(page.button("Pay ₹60,000.00")).toBeDefined();
+    expect(page.text()).not.toContain("Words of nothing_due.");
+  });
+
+  test("focus goes to what replaced the button, and never to a button", async () => {
+    answers = [refused("phone_required")];
+    const page = await show();
+    page.button("Pay").focus();
+    await page.press("Pay");
+    expect(document.activeElement.getAttribute("name")).toBe("phoneNumber");
+    await act(() => mounted.unmount());
+    document.body.replaceChildren();
+    answers = [refused("too_many_tries")];
+    const other = await show();
+    other.button("Pay").focus();
+    await other.press("Pay");
+    expect(document.activeElement.getAttribute("role")).toBe("status");
+  });
+});

@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { endAgreementOnOldNumber } from "./customerPhoneAgreements";
 import { legacyAuthUserId } from "./lib/authIdentity";
 import { syncAuthRecords } from "./lib/authSync";
 import {
@@ -151,11 +152,16 @@ export const updateMyProfile = mutation({
         id: await publicAccountId(identity, created?._id),
         image: getIdentityImage(identity) || null,
         name: args.name,
+        phoneMessagesEnded: false,
         phoneNumber: args.phoneNumber ?? "",
         updatedAt: new Date(updatedAt).toISOString(),
       };
     }
 
+    const phoneMessagesEnded = await endAgreementOnOldNumber(ctx, {
+      from: current.phoneNumber ?? "",
+      to: args.phoneNumber ?? "",
+    });
     await ctx.db.patch("userProfiles", current._id, {
       name: args.name,
       phoneNumber: args.phoneNumber ?? "",
@@ -174,9 +180,13 @@ export const updateMyProfile = mutation({
       id: await publicAccountId(identity, current._id),
       image: current.image ?? null,
       name: args.name,
+      phoneMessagesEnded,
       phoneNumber: args.phoneNumber ?? "",
       updatedAt: new Date(updatedAt).toISOString(),
     };
   },
-  returns: publicUserProfileValidator,
+  returns: publicUserProfileValidator.extend({
+    /** A yes to phone messages on the number they had has ended with this change. */
+    phoneMessagesEnded: v.boolean(),
+  }),
 });

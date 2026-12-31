@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChangedAmount, InvoiceFacts, PayAction, PaymentNotice } from "./PaymentParts";
-import { amountText, type InvoiceView, refusalNotice } from "./paymentView";
+import { amountText, type InvoiceView, nextPage, refusalNotice } from "./paymentView";
 import { usePayInvoice } from "./usePayInvoice";
 import { usePaymentStatus } from "./usePaymentStatus";
 
@@ -78,7 +78,8 @@ export function InvoicePayments({
                 {...handlers}
                 mayRetry={mayRetry}
                 notice={shown}
-                payAgain={() => pay(invoice, invoice.dueMinor)}
+                payAgain={() => pay(invoice, nextPage(invoice).amountMinor)}
+                pressed={mine !== null}
               />
               {offered === undefined ? null : (
                 <ChangedAmount

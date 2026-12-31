@@ -18,9 +18,9 @@ interface InvoiceMoney {
  * What came in beyond what the invoice was for, or "" when nothing did. The balance never goes below
  * 0, so it cannot say so. Whole paise, because sums of rupees can be off by a fraction of one.
  */
-export function overpaidText({ expectedAmount = 0, receivedAmount = 0 }: InvoiceMoney) {
+export function overpaidAmount({ expectedAmount = 0, receivedAmount = 0 }: InvoiceMoney) {
   const overMinor = Math.round(receivedAmount * 100) - Math.round(expectedAmount * 100);
-  return overMinor > 0 ? `${formatMoney(overMinor / 100)} over` : "";
+  return overMinor > 0 ? formatMoney(overMinor / 100) : "";
 }
 
 interface InvoiceDueDatePresentation {
@@ -45,7 +45,7 @@ export function getInvoiceAttention(
   todayIso = indiaCalendarDate(Date.now())
 ): PortalGridAttention | undefined {
   if (!(Number(invoice.balanceAmount) > 0)) {
-    const over = overpaidText(invoice);
+    const over = overpaidAmount(invoice);
     return over ? { label: `Overpaid: ${over}`, tone: "neutral" } : undefined;
   }
   const due = invoiceDueDatePresentation(invoice.dueDate);

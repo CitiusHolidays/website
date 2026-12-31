@@ -69,7 +69,10 @@ async function handleProfileUpdate(request) {
       updatedAt: updated.updatedAt,
     };
 
-    return NextResponse.json({ user: responseUser });
+    return NextResponse.json({
+      phoneMessagesEnded: updated.phoneMessagesEnded === true,
+      user: responseUser,
+    });
   } catch (error) {
     console.error("Profile update error:", error);
     return NextResponse.json(

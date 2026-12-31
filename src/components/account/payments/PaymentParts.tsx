@@ -3,7 +3,7 @@
 import { readPhoneNumber } from "@convex/lib/phoneNumber";
 import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import Link from "next/link";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { signInHrefWithReturn } from "@/lib/auth-return-path";
 import { getAuthVariant } from "@/lib/auth-sign-in-targets";
@@ -28,6 +28,18 @@ const PRIMARY =
   "min-h-12 w-full rounded-full bg-[var(--account-night)] px-6 font-semibold text-sm text-white! tabular-nums hover:bg-[var(--account-ink)] sm:w-auto";
 const SECONDARY =
   "account-focus mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-[var(--account-night)] px-5 font-semibold text-[var(--account-ink)] text-sm transition-colors hover:bg-[var(--account-surface)]";
+
+/**
+ * The button that was pressed is gone, and focus with it. Puts it on what came in its place: the
+ * field to fill in, or else the news itself, never on a button that a second press would hit.
+ */
+function useFocusInPlaceOf(ref: RefObject<HTMLElement | null>, news: string) {
+  useEffect(() => {
+    if (news && document.activeElement === document.body) {
+      (ref.current?.querySelector("input") ?? ref.current)?.focus();
+    }
+  }, [news, ref]);
+}
 
 /** Asks for the number the payment page needs, and goes on with the same payment. */
 function PhoneForm({ name, onSaved }: { name: string; onSaved: () => void }) {
@@ -153,11 +165,19 @@ function NoticeAction({
 export function PaymentNotice({
   mayRetry = false,
   notice,
+  pressed = false,
   ...handlers
-}: NoticeHandlers & { mayRetry?: boolean; notice: PaymentNoticeView | null }) {
+}: NoticeHandlers & {
+  mayRetry?: boolean;
+  notice: PaymentNoticeView | null;
+  /** It answers a press, whose button may be gone now. */
+  pressed?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusInPlaceOf(ref, pressed && notice ? notice.title : "");
   const Icon = notice ? NOTICE_ICONS[notice.tone] : null;
   return (
-    <div role="status">
+    <div className="outline-none" ref={ref} role="status" tabIndex={-1}>
       {notice && Icon ? (
         <div
           className={`mt-6 flex gap-3 rounded-xl border p-4 text-[var(--account-ink)] text-sm sm:p-5 ${NOTICE_COLORS[notice.tone]}`}
@@ -223,9 +243,16 @@ export function ChangedAmount({
   disabled: boolean;
   onContinue: () => void;
 }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useFocusInPlaceOf(ref, String(amountMinor));
   return (
     <div className="mt-6">
-      <p className="text-[var(--account-ink)] text-sm leading-6" role="alert">
+      <p
+        className="text-[var(--account-ink)] text-sm leading-6 outline-none"
+        ref={ref}
+        role="alert"
+        tabIndex={-1}
+      >
         The amount changed while you were here. The payment page asks for {amountText(amountMinor)}.
       </p>
       <Button

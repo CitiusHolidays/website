@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { PHONE_MESSAGE_WORDING } from "@convex/lib/phoneMessageWording";
 import { useMutation } from "convex/react";
+import { useEffect, useRef } from "react";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { RecordSection } from "../record/RecordSection";
@@ -47,12 +48,25 @@ function Agreed({ agreement, fullName, id, toast }: SectionProps & { agreement: 
   const { canRecord, channel, isMinor, phoneEnding, state } = agreement;
   const reach = canRecord && channel && phoneEnding ? { channel, phoneEnding } : null;
 
+  const sectionRef = useRef<HTMLDivElement>(null);
+  /** A save of this person's own is changing the state, and with it the form that has the focus. */
+  const savingRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the new state brings the new button.
+  useEffect(() => {
+    if (savingRef.current) {
+      savingRef.current = false;
+      sectionRef.current?.querySelector("button")?.focus();
+    }
+  }, [state]);
+
   const send = async (work: () => Promise<null>, done: string) => {
+    savingRef.current = true;
     try {
       await work();
       toast.success(done);
       return { ok: true as const };
     } catch (error) {
+      savingRef.current = false;
       return { error: mapMutationError(error, "Unable to save."), ok: false as const };
     }
   };
@@ -91,15 +105,17 @@ function Agreed({ agreement, fullName, id, toast }: SectionProps & { agreement: 
   }
   const standing = standingText(agreement);
   return (
-    <RecordSection
-      edit={edit}
-      facts={agreementFacts(agreement)}
-      help={helpText(agreement)}
-      // The form of one state never opens in the other.
-      key={state}
-      title={TITLE}
-    >
-      {standing ? <p className="text-brand-muted text-sm">{standing}</p> : null}
-    </RecordSection>
+    <div ref={sectionRef}>
+      <RecordSection
+        edit={edit}
+        facts={agreementFacts(agreement)}
+        help={helpText(agreement)}
+        // The form of one state never opens in the other.
+        key={state}
+        title={TITLE}
+      >
+        {standing ? <p className="text-brand-muted text-sm">{standing}</p> : null}
+      </RecordSection>
+    </div>
   );
 }

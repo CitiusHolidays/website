@@ -34,6 +34,7 @@ Never show "paid" because the browser came back. Only `state` says so.
 - `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
 - Anyone but the organizer gets the words and title of an address that does not exist, the same for a real trip or payment and a made-up one. Next.js sends the status before it knows, so it is 200 where a made-up address has 404. That shows that the page exists, which is no secret, and nothing about a trip.
 - Every press asks the server for the page, with the sum on the screen, and the browser leaves only when both agree. If the server names another sum, the customer sees it, and the next press asks again. No page is held for later: the offer goes when the invoice's sums change.
+- The invoices are always those of the trip in the address, as the server gave them last. Another trip's, or those from before a switch-off, never stand in while an answer is on its way.
 - A page that the browser restores after Back drops its old news and asks what became of the payment.
 - News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**. If the check gets no answer, the page says so and shows neither "paid" nor Pay.
 - After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
@@ -208,7 +209,7 @@ What this cannot rule out:
 - a customer pays a page in the moments before staff's change has closed it, or later when Cashfree did not confirm the closing ([above](#when-staff-type-in-money-by-hand));
 - a bank completes a payment that was still pending when its page was closed or ran out.
 
-The invoice then shows more received than expected: Finance shows "INR 500 over" as its balance in the list and **Overpaid** in its side panel. Nothing is stopped or sent, and staff refund the difference.
+The invoice then shows more received than expected: Finance shows "INR 500 over" as its balance in the list and **Overpaid** with the amount in its side panel. Nothing is stopped or sent, and staff refund the difference.
 
 ## Setting it up
 

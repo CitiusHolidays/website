@@ -34,12 +34,16 @@ when, where and which wording. No agreement means no phone message.
 
 ### Where people say yes
 
-While the switch is on, there are two places, both in `convex/customerPhoneAgreements.ts`:
+While the switch is on, there are these places, all in `convex/customerPhoneAgreements.ts`:
 
-- **The person's own tick**, under the phone number in their Account profile. It is empty until they
-  tick it, and saving works without it. It names the channel of the number's country and how to stop.
-  It counts for the trips they are a traveller on and joined through an invite, where staff hold this
-  same number. With another number on the trip, the page says so, offers no tick and changes nothing.
+- **The person's own ticks**, under the phone number in their Account profile. They work on the trips
+  they are a traveller on and joined through an invite, where staff hold this same number. Saving
+  works without them. A ticked box names every trip whose yes counts now, and clearing it stops all of
+  them. Trips on this number without a yes, such as one they joined later, stand beside an empty box of
+  their own. Each names the channel of the number's country and how to stop. With another number on the
+  trip, the page says so, offers no tick and changes nothing.
+- **Another number saved in the profile**, or none, ends the yes on the old number at once. The page
+  says so before and after saving. The new number needs its own yes.
 - **Staff**, in **Phone messages** in a traveller's side panel, for someone who told them. They read out
   the question shown there and record who said yes, how, and when, down to the minute. **Withdraw**
   records a stop. It needs the permission to change travellers.
