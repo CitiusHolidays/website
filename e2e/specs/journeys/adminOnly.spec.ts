@@ -245,12 +245,16 @@ test("admin: a new person is asked again to verify their email", async ({ browse
   await workspaceMain(page)
     .getByRole("button", { exact: true, name: `More actions for ${BUSY.name}` })
     .click();
-  // The second name once their sign-in was made, which only a real backend does by itself.
+  // The second name and the second answer once their sign-in was made, which only a real backend does.
   await page
     .getByRole("menuitem", { exact: true, name: "Send verification" })
     .or(page.getByRole("menuitem", { exact: true, name: "Resend verification" }))
     .click();
-  await expect(page.getByText("Verification email delivery failed").first()).toBeVisible();
+  await expect(
+    page
+      .getByText(/^(?:Verification email delivery failed|Failed to send onboarding email)$/)
+      .first()
+  ).toBeVisible();
   await context.close();
 });
 
