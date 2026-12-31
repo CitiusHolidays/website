@@ -706,7 +706,8 @@ export function mayBeDeleted({ complete, groups }: StaffOpenWork) {
 
 /** The refusal. The first line stands on its own; each further line is one kind of work. */
 export function openWorkRefusal({ complete, groups, name }: StaffOpenWork) {
-  const unseen = `${name} is on so many records that not every record could be looked at, so open work may be missing here.`;
+  const unseen =
+    "They are on so many records that not every record could be looked at, so open work may be missing here.";
   if (groups.length === 0) {
     return `${name} was not deleted. ${unseen} Switch them off in Edit staff instead.`;
   }
