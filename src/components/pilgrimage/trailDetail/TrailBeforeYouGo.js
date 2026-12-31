@@ -1,4 +1,3 @@
-import { AlertCircle, Calendar, Coffee, FileText, Heart, Info, Shield, Signal } from "lucide-react";
 import { PUBLIC_FRAME, PUBLIC_SECTION_TITLE } from "@/components/ui/publicFrame";
 import { TrailBlock, TrailFactRows, TrailList } from "./parts";
 
@@ -11,11 +10,7 @@ function SafetyCard({ notes }) {
       aria-labelledby="trail-safety-title"
       className="mt-12 rounded-[1.75rem] bg-public-night p-7 text-white ring-1 ring-white/8 sm:p-9"
     >
-      <h3
-        className="flex items-center gap-2.5 font-heading font-semibold text-citius-orange text-lg"
-        id="trail-safety-title"
-      >
-        <AlertCircle aria-hidden="true" className="size-5" />
+      <h3 className="font-heading font-semibold text-citius-orange text-lg" id="trail-safety-title">
         Important safety notes
       </h3>
       <TrailList
@@ -27,57 +22,39 @@ function SafetyCard({ notes }) {
   );
 }
 
+/** Health and documents can stop someone travelling, so they lead; the rest is good to know. */
 function infoBlocks(info, isAerial) {
-  const blocks = [];
+  const lead = [];
+  const more = [];
   if (info.eligibility?.length) {
-    blocks.push({
-      content: <TrailList items={info.eligibility} />,
-      icon: Heart,
+    lead.push({
+      content: <TrailList items={info.eligibility} lead />,
       title: "Eligibility and health",
     });
   }
   if (info.medicalRequirements?.length) {
-    blocks.push({
-      content: <TrailList items={info.medicalRequirements} />,
-      icon: Shield,
+    lead.push({
+      content: <TrailList items={info.medicalRequirements} lead />,
       title: "Medical requirements",
     });
   }
-  if (info.whatToPack?.length) {
-    blocks.push({
-      content: <TrailList items={info.whatToPack} />,
-      icon: FileText,
-      title: "What to pack",
-    });
-  }
-  if (info.bestTime) {
-    blocks.push({
-      content: <Prose>{info.bestTime}</Prose>,
-      icon: Calendar,
-      title: "Best time to go",
-    });
-  }
   if (isAerial && info.borderInfo) {
-    blocks.push({
+    lead.push({
       content: (
         <>
-          <Prose>{info.borderInfo.title}</Prose>
+          <Prose lead>{info.borderInfo.title}</Prose>
           {info.borderInfo.documents ? (
-            <p className="mt-2 text-[0.95rem] text-public-muted leading-relaxed">
+            <p className="mt-2 text-[1.0625rem] text-public-muted leading-relaxed">
               {info.borderInfo.documents}
             </p>
           ) : null}
         </>
       ),
-      icon: Info,
       title: "Border crossing",
     });
   }
-  if (isAerial && info.mealPlan) {
-    blocks.push({ content: <Prose>{info.mealPlan}</Prose>, icon: Coffee, title: "Meal plan" });
-  }
   if (info.visa) {
-    blocks.push({
+    lead.push({
       content: (
         <TrailFactRows
           rows={[
@@ -86,15 +63,24 @@ function infoBlocks(info, isAerial) {
           ]}
         />
       ),
-      icon: Signal,
       title: "Documents and connectivity",
     });
   }
-  return blocks;
+  if (info.whatToPack?.length) {
+    more.push({ content: <TrailList items={info.whatToPack} />, title: "What to pack" });
+  }
+  if (info.bestTime) {
+    more.push({ content: <Prose>{info.bestTime}</Prose>, title: "Best time to go" });
+  }
+  if (isAerial && info.mealPlan) {
+    more.push({ content: <Prose>{info.mealPlan}</Prose>, title: "Meal plan" });
+  }
+  return { lead, more };
 }
 
-function Prose({ children }) {
-  return <p className="text-[0.95rem] text-public-ink/80 leading-relaxed">{children}</p>;
+function Prose({ children, lead = false }) {
+  const size = lead ? "text-[1.0625rem]" : "text-[0.95rem]";
+  return <p className={`${size} text-public-ink/80 leading-relaxed`}>{children}</p>;
 }
 
 function Registration({ policy }) {
@@ -179,7 +165,9 @@ export default function TrailBeforeYouGo({ trail }) {
   if (!(info || policy)) {
     return null;
   }
-  const blocks = info ? infoBlocks(info, trail.layoutVariant === "aerial") : [];
+  const { lead, more } = info
+    ? infoBlocks(info, trail.layoutVariant === "aerial")
+    : { lead: [], more: [] };
 
   return (
     <section
@@ -192,15 +180,26 @@ export default function TrailBeforeYouGo({ trail }) {
           Before you go
         </h2>
         <SafetyCard notes={info?.safetyNotes} />
-        {blocks.length > 0 ? (
-          <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
-            {blocks.map((block) => (
-              <TrailBlock icon={block.icon} key={block.title} title={block.title}>
-                {block.content}
-              </TrailBlock>
-            ))}
-          </div>
-        ) : null}
+        <div className="mt-12 grid gap-x-10 gap-y-14 lg:mt-16 lg:grid-cols-12">
+          {lead.length > 0 ? (
+            <div className="space-y-12 lg:col-span-7">
+              {lead.map((block) => (
+                <TrailBlock key={block.title} lead title={block.title}>
+                  {block.content}
+                </TrailBlock>
+              ))}
+            </div>
+          ) : null}
+          {more.length > 0 ? (
+            <div className="space-y-10 lg:col-span-4 lg:col-start-9">
+              {more.map((block) => (
+                <TrailBlock key={block.title} title={block.title}>
+                  {block.content}
+                </TrailBlock>
+              ))}
+            </div>
+          ) : null}
+        </div>
         <Registration policy={policy} />
       </div>
     </section>
