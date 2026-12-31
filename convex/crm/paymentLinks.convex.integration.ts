@@ -269,6 +269,7 @@ describe("making a link", () => {
           customerName: "Synthetic Customer",
           expiresAt: new Date(prepared.expiresAt).toISOString(),
           id: prepared.id,
+          paidInOtherCurrency: null,
           purpose: "Deposit for the synthetic trip",
           receivedMinor: 0,
           refundedMinor: 0,

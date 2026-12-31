@@ -14,6 +14,7 @@ import {
   indiaDay,
   linkStage,
   moneyText,
+  otherCurrencyAdvice,
   PAYMENT_LINK_STAGE_WORDS,
   type PaymentLinkStage,
   paiseText,
@@ -52,7 +53,12 @@ function nextStep(stage: PaymentLinkStage, manage: boolean) {
 }
 
 /** Steps that a person has to take now. DESIGN.md keeps amber for these. */
-const ACT_NOW = new Set<PaymentLinkStage>(["creating", "not_closed", "unchecked"]);
+const ACT_NOW = new Set<PaymentLinkStage>([
+  "creating",
+  "not_closed",
+  "other_currency",
+  "unchecked",
+]);
 
 /**
  * Focus goes to the row when the button that had it left with the old status. While a button of the
@@ -206,6 +212,26 @@ function RowFacts({
   );
 }
 
+/** The next step, or what the last check said: a check can be from before a payment's notice. */
+function rowWords({
+  beingCreated,
+  link: { paidInOtherCurrency },
+  manage,
+  note,
+  stage,
+}: {
+  beingCreated: boolean;
+  link: PaymentLink;
+  manage: boolean;
+  note: string;
+  stage: PaymentLinkStage;
+}) {
+  if (stage === "other_currency" && paidInOtherCurrency) {
+    return { said: "", step: manage ? otherCurrencyAdvice(paidInOtherCurrency) : "" };
+  }
+  return { said: note, step: beingCreated || note ? "" : nextStep(stage, manage) };
+}
+
 export function PaymentLinkRow({
   beingCreated,
   link,
@@ -230,11 +256,11 @@ export function PaymentLinkRow({
   const checkedAfterEnd = link.checkedAfterEnd || answeredAt >= Date.parse(link.expiresAt);
   const stage = linkStage({ ...link, checkedAfterEnd }, now, finding);
   const { hold, rowRef } = useKeptFocus(`${link.status} ${stage}`);
-  const step = beingCreated || note ? "" : nextStep(stage, manage);
+  const { said, step } = rowWords({ beingCreated, link, manage, note, stage });
   const can = {
     // Past its time only after a check that left it open: Cashfree can then still close it.
     cancel: link.canCancel && (stage === "active" || stage === "not_closed"),
-    check: manage && !beingCreated && CHECKABLE.has(link.status),
+    check: manage && !beingCreated && CHECKABLE.has(link.status) && !link.paidInOtherCurrency,
     copy: manage && stage === "active" && Boolean(link.url),
   };
   return (
@@ -260,7 +286,7 @@ export function PaymentLinkRow({
           {step}
         </p>
       ) : null}
-      <RowNotes failed={actions.failed} note={note} refusedUrl={refused ? link.url : null} />
+      <RowNotes failed={actions.failed} note={said} refusedUrl={refused ? link.url : null} />
       <RowActions
         actions={actions}
         amountId={amountId}

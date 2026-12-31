@@ -160,10 +160,20 @@ const CASHFREE: PortalAccess = {
   roles: [],
 };
 
+function moneyAction(deltaMinor: number, wasOtherCurrency: boolean) {
+  if (deltaMinor > 0) {
+    return "payment_link_received";
+  }
+  return wasOtherCurrency ? "payment_link_corrected" : "payment_link_refunded";
+}
+
 /**
  * Moves the received amount by exactly `deltaMinor` paise, on top of whatever staff have it at
  * now. A refund never takes it below 0: the part that did not fit (staff had already lowered the
  * amount by hand) is returned, and the activity log says so.
+ *
+ * `wasOtherCurrency`: the money taken off was never rupees. Nothing is returned then: what staff had
+ * already taken off themselves is no refund that still has to be looked at.
  */
 export async function applyPaymentLinkMoney(
   ctx: MutationCtx,
@@ -171,14 +181,20 @@ export async function applyPaymentLinkMoney(
     deltaMinor,
     invoiceId,
     linkId,
-  }: { deltaMinor: number; invoiceId: Id<"invoices">; linkId: string }
+    wasOtherCurrency,
+  }: {
+    deltaMinor: number;
+    invoiceId: Id<"invoices">;
+    linkId: string;
+    wasOtherCurrency: boolean;
+  }
 ) {
   const invoice = await ctx.db.get("invoices", invoiceId);
   if (!invoice) {
     // Only an invoice without link money can be deleted, so this is a late payment on a closed
     // link. The link's own row keeps the amount.
     console.error(`Payment link ${linkId} received money for a deleted invoice`);
-    return Math.max(0, -deltaMinor);
+    return wasOtherCurrency ? 0 : Math.max(0, -deltaMinor);
   }
   const wantedMinor = Math.round(invoice.receivedAmount * 100) + deltaMinor;
   const receivedAmount = Math.max(0, wantedMinor) / 100;
@@ -188,15 +204,17 @@ export async function applyPaymentLinkMoney(
     updatedAt: Date.now(),
   });
   const amount = formatMoney(Math.abs(deltaMinor) / 100);
-  const change =
-    deltaMinor > 0 ? `${amount} received by payment link` : `${amount} refunded on a payment link`;
+  const lowered = wasOtherCurrency
+    ? `${amount} taken off again: the customer paid the link in another currency`
+    : `${amount} refunded on a payment link`;
+  const change = deltaMinor > 0 ? `${amount} received by payment link` : lowered;
   const unapplied =
     unappliedMinor > 0
       ? `. ${formatMoney(unappliedMinor / 100)} of it was already off the received amount, so check the invoice`
       : "";
   await Promise.all([
     createActivity(ctx, CASHFREE, {
-      action: deltaMinor > 0 ? "payment_link_received" : "payment_link_refunded",
+      action: moneyAction(deltaMinor, wasOtherCurrency),
       entityId: invoiceId,
       entityType: "invoice",
       message: `${invoice.invoiceNumber}: ${change}${unapplied}`,
@@ -204,7 +222,7 @@ export async function applyPaymentLinkMoney(
     }),
     scheduleFinanceMetricSync(ctx, "invoices", invoiceId),
   ]);
-  return unappliedMinor;
+  return wasOtherCurrency ? 0 : unappliedMinor;
 }
 
 export async function handleRemoveInvoice(ctx: MutationCtx, args: { invoiceId: string }) {

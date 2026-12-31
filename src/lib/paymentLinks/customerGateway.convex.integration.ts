@@ -57,6 +57,7 @@ interface Reply {
   code?: string;
   error?: string;
   http: number;
+  message?: string;
   payment?: {
     amountMinor: number;
     currency: string;
@@ -731,6 +732,34 @@ describe("once", () => {
     });
     expect(await a.pay()).toMatchObject({ code: "already_paid", http: 409 });
     expect(await a.pay({ requestId: SECOND })).toMatchObject({ code: "nothing_due" });
+  });
+
+  test("paid in dollars: nothing is added, and customer and staff are told what is true", async () => {
+    const a = await agency();
+    const reply = await a.pay();
+    const paymentId = reply.payment?.paymentId ?? "";
+    const linkId = linkIdOf(reply);
+    const { receivedAmount } = (await a.state()).invoice;
+    a.cashfree.pay(linkId);
+    for (const notice of a.cashfree.paymentNotices(linkId, "USD").reverse()) {
+      // biome-ignore lint/performance/noAwaitInLoops: Cashfree sends them one by one.
+      await a.webhook(notice());
+    }
+    expect((await a.state()).invoice).toMatchObject({ receivedAmount });
+    expect((await a.status(paymentId)).payment).toMatchObject({
+      message: expect.stringContaining("not in Indian rupees"),
+      openUrl: null,
+      paidMinor: 0,
+      state: "processing",
+    });
+    // Neither press gives another page: the money is with Citius already.
+    expect(await a.pay()).toMatchObject({ code: "link_out_of_date" });
+    expect(await a.pay({ requestId: SECOND })).toMatchObject({ code: "link_out_of_date" });
+    const checked = await a.staff.check(await a.onlyLink());
+    expect(checked.message).toContain("it is not on this one");
+    expect(checked.message).not.toContain("is added when");
+    const { links } = await a.staff.list();
+    expect(links).toMatchObject([{ canCancel: false, paidInOtherCurrency: { currency: "USD" } }]);
   });
 
   test("the notice comes before the reply was written down: the money counts once", async () => {

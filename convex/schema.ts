@@ -7,7 +7,7 @@ import {
   passportCheckStatusValidator,
   passportCorrectionReasonValidator,
 } from "./crm/lib/passportCheckRules";
-import { paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
+import { otherCurrencyValidator, paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
 import {
@@ -1652,6 +1652,8 @@ export default defineSchema({
     linkId: v.string(),
     notifyEmail: v.boolean(),
     notifySms: v.boolean(),
+    /** Paid on the link in a currency that is not the invoice's. It is in none of the amounts below. */
+    paidInOtherCurrency: v.optional(otherCurrencyValidator),
     phoneEnding: v.string(),
     purpose: v.string(),
     /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
@@ -1663,6 +1665,8 @@ export default defineSchema({
     recipientDigest: v.optional(v.string()),
     refundedMinor: v.number(),
     status: paymentLinkStatusValidator,
+    /** Where the link stood when money first decided its status, for money that turns out not to count. */
+    statusBeforeMoney: v.optional(paymentLinkStatusValidator),
     /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */
     unappliedRefundMinor: v.optional(v.number()),
     updatedAt: v.number(),

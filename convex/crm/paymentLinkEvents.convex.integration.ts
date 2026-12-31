@@ -8,7 +8,7 @@ import { modules } from "../test.setup";
 /**
  * Random sets of Cashfree notifications, repeated and in random order, with staff editing the
  * invoice in between, go through the real mutation. After every step the links and invoices must
- * match a second calculation written from the money rules L1 to L6 in docs/PAYMENT_LINKS.md. That
+ * match a second calculation written from the money rules L1 to L7 in docs/PAYMENT_LINKS.md. That
  * calculation shares no code with the real one. Everything here is made up.
  */
 
@@ -69,11 +69,13 @@ function namedLink(roll: Dice, linkId: string) {
 function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
   const events: LinkEvent[] = [];
   const amountMinor = roll.amount();
+  // An order has one currency at Cashfree. Now and then a payment says another one all the same.
+  const currency = roll.chance(75) ? "INR" : "USD";
   const paymentIds = [`${orderId}-p1`, `${orderId}-p2`].slice(0, roll.below(3));
   for (const paymentId of paymentIds) {
     events.push({
       amountMinor: roll.chance(80) ? amountMinor : roll.amount(),
-      currency: roll.chance(95) ? "INR" : "USD",
+      currency: roll.chance(90) ? currency : "INR",
       kind: "payment",
       linkId: namedLink(roll, linkId),
       orderId,
@@ -130,7 +132,7 @@ function scenario(roll: Dice): Step[] {
     (): Step => ({
       invoice: roll.chance(70) ? 0 : 1,
       kind: "staff",
-      receivedMinor: roll.below(8000),
+      receivedMinor: roll.chance(60) ? roll.below(8000) : roll.below(300),
     })
   );
   return roll.shuffle([...steps, ...edits]);
@@ -168,13 +170,17 @@ class Heard {
       .join();
   }
 
-  /** L1 for one link: the orders that anything heard so far ties to it. */
-  money(linkId: string) {
-    const orders = new Set(
+  private ordersOf(linkId: string) {
+    return new Set(
       [...this.payments.values(), ...this.links.values()]
         .filter((fact) => fact.linkId === linkId)
         .map((fact) => fact.orderId)
     );
+  }
+
+  /** L1 for one link: the orders that anything heard so far ties to it. */
+  money(linkId: string) {
+    const orders = this.ordersOf(linkId);
     const money = { paid: 0, received: 0 };
     for (const orderId of orders) {
       const { left, paid } = this.successes(orderId) ?? this.linkFigure(orderId);
@@ -182,6 +188,28 @@ class Heard {
       money.received += Math.max(0, left);
     }
     return money;
+  }
+
+  /** L7: what came in on the link in another currency, and how much of it did not go back. */
+  otherMoney(linkId: string) {
+    let amountMinor = 0;
+    let leftMinor = 0;
+    for (const orderId of this.ordersOf(linkId)) {
+      let rupees = 0;
+      let others = 0;
+      for (const payment of this.payments.values()) {
+        if (payment.orderId === orderId) {
+          const back = this.refunded((refund) => refund.paymentId === payment.paymentId);
+          const kept = Math.max(0, payment.amountMinor - back);
+          rupees += payment.currency === "INR" ? kept : 0;
+          others += payment.currency === "INR" ? 0 : kept;
+          amountMinor += payment.currency === "INR" ? 0 : payment.amountMinor;
+        }
+      }
+      const loose = this.refunded((refund) => !refund.paymentId && refund.orderId === orderId);
+      leftMinor += Math.max(0, others - Math.max(0, loose - rupees));
+    }
+    return amountMinor > 0 ? { amountMinor, currency: "USD", leftMinor } : undefined;
   }
 
   private refunded(which: (refund: Extract<MoneyEvent, { kind: "refund" }>) => boolean) {
@@ -192,14 +220,14 @@ class Heard {
     return sum;
   }
 
-  /** Each success less the refunds naming it, then less the order's refunds that name none. */
+  /** Rupees only, but a success in any currency takes the place of the link's figure. Each less the refunds naming it, then less the order's refunds that name none. */
   private successes(orderId: string) {
     let found = false;
     let left = 0;
     let paid = 0;
     for (const { amountMinor, currency, orderId: order, paymentId } of this.payments.values()) {
+      found ||= order === orderId;
       if (order === orderId && currency === "INR") {
-        found = true;
         paid += amountMinor;
         left += Math.max(0, amountMinor - this.refunded((r) => r.paymentId === paymentId));
       }
@@ -302,8 +330,11 @@ async function office() {
 }
 
 const seen = {
+  bothCurrencies: 0,
   clampedRefunds: 0,
   joinedLater: 0,
+  otherCurrency: 0,
+  otherCurrencyTakenOff: 0,
   refundsBeforePayment: 0,
   repeats: 0,
   replacedLinkFigure: 0,
@@ -318,6 +349,7 @@ function notice(heard: Heard, event: LinkEvent) {
     const refunds = [...heard.refunds.values()];
     seen.strayLinkIds +=
       STRAY_LINKS.includes(event.linkId ?? "") && heard.links.has(event.orderId) ? 1 : 0;
+    seen.otherCurrency += event.currency === "INR" ? 0 : 1;
     seen.replacedLinkFigure += heard.links.has(event.orderId) ? 1 : 0;
     seen.refundsBeforePayment += refunds.some((r) => r.paymentId === event.paymentId) ? 1 : 0;
   }
@@ -345,16 +377,22 @@ async function run(seed: number) {
       const { event } = step;
       notice(heard, event);
       const before = heard.snapshot();
-      const had = LINKS.map(({ linkId }) => heard.money(linkId).received);
+      const had = LINKS.map(({ linkId }) => heard.money(linkId));
       heard.hear(event);
       const isRepeat = heard.snapshot() === before;
       seen.repeats += isRepeat ? 1 : 0;
       LINKS.forEach(({ invoice, linkId }, index) => {
         // L3: exactly the change of this link, on top of what the invoice says now.
-        const delta = heard.money(linkId).received - (had[index] ?? 0);
+        const now = heard.money(linkId);
+        const delta = now.received - had[index].received;
+        // L7: a number that was never rupees comes off again. Nothing of it is a refund to look into.
+        const neverRupees =
+          event.kind === "payment" && event.currency !== "INR" && now.paid < had[index].paid;
+        seen.otherCurrencyTakenOff += neverRupees ? 1 : 0;
+        seen.bothCurrencies += now.paid > 0 && heard.otherMoney(linkId) ? 1 : 0;
         const wanted = (invoiceMinor[invoice] ?? 0) + delta;
         invoiceMinor[invoice] = Math.max(0, wanted);
-        if (wanted < 0) {
+        if (wanted < 0 && !neverRupees) {
           seen.clampedRefunds += 1;
           unapplied.set(linkId, (unapplied.get(linkId) ?? 0) - wanted);
         }
@@ -376,6 +414,7 @@ async function run(seed: number) {
     expect(
       actual.links.map((link: Doc<"paymentLinks">) => ({
         linkId: link.linkId,
+        other: link.paidInOtherCurrency,
         receivedMinor: link.receivedMinor,
         refundedMinor: link.refundedMinor,
         status: link.status,
@@ -386,6 +425,7 @@ async function run(seed: number) {
         const { paid, received } = heard.money(linkId);
         return {
           linkId,
+          other: heard.otherMoney(linkId),
           receivedMinor: received,
           refundedMinor: paid - received,
           status: heard.status(linkId),

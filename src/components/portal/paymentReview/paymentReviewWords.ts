@@ -35,6 +35,7 @@ export const KIND_NAMES = {
   link_overpaid: "Link paid too much",
   not_readable: "Could not be worked out",
   other_currency: "Not in rupees",
+  other_currency_added: "Added as rupees",
   refund_not_applied: "Refund not taken off",
   unknown_payment: "Unknown payment",
 } satisfies Record<Kind, string>;
@@ -117,8 +118,13 @@ export function paymentWords(row: PaymentRow) {
       };
     case "other_currency":
       return {
-        advice: `Look at the received amount of ${invoice}: the same number may have been added as rupees. Correct it to the value in rupees, or refund the payment in Cashfree.`,
-        what: `${amount} came in on a payment link, and invoices are in rupees.`,
+        advice: `${IN_CASHFREE}, or type its value in rupees in as received on ${invoice} and mark this as checked.`,
+        what: `${amount} came in on a payment link, and invoices are in rupees. None of it is on ${invoice}.`,
+      };
+    case "other_currency_added":
+      return {
+        advice: `Correct the received amount of ${invoice} to the value in rupees and mark this as checked, or refund the payment in Cashfree: its notice takes the wrong amount off by itself. Do only one of the two.`,
+        what: `${amount} came in on a payment link, and the same number was added to ${invoice} as rupees.`,
       };
     case "refund_not_applied":
       return {

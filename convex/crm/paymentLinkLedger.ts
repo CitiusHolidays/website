@@ -1,14 +1,17 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { applyPaymentLinkMoney } from "./invoiceCommands";
-import { netPaymentLink, nextLinkStatus, type PaymentLinkMoneyFact } from "./lib/paymentLinkMoney";
+import {
+  netPaymentLink,
+  nextLinkStatus,
+  type PaymentLinkMoneyFact,
+  statusWithoutMoney,
+} from "./lib/paymentLinkMoney";
 
 type Fact = Doc<"paymentLinkFacts">;
 
 /** A link has one order, or a few when Cashfree let it be paid twice. This is far above that. */
 const MAX_FACTS_READ = 500;
-
-const INVOICE_CURRENCY = "INR";
 
 function allOf(facts: Fact[]) {
   if (facts.length > MAX_FACTS_READ) {
@@ -123,10 +126,15 @@ function moneyFact(fact: Fact): PaymentLinkMoneyFact[] {
   if (fact.kind === "link_order") {
     return [{ amountMinor, kind: "link_order", orderId }];
   }
-  return fact.kind === "payment" && paymentId && fact.currency === INVOICE_CURRENCY
-    ? [{ amountMinor, kind: "payment", orderId, paymentId }]
+  return fact.kind === "payment" && paymentId
+    ? [{ amountMinor, currency: fact.currency ?? "", kind: "payment", orderId, paymentId }]
     : [];
 }
+
+const isSame = (one: Doc<"paymentLinks">["paidInOtherCurrency"], other: typeof one) =>
+  one?.amountMinor === other?.amountMinor &&
+  one?.currency === other?.currency &&
+  one?.leftMinor === other?.leftMinor;
 
 /**
  * Works the link's money out again from every fact and moves its invoice by the difference, in
@@ -137,19 +145,26 @@ export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
   const facts = await factsOfLink(ctx, link.linkId);
   const money = netPaymentLink(facts.flatMap(moneyFact));
   const refundedMinor = money.paidMinor - money.receivedMinor;
-  const status = nextLinkStatus(
-    link.status,
-    facts.flatMap((fact) => (fact.linkStatus ? [fact.linkStatus] : [])),
-    money
+  const known = statusWithoutMoney(
+    link,
+    facts.flatMap((fact) => (fact.linkStatus ? [fact.linkStatus] : []))
   );
+  const status = nextLinkStatus(known, [], money);
+  const statusBeforeMoney = status === known ? undefined : known;
   if (
     status === link.status &&
+    statusBeforeMoney === link.statusBeforeMoney &&
+    isSame(money.other, link.paidInOtherCurrency) &&
     money.receivedMinor === link.receivedMinor &&
     refundedMinor === link.refundedMinor
   ) {
     return false;
   }
   const deltaMinor = money.receivedMinor - link.receivedMinor;
+  // What the link's own notice had put on the invoice was another currency's number, not a refund.
+  const wasOtherCurrency =
+    (money.other?.amountMinor ?? 0) > (link.paidInOtherCurrency?.amountMinor ?? 0) &&
+    money.paidMinor < link.receivedMinor + link.refundedMinor;
   const unappliedMinor =
     deltaMinor === 0
       ? 0
@@ -157,11 +172,14 @@ export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">) {
           deltaMinor,
           invoiceId: link.invoiceId,
           linkId: link.linkId,
+          wasOtherCurrency,
         });
   await ctx.db.patch("paymentLinks", link._id, {
+    paidInOtherCurrency: money.other,
     receivedMinor: money.receivedMinor,
     refundedMinor,
     status,
+    statusBeforeMoney,
     unappliedRefundMinor: (link.unappliedRefundMinor ?? 0) + unappliedMinor || undefined,
     updatedAt: Date.now(),
   });

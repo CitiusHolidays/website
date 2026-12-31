@@ -23,7 +23,8 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Paid, no booking found | `unbookedPayments`: a payment for a website order (`cit_bk_`) that no booking has | a booking is paid with it or holds it as a case, or all of it is refunded |
 | Paid, not on its booking | the same, when a booking with that order was saved after the notice and does not have the payment | the same |
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
-| Not in rupees | a payment on one of our links in another currency | it is refunded |
+| Not in rupees | a payment on one of our links in another currency. None of it is on the invoice | it is refunded |
+| Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, or becomes **Not in rupees** when a further notice corrects the invoice |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
 | Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
 | Refund not taken off | `paymentLinks.unappliedRefundMinor` | somebody marks it |
@@ -32,7 +33,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 
 - The extra on a link has no row of its own when the invoice's row already covers all of it.
 - A refund that names only its order comes off that order's payments one after another, by payment id. With two payments of the same amount nobody can say which one went back, so look at the whole order in Cashfree.
-- For a payment in another currency, check the received amount too: Cashfree's notice about the link itself names no currency, and [Payment links](PAYMENT_LINKS.md#money) then adds the bare number as rupees.
+- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). Nothing repairs them by itself. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
 
 ### What is not on it
 
@@ -83,7 +84,7 @@ Run it again with the returned `next` as `cursor` until `next` is null, and add 
 
 - Reading needs `view:finance`. A payment of an invoice shows to whoever may open that invoice. Website bookings and unknown payments belong to no Job Card and show only to people who may change invoices.
 - **Mark as checked** needs what changing the invoice needs: `manage:finance` and a Job Card the person may change. It takes a reason, keeps the name, and can be undone; both stay on record in `paymentReviewChecks` for eight years.
-- A mark is for this one problem: its kind, its amounts, and the payments and refunds behind it. A new payment or refund, or another kind of problem on the same invoice, is a new row that nobody has checked. A late second notice of the same payment in rupees changes nothing. For a payment in another currency it does, because the ledger then changes the invoice.
+- A mark is for this one problem: its kind, its amounts, and the payments and refunds behind it. A new payment or refund, or another kind of problem on the same invoice, is a new row that nobody has checked. A late second notice of the same payment changes nothing.
 - One thing it cannot tell apart: a received amount that staff type in, correct, and type in again exactly as it was, with no payment in between. That mark still counts.
 - When two people mark at once, the first mark stays, and the second person is told that their reason was not saved. **Put it back on the list** takes away only the mark that person was looking at.
 - Who may not change invoices sees only those of the invoices they may open, and an empty page says that. A payment whose invoice and Job Card were both deleted belongs to the whole company.
@@ -95,6 +96,6 @@ Dates and times are in India time, like those of Payment links.
 
 - `convex/unbookedPayments.convex.integration.ts` runs random notices, repeats, failed tries, refunds, late bookings and failed writes for website orders, and compares the page with a plain list: shown is what was paid, not fully refunded and not carried by a booking.
 - `convex/crm/paymentReviewRandom.convex.integration.ts` runs random payments, repeats, late notices, refunds, edits, deletions, marks and runs of the job in random order, and compares every step with a slow and simple count.
-- `convex/crm/paymentReviewCheck.convex.integration.ts` holds the probes of an independent check. One of them is expected to fail and says why: the ledger's rupees for dollars.
+- `convex/crm/paymentReviewCheck.convex.integration.ts` holds the probes of an independent check.
 - `convex/crm/paymentReviewMixes.convex.integration.ts` puts heavy and light invoices and records that fail in random order, and checks that every page and step moves on, that nothing is missing and that the job ends. `paymentReviewRound2` and `paymentReviewRound3` beside it hold the later probes of the independent check.
 - `convex/crm/paymentReview.convex.integration.ts` covers each kind, who may see and mark, and the switch.

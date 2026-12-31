@@ -45,6 +45,7 @@ export const kindValidator = v.union(
   v.literal("link_overpaid"),
   v.literal("not_readable"),
   v.literal("other_currency"),
+  v.literal("other_currency_added"),
   v.literal("refund_not_applied"),
   v.literal("unknown_payment")
 );
@@ -249,13 +250,21 @@ async function strayProblem(
   }: { fact: Fact; link: Link | null; orderIsNamed?: boolean; refundedMinor: number }
 ): Promise<Problem> {
   const invoice = link ? await ctx.db.get("invoices", link.invoiceId) : null;
-  const kind = link ? "other_currency" : "unknown_payment";
+  // From before the ledger knew better: the bare number of the link's own notice is on the invoice.
+  // Any later notice about the payment puts that right, and the link then says what it was paid in.
+  const added =
+    link !== null &&
+    orderIsNamed &&
+    !link.paidInOtherCurrency &&
+    link.receivedMinor + link.refundedMinor > 0;
+  const ours = added ? "other_currency_added" : "other_currency";
+  const kind = link ? ours : "unknown_payment";
   return {
     amountMinor: fact.amountMinor ?? 0,
     currency: fact.currency ?? RUPEES,
     expectedMinor: null,
-    // Once the link's own notice is there too, the ledger has added the bare number to the invoice.
-    id: `payment:${fact._id}:${kind}:${refundedMinor}${link && orderIsNamed ? ":named" : ""}`,
+    // Marks made before this kind had a name of its own still hold for it.
+    id: `payment:${fact._id}:${link ? "other_currency" : kind}:${refundedMinor}${added ? ":named" : ""}`,
     invoiceId: invoice?._id ?? null,
     jobCardId: link?.jobCardId ?? null,
     kind,
@@ -355,7 +364,10 @@ function historyOf(links: Link[], facts: ReadonlyMap<string, readonly Fact[]> | 
   }
   const own = links.flatMap(({ linkId }) => facts.get(linkId) ?? []);
   const paid = own.filter(({ currency, kind }) => kind === "payment" && currency === RUPEES);
-  const paidOrders = new Set(paid.map(({ orderId }) => orderId));
+  // As in the ledger: a payment in any currency replaces the figure of the link's own notice.
+  const paidOrders = new Set(
+    own.filter(({ kind }) => kind === "payment").map(({ orderId }) => orderId)
+  );
   const bare = own.filter(({ kind, orderId }) => kind === "link_order" && !paidOrders.has(orderId));
   const refunds = own.filter(({ kind }) => kind === "refund");
   const latest = (some: Fact[]) =>
@@ -463,8 +475,9 @@ async function overpaid(ctx: Ctx, invoice: Doc<"invoices">): Promise<Problem[]> 
   return problems;
 }
 
-const isPastEnd = ({ expiresAt, status }: Link, now: number) =>
-  OPEN_LINK_STATUSES.some((open) => open === status) && expiresAt <= now;
+/** One paid in another currency can bring in no more, and has a row of its own. */
+const isPastEnd = ({ expiresAt, paidInOtherCurrency, status }: Link, now: number) =>
+  OPEN_LINK_STATUSES.some((open) => open === status) && expiresAt <= now && !paidInOtherCurrency;
 
 /** What is wrong with a link apart from its invoice's money. */
 async function lookAtLinkAlone(

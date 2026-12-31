@@ -247,9 +247,8 @@ test("dollars on our link are on the page when Cashfree also names the order", a
   expect(kinds(await c.list())).toEqual(["other_currency"]);
 });
 
-// Known fault of the ledger, older than Payment review: the link's own notice names no currency, so
-// USD 99 is added as INR 99. The page tells Finance to look for it. Red once the ledger is put right.
-test.fails("dollars on our link when Cashfree also names the order", async () => {
+// Was a known fault of the ledger, expected to fail: USD 99 was added as INR 99.
+test("dollars on our link when Cashfree also names the order", async () => {
   const c = await company();
   await c.pay(c.mice.linkId, 9900, "usd", "USD");
   await c.event({

@@ -213,15 +213,15 @@ export class FakeCashfreeLinks {
     });
   }
 
-  /** The two notices of one payment: the payment's own, and the link's. */
-  paymentNotices(id: string) {
+  /** The two notices of one payment: the payment's own, which names `currency`, and the link's. */
+  paymentNotices(id: string, currency = "INR") {
     const link = this.link(id);
     const order = { order_amount: link.amount, order_currency: "INR", order_id: link.orderId };
     return [
       () =>
         this.signed({
           data: {
-            order: { ...order, order_tags: { link_id: id } },
+            order: { ...order, order_currency: currency, order_tags: { link_id: id } },
             payment: {
               cf_payment_id: link.paymentId,
               // The customer can be charged a fee on top.

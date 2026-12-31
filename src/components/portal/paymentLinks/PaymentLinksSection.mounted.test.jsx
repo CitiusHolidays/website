@@ -431,6 +431,12 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     state("g", "active", { canCancel: true, checkedAfterEnd: true, ...ENDED }),
     state("h", "creating", { url: null }),
     state("i", "cancelled"),
+    state("j", "active", {
+      paidInOtherCurrency: { amountMinor: 9900, currency: "USD", leftMinor: 9900 },
+    }),
+    state("k", "active", {
+      paidInOtherCurrency: { amountMinor: 9900, currency: "USD", leftMinor: 0 },
+    }),
   ]);
   const page = await open();
   const rows = [...section(page).querySelectorAll("li")].map((row) => ({
@@ -447,6 +453,12 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Expired, not closed", "Press Cancel link."],
     ["Not confirmed", "Press Check status."],
     ["Cancelled", "Was to stay open until"],
+    [
+      "Paid in another currency",
+      "USD 99 paid, not on this invoice",
+      "Refund it in Cashfree and send a new link, or type its value in rupees in as received.",
+    ],
+    ["Refunded", "USD 99 paid, USD 99 refunded, not on this invoice"],
   ];
   for (const [index, texts] of expected.entries()) {
     for (const text of texts) {
@@ -463,7 +475,17 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Check status", "Cancel link"],
     ["Check status"],
     [],
+    [],
+    [],
   ]);
+});
+
+test("A link paid in dollars does not stop a new one for the rupees that are still owed", async () => {
+  const paidInOtherCurrency = { amountMinor: 9900, currency: "USD", leftMinor: 9900 };
+  list([{ ...LINK, amountMinor: 4_500_000, canCancel: false, paidInOtherCurrency }]);
+  const page = await open();
+  expect(button(page, "New link")).toBeTruthy();
+  expect(section(page).textContent).not.toContain("Open links already ask");
 });
 
 test("The amount with its paise, the email and the days go out as they were chosen", async () => {

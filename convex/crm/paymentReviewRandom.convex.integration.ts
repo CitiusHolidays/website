@@ -145,9 +145,11 @@ class Story {
       const refunds = this.refunds.filter(
         (refund) => refund.order === order || (refund.payment && names.has(refund.payment))
       );
-      if (inRupees.length > 0) {
+      // One payment in any currency takes the place of the link's own figure.
+      if (own.length > 0) {
         return {
           back: total(inRupees.map((payment) => payment.back)),
+          other: total(own.map((one) => (one.currency === "INR" ? 0 : one.amount))),
           paid: total(inRupees.map(({ amount }) => amount)),
           units: inRupees.map((_, index) => `${order}#${index}`),
           went: refunds.map(({ id }) => id),
@@ -157,6 +159,7 @@ class Story {
       const back = Math.min(paid, total(refunds.map(({ amount }) => amount)));
       return {
         back,
+        other: 0,
         paid,
         units: notices.length > 0 ? [`${order}#0`] : [],
         went: refunds.map(({ id }) => id),
@@ -170,20 +173,24 @@ class Story {
       names: [...parts.flatMap(({ units }) => units), ...parts.flatMap(({ went }) => went)].sort(
         byText
       ),
+      other: total(parts.map((part) => part.other)),
+      paid,
     };
   }
 
   /** Runs `change`, and moves each invoice by what that changed on its link. */
   apply(change: () => void) {
-    const before = this.ours.map((link) => this.linkMoney(link).left);
+    const before = this.ours.map((link) => this.linkMoney(link));
     change();
     for (const [index, link] of this.ours.entries()) {
-      const delta = this.linkMoney(link).left - before[index];
+      const now = this.linkMoney(link);
+      const delta = now.left - before[index].left;
+      const neverRupees = now.other > before[index].other && now.paid < before[index].paid;
       const money = this.money.get(link);
       if (money && !money.deleted) {
         const wanted = money.received + delta;
         money.received = Math.max(0, wanted);
-        money.unapplied += Math.max(0, -wanted);
+        money.unapplied += neverRupees ? 0 : Math.max(0, -wanted);
       }
     }
   }
@@ -209,9 +216,9 @@ class Story {
   }
 
   openOnLink(link: string, money: Money, now: number): Expected[] {
-    const { back, left, names } = this.linkMoney(link);
+    const { back, left, names, other } = this.linkMoney(link);
     const found: Expected[] = [];
-    if (left + back === 0 && !this.closed.has(link) && now >= NOW + 24 * HOUR) {
+    if (left + back + other === 0 && !this.closed.has(link) && now >= NOW + 24 * HOUR) {
       found.push(expected("link_not_checked", link, [100_000, 0, link]));
     }
     if (money.deleted) {
@@ -348,11 +355,8 @@ const HAPPENS = {
     if (!payment) {
       return;
     }
-    const usd = story.payments.some(
-      ({ currency, order }) => order === payment.order && currency === "USD"
-    );
     story.apply(() => {
-      if (!(payment.link || story.linkOf(payment.order) || usd) && roll(2) === 0) {
+      if (!(payment.link || story.linkOf(payment.order)) && roll(2) === 0) {
         payment.link = one(story.ours);
       }
     });
@@ -424,9 +428,7 @@ const HAPPENS = {
       story,
     } = world;
     const amount = one(AMOUNTS);
-    const known = story.payments.filter(
-      ({ currency, link, order }) => link && currency === "INR" && !order.startsWith("usd")
-    );
+    const known = story.payments.filter(({ link }) => link);
     const about = one(known);
     const unknown = roll(3) === 0 || !about?.link;
     const notice = unknown
@@ -459,10 +461,6 @@ const HAPPENS = {
       link,
       order: same.length > 0 && roll(2) === 0 ? one(same) : `o${number}`,
     };
-    // The link's own notice names no currency: the ledger's old fault, which is not tested here.
-    if (payment.currency === "USD") {
-      payment.order = `usd${number}`;
-    }
     story.apply(() => story.payments.push(payment));
     await notify(world, payment);
   },

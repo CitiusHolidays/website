@@ -18,8 +18,10 @@ import { resolveOperationalControl } from "./lib/operationalControls";
 import {
   nextLinkStatus,
   OPEN_LINK_STATUSES,
+  otherCurrencyValidator,
   type PaymentLinkStatus,
   paymentLinkStatusValidator,
+  statusWithoutMoney,
 } from "./lib/paymentLinkMoney";
 import { paymentLinkRecipientDigest } from "./lib/paymentLinkRecipient";
 import { paymentLinkRefusal } from "./lib/paymentLinkRefusal";
@@ -56,6 +58,7 @@ const rowValidator = v.object({
   customerName: v.string(),
   expiresAt: v.string(),
   id: v.id("paymentLinks"),
+  paidInOtherCurrency: v.union(otherCurrencyValidator, v.null()),
   purpose: v.string(),
   receivedMinor: v.number(),
   refundedMinor: v.number(),
@@ -75,13 +78,14 @@ const checkedAfterEnd = (link: Doc<"paymentLinks">) => link.updatedAt > link.exp
 function presentLink(link: Doc<"paymentLinks">, canManage: boolean): Infer<typeof rowValidator> {
   return {
     amountMinor: link.amountMinor,
-    canCancel: canManage && link.status === "active",
+    canCancel: canManage && link.status === "active" && !link.paidInOtherCurrency,
     checkedAfterEnd: checkedAfterEnd(link),
     createdAt: new Date(link.createdAt).toISOString(),
     createdByName: link.createdByName,
     customerName: link.customerName,
     expiresAt: new Date(link.expiresAt).toISOString(),
     id: link._id,
+    paidInOtherCurrency: link.paidInOtherCurrency ?? null,
     purpose: link.purpose,
     receivedMinor: link.receivedMinor,
     refundedMinor: link.refundedMinor,
@@ -256,7 +260,10 @@ function otherDetailsMessage(status: PaymentLinkStatus) {
   }
 }
 
-/** The invoice's links that may still bring in money, one past its end included. */
+/**
+ * The invoice's links that may still bring in money, one past its end included. One that was paid in
+ * another currency brings in no more: Cashfree takes one payment on a link.
+ */
 export async function openLinksOf(ctx: QueryCtx, invoiceId: Id<"invoices">) {
   const open = await Promise.all(
     OPEN_LINK_STATUSES.map((status) =>
@@ -268,7 +275,7 @@ export async function openLinksOf(ctx: QueryCtx, invoiceId: Id<"invoices">) {
         .take(MAX_LINKS_PER_INVOICE)
     )
   );
-  return open.flat();
+  return open.flat().filter((link) => !link.paidInOtherCurrency);
 }
 
 /**
@@ -460,6 +467,7 @@ export const getForStaffAction = query({
       expiresAt: link.expiresAt,
       id: link._id,
       linkId: link.linkId,
+      paidInOtherCurrency: link.paidInOtherCurrency ?? null,
       paidMinor: link.receivedMinor + link.refundedMinor,
       status: link.status,
     };
@@ -469,6 +477,7 @@ export const getForStaffAction = query({
     expiresAt: v.number(),
     id: v.id("paymentLinks"),
     linkId: v.string(),
+    paidInOtherCurrency: v.union(otherCurrencyValidator, v.null()),
     /** Payments recorded from signed notifications, before refunds. */
     paidMinor: v.number(),
     status: paymentLinkStatusValidator,
@@ -522,6 +531,13 @@ async function moveLink(
     paidMinor: link.receivedMinor + link.refundedMinor,
     receivedMinor: link.receivedMinor,
   });
+  if (link.statusBeforeMoney) {
+    // Money decides the status now, but it can turn out not to count.
+    const statusBeforeMoney = statusWithoutMoney(link, [reported]);
+    if (statusBeforeMoney !== link.statusBeforeMoney) {
+      await ctx.db.patch("paymentLinks", link._id, { statusBeforeMoney });
+    }
+  }
   const now = Date.now();
   const firstAfterEnd = now > link.expiresAt && !checkedAfterEnd(link);
   if (status !== link.status || (fields.url && fields.url !== link.url) || firstAfterEnd) {

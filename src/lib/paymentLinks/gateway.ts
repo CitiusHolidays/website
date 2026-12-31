@@ -14,6 +14,7 @@ import { isAllowedSiteOrigin } from "@/lib/contact/spam-guard";
 import { readJsonBodyWithinLimit } from "@/lib/http/readJsonBody";
 import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
 import { getPaymentMutationSecret } from "@/lib/paymentVerification";
+import { otherCurrencyAdvice } from "@/lib/portal/paymentLinkPresentation";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { type CashfreeCall, cancelLink, lookUpLink, readCashfreeLink } from "./cashfreeLink";
 import { closePage } from "./closePage";
@@ -291,6 +292,10 @@ function missingMessage(status: PaymentLinkStatus) {
 
 async function check(session: LinkSession, id: string): Promise<PaymentLinkResponse> {
   const link = await loadLink(session, id);
+  if (link.paidInOtherCurrency && (link.status === "active" || link.status === "creating")) {
+    // Cashfree would only call it paid, and no notice still to come adds that to the invoice.
+    return { message: otherCurrencyAdvice(link.paidInOtherCurrency), status: link.status };
+  }
   const lookup = await lookUpLink(session.call, link);
   if (lookup.kind === "no_answer") {
     throw new Stop(502, "Cashfree did not answer. Nothing changed here. Try again shortly.");
@@ -340,8 +345,8 @@ async function cancel(session: LinkSession, id: string) {
     // An earlier press may have closed it without an answer: the log still has to name who did.
     return await recordCancelled();
   }
-  if (link.status !== "active") {
-    throw new Stop(409, cannotCancel(link.status));
+  if (link.status !== "active" || link.paidInOtherCurrency) {
+    throw new Stop(409, cannotCancel(link.paidInOtherCurrency ? "paid" : link.status));
   }
   let cancelled: boolean;
   try {

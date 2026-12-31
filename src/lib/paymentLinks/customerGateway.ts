@@ -322,6 +322,12 @@ const PAYMENT_MESSAGES = {
     "We have not received your payment yet. If you have just paid, please wait a few minutes before you try again.",
 } as const;
 
+/** The page was paid in another currency than the invoice's. */
+const OTHER_CURRENCY_MESSAGES = {
+  held: "Your payment came in, but not in Indian rupees, so it is not on your invoice yet. Please do not pay again. Contact us and we will settle it with you.",
+  refunded: "Your payment was not in Indian rupees, and it has been refunded.",
+} as const;
+
 /**
  * What Cashfree says of a payment our record still has open. One it has closed is written down, and
  * one that must not be paid any more is closed. The page's address goes out only while Cashfree
@@ -394,7 +400,19 @@ async function describePayment(session: LinkSession, paymentId: string) {
   if (!found) {
     throw new Refused("not_found");
   }
-  const { linkId, mustClose, orderIds, payment } = found;
+  const { linkId, mustClose, orderIds, otherCurrency, payment } = found;
+  if (otherCurrency && (payment.state === "waiting" || payment.state === "failed")) {
+    // Cashfree calls the page paid, and nothing will add that money to an invoice in rupees.
+    return {
+      payment: {
+        ...payment,
+        message: OTHER_CURRENCY_MESSAGES[otherCurrency],
+        openUrl: null,
+        refundPendingMinor: 0,
+        state: otherCurrency === "held" ? "processing" : "failed",
+      },
+    };
+  }
   if (payment.state === "waiting" || payment.state === "failed") {
     const link = { amountMinor: payment.amountMinor, id: payment.paymentId, linkId };
     const { canPay, state } =
