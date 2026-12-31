@@ -95,7 +95,7 @@ export default function TeamMember({ member }) {
             &ldquo;{member.quote}&rdquo;
           </p>
           {member.quoteAuthor ? (
-            <p className="mt-2 text-public-muted text-sm">{member.quoteAuthor}</p>
+            <p className="mt-2 text-public-muted text-sm">- {member.quoteAuthor}</p>
           ) : null}
         </blockquote>
       ) : null}
