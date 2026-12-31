@@ -72,6 +72,52 @@ describe("Days of an Arrival Pack from the office's plan", () => {
   });
 });
 
+describe("The Arrival Pack file", () => {
+  const fileOf = (content: string, title = "Plan") => {
+    const pack = packForConfirmedTrip(
+      { destination: "Leh & <Nubra>", itinerary: { content, title }, ...DATES },
+      NOW
+    );
+    return pack ? renderArrivalPack(pack, NOW) : "";
+  };
+
+  test("Carries everything it shows and runs nothing, so it opens with no internet", () => {
+    const file = fileOf("Day 1: Arrive");
+    const addresses = [...file.matchAll(/(?:src|href)="([^"]{5})|url\(([^)]{5})/g)];
+    expect(new Set(addresses.map(([, link, asset]) => link ?? asset))).toEqual(
+      new Set(["data:", "tel:+"])
+    );
+    expect(file).not.toContain("<script");
+    expect(file).toContain("default-src 'none'");
+  });
+
+  test("Writes what the office typed as words, never as page code", () => {
+    const file = fileOf('Day 1: <img src=x onerror="a()">', "<b>Plan</b>");
+    expect(file).toContain("Leh &amp; &lt;Nubra&gt;");
+    expect(file).toContain("&lt;img src=x onerror=&quot;a()&quot;&gt;");
+    expect(file).not.toContain("<b>Plan");
+  });
+
+  test("Gives each stop with a time its own line, and other words theirs", () => {
+    expect(fileOf("Day 1: 09:00 Old city. 14:30 - 16:00 Fort.\nCarry water.")).toContain(
+      '<p class="stop"><b>09:00</b><span>Old city.</span></p><p class="stop"><b>14:30 - 16:00</b><span>Fort.</span></p><p>Carry water.</p>'
+    );
+  });
+
+  test("Keeps a plan written as one text whole", () => {
+    const file = fileOf("We meet at 9.\n\nThen lunch.");
+    expect(file).toContain('<div class="card plan-text">We meet at 9.\n\nThen lunch.</div>');
+    expect(file).not.toContain('<ol class="days');
+  });
+
+  test("Shows all of thirty days, and no heading for hotels or flights there are none of", () => {
+    const file = fileOf(Array.from({ length: 30 }, (_, n) => `Day ${n + 1}: Stop`).join("\n"));
+    expect(file.match(/<p class="pill">Day/g)).toHaveLength(30);
+    expect(file).not.toContain("Hotels");
+    expect(file).not.toContain("Flights");
+  });
+});
+
 test("A trip is over from the day after its last, in India", () => {
   expect(isTripOver(DATES, Date.parse("2027-02-12T18:00:00Z"))).toBe(false);
   expect(isTripOver(DATES, Date.parse("2027-02-12T19:00:00Z"))).toBe(true);

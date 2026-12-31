@@ -3,7 +3,9 @@ import { getFunctionName } from "convex/server";
 import { tripKeyFor } from "@/lib/account/tripKey.server";
 import type { JsonValue } from "@/lib/jsonValue";
 
-const NEEDS_THE_INTERNET = /<script|https?:|src="\/|@import|url\(/;
+const NEEDS_THE_INTERNET = /<script|https?:|src="\/|@import|url\((?!data:)/;
+/** The logo and the heading font travel in the file as letters and digits that mean nothing. */
+const EMBEDDED = /data:[^")]+/g;
 
 const day = (index: number, extra = {}) => ({
   accommodation: "Lake View Guest House",
@@ -81,7 +83,7 @@ beforeEach(() => {
 describe("Arrival Pack download", () => {
   test("A booked trip downloads as one private file that needs nothing from the internet", async () => {
     const response = await download("booking_1");
-    const file = await response.text();
+    const file = (await response.text()).replaceAll(EMBEDDED, "data:");
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-disposition")).toBe(
@@ -97,7 +99,7 @@ describe("Arrival Pack download", () => {
   });
 
   test("A confirmed trip on a later page downloads its dates and plan, without office facts", async () => {
-    const file = await (await download("offer_1")).text();
+    const file = (await (await download("offer_1")).text()).replaceAll(EMBEDDED, "data:");
     expect(file).toContain("Old city walk");
     expect(file).toContain("Bring a hat.");
     expect(file).toContain("14 February 2099 to 18 February 2099");
