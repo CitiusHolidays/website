@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   ACCOUNT,
@@ -10,19 +11,19 @@ import { api, internal } from "../_generated/api";
 
 afterEach(endHarness);
 const actions = api.crm.googleDriveConnectionActions;
-type Env = Record<string, string>;
-const LIVE: Env = {
+const LIVE = {
   CONVEX_SITE_URL: "https://live.convex.site",
   OPERATIONAL_CONTROL_SOURCE_REVISION: "r1",
   OPERATIONAL_CONTROL_TARGET_ID: "live",
   VERCEL_ENV: "production",
 };
-const TRIAL: Env = {
+const TRIAL = {
   CONVEX_SITE_URL: "https://trial.convex.site",
   OPERATIONAL_CONTROL_SOURCE_REVISION: "r0",
   OPERATIONAL_CONTROL_TARGET_ID: "trial",
   VERCEL_ENV: "development",
 };
+type Env = typeof LIVE;
 const be = (env: Env) => {
   for (const [k, v] of Object.entries(env)) {
     vi.stubEnv(k, v);
@@ -112,12 +113,14 @@ async function live() {
 /** Every press and timer that can reach Drive or Google's permission. */
 async function everything({ h, old, trip }: Awaited<ReturnType<typeof live>>) {
   const notes: string[] = [];
-  const go = async (name: string, work: () => Promise<unknown>) => {
+  const go = async <Result>(name: string, work: () => Promise<Result>) => {
     try {
       await work();
       await h.settle();
     } catch (error) {
-      notes.push(`${name}: ${String((error as { data?: string }).data ?? error).slice(0, 90)}`);
+      notes.push(
+        `${name}: ${String(error instanceof ConvexError ? error.data : error).slice(0, 90)}`
+      );
     }
   };
   const head = h.as("ops-head");
@@ -135,29 +138,30 @@ async function everything({ h, old, trip }: Awaited<ReturnType<typeof live>>) {
     });
   });
   await go("delete person", async () => {
-    if (at(1).travellerId) {
-      await head.mutation(api.crm.travellers.remove, { travellerId: at(1).travellerId as never });
+    const { travellerId } = at(1);
+    if (travellerId) {
+      await head.mutation(api.crm.travellers.remove, { travellerId });
     }
   });
   await go("delete passport", async () => {
-    if (at(2).travellerId) {
-      await admin.action(api.crm.passportActions.removePassport, {
-        travellerId: at(2).travellerId as never,
-      } as never);
+    const { travellerId } = at(2);
+    if (travellerId) {
+      await admin.action(api.crm.passportActions.removePassport, { travellerId });
     }
   });
   await go("rename person", async () => {
-    if (at(3).travellerId) {
+    const { travellerId } = at(3);
+    if (travellerId) {
       await head.mutation(api.crm.travellers.update, {
         fullName: "OTHER NAME",
         givenName: "OTHER",
         surname: "NAME",
-        travellerId: at(3).travellerId,
-      } as never);
+        travellerId,
+      });
     }
   });
   await go("rename trip", () =>
-    head.mutation(api.crm.jobCards.update, { clientName: "New Name", jobCardId: trip } as never)
+    head.mutation(api.crm.jobCards.update, { clientName: "New Name", jobCardId: trip })
   );
   await go("same picture again", () =>
     h.drop(trip, [passportPage(person(5)), passportPage(person(1))])
@@ -225,24 +229,27 @@ describe("a full copy of live's database on another server, every press and time
     ["VERCEL_ENV misspelt", { ...TRIAL, VERCEL_ENV: "Production" }],
     ["no target", { ...TRIAL, OPERATIONAL_CONTROL_TARGET_ID: "" }],
     ["no revision", { ...TRIAL, OPERATIONAL_CONTROL_SOURCE_REVISION: "" }],
-  ] as [string, Env][])("%s: nothing of live's is lost or even looked at", async (_name, env) => {
-    const w = await live();
-    const before = w.drive();
-    w.h.drive.state.revoked.length = 0;
-    const from = w.h.drive.calls.length;
-    be(env);
-    await everything(w);
-    const ids = [
-      ...before.docs,
-      ...before.files.map((f) => f.split("/")[1]),
-      ...before.folders.map((f) => f.split(" ")[0]),
-    ];
-    expect(w.h.drive.state.revoked).toEqual([]);
-    expect(lostOf(before, w.drive())).toEqual([]);
-    expect(
-      w.h.drive.calls.slice(from).filter((call) => ids.some((id) => call.endsWith(`/${id}`)))
-    ).toEqual([]);
-  });
+  ] satisfies [string, Env][])(
+    "%s: nothing of live's is lost or even looked at",
+    async (_name, env) => {
+      const w = await live();
+      const before = w.drive();
+      w.h.drive.state.revoked.length = 0;
+      const from = w.h.drive.calls.length;
+      be(env);
+      await everything(w);
+      const ids = [
+        ...before.docs,
+        ...before.files.map((f) => f.split("/")[1]),
+        ...before.folders.map((f) => f.split(" ")[0]),
+      ];
+      expect(w.h.drive.state.revoked).toEqual([]);
+      expect(lostOf(before, w.drive())).toEqual([]);
+      expect(
+        w.h.drive.calls.slice(from).filter((call) => ids.some((id) => call.endsWith(`/${id}`)))
+      ).toEqual([]);
+    }
+  );
 });
 test("a grant left over on a server that lost its settings waits, and Google is not asked by the job", async () => {
   const w = await live();
@@ -298,7 +305,7 @@ test("a batch whose own dates are made earlier waits 14 days, for its people too
     travelBatchId: id,
     travelEndDate: "2026-02-12",
     travelStartDate: "2026-02-01",
-  } as never);
+  });
   const night = async (at: string) => {
     vi.setSystemTime(Date.parse(at));
     await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
