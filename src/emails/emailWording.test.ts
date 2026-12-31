@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { JSDOM } from "jsdom";
 import { EMAIL_CASES } from "../../test-helpers/emailCases";
 
@@ -26,7 +28,20 @@ function saidBy({ html, subject, text }: { html: string; subject: string; text: 
   return said;
 }
 
+// Read before the tests run, because a case without a record writes a new one and passes.
+const RECORD = readFileSync(
+  join(import.meta.dir, "__snapshots__/emailWording.test.ts.snap"),
+  "utf8"
+);
+
 describe("the words of every email", () => {
+  test("are on record", () => {
+    const missing = [...EMAIL_CASES.keys()].filter(
+      (name) => !RECORD.includes(`exports[\`the words of every email ${name} 1\`]`)
+    );
+    expect(missing).toEqual([]);
+  });
+
   for (const [name, build] of EMAIL_CASES) {
     test(name, async () => {
       expect(saidBy(await build())).toMatchSnapshot();

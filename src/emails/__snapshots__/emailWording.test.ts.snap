@@ -2379,3 +2379,540 @@ exports[`the words of every email Staff notice: Invoice has overdue balance 1`] 
   "words": "Invoice has overdue balanceINV-0311 has an overdue balance.Record detailsInvoiceINV-0311ClientLarkfield InstrumentsDue date15/12/2026Expected amountINR 12,00,000Received amountINR 8,00,000Balance amountINR 4,00,000Open in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
 }
 `;
+
+exports[`the words of every email Staff notice: Approval Approved 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Approval Approved",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Approval Approved",
+  "text": [
+    "Approval Approved",
+    "",
+    "APR-0031: Transport expense for THB 4,200. Note: Paid with the June claims.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Approval       APR-0031",
+    "Type           Expense",
+    "Amount         THB 4,200",
+    "Requested by   Kabir Sethi",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Approval ApprovedAPR-0031: Transport expense for THB 4,200. Note: Paid with the June claims.Record detailsApprovalAPR-0031TypeExpenseAmountTHB 4,200Requested byKabir SethiOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Approval Needs Info 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Approval Needs Info",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Approval Needs Info",
+  "text": [
+    "Approval Needs Info",
+    "",
+    "APR-0031: Transport expense for THB 4,200. Note: Which trip was this for?",
+    "",
+    "",
+    "Record details",
+    "",
+    "Approval       APR-0031",
+    "Type           Expense",
+    "Amount         THB 4,200",
+    "Requested by   Kabir Sethi",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Approval Needs InfoAPR-0031: Transport expense for THB 4,200. Note: Which trip was this for?Record detailsApprovalAPR-0031TypeExpenseAmountTHB 4,200Requested byKabir SethiOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Approval Rejected, no reason 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Approval Rejected",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Approval Rejected",
+  "text": [
+    "Approval Rejected",
+    "",
+    "APR-0031: Transport expense for THB 4,200",
+    "",
+    "",
+    "Record details",
+    "",
+    "Approval       APR-0031",
+    "Type           Expense",
+    "Amount         THB 4,200",
+    "Requested by   Kabir Sethi",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=approval&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Approval RejectedAPR-0031: Transport expense for THB 4,200Record detailsApprovalAPR-0031TypeExpenseAmountTHB 4,200Requested byKabir SethiOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Assign Ticketing SPOC, sent when Sales assigns a team 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Assign Ticketing SPOC",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Assign Ticketing SPOC",
+  "text": [
+    "Assign Ticketing SPOC",
+    "",
+    "Q-0264 was assigned to Kabir Sethi with Ticketing Scope: Group flights.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Query                Q-0264",
+    "Client               Larkfield Instruments",
+    "Destination          Phuket",
+    "Pax                  120",
+    "Travel dates         18/02/2027 to 22/02/2027",
+    "Query type           MICE",
+    "Travel type          International",
+    "Sales decision       Date/Destination Change Required",
+    "Contracting status   Proposal in Progress",
+    "Sales SPOC           Anaya Rao",
+    "Contracting SPOC     Kabir Sethi",
+    "Ticketing Scope      Group flights",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Assign Ticketing SPOCQ-0264 was assigned to Kabir Sethi with Ticketing Scope: Group flights.Record detailsQueryQ-0264ClientLarkfield InstrumentsDestinationPhuketPax120Travel dates18/02/2027 to 22/02/2027Query typeMICETravel typeInternationalSales decisionDate/Destination Change RequiredContracting statusProposal in ProgressSales SPOCAnaya RaoContracting SPOCKabir SethiTicketing ScopeGroup flightsOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Contracting assignment, on a Job Card 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Contracting assignment",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Contracting assignment",
+  "text": [
+    "Contracting assignment",
+    "",
+    "You were assigned as contracting SPOC for JC-0091.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Job Card        JC-0091",
+    "Query           Q-0264",
+    "Client          Larkfield Instruments",
+    "Destination     Phuket",
+    "Confirmed pax   120",
+    "Rooms           60",
+    "Travel dates    18/02/2027 to 22/02/2027",
+    "Status          Open",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Contracting assignmentYou were assigned as contracting SPOC for JC-0091.Record detailsJob CardJC-0091QueryQ-0264ClientLarkfield InstrumentsDestinationPhuketConfirmed pax120Rooms60Travel dates18/02/2027 to 22/02/2027StatusOpenOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Expense rejected, by the manager 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Expense rejected",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=expense&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=expense&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Expense rejected",
+  "text": [
+    "Expense rejected",
+    "",
+    "Transport expense was rejected by your reporting manager. Reason: The receipt",
+    "is missing.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Category          Transport",
+    "Job Card          JC-0091",
+    "Tour manager      Kabir Sethi",
+    "Expense date      19/02/2027",
+    "Amount            THB 4,200",
+    "Approval status   Pending",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=expense&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Expense rejectedTransport expense was rejected by your reporting manager. Reason: The receipt is missing.Record detailsCategoryTransportJob CardJC-0091Tour managerKabir SethiExpense date19/02/2027AmountTHB 4,200Approval statusPendingOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Job Card opened on your query, to contracting 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Job Card opened on your query",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Job Card opened on your query",
+  "text": [
+    "Job Card opened on your query",
+    "",
+    "JC-0091 is ready. Continue contracting and coordinate operations deliverables.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Job Card        JC-0091",
+    "Query           Q-0264",
+    "Client          Larkfield Instruments",
+    "Destination     Phuket",
+    "Confirmed pax   120",
+    "Rooms           60",
+    "Travel dates    18/02/2027 to 22/02/2027",
+    "Status          Open",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Job Card opened on your queryJC-0091 is ready. Continue contracting and coordinate operations deliverables.Record detailsJob CardJC-0091QueryQ-0264ClientLarkfield InstrumentsDestinationPhuketConfirmed pax120Rooms60Travel dates18/02/2027 to 22/02/2027StatusOpenOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Job Card opened, to finance 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Job Card opened",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Job Card opened",
+  "text": [
+    "Job Card opened",
+    "",
+    "JC-0091 has been created and is ready for finance tracking.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Job Card        JC-0091",
+    "Query           Q-0264",
+    "Client          Larkfield Instruments",
+    "Destination     Phuket",
+    "Confirmed pax   120",
+    "Rooms           60",
+    "Travel dates    18/02/2027 to 22/02/2027",
+    "Status          Open",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Job Card openedJC-0091 has been created and is ready for finance tracking.Record detailsJob CardJC-0091QueryQ-0264ClientLarkfield InstrumentsDestinationPhuketConfirmed pax120Rooms60Travel dates18/02/2027 to 22/02/2027StatusOpenOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Leave awaiting your approval, no head approver 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Leave awaiting your approval",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=leave&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=leave&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Leave awaiting your approval",
+  "text": [
+    "Leave awaiting your approval",
+    "",
+    "Anaya Rao requested CL leave from 2027-01-04 to 2027-01-05. Anaya Rao has no",
+    "head approver, so a Director or Admin approves first.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Staff member   Anaya Rao",
+    "Department     Sales",
+    "Leave type     CL",
+    "Dates          04/01/2027 to 05/01/2027",
+    "Status         Pending",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=leave&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Leave awaiting your approvalAnaya Rao requested CL leave from 2027-01-04 to 2027-01-05. Anaya Rao has no head approver, so a Director or Admin approves first.Record detailsStaff memberAnaya RaoDepartmentSalesLeave typeCLDates04/01/2027 to 05/01/2027StatusPendingOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Order confirmed on your query, to contracting 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Order confirmed on your query",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Order confirmed on your query",
+  "text": [
+    "Order confirmed on your query",
+    "",
+    "Q-0264 was confirmed. Prepare revised costing if needed and coordinate",
+    "operations once the Job Card opens.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Query                Q-0264",
+    "Client               Larkfield Instruments",
+    "Destination          Phuket",
+    "Pax                  120",
+    "Travel dates         18/02/2027 to 22/02/2027",
+    "Query type           MICE",
+    "Travel type          International",
+    "Sales decision       Date/Destination Change Required",
+    "Contracting status   Proposal in Progress",
+    "Sales SPOC           Anaya Rao",
+    "Contracting SPOC     Kabir Sethi",
+    "Ticketing Scope      Group flights",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Order confirmed on your queryQ-0264 was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.Record detailsQueryQ-0264ClientLarkfield InstrumentsDestinationPhuketPax120Travel dates18/02/2027 to 22/02/2027Query typeMICETravel typeInternationalSales decisionDate/Destination Change RequiredContracting statusProposal in ProgressSales SPOCAnaya RaoContracting SPOCKabir SethiTicketing ScopeGroup flightsOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Proposal document revised, no sales owner 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Proposal document revised",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Proposal document revised",
+  "text": [
+    "Proposal document revised",
+    "",
+    "PR-0117 proposal document was revised.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Proposal                   PR-0117",
+    "Client                     Larkfield Instruments",
+    "Status                     Sent to Sales",
+    "Selling Price per Person   INR 1,05,000",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Proposal document revisedPR-0117 proposal document was revised.Record detailsProposalPR-0117ClientLarkfield InstrumentsStatusSent to SalesSelling Price per PersonINR 1,05,000Open in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Proposal document uploaded, no sales owner 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Proposal document uploaded",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Proposal document uploaded",
+  "text": [
+    "Proposal document uploaded",
+    "",
+    "PR-0117 proposal document is available for review.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Proposal                   PR-0117",
+    "Client                     Larkfield Instruments",
+    "Status                     Sent to Sales",
+    "Selling Price per Person   INR 1,05,000",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=proposal&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Proposal document uploadedPR-0117 proposal document is available for review.Record detailsProposalPR-0117ClientLarkfield InstrumentsStatusSent to SalesSelling Price per PersonINR 1,05,000Open in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Proposal ready for review, no sales owner 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Proposal ready for review",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Proposal ready for review",
+  "text": [
+    "Proposal ready for review",
+    "",
+    "PR-0117 has been submitted by Contracting. Open the linked query to review and",
+    "decide.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Query                Q-0264",
+    "Client               Larkfield Instruments",
+    "Destination          Phuket",
+    "Pax                  120",
+    "Travel dates         18/02/2027 to 22/02/2027",
+    "Query type           MICE",
+    "Travel type          International",
+    "Sales decision       Date/Destination Change Required",
+    "Contracting status   Proposal in Progress",
+    "Sales SPOC           Anaya Rao",
+    "Contracting SPOC     Kabir Sethi",
+    "Ticketing Scope      Group flights",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Proposal ready for reviewPR-0117 has been submitted by Contracting. Open the linked query to review and decide.Record detailsQueryQ-0264ClientLarkfield InstrumentsDestinationPhuketPax120Travel dates18/02/2027 to 22/02/2027Query typeMICETravel typeInternationalSales decisionDate/Destination Change RequiredContracting statusProposal in ProgressSales SPOCAnaya RaoContracting SPOCKabir SethiTicketing ScopeGroup flightsOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Query ready for assignment, sent when Sales submits 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Query ready for assignment",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Query ready for assignment",
+  "text": [
+    "Query ready for assignment",
+    "",
+    "Q-0264 was submitted by Sales. Review and assign contracting and ticketing",
+    "teams.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Query                Q-0264",
+    "Client               Larkfield Instruments",
+    "Destination          Phuket",
+    "Pax                  120",
+    "Travel dates         18/02/2027 to 22/02/2027",
+    "Query type           MICE",
+    "Travel type          International",
+    "Sales decision       Date/Destination Change Required",
+    "Contracting status   Proposal in Progress",
+    "Sales SPOC           Anaya Rao",
+    "Contracting SPOC     Kabir Sethi",
+    "Ticketing Scope      Group flights",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=query&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Query ready for assignmentQ-0264 was submitted by Sales. Review and assign contracting and ticketing teams.Record detailsQueryQ-0264ClientLarkfield InstrumentsDestinationPhuketPax120Travel dates18/02/2027 to 22/02/2027Query typeMICETravel typeInternationalSales decisionDate/Destination Change RequiredContracting statusProposal in ProgressSales SPOCAnaya RaoContracting SPOCKabir SethiTicketing ScopeGroup flightsOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Ticketing action needed, reissue 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Ticketing action needed",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=ticket&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=ticket&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Ticketing action needed",
+  "text": [
+    "Ticketing action needed",
+    "",
+    "A ticket in JC-0091 requires a reissue.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Ticket      Pending ticket number",
+    "Traveller   Meera Kapadia",
+    "Job Card    JC-0091",
+    "PNR         SMPL42",
+    "Status      Name Change Required",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=ticket&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Ticketing action neededA ticket in JC-0091 requires a reissue.Record detailsTicketPending ticket numberTravellerMeera KapadiaJob CardJC-0091PNRSMPL42StatusName Change RequiredOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;
+
+exports[`the words of every email Staff notice: Ticketing assignment, on a Job Card 1`] = `
+{
+  "inboxLine": "Citius Connect · Staff workspace: Ticketing assignment",
+  "links": [
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+  ],
+  "subject": "Citius Connect: Ticketing assignment",
+  "text": [
+    "Ticketing assignment",
+    "",
+    "You were assigned as ticketing owner for JC-0091.",
+    "",
+    "",
+    "Record details",
+    "",
+    "Job Card        JC-0091",
+    "Query           Q-0264",
+    "Client          Larkfield Instruments",
+    "Destination     Phuket",
+    "Confirmed pax   120",
+    "Rooms           60",
+    "Travel dates    18/02/2027 to 22/02/2027",
+    "Status          Open",
+    "",
+    "Open in Citius Connect",
+    "https://www.citiusholidays.com/portal/queries?open=jobCard&id=sample&from=email",
+    "",
+    "Citius Connect · Sign in to view the current record.",
+  ],
+  "words": "Ticketing assignmentYou were assigned as ticketing owner for JC-0091.Record detailsJob CardJC-0091QueryQ-0264ClientLarkfield InstrumentsDestinationPhuketConfirmed pax120Rooms60Travel dates18/02/2027 to 22/02/2027StatusOpenOpen in Citius ConnectOr use the direct link.Citius Connect · Sign in to view the current record.",
+}
+`;

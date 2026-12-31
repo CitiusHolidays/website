@@ -17,7 +17,8 @@ import { contactEmailText } from "../src/lib/contact/contactEmailContent";
 
 /**
  * Every email that uses the shared frame, filled by the product's own builders with made-up people.
- * The staff notices are one per title, because each title is an email of its own.
+ * The staff notices are one per title and, where a title has more than one sentence, one per
+ * sentence.
  */
 
 export interface SampleEmail {
@@ -361,6 +362,18 @@ const NOTICES: [title: string, body: string, details: Row[] | null, entityType?:
     "expense",
   ],
   [
+    "Approval Approved",
+    "APR-0031: Transport expense for THB 4,200. Note: Paid with the June claims.",
+    APPROVAL,
+    "approval",
+  ],
+  [
+    "Approval Needs Info",
+    "APR-0031: Transport expense for THB 4,200. Note: Which trip was this for?",
+    APPROVAL,
+    "approval",
+  ],
+  [
     "Approval Rejected",
     "APR-0031: Transport expense for THB 4,200. Reason: The receipt is missing.",
     APPROVAL,
@@ -426,6 +439,90 @@ const NOTICES: [title: string, body: string, details: Row[] | null, entityType?:
   ["Invoice has overdue balance", "INV-0311 has an overdue balance.", INVOICE, "invoice"],
 ];
 
+/** A title that says something else in another case. The key says which case it is. */
+const OTHER_WORDING = {
+  "Approval Rejected, no reason": [
+    "Approval Rejected",
+    "APR-0031: Transport expense for THB 4,200",
+    APPROVAL,
+    "approval",
+  ],
+  "Assign Ticketing SPOC, sent when Sales assigns a team": [
+    "Assign Ticketing SPOC",
+    "Q-0264 was assigned to Kabir Sethi with Ticketing Scope: Group flights.",
+    QUERY,
+  ],
+  "Contracting assignment, on a Job Card": [
+    "Contracting assignment",
+    "You were assigned as contracting SPOC for JC-0091.",
+    JOB_CARD,
+    "jobCard",
+  ],
+  "Expense rejected, by the manager": [
+    "Expense rejected",
+    "Transport expense was rejected by your reporting manager. Reason: The receipt is missing.",
+    EXPENSE,
+    "expense",
+  ],
+  "Job Card opened on your query, to contracting": [
+    "Job Card opened on your query",
+    "JC-0091 is ready. Continue contracting and coordinate operations deliverables.",
+    JOB_CARD,
+    "jobCard",
+  ],
+  "Job Card opened, to finance": [
+    "Job Card opened",
+    "JC-0091 has been created and is ready for finance tracking.",
+    JOB_CARD,
+    "jobCard",
+  ],
+  "Leave awaiting your approval, no head approver": [
+    "Leave awaiting your approval",
+    "Anaya Rao requested CL leave from 2027-01-04 to 2027-01-05. Anaya Rao has no head approver, so a Director or Admin approves first.",
+    LEAVE,
+    "leave",
+  ],
+  "Order confirmed on your query, to contracting": [
+    "Order confirmed on your query",
+    "Q-0264 was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.",
+    QUERY,
+  ],
+  "Proposal document revised, no sales owner": [
+    "Proposal document revised",
+    "PR-0117 proposal document was revised.",
+    PROPOSAL,
+    "proposal",
+  ],
+  "Proposal document uploaded, no sales owner": [
+    "Proposal document uploaded",
+    "PR-0117 proposal document is available for review.",
+    PROPOSAL,
+    "proposal",
+  ],
+  "Proposal ready for review, no sales owner": [
+    "Proposal ready for review",
+    "PR-0117 has been submitted by Contracting. Open the linked query to review and decide.",
+    QUERY,
+  ],
+  "Query ready for assignment, sent when Sales submits": [
+    "Query ready for assignment",
+    "Q-0264 was submitted by Sales. Review and assign contracting and ticketing teams.",
+    QUERY,
+  ],
+  "Ticketing action needed, reissue": [
+    "Ticketing action needed",
+    "A ticket in JC-0091 requires a reissue.",
+    TICKET,
+    "ticket",
+  ],
+  "Ticketing assignment, on a Job Card": [
+    "Ticketing assignment",
+    "You were assigned as ticketing owner for JC-0091.",
+    JOB_CARD,
+    "jobCard",
+  ],
+} satisfies Record<string, (typeof NOTICES)[number]>;
+
 /** The four to look at first, and the ones a real inbox test sends. */
 export const FOUR_SAMPLES = [
   "Trip invite",
@@ -456,10 +553,9 @@ const CASES = {
   "Website enquiry": enquiry("+91 90000 00000"),
   "Website enquiry, no phone": enquiry(),
   ...Object.fromEntries(
-    NOTICES.map(([title, body, details, entityType]) => [
-      `Staff notice: ${title}`,
-      notice(title, body, details, entityType),
-    ])
+    [...NOTICES.map((mail) => [mail[0], mail] as const), ...Object.entries(OTHER_WORDING)].map(
+      ([name, mail]) => [`Staff notice: ${name}`, notice(...mail)]
+    )
   ),
 } satisfies Record<string, EmailCase>;
 
