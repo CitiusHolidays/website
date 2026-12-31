@@ -23,6 +23,24 @@ const NAME_ABBREVIATION =
 /** Endings people also write after a space, beyond the common ones. */
 const LINK_ENDING = /^(?:blog|dev|page|photography|tours|travel|website|world)$/iu;
 
+/** Joiners inside a word. They do not show, so a link must not hide behind one. */
+const JOINERS = /[\u200C\u200D]/gu;
+/**
+ * Every ending in a script of India that the internet's list of endings held on 2026-12-30
+ * (data.iana.org/TLD). Joined to a word it is a link. No other word in these scripts can be one.
+ */
+const INDIAN_LINK =
+  /[\p{L}\p{M}\p{Nd}_-]\s*\.(?:कॉम|नेट|भारत|भारतम्|भारोत|संगठन|বাংলা|ভারত|ভাৰত|ਭਾਰਤ|ભારત|ଭାରତ|இந்தியா|இலங்கை|சிங்கப்பூர்|భారత్|ಭಾರತ|ഭാരതം)(?![\p{L}\p{M}])/u;
+/** The dot of an initial before another word in these scripts, as in "एस.पी. सिंह". */
+const INDIAN_INITIAL_DOT =
+  /(?<=[\p{L}\p{M}])\.(?=\s*[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}])/gu;
+/**
+ * Honorifics that are also short web names. "Sh.Ramesh" is a name and "sh.ramesh" could be a link,
+ * so a joined word must begin with a capital, and may not be a usual web ending even then.
+ */
+const HONORIFIC_DOT =
+  /(?<![\p{L}\p{M}\p{Nd}._-])([Ss]h|[Ss]k|[Bb]r|[Tt]hiru|[Tt]mt|[Kk]um)\.(?!(?:Agency|App|Blog|Cloud|Dev|Digital|Group|Guide|Holiday|Hotel|Life|Media|News|Page|Photo|Photography|Pro|Social|Space|Studio|Team|Tech|Today|Top|Tours|Travel|Video|Vip|Website|Wiki|World)(?!\p{L}))(?=\p{Lu}\p{Ll})/gu;
+
 function hasDottedLink(name: string) {
   return Array.from(name.matchAll(DOTTED_WORDS)).some(([, label, before, after, ending]) => {
     if (NAME_ABBREVIATION.test(label)) {
@@ -45,10 +63,13 @@ export function checkChosenName(
   if (length > CHOSEN_NAME_MAX_LENGTH) {
     return refuse("too_long");
   }
+  const plain = name.replace(JOINERS, "");
+  const withoutInitials = plain.replace(INDIAN_INITIAL_DOT, " ").replace(HONORIFIC_DOT, "$1 ");
   if (
-    COMMON_ADDRESS.test(name) ||
-    SPELLED_OUT.test(name) ||
-    hasDottedLink(name) ||
+    COMMON_ADDRESS.test(plain) ||
+    SPELLED_OUT.test(plain) ||
+    INDIAN_LINK.test(plain) ||
+    hasDottedLink(withoutInitials) ||
     (name.match(DIGITS)?.length ?? 0) > MAX_DIGITS
   ) {
     return refuse("contact_details");

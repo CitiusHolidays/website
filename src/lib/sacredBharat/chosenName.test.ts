@@ -23,6 +23,28 @@ describe("Chosen leaderboard names", () => {
     );
   });
 
+  test("Accepts Indian initials and honorifics, with or without a space after the dot", () => {
+    const names =
+      "एस.पी. सिंह|एम.एस. धोनी|ए.पी.जे. कलाम|எஸ்.பி. பாலா|எம்.ஜி. ராமச்சந்திரன்|ఎన్.టి. రామారావు|ಎಸ್.ಎಂ. ಕೃಷ್ಣ|এস.ডি. বর্মন|এইচ.এম. বৰা|എം.ടി. നായർ|એમ.કે. ગાંધી|ਐਸ.ਪੀ. ਸਿੰਘ|ଏସ.ପି. ଦାସ|एस. भारती|एस. भारत|Sh. Ramesh|Sk. Abdul|Br. Anand|Thiru. Mani|Tmt. Mani|Kum. Asha".split(
+        "|"
+      );
+    const joined = names
+      .filter((name) => name !== "एस. भारत")
+      .map((name) => name.replaceAll(". ", "."));
+    const all = [...names, ...joined, "ఎన్\u200C.టి. రావు"];
+    expect(all.map((name) => [name, problemOf(name)])).toEqual(all.map((name) => [name, null]));
+  });
+
+  test("Refuses links with the endings that exist in Indian scripts, and links behind initials", () => {
+    const refused =
+      "एस.भारत|यात्रा.कॉम|यात्रा.नेट|यात्रा.संगठन|यात्रा.भारतम्|यात्रा . भारत|এস.ভারত|যাত্রা.ভাৰত|যাত্রা.বাংলা|ਯਾਤਰਾ.ਭਾਰਤ|યાત્રા.ભારત|ଯାତ୍ରା.ଭାରତ|யாத்திரை.இந்தியா|యాత్ర.భారత్|ಯಾತ್ರೆ.ಭಾರತ|യാത്ര.ഭാരതം|यात्रा.भा\u200Dरत|एस.यात्रा.dev|यात्रा.dev|एस.पी.यात्रा.भारत|sh.travel|sk.agency|br.dev|thiru.tours|sh.mytrip.travel|sh.com|Sh.Travel|SH.TRAVEL|sh.ramesh|sk.academy|asha.agency".split(
+        "|"
+      );
+    expect(refused.map((name) => [name, problemOf(name)])).toEqual(
+      refused.map((name) => [name, "contact_details"])
+    );
+  });
+
   test("Refuses names that are too long, too short or not names", () => {
     expect(problemOf("a".repeat(30))).toBeNull();
     expect(problemOf("a".repeat(31))).toBe("too_long");
