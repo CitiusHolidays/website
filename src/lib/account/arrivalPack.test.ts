@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type DayPlanDay, dayPlanText } from "../../../convex/lib/dayPlan";
-import { isTripOver, packForConfirmedTrip } from "./arrivalPack";
+import { isTripOver, packForBooking, packForConfirmedTrip } from "./arrivalPack";
 import { renderArrivalPack } from "./arrivalPackDocument";
 
 const BARE_DATE = /2027-\d/;
@@ -123,25 +123,78 @@ describe("The Arrival Pack file", () => {
     );
   });
 
+  test("Starts a new line for a stop with an end time, as the staff editor writes it, and after a danda", () => {
+    const days = [
+      {
+        date: "2027-02-09",
+        stops: [
+          stop("Doors open", "09:00"),
+          { ...stop("Main session", "09:30"), endTime: "13:00" },
+        ],
+        title: null,
+      },
+    ];
+    expect(fileOf(dayPlanText(days))).toContain(
+      "<li><b>09:00</b><span>Doors open.</span></li><li><b>09:30\u201313:00</b><span>Main session.</span></li>"
+    );
+    expect(fileOf("Day 1: 16:00 मिलें। 19:30 भोजन।")).toContain("<li><b>19:30</b>");
+  });
+
+  test("Lays all days of one trip out alike on a phone, dated or not", () => {
+    expect(fileOf("Day 1 (2027-02-09): Leh\nDay 2: Home")).toContain('<ol class="rows stacked">');
+    expect(fileOf("Day 1: Leh\nDay 2: Home")).toContain('<ol class="rows">');
+  });
+
   test("Puts every day's date in one place, under the day, with a title or only times", () => {
     const file = fileOf("Day 1 (2027-02-09): Lake\nDay 2 (2027-02-10): 09:00 Fort. 11:00 Tea.");
     expect(file).toContain(
-      '<p class="pill">Day 1</p><p class="quiet">9 February 2027</p></div><div class="what"><h3>Lake</h3>'
+      '<p class="num"><span class="aloud">Day </span>1</p><p class="quiet">9 February 2027</p></div><div class="what"><h3>Lake</h3>'
     );
     expect(file).toContain(
-      '<h3 class="pill">Day 2</h3><p class="quiet">10 February 2027</p></div><div class="what"><ul class="stops">'
+      '<h3 class="num"><span class="aloud">Day </span>2</h3><p class="quiet">10 February 2027</p></div><div class="what"><ul class="stops">'
+    );
+  });
+
+  test("Shows a run of days in one piece, and a day that has a name and no number as words", () => {
+    const file = fileOf("Day 1 - 3: Leh");
+    expect(file).toContain('<p class="num range"><span class="aloud">Day </span>1\u20133</p>');
+    const booked = packForBooking({
+      booking: { status: "confirmed", travelers: 1 },
+      category: "upcoming",
+      trip: {
+        endDate: "2027-02-10",
+        itinerary: [
+          {
+            accommodation: "",
+            day: "Arrival",
+            desc: "",
+            location: "",
+            meals: "",
+            title: "Check in",
+          },
+        ],
+        name: "Trip",
+        startDate: "2027-02-09",
+      },
+    });
+    expect(booked && renderArrivalPack(booked, NOW)).toContain('<p class="num name">Arrival</p>');
+  });
+
+  test("Sets a Hindi title without tight letters, which would break its top line", () => {
+    expect(fileOf("Day 1: आगमन", "केदारनाथ यात्रा")).toContain(
+      '<h1 class="indian">केदारनाथ यात्रा</h1>'
     );
   });
 
   test("Keeps a plan written as one text whole", () => {
     const file = fileOf("We meet at 9.\n\nThen lunch.");
-    expect(file).toContain('<div class="card plan-text">We meet at 9.\n\nThen lunch.</div>');
+    expect(file).toContain('<div class="plan-text">We meet at 9.\n\nThen lunch.</div>');
     expect(file).not.toContain('<ol class="rows');
   });
 
   test("Shows all of thirty days, and no heading for hotels or flights there are none of", () => {
     const file = fileOf(Array.from({ length: 30 }, (_, n) => `Day ${n + 1}: Stop`).join("\n"));
-    expect(file.match(/<p class="pill">Day/g)).toHaveLength(30);
+    expect(file.match(/<p class="num"><span class="aloud">Day /g)).toHaveLength(30);
     expect(file).not.toContain("Hotels");
     expect(file).not.toContain("Flights");
   });

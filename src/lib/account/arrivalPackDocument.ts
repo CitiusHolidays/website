@@ -3,9 +3,9 @@ import { HEADING_FONT, LOGO } from "./arrivalPackAssets";
 
 /**
  * The Arrival Pack as one web page file: no script and nothing it must fetch, so it opens with no
- * internet and prints on A4. One template for every trip, in the look of the Services page (its bands
- * with a coloured edge, tiles, pills, large rows on hairlines and paper plane) and of the customer app
- * (a white card, and times in a column of their own).
+ * internet and prints on A4. One template for every trip, set in type alone. The day numbers carry it,
+ * on hairlines as in the numbered list of the Services page; one heavy orange line opens the plan, so
+ * that the plan leads; flights, hotels and offices are small tables below.
  */
 
 const ESCAPES = new Map([
@@ -25,10 +25,19 @@ const MADE_ON = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-/** Longer than this, a day's title is a sentence and is set as one. */
+/** Longer than this, a title is a sentence and is set as one. */
 const TITLE_LENGTH = 48;
+/** Indian scripts hang from a line that tight letters break, and need taller lines than Latin. */
+const INDIAN_SCRIPT = /[\u0900-\u0DFF]/;
+
+function titleClass(title: string) {
+  const names = [title.length > TITLE_LENGTH && "long", INDIAN_SCRIPT.test(title) && "indian"];
+  const classes = names.filter(Boolean).join(" ");
+  return classes && ` class="${classes}"`;
+}
+
 /** The office writes a day's stops in one line: "09:00 Old city. 14:30 Fort." */
-const NEXT_STOP = /(?<=[.;!?])\s+(?=\d{1,2}:\d{2}\s)|\n+/;
+const NEXT_STOP = /(?<=[.;!?।])\s+(?=\d{1,2}:\d{2}(?:\s|[-–]\d))|\n+/;
 const STOP = /^(\d{1,2}:\d{2}(?:\s*(?:[-–]|to)\s*\d{1,2}:\d{2})?)\s+(\S.*)$/;
 
 function words(text: string) {
@@ -53,19 +62,38 @@ function words(text: string) {
   return lines.join("");
 }
 
-function dayRow({ date, day, details, text, title }: PackDay) {
-  const size = title.length > TITLE_LENGTH ? ' class="long"' : "";
-  const label = title ? `<p class="pill">${html(day)}</p>` : `<h3 class="pill">${html(day)}</h3>`;
-  const heading = title && `<h3${size}>${html(title)}</h3>`;
-  const place = when(details.join("\u00a0\u00b7 "), (list) => `<p class="quiet">${list}</p>`);
-  return `<li><div class="when">${label}${when(date, (on) => `<p class="quiet">${on}</p>`)}</div><div class="what">${heading}${words(text)}${place}</div></li>`;
+const DAY_NUMBER = /^(days?\s*)(\d.*)$/i;
+const DASH = /\s*[-\u2013]\s*/;
+
+/** "Day 2" as a large 2, read aloud in full; "Day 3 to 5" a step smaller, and a day with a name as words. */
+function dayLabel(day: string) {
+  const [, word = "", number = ""] = DAY_NUMBER.exec(day) ?? [];
+  if (!number) {
+    return { isWide: true, name: "num name", text: html(day) };
+  }
+  const isWide = number.length > 2;
+  return {
+    isWide,
+    name: isWide ? "num range" : "num",
+    text: `<span class="aloud">${html(word)}</span>${html(number.replace(DASH, "\u2013"))}`,
+  };
 }
 
+const quiet = (text: string) => when(text, (shown) => `<p class="quiet">${shown}</p>`);
+
+function dayRow({ date, day, details, text, title }: PackDay) {
+  const { name, text: label } = dayLabel(day);
+  const tag = title ? "p" : "h3";
+  const heading = title && `<h3${titleClass(title)}>${html(title)}</h3>`;
+  return `<li><div class="first"><${tag} class="${name}">${label}</${tag}>${quiet(date)}</div><div class="what">${heading}${words(text)}${quiet(details.join("\u00a0\u00b7 "))}</div></li>`;
+}
+
+/** On a phone a date or a long day label needs the row's width, and then every day is set that way. */
 function plan({ days, planText }: ArrivalPack) {
   const body = planText
-    ? `<div class="card plan-text">${html(planText)}</div>`
-    : `<ol class="rows">${days.map(dayRow).join("")}</ol>`;
-  return `<section><h2 class="band">Day by day</h2>${body}</section>`;
+    ? `<div class="plan-text">${html(planText)}</div>`
+    : `<ol class="rows${days.some(({ date, day }) => date || dayLabel(day).isWide) ? " stacked" : ""}">${days.map(dayRow).join("")}</ol>`;
+  return `<section class="plan"><h2>Day by day</h2>${body}</section>`;
 }
 
 function entries(title: string, list: ArrivalPack["flights"]) {
@@ -74,95 +102,67 @@ function entries(title: string, list: ArrivalPack["flights"]) {
   }
   const rows = list.map(
     ({ day, detail, name }) =>
-      `<li><div class="when"><p class="pill">${html(day)}</p></div><div class="what entry"><h3>${html(name)}</h3>${when(detail, (place) => `<p class="quiet">${place}</p>`)}</div></li>`
+      `<li><p class="first">${html(day)}</p><div class="what"><p class="entry">${html(name)}</p>${quiet(detail)}</div></li>`
   );
-  return `<section class="blue"><h2 class="band">${title}</h2><ul class="rows">${rows.join("")}</ul></section>`;
+  return `<section class="table"><h2>${title}</h2><ul class="rows">${rows.join("")}</ul></section>`;
 }
 
 function offices() {
   const rows = ARRIVAL_PACK_OFFICES.map(
     ({ address, city, dialPhone, displayPhone }) =>
-      `<li class="card"><h3>${html(city)}</h3><a href="tel:${dialPhone}">${html(displayPhone)}</a><p class="quiet">${html(address)}</p></li>`
+      `<li><p class="first">${html(city)}</p><div class="what"><p><a href="tel:${dialPhone}">${html(displayPhone)}</a></p>${quiet(address)}</div></li>`
   );
-  return `<section class="blue last"><h2 class="band">Call Citius</h2><ul class="offices">${rows.join("")}</ul></section>`;
+  return `<section class="table offices"><h2>Call Citius</h2><ul class="rows">${rows.join("")}</ul></section>`;
 }
-
-/** Lucide's calendar, pin and people, as the site's icons are. */
-const ICONS = {
-  dates:
-    '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
-  people:
-    '<path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/>',
-  place:
-    '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
-};
 
 function facts({ dates, destination, title, travellers }: ArrivalPack) {
   const people = travellers ? `${travellers} traveller${travellers === 1 ? "" : "s"}` : "";
-  const shown = [
-    [ICONS.place, destination === title ? "" : destination],
-    [ICONS.dates, dates],
-    [ICONS.people, people],
-  ] as const;
-  const rows = shown.map(([icon, fact]) =>
-    when(
-      fact,
-      (text) =>
-        `<li><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${text}</span></li>`
-    )
-  );
-  return `<ul class="facts">${rows.join("")}</ul>`;
+  return [destination === title ? "" : destination, dates, people]
+    .map((fact) => when(fact, (shown) => `<p>${shown}</p>`))
+    .join("");
 }
 
-/** The logo's orange plane, facet by facet as in components/ui/CitiusPlane.js. */
-const PLANE = `<svg class="plane" viewBox="0 0 195 140" aria-hidden="true"><path fill="#f7941d" d="M194 0 0 85l47 9L191 1l1 2-98 101 52 16 7-18-20-3-3-2 31-14z"/><path fill="#f47a1f" d="M191 2 48 94v2l35 43 9-33 3-1-2-1z"/><path fill="#ea3f22" d="m106 109-13-3-9 32z"/></svg>`;
-
-/** Up to this many rows, a printed page has room to spare for wider ones. */
-const ROOMY_ROWS = 6;
+/** From these many rows on, print sets them closer, so that five days stay on one page and thirty on three. */
+const DENSE_ROWS = 7;
+const LONG_ROWS = 20;
 
 /**
- * Two left edges carry the page. Logo, trip name, pills and every word inside a band or card start on the
- * first: bands and cards hang outside it by `--out`. What belongs to a day, flight or hotel starts on the
- * second, after `--when`. All space is one of four steps: `--in` inside a row, `--row` around a row and
- * under a heading, `--out` beside words in a box, `--sec` between sections. Print only changes the steps
- * and the size of a rem.
+ * Two left edges carry the page: logo, title, day numbers and headings start on the first, what belongs
+ * to a day, flight, hotel or office on the second. All space is one of four steps: `--in` inside a row,
+ * `--row` around one, `--col` between columns, `--sec` between sections. Print only changes the steps.
  */
 const STYLE = `@font-face{font-family:Poppins;font-weight:600;src:url(${HEADING_FONT}) format("woff2")}
-:root{color-scheme:light;--paper:#fdfbf7;--night:#0b1026;--ink:#3b4054;--quiet:#5a6074;--line:#0b10261f;--blue:#1a4387;--tint:#cfe3ff;--orange:#f7941d;--warm:#fcecd7;--in:.5rem;--row:1.25rem;--out:1rem;--sec:3rem;--side:1.5rem}
+:root{color-scheme:light;--night:#0b1026;--ink:#3b4054;--quiet:#5a6074;--line:#0b102633;--blue:#1a4387;--orange:#f7941d;--in:.5rem;--row:1.25rem;--col:1.5rem;--sec:3.5rem;--side:1.5rem;--first:8.5rem;--body:Inter,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari","Nirmala UI",sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}ul,ol{list-style:none}
-body{background:var(--paper);color:var(--ink);font:1rem/1.6 Inter,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-h1,h2,h3{font-family:Poppins,"Segoe UI",Roboto,sans-serif;font-weight:600;color:var(--night);text-wrap:balance}
-p,h1,h3,span,.plan-text{overflow-wrap:anywhere;min-width:0}p{text-wrap:pretty}.quiet{color:var(--quiet);font-size:.875rem;line-height:1.5}
-.page{max-width:calc(60rem + 2*var(--side));margin:auto;padding:var(--side) var(--side) var(--sec)}
-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}header img{display:block;width:7.5rem;height:auto}.plane{width:7rem}
-h1,.facts{grid-column:1/-1}h1{margin-top:var(--sec);font-size:clamp(2.1rem,6vw,3.6rem);line-height:1.08;letter-spacing:-.035em}h1.long{font-size:clamp(1.6rem,3.4vw,2.4rem);line-height:1.2;letter-spacing:-.025em}
-.facts{display:flex;flex-wrap:wrap;gap:var(--in) var(--out);margin-top:var(--row);color:var(--night);font-weight:500}.facts li{display:flex;align-items:center;gap:calc(var(--out)/2);min-width:0}.facts span{text-wrap:balance}
-.facts svg{flex:none;width:2.75rem;height:2.75rem;padding:.75rem;border-radius:.75rem;background:var(--blue);fill:none;stroke:#fff;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-section{--edge:var(--orange);--band:var(--warm);--on:var(--night);margin-top:var(--sec)}.blue{--edge:var(--blue);--band:var(--tint);--on:#fff}
-.band,.card{margin-inline:calc(-1*var(--out));padding:.8rem var(--out)}.band{border-radius:1rem;background:linear-gradient(90deg,var(--edge) .5rem,var(--band) .5rem);font-size:1.4rem;line-height:1.4;letter-spacing:-.025em}
-.rows>li{display:grid;gap:var(--in);padding-block:var(--row)}.rows>li+li{border-top:1px solid var(--line)}.rows>li:last-child{padding-bottom:0}
-.when{display:flex;flex-wrap:wrap;align-items:center;gap:var(--in);min-width:0}.pill{padding:.25rem .75rem;border-radius:1rem;background:var(--edge);color:var(--on);font:500 .875rem/1.25rem Inter,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0}
-.what{display:grid;gap:var(--in);min-width:0;max-width:44rem}.what h3{font-size:1.35rem;line-height:1.3;letter-spacing:-.025em}.what h3.long,.entry h3,.offices h3{font-size:1.1rem;line-height:1.4;letter-spacing:-.015em}
-.entry{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 var(--out);max-width:none}
-.stops{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--in) var(--out)}.stops li{display:contents}.stops b{color:var(--night);font-weight:600;font-variant-numeric:tabular-nums}
-.card{margin-top:var(--row);padding-block:var(--out);background:#fff;border-radius:1.5rem;box-shadow:0 0 0 1px #0b102612,0 1px 2px #0b10260d,0 18px 36px -22px #0b10264d}
-.plan-text{white-space:pre-wrap;color:var(--night);line-height:1.7}
-.offices{display:grid;gap:var(--out);margin:var(--row) calc(-1*var(--out)) 0}.offices .card{margin:0}.offices a{display:inline-block;padding-block:var(--in);color:var(--blue);font-weight:600;text-underline-offset:.25em}
-footer{margin-top:var(--sec);max-width:62ch}
-@media print,(min-width:48rem){:root{--out:1.5rem;--sec:4rem;--side:4rem}header{grid-template-columns:minmax(0,1fr) auto;column-gap:var(--out)}header img{width:9.5rem}h1{grid-column:1}.plane{grid-row:1/3;grid-column:2;width:clamp(12rem,30vw,17rem)}
-.band{font-size:1.6rem}.what:not(.entry) h3:not(.long){font-size:1.5rem;line-height:1.2}.rows>li{grid-template-columns:9rem minmax(0,1fr);column-gap:var(--out)}.when{flex-direction:column;align-items:flex-start;justify-content:start}.offices{grid-template-columns:repeat(3,minmax(0,1fr))}.plan-text{padding-block:calc(1.25*var(--out))}}
-@page{size:A4;margin:10mm 11mm}
-@media print{:root{font-size:9.5pt;--in:1mm;--row:3.2mm;--out:4mm;--sec:8mm;--side:4mm}.dense{--row:2mm;--sec:6mm}body{background:#fff;line-height:1.45;letter-spacing:-.01em}.quiet{line-height:1.4}.page{max-width:none;padding-block:0}
-header img{width:30mm}.plane{width:44mm}h1{font-size:25pt}h1.long{font-size:17pt}.facts svg{width:7mm;height:7mm;padding:1.7mm;border-radius:1.8mm}.band{padding-block:1.1mm;border-radius:2.5mm;background:linear-gradient(90deg,var(--edge) 1.6mm,var(--band) 1.6mm);font-size:13pt;break-after:avoid}
-.what:not(.entry) h3:not(.long){font-size:12pt}.what h3.long,.entry h3,.offices h3{font-size:10.5pt}.pill{padding:.5mm 2.4mm;line-height:1.4}.rows>li,.last,footer{break-inside:avoid}.rows>li:nth-child(2),.rows>li:last-child,footer{break-before:avoid}
-.card{border-radius:3mm;box-shadow:inset 0 0 0 .25mm var(--line)}.offices a{text-decoration:none}footer{margin-top:var(--row);max-width:none}}`;
+body{background:#fff;color:var(--ink);font:1rem/1.6 var(--body);-webkit-text-size-adjust:100%;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+h1,h2,h3,.num{font-family:Poppins,var(--body);font-weight:600;color:var(--night)}h1,h2,h3{text-wrap:balance}
+p,h1,h3,span,div{overflow-wrap:anywhere;min-width:0}p{text-wrap:pretty}.quiet{color:var(--quiet);font-size:.875rem;line-height:1.5}.aloud{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.page{max-width:calc(56rem + 2*var(--side));margin:auto;padding:var(--side) var(--side) var(--sec)}header img{display:block;width:7.5rem;height:auto}
+h1{margin-top:calc(1.5*var(--row));color:var(--blue);font-size:clamp(2.6rem,8.5vw,5rem);line-height:1.04;letter-spacing:-.04em}h1.long{font-size:clamp(1.9rem,4.6vw,3rem);line-height:1.12;letter-spacing:-.03em}
+.facts{margin-top:var(--row);color:var(--night);font-size:1.0625rem}section{margin-top:var(--sec)}
+.plan{border-top:.5rem solid var(--orange);padding-top:var(--row)}.plan h2{margin-bottom:var(--in);font-size:1.6rem;line-height:1.2;letter-spacing:-.025em}.plan-text{margin-top:var(--row);max-width:42rem;white-space:pre-wrap;color:var(--night);line-height:1.7}
+.rows>li{display:grid;grid-template-columns:3.75rem minmax(0,1fr);gap:var(--in) var(--col);align-items:first baseline;padding-block:var(--row);border-bottom:1px solid var(--line)}.rows>li:last-child{border:0}.plan .rows>li:last-child{padding-bottom:0}
+.num{color:var(--blue);font-size:2.25rem;line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}.num.range{white-space:nowrap}.num.name{font-size:1.1rem;line-height:1.3;letter-spacing:-.015em}.first .quiet{margin-top:var(--in)}
+.what{display:grid;gap:var(--in);max-width:42rem;align-content:start}.what h3{font-size:1.35rem;line-height:1.25;letter-spacing:-.025em}.what h3.long{font-size:1.1rem;line-height:1.4;letter-spacing:-.015em}
+.stops{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--in) var(--col)}.stops li{display:contents}.stops b{color:var(--night);font-weight:600;font-variant-numeric:tabular-nums}
+.table h2{padding-bottom:var(--in);border-bottom:2px solid var(--night);font-size:1.1rem;line-height:1.3;letter-spacing:-.015em}.table .rows>li{grid-template-columns:minmax(0,1fr);gap:0;padding-block:calc(var(--row)*.6)}.table .first{color:var(--quiet);font-variant-numeric:tabular-nums}.table .what{gap:0}.entry{color:var(--night);font-weight:500}
+a{display:inline-block;margin-block:-.3rem;padding-block:.3rem;color:var(--blue);font-weight:600;text-decoration-thickness:1px;text-underline-offset:.25em}footer{margin-top:var(--row);max-width:62ch}
+@media screen and (max-width:43.99rem){.stacked.rows>li{grid-template-columns:minmax(0,1fr)}.stacked .first{display:flex;align-items:baseline;gap:var(--col)}.stacked .first .quiet{margin:0}}
+@media print,(min-width:44rem){:root{--sec:4.5rem;--side:4rem}.rows>li,.table .rows>li{grid-template-columns:var(--first) minmax(0,1fr);column-gap:var(--col)}.num{font-size:2.6rem}.num.range{font-size:2rem}.what h3:not(.long){font-size:1.6rem}
+.table .what{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:var(--col);max-width:none}.offices .what{display:grid;grid-template-columns:10rem minmax(0,1fr)}.facts{display:flex;flex-wrap:wrap;column-gap:calc(2*var(--col))}}
+@page{size:A4;margin:12mm 15mm}
+@media print{:root{font-size:9.5pt;--in:1mm;--row:3.4mm;--col:5mm;--sec:9mm;--side:0mm}.dense{--row:2.1mm;--sec:7mm}body{line-height:1.45;letter-spacing:-.01em}.quiet{line-height:1.4}.page{max-width:none;padding:0}header img{width:30mm}h1{margin-top:6mm;font-size:40pt}h1.long{font-size:21pt}.facts{font-size:10.5pt}
+.plan{border-top-width:1.6mm}.plan h2{font-size:13pt}.num{font-size:20pt}.num.range{font-size:16pt}.packed .num:not(.name){font-size:14pt}.num.name{font-size:10.5pt}.first .quiet{margin-top:1.4mm}.what h3:not(.long){font-size:12pt}.what h3.long,.table h2{font-size:10.5pt}.table h2{border-bottom-width:.4mm}.offices .what{grid-template-columns:32mm minmax(0,1fr)}
+.rows>li,.offices,footer{break-inside:avoid}h2{break-after:avoid}.rows>li:nth-child(2),.rows>li:last-child,footer{break-before:avoid}a{text-decoration:none}footer{max-width:none}}
+h1.indian,.what h3.indian{letter-spacing:0;line-height:1.4}`;
 
 export function renderArrivalPack(pack: ArrivalPack, now: number) {
-  const { days, flights, stays } = pack;
-  const isDense = days.length + flights.length + stays.length > ROOMY_ROWS;
-  const size = pack.title.length > TITLE_LENGTH ? ' class="long"' : "";
+  const { days, flights, stays, title } = pack;
+  const rows = days.length + flights.length + stays.length;
+  const print = [rows >= DENSE_ROWS && "dense", rows >= LONG_ROWS && "packed"].filter(Boolean);
+  const [name, madeOn] = [html(title), html(MADE_ON.format(now))];
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'"><meta name="robots" content="noindex"><title>${html(pack.title)}, Arrival Pack</title><style>${STYLE}</style></head>
-<body${isDense ? ' class="dense"' : ""}><div class="page"><header><img alt="Citius" src="${LOGO}" width="240" height="85">${PLANE}<h1${size}>${html(pack.title)}</h1>${facts(pack)}</header><main>${plan(pack)}${entries("Flights", flights)}${entries("Hotels", stays)}${offices()}</main><footer class="quiet">Downloaded from your Citius Travel Account on ${html(MADE_ON.format(now))}, India time. Plans can change after that, so download it again before you leave.</footer></div></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'"><meta name="robots" content="noindex"><title>${name}, Arrival Pack</title><style>${STYLE}</style></head>
+<body class="${print.join(" ")}"><div class="page"><header><img alt="Citius" src="${LOGO}" width="240" height="85"><h1${titleClass(title)}>${name}</h1><div class="facts">${facts(pack)}</div></header><main>${plan(pack)}${entries("Flights", flights)}${entries("Hotels", stays)}${offices()}</main><footer class="quiet">Downloaded from your Citius Travel Account on ${madeOn}, India time. Plans can change after that, so download it again before you leave.</footer></div></body></html>
 `;
 }
