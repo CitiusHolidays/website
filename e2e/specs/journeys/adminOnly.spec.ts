@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
-import { openPortalAs } from "../../helpers/auth";
+import { openPortalAs, storageStatePath } from "../../helpers/auth";
 import { setExtraRoles } from "../../helpers/backend";
 import { holdToConfirmDelete } from "../../helpers/confirm";
 import { withFeatureOn } from "../../helpers/featureSwitch";
@@ -236,6 +236,23 @@ async function askToDelete(page: Page, { email, name }: typeof BUSY) {
   await expect(question).toBeVisible();
   return question;
 }
+
+// In a session of its own: this run has no email service, and the page logs that refusal as an error.
+test("admin: a new person is asked again to verify their email", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: storageStatePath("admin") });
+  const page = await context.newPage();
+  await page.goto(`/portal/settings?q=${encodeURIComponent(BUSY.name)}`);
+  await workspaceMain(page)
+    .getByRole("button", { exact: true, name: `More actions for ${BUSY.name}` })
+    .click();
+  // The second name once their sign-in was made, which only a real backend does by itself.
+  await page
+    .getByRole("menuitem", { exact: true, name: "Send verification" })
+    .or(page.getByRole("menuitem", { exact: true, name: "Resend verification" }))
+    .click();
+  await expect(page.getByText("Verification email delivery failed").first()).toBeVisible();
+  await context.close();
+});
 
 test("Admin: somebody with open work stays, and somebody without it is deleted", async ({
   browser,
