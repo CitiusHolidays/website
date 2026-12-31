@@ -579,10 +579,11 @@ export const previewInvite = query({
     if (!(job && traveller) || traveller.cancellation || traveller.isMinor !== false) {
       return { status: "invalid" as const };
     }
-    const held = caller
-      ? await isLoginHeld(ctx, holds, { authUserId: caller, email: identity?.email, traveller })
-      : isTravellerHeld(holds, traveller);
-    if (held) {
+    if (
+      (await isTravellerHeld(ctx, holds, traveller)) ||
+      (caller &&
+        (await isLoginHeld(ctx, holds, { authUserId: caller, email: identity?.email, traveller })))
+    ) {
       return { status: "expired" as const };
     }
     const [minors, dates] = await Promise.all([
@@ -669,7 +670,11 @@ async function loadClaim(
     // A minor, or a Traveller whose age is not recorded: never an adult login (ADR 0018).
     throw new ConvexError(TRIP_INVITE_ERRORS.minor);
   }
-  if (await isLoginHeld(ctx, await openHolds(ctx, job._id), { ...login, traveller })) {
+  const holds = await openHolds(ctx, job._id);
+  if (
+    (await isTravellerHeld(ctx, holds, traveller)) ||
+    (await isLoginHeld(ctx, holds, { ...login, traveller }))
+  ) {
     throw new ConvexError(TRIP_INVITE_ERRORS.invalid);
   }
   const holders = await activeTravellerEntitlements(ctx, traveller._id);

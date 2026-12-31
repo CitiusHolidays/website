@@ -8,6 +8,7 @@ import { Textarea } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { SidePanelForm } from "@/components/portal/record/SidePanelForm";
 import { Checkbox } from "@/components/ui/application-checkbox";
+import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { OpenAccess, TakenAccess } from "./useTripAccess";
 
 const MAX_REASON = 240;
@@ -16,10 +17,20 @@ export type AccessChange =
   | { kind: "give"; person: TakenAccess }
   | { kind: "take"; person: OpenAccess };
 
-function takeHelp({ fromInvite, name }: OpenAccess) {
+const nameList = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** `names`: everyone who loses the trip, from the server. One person can have two logins. */
+function takeHelp({ fromInvite }: OpenAccess, names: string[] | null | undefined) {
+  if (names === undefined) {
+    return "Checking who loses the trip…";
+  }
+  if (names === null) {
+    return "This person no longer has the trip. There is nothing to take away.";
+  }
+  const everyone = nameList.format(names);
   const closes = fromInvite
-    ? `The trip closes for ${name} at once, in the app and on the website. An unused invite ends too.`
-    : `The trip closes for ${name} at once. Sales cannot open it again until it is given back.`;
+    ? `The trip closes at once for ${everyone}, in the app and on the website. An unused invite ends too.`
+    : `The trip closes at once for ${everyone}. Sales cannot open it again until it is given back.`;
   return `${closes} A payment page they have open can still be paid until you cancel the link.`;
 }
 
@@ -46,10 +57,14 @@ export function TripAccessForm({
   const [reason, setReason] = useState("");
   const [wrongPerson, setWrongPerson] = useState(false);
   const { kind, person } = change;
+  const names = useTrackedQuery(
+    api.customerTripAccess.whoLosesTrip,
+    change.kind === "take" ? { tripId: change.person.tripId, wrongPerson } : "skip"
+  );
   const save = async () => {
     if (kind === "take") {
-      await takeAway({ reason, tripId: change.person.tripId, wrongPerson });
-      toast.success(`${person.name} can no longer open this trip`);
+      const closed = await takeAway({ reason, tripId: change.person.tripId, wrongPerson });
+      toast.success(`${nameList.format(closed)} can no longer open this trip`);
       return;
     }
     const { opened } = await giveBack({ holdId: change.person.holdId, reason });
@@ -62,10 +77,10 @@ export function TripAccessForm({
   return (
     <SidePanelForm
       danger={kind === "take"}
-      help={kind === "take" ? takeHelp(change.person) : giveHelp(change.person)}
+      help={kind === "take" ? takeHelp(change.person, names) : giveHelp(change.person)}
       onClose={onClose}
       open={open}
-      save={save}
+      save={kind === "take" && !names ? undefined : save}
       saveLabel={kind === "take" ? "Take access away" : "Give access back"}
       savingLabel={kind === "take" ? "Taking it away…" : "Giving it back…"}
       title={

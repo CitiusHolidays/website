@@ -235,11 +235,13 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   with their logins, the addresses those sign in with, their Traveller and the reason. Nothing opens
   the trip until `giveBack`, which reopens exactly the grants that were ended.
 - Who a hold is about is decided in one place, `holdCovers` in
-  `convex/lib/customerTripAccessHolds.ts`, and every way in asks it: reading a trip, its payments,
-  inviting, claiming, Sales, a second login and giving back. It is the same person when the login (or
-  one linked to it), the sign-in address or the Traveller is the same, or when a login signs in with
-  the address on the held Traveller's row. A couple can share an address on file: the other one
-  keeps the trip. When Sales let the person in, the Traveller with that address is held too.
+  `convex/lib/customerTripAccessHolds.ts`: the login (or one linked to it), the address it signs in
+  with, or the Traveller staff chose. Every read and every way in asks it. An address on a Traveller's
+  row is not enough, because a family or an office can share one: a relative who joined with a login
+  of their own keeps the trip. When only the chosen Traveller has an address, a login that signs in
+  with it is theirs. Until the trip is given back, `mayBeHeld` also stops new ways in on a shared
+  address: a Traveller who has not joined and has the address of a login Sales let in is not invited.
+  The form names everyone who loses the trip before staff press.
 - The row is kept after giving back. Deleting the Traveller takes them and the reasons off it, and
   anonymising also takes the addresses. Deleting the login takes the login, its address, its grants and
   the reasons off it, so giving back opens nothing for it and a new invite works. Deleting the Job

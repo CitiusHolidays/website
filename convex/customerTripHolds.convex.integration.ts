@@ -321,39 +321,50 @@ async function everyWayIn(t: Harness) {
 }
 
 describe("one rule for every way in", () => {
-  test.each(["invite", "Sales"] as const)(
-    "taken from the %s login, the same person is out by every way",
-    async (from) => {
-      const t = harness();
-      const { claim, file, open, other, sales, seeded, tripOf } = await everyWayIn(t);
-      const { jobCardId, travellerOf } = seeded;
-      const { entitlementId } = await sales.grant();
-      expect(await sales.website()).toBe(1);
-      await takeAway(t, from === "Sales" ? entitlementId : tripOf.asha);
-      // Reading: the app, by the login of the invite, and the website, by the one Sales let in.
-      const [byInvite, website] = await Promise.all([open("asha", tripOf.asha), sales.website()]);
-      expect({ byInvite, website }).toEqual({ byInvite: false, website: 0 });
-      // Inviting, by link and by email.
-      await expect(link(t, jobCardId, travellerOf.asha, 4)).rejects.toThrow(TAKEN_AWAY);
-      const { recipientCount } = await ops(t).query(api.customerTripInviteEmails.preview, {
-        jobCardId,
-        travellerIds: [travellerOf.asha],
-      });
-      expect(recipientCount).toBe(0);
-      // Sales, and claiming someone else's invite with any login that has her address.
-      await expect(sales.grant()).rejects.toThrow(TAKEN_AWAY);
-      await expect(claim("asha-home", "asha-home@example.test")).rejects.toThrow("INVITE_INVALID");
-      await expect(claim("asha-third", file)).rejects.toThrow("INVITE_INVALID");
-      // Meera is somebody else.
-      expect((await claim("meera", "meera@example.test")).tripId).toBeTruthy();
-      expect(other).toBeTruthy();
-      // Giving back opens it again, for her.
-      const [hold] = await holdsOf(t);
-      await giveBack(t, hold._id);
-      expect(await open("asha", tripOf.asha)).toBe(true);
-      expect(await sales.website()).toBe(1);
-    }
-  );
+  test("a traveller who was chosen is out by every way", async () => {
+    const t = harness();
+    const { claim, file, open, other, sales, seeded, tripOf } = await everyWayIn(t);
+    const { jobCardId, travellerOf } = seeded;
+    await sales.grant();
+    expect(await sales.website()).toBe(1);
+    await takeAway(t, tripOf.asha);
+    // Reading: the app, by the login of the invite, and the website, by the one Sales let in.
+    const [byInvite, website] = await Promise.all([open("asha", tripOf.asha), sales.website()]);
+    expect({ byInvite, website }).toEqual({ byInvite: false, website: 0 });
+    // Inviting, by link and by email.
+    await expect(link(t, jobCardId, travellerOf.asha, 4)).rejects.toThrow(TAKEN_AWAY);
+    const { recipientCount } = await ops(t).query(api.customerTripInviteEmails.preview, {
+      jobCardId,
+      travellerIds: [travellerOf.asha],
+    });
+    expect(recipientCount).toBe(0);
+    // Sales, and claiming someone else's invite with any login that has her address.
+    await expect(sales.grant()).rejects.toThrow(TAKEN_AWAY);
+    await expect(claim("asha-home", "asha-home@example.test")).rejects.toThrow("INVITE_INVALID");
+    await expect(claim("asha-third", file)).rejects.toThrow("INVITE_INVALID");
+    // Meera is somebody else.
+    expect((await claim("meera", "meera@example.test")).tripId).toBeTruthy();
+    expect(other).toBeTruthy();
+    // Giving back opens it again, for her.
+    const [hold] = await holdsOf(t);
+    await giveBack(t, hold._id);
+    expect(await open("asha", tripOf.asha)).toBe(true);
+    expect(await sales.website()).toBe(1);
+  });
+
+  test("a login Sales let in is out by every way, and the relative with a login of their own stays", async () => {
+    const t = harness();
+    const { claim, file, open, sales, tripOf } = await everyWayIn(t);
+    const { entitlementId } = await sales.grant();
+    await takeAway(t, entitlementId);
+    const [byInvite, website] = await Promise.all([open("asha", tripOf.asha), sales.website()]);
+    expect({ byInvite, website }).toEqual({ byInvite: true, website: 0 });
+    await expect(sales.grant()).rejects.toThrow(TAKEN_AWAY);
+    await expect(claim("asha-home", "asha-home@example.test")).rejects.toThrow("INVITE_INVALID");
+    await expect(claim("asha-third", file)).rejects.toThrow("INVITE_INVALID");
+    await giveBack(t, (await holdsOf(t))[0]._id);
+    expect(await sales.website()).toBe(1);
+  });
 
   test("a couple with one address on file: the other one keeps the trip and can be invited", async () => {
     const t = harness();

@@ -355,7 +355,7 @@ export const listForJobCard = query({
                   status: inviteStatus(invite, args.referenceNow),
                 }
               : null,
-            inviteBlockedReason: isTravellerHeld(holds, traveller)
+            inviteBlockedReason: (await isTravellerHeld(ctx, holds, traveller))
               ? ("access_taken_away" as const)
               : inviteBlockedReason(traveller),
             isMinor: traveller.isMinor === true,
@@ -424,7 +424,7 @@ export const createInvites = mutation({
           `Record whether ${traveller.fullName} is an adult before inviting them to the app`
         );
       }
-      if (isTravellerHeld(holds, traveller)) {
+      if (await isTravellerHeld(ctx, holds, traveller)) {
         throw new ConvexError(
           `${traveller.fullName}'s access was taken away. Give it back before inviting them`
         );

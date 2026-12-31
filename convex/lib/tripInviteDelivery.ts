@@ -31,9 +31,9 @@ export async function openInvite(ctx: Ctx, inviteId: Id<"customerTripInvites">) 
   ]);
   if (
     !(jobCard && isAppPilotOn(jobCard) && traveller && isTravelling(traveller)) ||
-    isTravellerHeld(holds, traveller) ||
     traveller.jobCardId !== jobCard._id ||
-    traveller.isMinor !== false
+    traveller.isMinor !== false ||
+    (await isTravellerHeld(ctx, holds, traveller))
   ) {
     return null;
   }

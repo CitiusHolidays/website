@@ -80,8 +80,11 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
 }
 
 /** Staff took the trip from this traveller: no invite, by email or by phone. */
-const isTakenAway = (traveller: Doc<"travellers">, holds: readonly OpenHold[]) =>
-  isTravelling(traveller) && isTravellerHeld(holds, traveller);
+const isTakenAway = async (
+  ctx: QueryCtx | MutationCtx,
+  traveller: Doc<"travellers">,
+  holds: readonly OpenHold[]
+) => isTravelling(traveller) && (await isTravellerHeld(ctx, holds, traveller));
 
 type PhoneMessage = Doc<"customerPhoneMessages">;
 
@@ -122,7 +125,7 @@ async function checkByEmail(
   traveller: Doc<"travellers">,
   holds: readonly OpenHold[]
 ) {
-  if (isTakenAway(traveller, holds)) {
+  if (await isTakenAway(ctx, traveller, holds)) {
     return { phone: null, reason: "access_taken_away" as const, traveller };
   }
   const mayBeInApp = isTravelling(traveller) && !inviteBlockedReason(traveller);
@@ -168,7 +171,7 @@ async function checkWithPhones(
   }
   return await Promise.all(
     travellers.map(async (traveller) => {
-      const reason = isTakenAway(traveller, holds)
+      const reason = (await isTakenAway(ctx, traveller, holds))
         ? ("access_taken_away" as const)
         : inviteSkipReason(traveller, inApp.has(traveller._id));
       const phone =

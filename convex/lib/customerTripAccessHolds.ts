@@ -41,13 +41,10 @@ export interface Person {
   traveller: Pick<Doc<"travellers">, "_id" | "email"> | null;
 }
 
-type HeldPerson = Pick<
-  Hold,
-  "authUserIds" | "emails" | "letInBySales" | "travellerId" | "wrongAccountOf"
->;
+type HeldPerson = Pick<Hold, "authUserIds" | "emails" | "travellerId">;
 
-export interface OpenHold<Row extends HeldPerson = Hold> {
-  hold: Row;
+export interface OpenHold {
+  hold: Hold;
   /** The address on the held Traveller's row now. */
   travellerEmail: string;
 }
@@ -55,30 +52,33 @@ export interface OpenHold<Row extends HeldPerson = Hold> {
 const NOBODY: ReadonlySet<string> = new Set();
 const emailOf = (row: { email?: string } | null) => normalizeEmail(row?.email ?? "");
 
-/** The rule: whether this hold is about this person. */
-export function holdCovers({ hold, travellerEmail }: OpenHold<HeldPerson>, person: Person) {
-  const { accountIds, signInEmails, traveller } = person;
-  if (
+/**
+ * The rule: whether this hold is about this person. Only what ties somebody for certain counts: a
+ * login, the address it signs in with, or being the Traveller staff chose. An address that is merely
+ * on a Traveller's row can be a whole family's or an office's, so it never closes a trip.
+ */
+export function holdCovers(hold: HeldPerson, { accountIds, signInEmails, traveller }: Person) {
+  return (
     hold.authUserIds.some((id) => accountIds.has(id)) ||
-    hold.emails.some((email) => signInEmails.has(email))
-  ) {
-    return true;
-  }
-  if (traveller && traveller._id === hold.travellerId) {
-    return true;
-  }
-  const onFile = emailOf(traveller);
-  if (hold.letInBySales && !hold.travellerId && onFile && hold.emails.includes(onFile)) {
-    // Sales let in a login, and this Traveller has the address it signs in with.
-    return true;
-  }
-  // A login with the held Traveller's address is theirs, unless it acts as another Traveller with
-  // the same address on file: a couple can share one.
-  return travellerEmail !== "" && signInEmails.has(travellerEmail) && onFile !== travellerEmail;
+    hold.emails.some((email) => signInEmails.has(email)) ||
+    (traveller !== null && traveller._id === hold.travellerId)
+  );
+}
+
+/**
+ * Whether someone who is not in yet may be the held person, going by an address on file. It stops new
+ * ways in until staff give the trip back, and never a trip that is open.
+ */
+function mayBeHeld({ hold, travellerEmail }: OpenHold, { accountIds, ...person }: Person) {
+  const onFile = emailOf(person.traveller);
+  return accountIds.size === 0
+    ? hold.letInBySales === true && hold.emails.includes(onFile)
+    : // A couple can share an address: the other one may still join as themselves.
+      person.signInEmails.has(travellerEmail) && onFile !== travellerEmail;
 }
 
 const isHeld = (holds: readonly OpenHold[], person: Person) =>
-  holds.some((open) => holdCovers(open, person));
+  holds.some(({ hold }) => holdCovers(hold, person));
 
 /** The holds that count now on one trip. */
 export async function openHolds(ctx: Ctx, jobCardId: Id<"jobCards">): Promise<OpenHold[]> {
@@ -98,11 +98,30 @@ export async function openHolds(ctx: Ctx, jobCardId: Id<"jobCards">): Promise<Op
   );
 }
 
-/** For an invite, where no login is known yet. */
-export const isTravellerHeld = (
+/**
+ * For an invite, where no login is known yet. Someone who joined with a login of their own is not the
+ * person Sales let in, whatever address is on their row.
+ */
+export async function isTravellerHeld(
+  ctx: Ctx,
   holds: readonly OpenHold[],
   traveller: Pick<Doc<"travellers">, "_id" | "email">
-) => isHeld(holds, { accountIds: NOBODY, signInEmails: NOBODY, traveller });
+) {
+  const person = { accountIds: NOBODY, signInEmails: NOBODY, traveller };
+  if (isHeld(holds, person)) {
+    return true;
+  }
+  if (!holds.some((open) => mayBeHeld(open, person))) {
+    return false;
+  }
+  const joined = await ctx.db
+    .query("customerJourneyEntitlements")
+    .withIndex("by_travellerId_and_revokedAt", (q) =>
+      q.eq("travellerId", traveller._id).eq("revokedAt", undefined)
+    )
+    .first();
+  return joined === null;
+}
 
 /** The person behind a login. `email` is what they signed in with now, when that is known. */
 export async function personOfLogin(
@@ -118,12 +137,17 @@ export async function personOfLogin(
   };
 }
 
+/** For a login that asks to come in: by an invite, or by Sales. */
 export async function isLoginHeld(
   ctx: Ctx,
   holds: readonly OpenHold[],
   login: Parameters<typeof personOfLogin>[1]
 ) {
-  return holds.length > 0 && isHeld(holds, await personOfLogin(ctx, login));
+  if (holds.length === 0) {
+    return false;
+  }
+  const person = await personOfLogin(ctx, login);
+  return isHeld(holds, person) || holds.some((open) => mayBeHeld(open, person));
 }
 
 export async function personOfGrant(
@@ -216,7 +240,7 @@ export async function heldAmong(
 ) {
   const personOf = await loginsTiedTo(ctx, {
     accountIds: holds.flatMap(({ hold }) => hold.authUserIds),
-    emails: holds.flatMap(({ hold, travellerEmail }) => [...hold.emails, travellerEmail]),
+    emails: holds.flatMap(({ hold }) => hold.emails),
   });
   return (grant: Entitlement) => isHeld(holds, personOf(grant.authUserId, travellerOf(grant)));
 }
@@ -238,8 +262,8 @@ export async function isKeptFromAccount(
 const NO_REASONS = { givenBackReason: undefined, takenReason: "" };
 
 /**
- * For a Traveller being deleted or anonymised: the record lets go of them, and their login stays
- * shut out of the trip. Anonymising (`emails`) also clears the addresses.
+ * For a Traveller being deleted or anonymised: the record lets go of them and the address on their
+ * row, and their login stays shut out of the trip. Anonymising (`emails`) clears every address.
  */
 export async function forgetHeldTraveller(
   ctx: MutationCtx,
@@ -257,14 +281,17 @@ export async function forgetHeldTraveller(
       .collect(),
   ]);
   await Promise.all(
-    [...held, ...wrongAccount].map((hold) =>
-      ctx.db.patch("customerTripAccessHolds", hold._id, {
+    [...held, ...wrongAccount].map(async (hold) => {
+      const ofLogins = new Set(
+        emails ? [] : await Promise.all(hold.authUserIds.map((id) => accountEmail(ctx, id)))
+      );
+      await ctx.db.patch("customerTripAccessHolds", hold._id, {
         ...NO_REASONS,
-        emails: emails ? [] : hold.emails,
+        emails: hold.emails.filter((email) => ofLogins.has(email)),
         travellerId: undefined,
         wrongAccountOf: undefined,
-      })
-    )
+      });
+    })
   );
 }
 

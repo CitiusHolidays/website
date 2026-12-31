@@ -100,6 +100,7 @@ const READS = {
     },
   }),
   "customerTripAccess:listForJobCard": () => trip.access,
+  "customerTripAccess:whoLosesTrip": () => ["Traveller 0", "Synthetic Organiser"],
   "customerTripInvites:listForJobCard": () =>
     trip.rows && { canInvite: trip.canInvite, rows: trip.rows },
 };
@@ -592,6 +593,8 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   expect(named("Take access away: Traveller 1")).toBeUndefined();
   await ask("Take access away: Traveller 0");
   expect(dialog().getAttribute("data-testid")).toBe("portal-record-drawer");
+  // Everyone who loses the trip is named before the press.
+  expect(dialog().textContent).toContain("closes at once for Traveller 0 and Synthetic Organiser");
   await press("Take access away", dialog());
   expect(calls).toEqual([]);
   expect(dialog().querySelector("textarea").getAttribute("aria-invalid")).toBe("true");
@@ -604,9 +607,12 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   await until(alertText);
   expect(alertText()).toContain("This person no longer has the trip");
   expect(dialog().querySelector("textarea").value).toBe("Left the company");
-  answer = () => null;
+  answer = () => ["Traveller 0", "Synthetic Organiser"];
   await press("Take access away", dialog());
   await until(dialogIsGone);
+  expect(document.body.textContent).toContain(
+    "Traveller 0 and Synthetic Organiser can no longer open this trip"
+  );
   expect(calls.at(-1)).toEqual({
     name: "takeAway",
     reason: "Left the company",

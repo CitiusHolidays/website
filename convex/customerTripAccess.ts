@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { PERMISSIONS, requireStaff } from "./crm/lib";
+import { PERMISSIONS, type PortalAccess, requireStaff } from "./crm/lib";
 import { createActivity } from "./crm/lib/activity";
 import { resolveOperationalControl } from "./crm/lib/operationalControls";
 import { normalizeEmail } from "./crm/lib/staffAccess";
@@ -207,15 +207,14 @@ export const listForJobCard = query({
  * found on one grant can lead to another, so it looks again until nothing new turns up.
  */
 async function gatherPerson(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   grants: readonly Entitlement[],
-  start: Pick<OpenHold["hold"], "letInBySales" | "travellerId" | "wrongAccountOf">,
+  start: { ownAddress: string; travellerId?: Id<"travellers"> },
   target: Entitlement,
   travellerOf: (grant: Entitlement) => Doc<"travellers"> | null
 ) {
   const accounts = new Set<string>();
-  const emails = new Set<string>();
-  const travellerEmail = start.travellerId ? normalizeEmail(travellerOf(target)?.email ?? "") : "";
+  const emails = new Set([start.ownAddress].filter(Boolean));
   const ended = new Set<Entitlement>();
   let found = [target];
   while (found.length > 0) {
@@ -230,15 +229,15 @@ async function gatherPerson(
         emails.add(email);
       }
     }
-    const personOf = await loginsTiedTo(ctx, {
-      accountIds: accounts,
-      emails: [...emails, travellerEmail],
-    });
-    const hold = { ...start, authUserIds: [...accounts], emails: [...emails] };
+    const personOf = await loginsTiedTo(ctx, { accountIds: accounts, emails });
+    const hold = {
+      authUserIds: [...accounts],
+      emails: [...emails],
+      travellerId: start.travellerId,
+    };
     found = grants.filter(
       (grant) =>
-        !ended.has(grant) &&
-        holdCovers({ hold, travellerEmail }, personOf(grant.authUserId, travellerOf(grant)))
+        !ended.has(grant) && holdCovers(hold, personOf(grant.authUserId, travellerOf(grant)))
     );
   }
   return { authUserIds: [...accounts], emails: [...emails], ended: [...ended] };
@@ -256,21 +255,105 @@ async function travellersOf(ctx: QueryCtx | MutationCtx, jobCardId: Id<"jobCards
   return { travellerOf, travellers };
 }
 
-/** Which Traveller of the trip someone Sales let in is, when the records name exactly one. */
+const addressOf = (row: Doc<"travellers"> | null) => normalizeEmail(row?.email ?? "");
+
+/**
+ * Which Traveller someone Sales let in is: the one they joined as, or the only one with their address
+ * who has not joined with a login of their own.
+ */
 function travellerOfLogin(
   travellers: readonly Doc<"travellers">[],
+  grants: readonly Entitlement[],
   { emails, ended }: Awaited<ReturnType<typeof gatherPerson>>
 ) {
+  const joined = new Set(ended.flatMap((row) => row.travellerId ?? []));
+  if (joined.size > 0) {
+    return joined.size === 1 ? [...joined][0] : undefined;
+  }
   const addresses = new Set(emails);
-  const joined = new Set(ended.flatMap((row) => (row.travellerId ? [row.travellerId] : [])));
-  const known =
-    joined.size > 0
-      ? [...joined]
-      : travellers
-          .filter((row) => addresses.has(normalizeEmail(row.email ?? "")))
-          .map((row) => row._id);
-  return known.length === 1 ? known[0] : undefined;
+  const sharing = travellers.filter((row) => addresses.has(addressOf(row)));
+  const [only] = sharing;
+  return sharing.length === 1 && !grants.some((row) => row.travellerId === only._id)
+    ? only._id
+    : undefined;
 }
+
+/** What taking this trip away does, and to whom. Staff read it before they press. */
+async function planTakeAway(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  args: { tripId: Id<"customerJourneyEntitlements">; wrongPerson: boolean }
+) {
+  const target = await ctx.db.get("customerJourneyEntitlements", args.tripId);
+  const job = target && target.role !== "purchaser" ? await entitlementJob(ctx, target) : null;
+  if (!(target && job)) {
+    return null;
+  }
+  const invited = await loadInviteJob(ctx, access, job._id);
+  const [grants, { travellerOf, travellers }, holds] = await Promise.all([
+    openGrants(ctx, job),
+    travellersOf(ctx, job._id),
+    openHolds(ctx, job._id),
+  ]);
+  const traveller = travellerOf(target);
+  if (!mayReach(invited, traveller)) {
+    return null;
+  }
+  const isAway = await isGrantHeld(ctx, holds, target);
+  const onlyAccount = args.wrongPerson && traveller !== null;
+  const address = onlyAccount ? "" : addressOf(traveller);
+  const isTheirsAlone = travellers.filter((row) => addressOf(row) === address).length === 1;
+  const found = await gatherPerson(
+    ctx,
+    grants,
+    {
+      ownAddress: isTheirsAlone ? address : "",
+      travellerId: onlyAccount ? undefined : traveller?._id,
+    },
+    target,
+    travellerOf
+  );
+  return {
+    found,
+    grants,
+    invited,
+    isAway,
+    onlyAccount,
+    target,
+    traveller,
+    travellerOf,
+    travellers,
+  };
+}
+
+type TakeAwayPlan = NonNullable<Awaited<ReturnType<typeof planTakeAway>>>;
+
+/** Everyone whose trip closes, by name, each name once. */
+async function namesOfEnded(ctx: QueryCtx | MutationCtx, plan: TakeAwayPlan) {
+  const names = await Promise.all(
+    plan.found.ended.map(async (row) => {
+      const traveller = plan.travellerOf(row);
+      return mayReach(plan.invited, traveller)
+        ? (traveller?.fullName ?? (await accountName(ctx, row.authUserId)))
+        : "Someone outside your groups";
+    })
+  );
+  return [...new Set(names)].sort((left, right) => left.localeCompare(right));
+}
+
+/** Who loses the trip when staff press, for the form. Null when the person no longer has it. */
+export const whoLosesTrip = query({
+  args: { tripId: v.id("customerJourneyEntitlements"), wrongPerson: v.boolean() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
+    if (!(await mayChangeNow(ctx))) {
+      return null;
+    }
+    const plan = await planTakeAway(ctx, access, args);
+    return plan && !plan.isAway ? await namesOfEnded(ctx, plan) : null;
+  },
+  returns: v.union(v.array(v.string()), v.null()),
+});
 
 export const takeAway = mutation({
   args: {
@@ -282,58 +365,43 @@ export const takeAway = mutation({
   handler: async (ctx, args) => {
     const { access, staffId } = await requireChange(ctx);
     const takenReason = requiredReason(args.reason);
-    const target = await ctx.db.get("customerJourneyEntitlements", args.tripId);
-    const targetJob =
-      target && target.role !== "purchaser" ? await entitlementJob(ctx, target) : null;
-    if (!(target && targetJob)) {
+    const plan = await planTakeAway(ctx, access, args);
+    if (!plan) {
       throw new ConvexError("This person no longer has the trip");
     }
-    const invited = await loadInviteJob(ctx, access, targetJob._id);
+    if (plan.isAway) {
+      return [];
+    }
+    const { found, grants, invited, onlyAccount, traveller, travellers } = plan;
     const { job } = invited;
-    const traveller = target.travellerId
-      ? await ctx.db.get("travellers", target.travellerId)
-      : null;
-    if (!mayReach(invited, traveller)) {
-      throw new ConvexError("This person no longer has the trip");
-    }
-    if (await isGrantHeld(ctx, await openHolds(ctx, job._id), target)) {
-      return null;
-    }
-    const onlyAccount = args.wrongPerson && traveller !== null;
-    const start = {
-      letInBySales: traveller === null,
-      travellerId: onlyAccount ? undefined : traveller?._id,
-      wrongAccountOf: onlyAccount ? traveller?._id : undefined,
-    };
-    const [grants, { travellerOf, travellers }] = await Promise.all([
-      openGrants(ctx, job),
-      travellersOf(ctx, job._id),
-    ]);
-    const found = await gatherPerson(ctx, grants, start, target, travellerOf);
-    const { authUserIds, emails, ended } = found;
+    const names = await namesOfEnded(ctx, plan);
     const now = Date.now();
     await Promise.all(
-      ended.map((row) =>
+      found.ended.map((row) =>
         ctx.db.patch("customerJourneyEntitlements", row._id, { revokedAt: now, updatedAt: now })
       )
     );
+    const chosen = traveller?._id ?? travellerOfLogin(travellers, grants, found);
     await ctx.db.insert("customerTripAccessHolds", {
-      ...start,
-      authUserIds,
-      emails,
-      endedTripIds: ended.map((row) => row._id),
+      authUserIds: found.authUserIds,
+      emails: found.emails,
+      endedTripIds: found.ended.map((row) => row._id),
       jobCardId: job._id,
+      letInBySales: traveller === null,
       takenAt: now,
       takenByName: access.name,
       takenByStaffId: staffId,
       takenReason,
-      travellerId: start.letInBySales ? travellerOfLogin(travellers, found) : start.travellerId,
+      travellerId: onlyAccount ? undefined : chosen,
+      wrongAccountOf: onlyAccount ? chosen : undefined,
     });
     const holds = await openHolds(ctx, job._id);
     await Promise.all(
-      travellers
-        .filter((row) => isTravellerHeld(holds, row))
-        .map((row) => endUnusedInvite(ctx, row._id, access.name, now))
+      travellers.map(async (row) => {
+        if (await isTravellerHeld(ctx, holds, row)) {
+          await endUnusedInvite(ctx, row._id, access.name, now);
+        }
+      })
     );
     // More people read a Job Card's history than this list, so the reason stays here.
     await createActivity(ctx, access, {
@@ -342,9 +410,10 @@ export const takeAway = mutation({
       entityType: "jobCard",
       message: `${job.jobCode}: a customer's access to the trip was taken away`,
     });
-    return null;
+    return names;
   },
-  returns: v.null(),
+  /** Everyone whose trip closed, by name. */
+  returns: v.array(v.string()),
 });
 
 /** Whether another account opened the trip as this Traveller since. */
