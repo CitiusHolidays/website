@@ -102,6 +102,18 @@ describe("Mounted public header disclosures", () => {
     await verifyDisclosure(<SpiritualTrailsDropdown isScrolled={false} />, "Spiritual Trails");
   });
 
+  test("Spiritual Trails lists the sacred places passport, and closes when it is chosen", async () => {
+    const { container, root } = await mount(<SpiritualTrailsDropdown isScrolled={false} />);
+    const trigger = container.querySelector('button[aria-label="Spiritual Trails"]');
+    await act(async () => trigger.click());
+    const passport = container.querySelector('a[href="/sacred-bharat"]');
+    expect(passport.textContent).toBe("Sacred places passport");
+
+    await act(async () => passport.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root.unmount());
+  });
+
   test("Sign In exposes state and restores trigger focus on Escape", async () => {
     await verifyDisclosure(<SignInDropdown isScrolled={false} />, "Sign In");
   });

@@ -7,6 +7,7 @@ import { getPublicOffices } from "@/data/publicContacts";
 import Logo from "@/static/logos/logo.webp";
 import IATA from "@/static/partners/iata.webp";
 import IncredibleIndia from "@/static/partners/incredibleindiafooter.webp";
+import { SACRED_PASSPORT_LINK } from "./sacredPassportLink";
 
 const brandFill = { fill: "currentColor", stroke: "none" };
 
@@ -63,6 +64,7 @@ const quickLinks = [
   { href: "/services", label: "Services" },
   { href: "/mice", label: "MICE" },
   { href: "/pilgrimage", label: "Spiritual Trails" },
+  SACRED_PASSPORT_LINK,
   { href: "/gallery", label: "Gallery" },
   { href: "/blog", label: "Blog" },
   { href: "/contact", label: "Contact" },

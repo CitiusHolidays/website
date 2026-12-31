@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { getTrailsForHub } from "@/data/trails";
 import { publicDisclosureMotion } from "@/lib/publicInteractionMotion";
 import { ChevronDownIcon, useAnimatedIconTrigger } from "../ui/AnimatedLucideIcons";
+import { SACRED_PASSPORT_LINK } from "./sacredPassportLink";
 
 const PANEL_ID = "public-spiritual-trails-disclosure";
 
@@ -107,6 +108,13 @@ export function SpiritualTrailsDropdown({ isScrolled }) {
               onClick={close}
             >
               All trails overview
+            </Link>
+            <Link
+              className="block px-4 py-2.5 font-heading font-medium text-gray-900 text-sm tracking-wide hover:bg-gray-50"
+              href={SACRED_PASSPORT_LINK.href}
+              onClick={close}
+            >
+              {SACRED_PASSPORT_LINK.label}
             </Link>
             <div className="my-1 border-gray-100 border-t" />
             {trails.map((t) => (
