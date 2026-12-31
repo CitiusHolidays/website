@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { Activity, act, startTransition, useState } from "react";
+import { Activity, act, startTransition, useEffect, useState } from "react";
 import { until } from "../../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -63,7 +63,9 @@ const uploadAddress = async () => "https://files.example.test/upload";
 
 function Passports() {
   const [traveller, setTraveller] = useState(null);
-  choose = setTraveller;
+  useEffect(() => {
+    choose = setTraveller;
+  }, []);
   return (
     <parts.PassportUpload
       encryptAndStorePassport={store}
@@ -214,7 +216,9 @@ test("A link pressed while a scan is on its way is followed at once", async () =
   function Router() {
     const [page, setPage] = useState("passport");
     // The app's router moves inside a transition, as here.
-    go = () => startTransition(() => setPage("home"));
+    useEffect(() => {
+      go = () => startTransition(() => setPage("home"));
+    }, []);
     return (
       <>
         <p id="page">{page}</p>
