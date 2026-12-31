@@ -31,6 +31,8 @@ const BEHIND = 10 * MINUTE;
 /** Records in one step. */
 const LOOK_AT = 100;
 const STOPPED_AFTER = 2 * MINUTE;
+/** Steps in one run, enough for some 100,000 records. The next run goes on from there. */
+const MAX_STEPS = 1000;
 
 async function noteFinds(ctx: MutationCtx, looks: Look[], now: number) {
   await Promise.all(
@@ -46,7 +48,10 @@ async function noteFinds(ctx: MutationCtx, looks: Look[], now: number) {
   );
 }
 
-/** Once a day each find is looked at again, and goes when nothing is wrong there any more. */
+/**
+ * Once a day each find is looked at again, and goes when nothing is wrong there any more. Says
+ * whether it looked at any.
+ */
 async function dropSettled(ctx: MutationCtx, now: number) {
   const old = await ctx.db
     .query("paymentReviewFinds")
@@ -67,12 +72,12 @@ async function dropSettled(ctx: MutationCtx, now: number) {
         : ctx.db.delete("paymentReviewFinds", _id);
     })
   );
-  return old.length === LOOK_AT || looks.length < old.length;
+  return looks.length > 0;
 }
 
 /**
- * Looks at the next records of the first list that has any, and says whether there were some. One
- * step takes one list, and as many of its records as one step can read.
+ * Looks at the next records of the first list that has any, and says whether it got further. One step
+ * takes one list, and as many of its records as one step can read.
  */
 async function nextStep(
   ctx: MutationCtx,
@@ -92,10 +97,8 @@ async function nextStep(
   const sources = items.map(({ source }) => source);
   const { looks } = await lookInOrder(ctx, startLooking(ctx, now), sources);
   await noteFinds(ctx, looks, now);
-  const [last] = items.slice(0, looks.length).slice(-1);
-  if (last) {
-    lists[name] = { at: last.at, created: last.created };
-  }
+  const { at, created } = items[looks.length - 1];
+  lists[name] = { at, created };
   return true;
 }
 
@@ -109,9 +112,12 @@ async function keepProgress(
     : ctx.db.insert("paymentReviewProgress", progress));
 }
 
-/** One step of the job. It goes on by itself until everything was looked at. */
+/**
+ * One step of the job. The next one follows at once only when this one got further, and up to a
+ * number of steps. Otherwise the job waits for its next ten minutes.
+ */
 export const run = internalMutation({
-  args: { goesOn: v.optional(v.boolean()) },
+  args: { goesOn: v.optional(v.boolean()), step: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const now = Date.now();
     if (!(await resolveOperationalControl(ctx, PAYMENT_REVIEW_CONTROL, { at: now })).enabled) {
@@ -123,14 +129,16 @@ export const run = internalMutation({
       return null;
     }
     const lists = { ...progress?.lists };
-    const goesOn = (await nextStep(ctx, lists, now)) || (await dropSettled(ctx, now));
+    const gotFurther = (await nextStep(ctx, lists, now)) || (await dropSettled(ctx, now));
+    const step = (args.step ?? 0) + 1;
+    const goesOn = gotFurther && step < MAX_STEPS;
     await keepProgress(ctx, { goesOn, key: "job", lists, ranAt: now });
     const shown = await progressOf(ctx, "page");
     if (!(goesOn && shown) || now - shown.ranAt >= MINUTE) {
       await keepProgress(ctx, { goesOn, key: "page", lists, ranAt: now });
     }
     if (goesOn) {
-      await ctx.scheduler.runAfter(0, internal.crm.paymentReviewJob.run, { goesOn });
+      await ctx.scheduler.runAfter(0, internal.crm.paymentReviewJob.run, { goesOn, step });
     }
     return null;
   },

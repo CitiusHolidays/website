@@ -267,7 +267,7 @@ const STEP = 20;
 
 /**
  * One page, from `cursor` or the beginning. `next` is null only when the end was reached. A page
- * ends sooner when it has read a lot, so a heavy invoice makes more pages and never a failed one.
+ * ends sooner when it has read a lot, always after at least one record, so the next starts later.
  */
 export async function walk(
   ctx: Ctx,
@@ -300,8 +300,8 @@ export async function walk(
       index += 1;
       after = null;
     } else {
-      const [last = from] = items.slice(0, looks.length).slice(-1);
-      after = { at: last.at, created: last.created };
+      const { at, created } = items[looks.length - 1];
+      after = { at, created };
     }
     if (index < PAGE_LISTS.length && (full || looked >= PAGE)) {
       const { name } = PAGE_LISTS[index];

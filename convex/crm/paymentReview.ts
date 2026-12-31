@@ -127,15 +127,21 @@ export const list = query({
     const now = Date.now();
     const wholeCompany = seesCompanyMoney(access);
     if (!(await isOn(ctx, now))) {
-      return { next: null, on: false, rows: [], wholeCompany };
+      return { next: null, on: false, rows: [], unclear: false, wholeCompany };
     }
     const { next, problems } = await walk(ctx, { cursor, now });
-    return { next, on: true, rows: await rowsFor(ctx, access, problems), wholeCompany };
+    const rows = await rowsFor(ctx, access, problems);
+    const unclear =
+      !wholeCompany &&
+      problems.some(({ jobCardId, kind }) => kind === "not_readable" && jobCardId === null);
+    return { next, on: true, rows, unclear, wholeCompany };
   },
   returns: v.object({
     next: nextValidator,
     on: v.boolean(),
     rows: v.array(rowValidator),
+    /** Something could not be worked out, and nobody can say whether it is this person's to see. */
+    unclear: v.boolean(),
     /** False for somebody who sees only the payments of some invoices. */
     wholeCompany: v.boolean(),
   }),
@@ -164,11 +170,11 @@ async function requireRow(ctx: MutationCtx, id: string) {
   if (!(await isOn(ctx, now))) {
     throw new ConvexError("Payment review is switched off. Nothing was changed");
   }
-  const look = await startLooking(ctx, now)(id);
+  const { problems } = await startLooking(ctx, now)(id);
   const [row] = await rowsFor(
     ctx,
     access,
-    look?.problems.filter((problem) => problem.id === id) ?? []
+    problems.filter((problem) => problem.id === id)
   );
   if (!row) {
     throw new ConvexError("This payment changed or is settled. Look at the list again");

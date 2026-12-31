@@ -132,7 +132,14 @@ const button = (name) =>
   [...document.querySelectorAll("button")].find((node) => node.textContent.trim() === name);
 
 const cursor = (list) => ({ at: 1, created: 1, list });
-const page = (rows, over) => ({ next: null, on: true, rows, wholeCompany: true, ...over });
+const page = (rows, over) => ({
+  next: null,
+  on: true,
+  rows,
+  unclear: false,
+  wholeCompany: true,
+  ...over,
+});
 
 async function open(answers, role = "Finance") {
   review = answers;
@@ -175,6 +182,9 @@ test("nothing to check, for the whole company and for somebody who sees some inv
   await act(async () => root.unmount());
   await open({ first: page([], { wholeCompany: false }) }, "Operations Head");
   expect(text()).not.toContain("Every payment on record matches.");
+  await answerWith({ first: page([], { unclear: true, wholeCompany: false }) });
+  expect(text()).toContain("A payment could not be worked out");
+  expect(text()).not.toContain("matches.");
 });
 
 test("everything marked is not everything matching, and one press shows the marked ones", async () => {

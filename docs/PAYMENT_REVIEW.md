@@ -48,8 +48,10 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 7. Writing the notes from that code instead was rejected: every later writer of an invoice or link would have to remember it, and one that forgets is a silent "all is well".
 8. A flag on the link was rejected too: whether an invoice is overpaid also changes when staff edit it.
 
-9. An invoice or an order is worked out once for each read, however many links or payments lead to it. A page or a step of the job that has read a lot ends early, and the next one starts at the first record that is left.
-10. A record with far more notices than a real one has cannot stop the others. A link with too many to count shows all the same, and its mark ends at its next change. An order with more than 100 notices, or a record that fails, is on the page as **Could not be worked out** and cannot be marked.
+9. An invoice or an order is worked out once for each read, however many links or payments lead to it.
+10. Records are worked through one after another. The first of a page, or of a step of the job, is always finished, and the heaviest one there can be fits into one read by itself. The next is begun only while there is room. So every page and step ends later than it began.
+11. The job goes on at once only after a step that got further, and for at most 1,000 steps. Otherwise it waits for its next ten minutes.
+12. A record with far more notices than a real one has cannot stop the others. A link with too many to count shows all the same, and its mark ends at its next change. An order with more than 100 notices, a payment with more than 20, or a record that fails is one row, **Could not be worked out**, with the Cashfree order id where there is one. It cannot be marked. Who sees only some invoices is not shown that row unless it is an invoice of theirs, and is told that something could not be worked out.
 
 The page says **Every payment on record matches** only after the server said that nothing is left to look at, and only when nobody marked a payment. Otherwise it says how many are marked, with a button that shows them. While it is loading, when a part could not be read, and when there is more than 20 pages (about 2,000 records), it says that the list is not complete. The home line does the same.
 
@@ -79,4 +81,5 @@ Dates and times are in India time, like those of Payment links.
 
 - `convex/crm/paymentReviewRandom.convex.integration.ts` runs random payments, repeats, late notices, refunds, edits, deletions, marks and runs of the job in random order, and compares every step with a slow and simple count.
 - `convex/crm/paymentReviewCheck.convex.integration.ts` holds the probes of an independent check. Two of them are expected to fail and say why: the booking that was never saved, and the ledger's rupees for dollars.
+- `convex/crm/paymentReviewMixes.convex.integration.ts` puts heavy and light invoices and records that fail in random order, and checks that every page and step moves on, that nothing is missing and that the job ends. `paymentReviewRound2` and `paymentReviewRound3` beside it hold the later probes of the independent check.
 - `convex/crm/paymentReview.convex.integration.ts` covers each kind, who may see and mark, and the switch.

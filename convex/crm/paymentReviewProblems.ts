@@ -15,16 +15,13 @@ const MAX_LINKS = 101;
 /** Notices that one order, or one payment, is worked out from. Real ones have two or three. */
 const MAX_NOTICES = 20;
 const MAX_ORDER_NOTICES = 100;
-/** An order with more waits for its turn, like an invoice. */
-const LIGHT_ORDER = 6;
-/** Notices that the links of one invoice are worked out from, all together. */
+/** Orders, and payments, that the links of one invoice are worked out from, all together. */
 const MAX_INVOICE_NOTICES = 400;
 /**
- * One read may touch 32,000 records and ask 4,096 times. With the limits above, one invoice or one
- * order takes at most about 21,000 and 1,000. So none is begun once this much has been used.
+ * One read may touch 32,000 records and ask 4,096 times. With the limits above the heaviest record
+ * takes about 20,000 and 1,000 by itself. So the first of a read always fits, and another one is
+ * begun only while less than this has been used.
  */
-/** Records looked at side by side. */
-const AT_ONCE = 20;
 const ROOM = { asked: 1500, documents: 5000 };
 
 export const kindValidator = v.union(
@@ -143,6 +140,20 @@ const present = (values: (string | undefined)[]) => [
   ...new Set(values.filter((value) => value !== undefined)),
 ];
 
+const idsIn = (facts: Fact[], field: "orderId" | "paymentId") =>
+  present(facts.map((fact) => fact[field]));
+
+function grouped(facts: Fact[], field: "orderId" | "paymentId") {
+  const groups = new Map<string, Fact[]>();
+  for (const fact of facts) {
+    const id = fact[field] ?? "";
+    const group = groups.get(id) ?? [];
+    group.push(fact);
+    groups.set(id, group);
+  }
+  return groups;
+}
+
 class TooManyNotices extends Error {}
 
 /** Every notice about each of these, or a refusal: part of them would give a wrong amount. */
@@ -222,16 +233,25 @@ async function lookAtOrder(ctx: Ctx, order: Fact[]): Promise<Look> {
     return notice ? await lookAtBareOrder(ctx, notice, order) : NOTHING;
   }
   const ownLinks = order.map(({ linkId }) => linkId);
+  const byPayment = grouped(
+    await allBy(ctx, "paymentId", idsIn(payments, "paymentId")),
+    "paymentId"
+  );
+  const sameAs = ({ paymentId = "" }: Fact) => byPayment.get(paymentId) ?? [];
+  const elsewhere = idsIn(payments.flatMap(sameAs), "orderId").filter(
+    (orderId) => orderId !== payments[0].orderId
+  );
+  if (elsewhere.length > MAX_ORDER_NOTICES) {
+    throw new TooManyNotices(`More than ${MAX_ORDER_NOTICES} orders behind one`);
+  }
+  const others = grouped(await allBy(ctx, "orderId", elsewhere), "orderId");
   const read = await Promise.all(
     payments.map(async (payment) => {
-      const same = payment.paymentId ? await allBy(ctx, "paymentId", [payment.paymentId]) : [];
-      const elsewhere = present(same.map(({ orderId }) => orderId)).filter(
-        (orderId) => orderId !== payment.orderId
-      );
-      const others = await allBy(ctx, "orderId", elsewhere);
+      const same = sameAs(payment);
+      const onOthers = idsIn(same, "orderId").flatMap((orderId) => others.get(orderId) ?? []);
       const link = await ourLink(
         ctx,
-        present([payment.linkId, ...ownLinks, ...others.map(({ linkId }) => linkId)])
+        present([payment.linkId, ...ownLinks, ...onOthers.map(({ linkId }) => linkId)])
       );
       const named = amountsOf(same.filter(({ kind }) => kind === "refund"));
       return {
@@ -289,9 +309,6 @@ function historyOf(links: Link[], facts: ReadonlyMap<string, readonly Fact[]> | 
   };
 }
 
-const idsIn = (facts: Fact[], field: "orderId" | "paymentId") =>
-  present(facts.map((fact) => fact[field]));
-
 /** The notices behind each link, or null when there are too many to read in one go. */
 async function noticesOf(ctx: Ctx, links: Link[]) {
   const naming = await Promise.all(
@@ -311,11 +328,11 @@ async function noticesOf(ctx: Ctx, links: Link[]) {
       return null;
     }
     const ofPayments = await allBy(ctx, "paymentId", paymentIds);
+    const byOrder = grouped(ofOrders, "orderId");
+    const byPayment = grouped(ofPayments, "paymentId");
     const byLink = links.map(({ linkId }, index) => {
-      const orders = new Set(idsIn(naming[index], "orderId"));
-      const onOrders = ofOrders.filter(({ orderId }) => orderId && orders.has(orderId));
-      const payments = new Set(idsIn(onOrders, "paymentId"));
-      const same = ofPayments.filter(({ paymentId }) => paymentId && payments.has(paymentId));
+      const onOrders = idsIn(naming[index], "orderId").flatMap((id) => byOrder.get(id) ?? []);
+      const same = idsIn(onOrders, "paymentId").flatMap((id) => byPayment.get(id) ?? []);
       const own = new Map([...onOrders, ...same].map((fact) => [fact._id, fact]));
       return [linkId, Array.from(own.values())] as const;
     });
@@ -330,14 +347,11 @@ async function noticesOf(ctx: Ctx, links: Link[]) {
 
 const excessOf = ({ amountMinor, receivedMinor }: Link) => Math.max(0, receivedMinor - amountMinor);
 
-/** Runs what reads many records, one at a time and only while there is room for it. */
-type Heavy = <Result>(work: () => Promise<Result>) => Promise<Result>;
-
 /**
  * An invoice that shows more than it asks for, and a link that brought more than it asked for. The
  * extra on the links is left to the invoice's own row when that row already covers all of it.
  */
-async function overpaid(ctx: Ctx, heavy: Heavy, invoice: Doc<"invoices">): Promise<Problem[]> {
+async function overpaid(ctx: Ctx, invoice: Doc<"invoices">): Promise<Problem[]> {
   const links = await ctx.db
     .query("paymentLinks")
     .withIndex("by_invoiceId_and_createdAt", (q) => q.eq("invoiceId", invoice._id))
@@ -352,7 +366,7 @@ async function overpaid(ctx: Ctx, heavy: Heavy, invoice: Doc<"invoices">): Promi
     return [];
   }
   const withMoney = links.filter((link) => link.receivedMinor + link.refundedMinor > 0);
-  const facts = await heavy(() => noticesOf(ctx, withMoney));
+  const facts = await noticesOf(ctx, withMoney);
   const about = {
     currency: RUPEES,
     invoiceId: invoice._id,
@@ -397,7 +411,6 @@ const isPastEnd = ({ expiresAt, status }: Link, now: number) =>
 /** What is wrong with a link apart from its invoice's money. */
 async function lookAtLinkAlone(
   ctx: Ctx,
-  heavy: Heavy,
   { invoice, link, now }: { invoice: Doc<"invoices"> | null; link: Link; now: number }
 ) {
   const about = {
@@ -409,7 +422,7 @@ async function lookAtLinkAlone(
     refundedMinor: link.refundedMinor,
     subject: invoice?.invoiceNumber ?? null,
   };
-  const history = async () => historyOf([link], await heavy(() => noticesOf(ctx, [link])));
+  const history = async () => historyOf([link], await noticesOf(ctx, [link]));
   const unappliedMinor = link.unappliedRefundMinor ?? 0;
   const problems: Problem[] = [];
   if (isPastEnd(link, now)) {
@@ -461,69 +474,67 @@ function recordOf(ctx: Ctx, text: string) {
   }
 }
 
-/** Not wrong in itself: there is no room left to look at it in this read, so the next one does. */
-class NoRoom extends Error {}
+/**
+ * A record that cannot be worked out is on the page as that, and never keeps the others off it.
+ * `known` is what can still be said about it, so that somebody can look it up.
+ */
+const notReadable = (at: Source, known: Partial<Problem> = {}): Look => ({
+  at: [at],
+  problems: [
+    {
+      amountMinor: null,
+      currency: RUPEES,
+      expectedMinor: null,
+      id: `${at}:not_readable`,
+      invoiceId: null,
+      jobCardId: null,
+      kind: "not_readable",
+      paymentId: null,
+      refundedMinor: 0,
+      since: 0,
+      subject: null,
+      ...known,
+    },
+  ],
+});
 
-/** A record that cannot be worked out is on the page as that, and never keeps the others off it. */
-const notReadable = (source: string): Look => {
-  const [name, id] = source.split(":");
-  const record = `${name}:${id}`;
-  return {
-    // SAFETY: a source, or the id of a problem at one, starts with the source.
-    at: [record as Source],
-    problems: [
-      {
-        amountMinor: null,
-        currency: RUPEES,
-        expectedMinor: null,
-        id: `${record}:not_readable`,
-        invoiceId: null,
-        jobCardId: null,
-        kind: "not_readable",
-        paymentId: null,
-        refundedMinor: 0,
-        since: 0,
-        subject: null,
-      },
-    ],
-  };
-};
+/** Works something out, or says that it cannot be, and writes the reason to the server log. */
+async function orNotReadable(work: () => Promise<Look>, at: Source, known?: Partial<Problem>) {
+  try {
+    return await work();
+  } catch (error) {
+    console.error(`Payment review cannot work out ${at}`, error);
+    return notReadable(at, known);
+  }
+}
 
-/** Runs work one after another, and keeps the answer for each key, so nothing is worked out twice. */
-function onceEach<Answer>() {
-  const answers = new Map<string, Promise<Answer>>();
-  return (key: string, work: () => Promise<Answer>) => {
-    const known = answers.get(key) ?? work();
-    answers.set(key, known);
-    return known;
+/** Keeps the answer for each key, so an invoice that many links lead to is worked out once. */
+function onceEach() {
+  const answers = new Map<string, Look>();
+  return async (key: string, work: () => Promise<Look>) => {
+    const answer = answers.get(key) ?? (await work());
+    answers.set(key, answer);
+    return answer;
   };
 }
 
-/**
- * Looks at sources for one read or one step of the job. An invoice or order that many of them lead
- * to is worked out once. The answer is null when there was no room left for that one.
- */
+/** Looks at one record after another, for one read or one step of the job. */
 export function startLooking(ctx: Ctx, now: number) {
-  const invoiceOnce = onceEach<Problem[]>();
-  const orderOnce = onceEach<Look>();
-  let before: Promise<unknown> = Promise.resolve();
-  const heavy: Heavy = (work) => {
-    const mine = before.then(async () => {
-      if (await isFull(ctx)) {
-        throw new NoRoom();
-      }
-      return await work();
-    });
-    before = mine.catch(() => undefined);
-    return mine;
-  };
-  const invoiceProblems = (invoice: Doc<"invoices">) =>
-    invoiceOnce(invoice._id, () => overpaid(ctx, heavy, invoice));
+  const invoiceOnce = onceEach();
+  const orderOnce = onceEach();
 
-  const lookAtInvoice = async (id: Id<"invoices">): Promise<Look> => {
+  const lookAtMoney = (invoice: Doc<"invoices">) => {
+    const at: Source = `invoice:${invoice._id}`;
+    const work = async () => {
+      const problems = await overpaid(ctx, invoice);
+      return { at: problems.length > 0 ? [at] : [], problems };
+    };
+    const { _id: invoiceId, invoiceNumber: subject, jobCardId } = invoice;
+    return invoiceOnce(at, () => orNotReadable(work, at, { invoiceId, jobCardId, subject }));
+  };
+  const lookAtInvoice = async (id: Id<"invoices">) => {
     const invoice = await ctx.db.get("invoices", id);
-    const problems = invoice ? await invoiceProblems(invoice) : [];
-    return { at: problems.length > 0 ? [`invoice:${id}`] : [], problems };
+    return invoice ? await lookAtMoney(invoice) : NOTHING;
   };
   const lookAtLink = async (id: Id<"paymentLinks">): Promise<Look> => {
     const link = await ctx.db.get("paymentLinks", id);
@@ -531,14 +542,11 @@ export function startLooking(ctx: Ctx, now: number) {
       return NOTHING;
     }
     const invoice = await ctx.db.get("invoices", link.invoiceId);
-    const alone = await lookAtLinkAlone(ctx, heavy, { invoice, link, now });
-    const shared = invoice ? await invoiceProblems(invoice) : [];
+    const alone = await lookAtLinkAlone(ctx, { invoice, link, now });
+    const shared = invoice ? await lookAtMoney(invoice) : NOTHING;
     return {
-      at: [
-        ...(alone.length > 0 ? ([`link:${id}`] as const) : []),
-        ...(shared.length > 0 ? ([`invoice:${link.invoiceId}`] as const) : []),
-      ],
-      problems: [...alone, ...shared],
+      at: [...(alone.length > 0 ? ([`link:${id}`] as const) : []), ...shared.at],
+      problems: [...alone, ...shared.problems],
     };
   };
   const lookAtPayment = async (id: Id<"paymentLinkFacts">): Promise<Look> => {
@@ -549,12 +557,15 @@ export function startLooking(ctx: Ctx, now: number) {
     }
     return await orderOnce(orderId, async () => {
       const order = await factsBy(ctx, "orderId", orderId, MAX_ORDER_NOTICES + 1);
-      if (order.length > MAX_ORDER_NOTICES) {
-        throw new TooManyNotices(`More than ${MAX_ORDER_NOTICES} notices about one order`);
-      }
-      return order.length > LIGHT_ORDER
-        ? await heavy(() => lookAtOrder(ctx, order))
-        : await lookAtOrder(ctx, order);
+      const work = async () => {
+        if (order.length > MAX_ORDER_NOTICES) {
+          throw new TooManyNotices(`More than ${MAX_ORDER_NOTICES} notices about one order`);
+        }
+        return await lookAtOrder(ctx, order);
+      };
+      // Its first notice names the order, so many payments on it make one row.
+      const [{ _id, createdAt }] = order;
+      return await orNotReadable(work, `payment:${_id}`, { paymentId: orderId, since: createdAt });
     });
   };
   const lookAt = async (source: string): Promise<Look> => {
@@ -576,22 +587,17 @@ export function startLooking(ctx: Ctx, now: number) {
     }
   };
   /** Everything wrong at a source, also when it is given as the id of one of its problems. */
-  return async (source: string): Promise<Look | null> => {
-    try {
-      return await lookAt(source);
-    } catch (error) {
-      if (error instanceof NoRoom) {
-        return null;
-      }
-      console.error(`Payment review cannot work out ${source}`, error);
-      return notReadable(source);
-    }
+  return (source: string) => {
+    const [name, id] = source.split(":");
+    // SAFETY: a source, or the id of a problem at one, starts with the source.
+    return orNotReadable(() => lookAt(source), `${name}:${id}` as Source);
   };
 }
 
 /**
- * Looks at records in their order, some at a time, and stops when the read is full. `done` counts
- * those that were looked at, so the next read starts with the first one that was not.
+ * Looks at records one after another, in their order. Each one that is begun is finished, so at
+ * least the first always is, and what comes next starts after it. `full` says that little room is
+ * left in this read.
  */
 export async function lookInOrder(
   ctx: Ctx,
@@ -599,22 +605,16 @@ export async function lookInOrder(
   sources: Source[]
 ) {
   const looks: Look[] = [];
-  while (looks.length < sources.length) {
-    const some = sources.slice(looks.length, looks.length + AT_ONCE);
-    // biome-ignore lint/performance/noAwaitInLoops: the next ones are read only when there is room left.
-    const answers = await Promise.all(some.map(look));
-    const missing = answers.indexOf(null);
-    looks.push(
-      ...answers.filter((answer) => answer !== null).slice(0, missing < 0 ? undefined : missing)
-    );
-    if (missing >= 0 || (await isFull(ctx))) {
+  for (const source of sources) {
+    // biome-ignore lint/performance/noAwaitInLoops: the next record is begun only when there is room left.
+    looks.push(await look(source));
+    if (await isFull(ctx)) {
       return { full: true, looks };
     }
   }
   return { full: false, looks };
 }
 
-/** Whether this read has used so much that the next record has to wait for another. */
 async function isFull(ctx: Ctx) {
   const { databaseQueries, documentsRead } = await ctx.meta.getTransactionMetrics();
   return documentsRead.used > ROOM.documents || databaseQueries.used > ROOM.asked;

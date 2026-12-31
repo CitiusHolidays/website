@@ -20,6 +20,7 @@ import {
   type ReviewFilters,
   shownPayments,
   stateWords,
+  UNCLEAR,
 } from "./paymentReviewWords";
 import { type LookState, usePaymentPages } from "./usePaymentPages";
 
@@ -53,12 +54,14 @@ function ReviewSummary({
   onRetry,
   onShowMarked,
   state,
+  unclear,
 }: {
   /** How many are marked as checked, or 0 while the list shows those. */
   marked: number;
   onRetry: () => void;
   onShowMarked: () => void;
   state: LookState;
+  unclear: boolean;
 }) {
   const notWhole = stateWords(state);
   return (
@@ -78,6 +81,7 @@ function ReviewSummary({
           ) : null}
         </p>
       ) : null}
+      {unclear ? <p className="font-medium text-brand-dark">{UNCLEAR}</p> : null}
       {marked > 0 ? (
         <p>
           {markedWords(marked)}.
@@ -101,12 +105,13 @@ function useReview() {
     retry,
     rows,
     state,
+    unclear: pages.some((page) => page.unclear),
     wholeCompany: pages[0]?.wholeCompany === true,
   };
 }
 
 function PaymentReviewList() {
-  const { on, retry, rows: found, state, wholeCompany } = useReview();
+  const { on, retry, rows: found, state, unclear, wholeCompany } = useReview();
   const { active, clear, filters, search, searchInput, setFilter } = useReviewFilters();
   const [panel, setPanel] = useState<{ open: boolean; row: PaymentRow }>();
   if (on === false) {
@@ -152,6 +157,7 @@ function PaymentReviewList() {
               setFilter("status", "checked");
             }}
             state={state}
+            unclear={unclear}
           />
         }
         title="Payment review"
@@ -159,7 +165,7 @@ function PaymentReviewList() {
       <SelectableDataTable
         columns={checked ? [...PAYMENT_COLUMNS, CHECKED_COLUMN] : PAYMENT_COLUMNS}
         columnsId="payment-review"
-        empty={emptyWords(state, { checked, marked, wholeCompany })}
+        empty={emptyWords(state, { checked, marked, unclear, wholeCompany })}
         // "No matches" is an answer too, so it waits until everything was looked at.
         filtersActive={state === "done" && Boolean(filters.kind || search.trim())}
         loadingRows={LOADING_ROWS}

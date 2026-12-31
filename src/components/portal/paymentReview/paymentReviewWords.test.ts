@@ -63,7 +63,7 @@ test("the list holds what waits until the filter asks for the checked ones", () 
 });
 
 test("all is well only after everything was looked at, and only as far as this person sees", () => {
-  const all = { checked: false, marked: 0, wholeCompany: true };
+  const all = { checked: false, marked: 0, unclear: false, wholeCompany: true };
   for (const state of ["failed", "looking", "stopped"] as const) {
     expect(emptyWords(state, all)).not.toContain("matches");
     expect(stateWords(state)).toContain("not complete");
@@ -82,12 +82,23 @@ test("a date is the day in India, as on Payment links", () => {
 
 test("payments that somebody marked do not match, so an empty list says how many there are", () => {
   const words = (marked: number, wholeCompany = true) =>
-    emptyWords("done", { checked: false, marked, wholeCompany });
+    emptyWords("done", { checked: false, marked, unclear: false, wholeCompany });
   expect(words(3)).toBe("Nothing left to check. 3 are marked as checked.");
   expect(words(1)).toBe("Nothing left to check. 1 is marked as checked.");
   expect(words(2, false)).toBe(
     "Nothing left to check on the invoices you can open. 2 are marked as checked."
   );
+});
+
+test("who is not shown a payment that could not be worked out does not read that all is well", () => {
+  const words = emptyWords("done", {
+    checked: false,
+    marked: 0,
+    unclear: true,
+    wholeCompany: false,
+  });
+  expect(words).toContain("could not be worked out");
+  expect(words).not.toContain("matches");
 });
 
 test("a record without a time has no made-up day", () => {

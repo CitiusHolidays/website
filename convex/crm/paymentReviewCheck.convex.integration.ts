@@ -622,6 +622,21 @@ describe("what the job has already passed", () => {
     expect(await place()).not.toBe(first);
   });
 
+  test("the last step a run may take starts no other, and the next run goes on from there", async () => {
+    const c = await company();
+    await goodPayments(c, 101);
+    vi.setSystemTime(Date.now() + HOUR);
+    const jobs = () =>
+      c.t.run(async (ctx) => {
+        const all = await ctx.db.system.query("_scheduled_functions").collect();
+        return all.filter(({ name }) => name.includes("paymentReviewJob")).length;
+      });
+    await c.t.mutation(internal.crm.paymentReviewJob.run, { goesOn: true, step: 999 });
+    expect(await jobs()).toBe(0);
+    await c.t.mutation(internal.crm.paymentReviewJob.run, {});
+    expect(await jobs()).toBe(1);
+  });
+
   test("while it is switched off the job notes nothing", async () => {
     const c = await company({ on: false });
     await c.pay("someone-elses-link", 5000);

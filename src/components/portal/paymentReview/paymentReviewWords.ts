@@ -98,7 +98,8 @@ export function paymentWords(row: PaymentRow) {
       };
     case "not_readable":
       return {
-        advice: "Tell whoever looks after this site. The server log names the record.",
+        advice:
+          "Look in Cashfree for the id below, if there is one, and compare it by hand. Tell whoever looks after this site too: the server log says why.",
         what: `${amount} could not be worked out here, so nobody can say whether it matches.`,
       };
     case "other_currency":
@@ -125,6 +126,10 @@ export function paymentWords(row: PaymentRow) {
 export const invoiceHref = ({ invoiceId }: PaymentRow) =>
   invoiceId ? getNotificationHref({ entityId: invoiceId, entityType: "invoice", title: "" }) : null;
 
+/** For somebody who is not shown the row itself. */
+export const UNCLEAR =
+  "A payment could not be worked out, and it may be on an invoice of yours. Ask Finance to look at it.";
+
 /** "3 are marked as checked", or "" when none is. */
 export function markedWords(marked: number) {
   return marked === 0 ? "" : `${marked} ${marked === 1 ? "is" : "are"} marked as checked`;
@@ -139,11 +144,14 @@ export function emptyWords(
   {
     checked,
     marked,
+    unclear,
     wholeCompany,
   }: {
     /** The list of marked ones is open. */
     checked: boolean;
     marked: number;
+    /** Something could not be worked out that this person is not shown. */
+    unclear: boolean;
     wholeCompany: boolean;
   }
 ) {
@@ -155,6 +163,9 @@ export function emptyWords(
   }
   if (checked) {
     return "Nothing is marked as checked.";
+  }
+  if (unclear) {
+    return `Nothing to check among what could be worked out. ${UNCLEAR}`;
   }
   if (marked > 0) {
     const where = wholeCompany ? "" : " on the invoices you can open";
@@ -175,7 +186,7 @@ export function stateWords(state: LookState) {
     case "looking":
       return "Still looking through the payments. This list is not complete yet.";
     case "stopped":
-      return "There is more to look at than fits in one go. This list is not complete. The rest is looked at in the background: open the page again in an hour.";
+      return "There is more to look at than fits in one go. This list is not complete. The rest is looked at in the background: open the page again in an hour. If it still says this then, settle some of these first.";
     default:
       return state satisfies never;
   }
