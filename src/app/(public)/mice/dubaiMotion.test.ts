@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { abraTrip, sceneClock, windowLights } from "./dubaiMotion";
+import { abraTrip, planeTrip, sceneClock, windowLights } from "./dubaiMotion";
 
 const SECONDS = Array.from({ length: 6000 }, (_, index) => index / 10);
 
@@ -44,6 +44,71 @@ describe("The abra", () => {
         expect(Math.sign(moved)).toBe(from.facing);
       }
     }
+  });
+});
+
+// The painting pixels a visitor sees: a 1440 x 900 window, and a 390 x 844 phone.
+describe.each([
+  ["a desktop", 84, 1588],
+  ["a phone", 619, 1053],
+])("The plane on %s", (_, left, right) => {
+  const plane = (second: number) => planeTrip(second, left, right);
+  const inSight = (second: number) => {
+    const { x } = plane(second);
+    return x > left - 40 && x < right + 40;
+  };
+  const crossing = SECONDS.filter((second) => second < 60 && inSight(second));
+  const [entered] = crossing;
+  const gone = crossing.at(-1) ?? 0;
+
+  test("Is out of sight at first and on its way within two seconds", () => {
+    expect(inSight(0)).toBe(false);
+    expect(entered).toBeLessThan(2);
+  });
+
+  test("Crosses the whole view unhurried, behind the tower and clear of header and card", () => {
+    const took = gone - entered;
+    expect(took).toBeGreaterThan(9);
+    expect(took).toBeLessThan(20);
+    expect(plane(entered).x).toBeLessThan(left);
+    expect(plane(gone).x).toBeGreaterThan(right);
+    for (const second of crossing) {
+      expect(plane(second).y).toBeGreaterThan(100);
+      expect(plane(second).y).toBeLessThan(230);
+    }
+  });
+
+  test("Leaves the sky empty for a while, then comes back the other way", () => {
+    const back = SECONDS.find((second) => second > 60 && inSight(second)) ?? 0;
+    expect(back - gone).toBeGreaterThan(40);
+    expect(back).toBeLessThan(90);
+    expect(plane(back + 5).facing).toBe(-1);
+    expect(plane(back + 5).x).toBeLessThan(plane(back).x);
+  });
+
+  test("Glides the way it faces, never jumps, and turns round only out of sight", () => {
+    for (const second of SECONDS) {
+      const from = plane(second);
+      const to = plane(second + 0.1);
+      expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeLessThan(10);
+      if (to.x !== from.x && to.facing === from.facing) {
+        expect(Math.sign(to.x - from.x)).toBe(from.facing);
+      }
+      if (to.facing !== from.facing) {
+        expect(inSight(second)).toBe(false);
+      }
+    }
+  });
+
+  test("Carries on from the same spot after a pause", () => {
+    const clock = sceneClock();
+    let seconds = 0;
+    for (let now = 0; now <= 5000; now += 50) {
+      seconds = clock.tick(now);
+    }
+    clock.pause();
+    expect(inSight(seconds)).toBe(true);
+    expect(plane(clock.tick(600_000))).toEqual(plane(seconds));
   });
 });
 

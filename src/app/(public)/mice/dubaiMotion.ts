@@ -39,6 +39,29 @@ export function abraTrip(seconds: number) {
   return { facing: westbound ? -1 : 1, x: from + (to - from) * across };
 }
 
+const PLANE_FIRST = 0.8;
+const PLANE_EVERY = 75;
+// Half a plane and its lights, so it starts and ends outside the picture.
+const PLANE_MARGIN = 45;
+// Its line through the open sky: below the header, above the card, behind the tower at x 851.
+const PLANE_AT_TOWER = 168;
+/** How far the line rises for every pixel it goes east. */
+export const PLANE_CLIMB = 0.07;
+
+/**
+ * A plane climbs across what the visitor can see of the sky, left to right are its painting pixels.
+ * A phone sees a narrow slice, so it crosses that more slowly. Then the sky is empty, and it returns.
+ */
+export function planeTrip(seconds: number, left: number, right: number) {
+  const trip = Math.max(0, Math.floor((seconds - PLANE_FIRST) / PLANE_EVERY));
+  const span = right - left + 2 * PLANE_MARGIN;
+  const crossing = 8 + span / 160;
+  const across = Math.min(1, Math.max(0, (seconds - PLANE_FIRST - trip * PLANE_EVERY) / crossing));
+  const eastbound = trip % 2 === 0;
+  const x = left - PLANE_MARGIN + span * (eastbound ? across : 1 - across);
+  return { facing: eastbound ? 1 : -1, x, y: PLANE_AT_TOWER - (x - 851) * PLANE_CLIMB };
+}
+
 // Panes in the painted towers: where, whether it is painted lit, seconds between changes, head start.
 const PANES = [
   [441, 430, -1, 37, 28],

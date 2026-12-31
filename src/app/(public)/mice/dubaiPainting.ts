@@ -1,4 +1,4 @@
-import { abraTrip, sceneClock, windowLights } from "./dubaiMotion";
+import { abraTrip, PLANE_CLIMB, planeTrip, sceneClock, windowLights } from "./dubaiMotion";
 
 const VERTEX = `#version 300 es
 out vec2 uv;
@@ -14,8 +14,9 @@ void main() {
  *
  * Distances are in pixels of the 1672 x 941 painting. The motion picture is 418 x 298: its top 236
  * rows are the regions that may move (red leaves, green water, blue sky), and under them sit the
- * abra's colours with its cut-out beside them. The regions fade out before every trunk, tower, rock
- * and shore. regionAt also drops their compression noise, so nothing solid can move.
+ * abra's colours with its cut-out beside them, then the plane's with its cut-out below. The regions
+ * fade out before every trunk, tower, rock and shore. regionAt also drops their compression noise, so
+ * nothing solid can move.
  *
  * - life: the first frame is the still painting; the air starts to move over two seconds.
  * - swell: how much light a patch of water catches. Each stroke of reflected light spreads as its
@@ -27,12 +28,17 @@ void main() {
  * - boat: where the abra's keel is and which way it faces. hull runs 0 to 1 from stern to bow and from
  *   canopy to keel, and clear hides it behind the rocks and shrubs at either end. Its reflection, lamp
  *   streaks and low wake fall only on water and are broken by the same ripples.
+ * - plane: where it is and which way it faces. sky is 0 wherever something stands in front of it: leaves
+ *   and fronds are the only things up there with almost no blue in them, and spire is the tower's traced
+ *   outline at that height. The wing lights are steady, green on its right and red on its left, and the
+ *   white one on the tail swells and fades every 1.8 seconds.
  */
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D painting, motion;
 uniform float t;
 uniform vec2 boat;
+uniform vec3 plane;
 uniform vec3 windows[WINDOWS];
 in vec2 uv;
 out vec4 colour;
@@ -62,6 +68,10 @@ vec4 abraAt(vec2 at) {
   return vec4(texture(motion, place / vec2(418., 298.)).rgb * cut, cut);
 }
 vec3 paintAt(vec2 p) { return texture(painting, p / ART).rgb; }
+float glow(vec2 from, float core) {
+  float far = dot(from, from);
+  return exp(-far / core) + .2 * exp(-far / core / 9.);
+}
 float gold(vec3 paint) { return smoothstep(.07, .34, paint.r - paint.b); }
 
 void main() {
@@ -114,6 +124,24 @@ void main() {
     vec2 tip = p - vec2(850.4, 96.5);
     float far = dot(tip, tip);
     paint += vec3(1., .30, .20) * (.95 * exp(-far / 3.2) + .16 * exp(-far / 60.)) * beat * beat * life;
+
+    vec2 fly = p - plane.xy;
+    fly = vec2(fly.x * plane.z, fly.y + fly.x * CLIMB);
+    if (abs(fly.x) < 52. && abs(fly.y) < 26.) {
+      float sky = p.x < 660. || p.x > 1300. ? smoothstep(.19, .25, paint.b) : 1.;
+      vec2 spire = p.y < 155. ? vec2(847.8, 854.) : p.y < 175. ? vec2(845.8, 855.3) : vec2(844.3, 858.);
+      sky *= 1. - smoothstep(-.5, .5, p.x - spire.x) * smoothstep(-.5, .5, spire.y - p.x);
+      vec2 craft = fly / vec2(SPAN, SPAN * .277) + vec2(.5, .65);
+      if (craft == clamp(craft, 0., 1.)) {
+        vec2 place = vec2(278.5, 236.5) + craft * vec2(111., 30.);
+        float cut = smoothstep(.08, .92, texture(motion, (place + vec2(0., 31.)) / vec2(418., 298.)).g);
+        paint = mix(paint, texture(motion, place / vec2(418., 298.)).rgb, cut * sky);
+      }
+      vec3 green = vec3(.15, .95, .5), red = vec3(1., .2, .16);
+      paint += sky * (glow(fly - vec2(-.205, .091) * SPAN, 1.6) * (plane.z > 0. ? green : red)
+        + glow(fly - vec2(-.085, -.12) * SPAN, 1.3) * (plane.z > 0. ? red : green)
+        + glow(fly - vec2(-.485, -.045) * SPAN, 2.4) * vec3(.95, .97, 1.) * pow(.5 + .5 * cos(t * 3.5), 6.));
+    }
   }
 
   vec2 hull = vec2((p.x - boat.x) * boat.y / 94. + .5, (p.y - KEEL) / 42.6 + .965);
@@ -148,6 +176,10 @@ void main() {
   colour = vec4(paint, 1.);
 }`;
 
+/** In painting pixels, as the shader reads it. */
+const PLANE_LENGTH = "78.";
+const PAINTING_WIDTH = 1672;
+
 export interface DubaiPainting {
   dispose: () => void;
   play: (running: boolean) => void;
@@ -163,7 +195,9 @@ export function paintingCrop(width: number, height: number, aspect: number, posi
 
 function makeProgram(gl: WebGL2RenderingContext) {
   const program = gl.createProgram();
-  const fragment = FRAGMENT.replaceAll("WINDOWS", String(windowLights(0).length / 3));
+  const fragment = FRAGMENT.replaceAll("WINDOWS", String(windowLights(0).length / 3))
+    .replaceAll("CLIMB", String(PLANE_CLIMB))
+    .replaceAll("SPAN", PLANE_LENGTH);
   for (const [kind, source] of [
     [gl.VERTEX_SHADER, VERTEX],
     [gl.FRAGMENT_SHADER, fragment],
@@ -225,6 +259,9 @@ export function createDubaiPainting(
     const crop = at("crop");
     const time = at("t");
     const boat = at("boat");
+    const plane = at("plane");
+    let west = 0;
+    let east = 0;
     const windows = at("windows");
     const resize = () => {
       const { width, height } = host.getBoundingClientRect();
@@ -236,10 +273,15 @@ export function createDubaiPainting(
       canvas.height = Math.round(height * ratio);
       gl.viewport(0, 0, canvas.width, canvas.height);
       const position = getComputedStyle(poster).objectPosition;
-      gl.uniform4f(
-        crop,
-        ...paintingCrop(width, height, poster.naturalWidth / poster.naturalHeight, position)
+      const seen = paintingCrop(
+        width,
+        height,
+        poster.naturalWidth / poster.naturalHeight,
+        position
       );
+      gl.uniform4f(crop, ...seen);
+      west = seen[2] * PAINTING_WIDTH;
+      east = west + seen[0] * PAINTING_WIDTH;
     };
     const refreshPoster = () => {
       gl.activeTexture(gl.TEXTURE0);
@@ -260,6 +302,8 @@ export function createDubaiPainting(
       const { facing, x } = abraTrip(elapsed);
       gl.uniform1f(time, elapsed);
       gl.uniform2f(boat, x, facing);
+      const flight = planeTrip(elapsed, west, east);
+      gl.uniform3f(plane, flight.x, flight.y, flight.facing);
       gl.uniform3fv(windows, windowLights(elapsed));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (!canvas.style.opacity) {
