@@ -35,6 +35,8 @@ Before changing behavior, read `CONTEXT-MAP.md` and only the matching rows of
 - Before calling a change done, `bun run doctor -- --verbose` must report
   100/100, including after merging `main`. Fix real findings in the same change.
   Record proven false positives in `docs/agents/react-doctor-triage.md`.
+- A fixed bug ships with the check that would have caught it (a test, a lint rule or a step in
+  the `verify-citius` skill), and the fix says which.
 - Before any push: `bun run quality:target-neutral`, in full.
 - Report local checks, pushes, deploys, migrations and live proof separately.
   `docs/VERIFICATION.md` says what each command proves.

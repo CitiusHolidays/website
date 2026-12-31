@@ -76,7 +76,7 @@ const TOPICS: readonly Topic[] = [
     why: "It changes stored data, its shape or a migration.",
   },
   {
-    path: /^tools\/|^config\/|^\.husky\/|^\.claude\/|^test-helpers\/|^AGENTS\.md$|^docs\/agents\/|^docs\/VERIFICATION\.md$|baseline|ratchet|allowance|^(?:biome\.json|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|tsconfig\.json|playwright\.config\.ts|vitest\.\S+|bunfig\.toml|\.gitignore|\.gitattributes)$|\/(?:tsconfig\.json|bunfig\.toml)$/i,
+    path: /^tools\/|^config\/|^\.husky\/|^\.claude\/|^test-helpers\/|^AGENTS\.md$|^docs\/agents\/|^docs\/VERIFICATION\.md$|baseline|ratchet|allowance|^(?:biome\.json|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|tsconfig\.json|playwright\.config\.ts|vitest\.\S+|bunfig\.toml|\.madgerc|\.gitattributes)$|(?:^|\/)(?:\.gitignore|\.prettierrc|eslint\.config\.\w+|tsconfig\.json|bunfig\.toml)$/i,
     risk: "the checks themselves",
     text: /eslint-disable|oxlint-disable|biome-ignore|react-doctor-disable|@ts-(?:ignore|expect-error|nocheck)|\bas any\b/,
     why: "It changes the guards, their lists, the test settings, or switches a check off.",
@@ -133,6 +133,13 @@ const pathsOf = ({ path, previousPath }: ChangedFile) =>
 
 /** Null when the file is of a kind that cannot do harm; otherwise what is not known about it. */
 function doubt(file: ChangedFile): string | null {
+  const { previousPath } = file;
+  const isKept = [TEST_FILE, PLAIN_DOCUMENT].some(
+    (kind) => kind.test(file.path) && kind.test(previousPath ?? file.path)
+  );
+  if (previousPath && !isKept) {
+    return "It moves a file, which can take it out of a check.";
+  }
   if (TEST_FILE.test(file.path)) {
     if (file.status === "deleted" || file.removed.some((line) => line.trim())) {
       return "It takes lines out of a test, so something may no longer be checked.";

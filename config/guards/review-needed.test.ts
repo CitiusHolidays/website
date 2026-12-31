@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
 import { type ChangedFile, readDiff, reviewAnswer } from "./review-needed";
+
+/** Every file that decides what is checked, or how strictly. */
+const LOCKED =
+  /^(?:\.github|\.husky|\.claude\/hooks|tools|config)\/|baseline|ratchet|allowances|budgets|coverage-risk-policy|(?:^|\/)(?:biome\.jsonc?|oxlint\.config\.ts|knip\.jsonc|doctor\.config\.json|lint-staged\.config\.mjs|eslint\.config\.\w+|\.prettierrc|tsconfig\.json|playwright\.config\.ts|vitest\.\S+\.mts|\.madgerc|\.gitignore|package\.json)$/;
 
 function file(path: string, added: string[] = ["a"], more: Partial<ChangedFile> = {}): ChangedFile {
   return { added, path, removed: [], status: "changed", ...more };
@@ -58,6 +64,31 @@ describe("A second reader is always needed", () => {
     expect(needed(file("docs/UX_MAP.md"), file("convex/bookings.ts"))).toBe(true);
     expect(needed()).toBe(true);
   });
+});
+
+describe("The checks themselves cannot be changed without a second reader", () => {
+  test(
+    "One changed line, a deletion or a move of any such file in the project",
+    async () => {
+      const listed = await runChild("git", ["ls-files"], {
+        cwd: resolve(import.meta.dir, "../.."),
+      });
+      const locked = listed.stdout
+        .split("\n")
+        .filter((path) => LOCKED.test(path) && !path.startsWith("vendor/"));
+      expect(locked.length).toBeGreaterThan(100);
+      const open = locked.filter(
+        (path) =>
+          !(
+            needed(file(path, ["x"], { removed: ["y"] })) &&
+            needed(file(path, [], { status: "deleted" })) &&
+            needed(file("docs/plain.md", [], { previousPath: path, status: "renamed" }))
+          )
+      );
+      expect(open).toEqual([]);
+    },
+    CHILD_TEST_TIMEOUT_MS
+  );
 });
 
 describe("A second reader is not needed", () => {
