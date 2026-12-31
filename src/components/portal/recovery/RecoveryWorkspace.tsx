@@ -8,8 +8,8 @@ import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { PortalSelectFilter } from "@/components/portal/PortalSelectFilter";
 import { Button } from "@/components/ui/application-button";
 import { RecoveryLoadingPanes, RecoveryPanes } from "./RecoveryPanes";
-import { KIND_LABELS, NOTHING_WORDS } from "./recoveryWords";
-import { useRecoveryList, useRetry } from "./useRecovery";
+import { allClearWords, KIND_LABELS, kindLabel, NOTHING_WORDS } from "./recoveryWords";
+import { useRecoveryList, useRetry, useStuckKinds } from "./useRecovery";
 
 function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
   const { canLookBack, lookBack, looking, rows } = useRecoveryList(kind);
@@ -48,22 +48,27 @@ function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
   );
 }
 
+const ALL_KINDS = "all";
+
 /** One page for work that got stuck: one choice of kind, one list, and the retry each kind has. */
 export default function RecoveryWorkspace() {
-  const access = usePortalServerAccess();
-  const kinds = recoveryKindsFor(access);
+  const kinds = recoveryKindsFor(usePortalServerAccess());
+  return kinds.length > 0 ? (
+    <StuckWork kinds={kinds} />
+  ) : (
+    <PortalPageMessage
+      body="It shows imports, exports, email and other work that you can start or retry yourself."
+      heading="h1"
+      title="Recovery is not open to you"
+    />
+  );
+}
+
+function StuckWork({ kinds }: { kinds: readonly RecoveryKind[] }) {
   const router = useRouter();
   const asked = useSearchParams().get("kind");
-  const kind = kinds.find((one) => one === asked) ?? kinds[0];
-  if (!kind) {
-    return (
-      <PortalPageMessage
-        body="It shows imports, exports, email and other work that you can start or retry yourself."
-        heading="h1"
-        title="Recovery is not open to you"
-      />
-    );
-  }
+  const { counts, first } = useStuckKinds();
+  const kind = kinds.find((one) => one === asked) ?? first;
   return (
     <>
       <h1 className="sr-only">Recovery</h1>
@@ -79,15 +84,34 @@ export default function RecoveryWorkspace() {
           id="recovery-kind"
           label="Kind of work"
           onChange={(next: string) =>
-            router.replace(`${window.location.pathname}?kind=${encodeURIComponent(next)}`, {
-              scroll: false,
-            })
+            router.replace(
+              next === ALL_KINDS
+                ? window.location.pathname
+                : `${window.location.pathname}?kind=${encodeURIComponent(next)}`,
+              { scroll: false }
+            )
           }
-          options={kinds.map((value) => ({ label: KIND_LABELS[value], value }))}
-          value={kind}
+          options={[
+            ...(kind ? [] : [{ label: "All kinds", value: ALL_KINDS }]),
+            ...kinds.map((value) => ({ label: kindLabel(value, counts), value })),
+          ]}
+          value={kind ?? ALL_KINDS}
         />
       </div>
-      <RecoveryOfKind key={kind} kind={kind} />
+      {kind ? <RecoveryOfKind key={kind} kind={kind} /> : null}
+      {kind === undefined ? (
+        <section aria-busy aria-label="Recovery">
+          <p className="sr-only" role="status">
+            Loading
+          </p>
+          <RecoveryLoadingPanes />
+        </section>
+      ) : null}
+      {kind === null && counts ? (
+        <p className="py-10 text-center text-brand-muted text-sm" role="status">
+          {allClearWords(counts)}
+        </p>
+      ) : null}
     </>
   );
 }

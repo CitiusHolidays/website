@@ -12,6 +12,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 const calls = [];
 const loads = [];
 let saidTooEarly = false;
+let counts;
 let signedIn = true;
 let wide = true;
 let page;
@@ -76,11 +77,12 @@ beforeAll(async () => {
       };
       return { loadMore, ...page, ...(asked ? { status: "LoadingMore" } : null) };
     },
+    useQuery: (_reference, args) => (args === "skip" ? undefined : counts),
   }));
   mock.module("next/navigation", () => ({
     usePathname: () => "/portal/recovery",
     useRouter: () => ({ replace: nothing }),
-    useSearchParams: () => new URLSearchParams({ kind }),
+    useSearchParams: () => new URLSearchParams(kind ? { kind } : {}),
   }));
   mock.module("@/components/portal/PortalAccessContext", () => ({
     usePortalServerAccess: () => access,
@@ -112,7 +114,7 @@ const draw = () =>
     )
   );
 async function open(next, over = {}) {
-  ({ kind = "email", wide = true } = over);
+  ({ counts, kind = "email", wide = true } = over);
   access = over.access ?? { allowed: true, permissions: [], roles: ["Admin"] };
   page = next;
   root = parts.createRoot(document.body.appendChild(document.createElement("main")));
@@ -214,4 +216,49 @@ test("someone without any of the kinds is told so and nothing is read", async ()
   );
   expect(text()).toContain("Recovery is not open to you");
   expect(text()).not.toContain("Update one");
+});
+
+const stuck = (name, count, complete = true) => ({ complete, count, kind: name });
+const chosen = () => document.querySelector("#recovery-kind").textContent;
+
+test("without a kind in the address it opens on the first one that has something stuck", async () => {
+  await open(
+    { results: [email("one")], status: "Exhausted" },
+    {
+      access: admin,
+      counts: [stuck("imports", 0), stuck("email", 1), stuck("reminders", 2)],
+      kind: "",
+    }
+  );
+  expect(chosen()).toContain("Email (1)");
+  expect(text()).toContain("Update one");
+  // It stays there while its rows are worked off, although another kind has more.
+  counts = [stuck("imports", 3), stuck("email", 0), stuck("reminders", 2)];
+  page = { results: [], status: "Exhausted" };
+  await draw();
+  expect(chosen()).toContain("Email (0)");
+});
+
+test("a kind in the address opens, also when another one has something stuck", async () => {
+  await open(
+    { results: [], status: "Exhausted" },
+    { access: admin, counts: [stuck("imports", 4), stuck("email", 0)], kind: "email" }
+  );
+  expect(chosen()).toContain("Email (0)");
+  expect(text()).toContain("No email about work you can see failed.");
+});
+
+test("with nothing stuck anywhere it says so once, for every kind, and not before it knows", async () => {
+  await open({ results: [], status: "Exhausted" }, { access: admin, kind: "" });
+  expect(text()).not.toContain("stuck.");
+  expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  counts = [stuck("imports", 0), stuck("job_card_clean_up", 0), stuck("email", 0)];
+  await draw();
+  expect(chosen()).toContain("All kinds");
+  expect(text()).toContain(
+    "Nothing is stuck. This page watches imports, Job Card clean-up and email."
+  );
+  counts = [stuck("imports", 0, false), stuck("email", 0)];
+  await draw();
+  expect(text()).toContain("Nothing recent is stuck.");
 });

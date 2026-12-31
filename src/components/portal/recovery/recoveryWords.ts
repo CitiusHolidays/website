@@ -35,6 +35,32 @@ export const KIND_LABELS = {
   reminders: "Reminders",
 } satisfies Record<RecoveryKind, string>;
 
+/** What a count of one kind holds, as the server gives it. */
+export interface StuckCount {
+  complete: boolean;
+  count: number;
+  kind: RecoveryKind;
+}
+
+/** "Email (2)", or "Email (2+)" when older work was not looked at. */
+export function kindLabel(kind: RecoveryKind, counts: readonly StuckCount[] | undefined) {
+  const found = counts?.find((one) => one.kind === kind);
+  return found
+    ? `${KIND_LABELS[kind]} (${found.count}${found.complete || found.count === 0 ? "" : "+"})`
+    : KIND_LABELS[kind];
+}
+
+const kindList = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const inSentence = (label: string) =>
+  label.startsWith("Job Card") ? label : label.charAt(0).toLowerCase() + label.slice(1);
+
+/** Said once for every kind the person may see. */
+export function allClearWords(counts: readonly StuckCount[]) {
+  const recent = counts.every(({ complete }) => complete) ? "" : " recent";
+  const kinds = kindList.format(counts.map(({ kind }) => inSentence(KIND_LABELS[kind])));
+  return `Nothing${recent} is stuck. This page watches ${kinds}.`;
+}
+
 /** Said only when the server looked through everything of the kind. */
 export const NOTHING_WORDS = {
   email: "No email about work you can see failed.",

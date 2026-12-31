@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { OFFLINE_MESSAGE, useOffline } from "@/components/portal/travellerApp/useOffline";
 import { errorWords } from "@/lib/portal/errorWords";
+import { useSignedInQuery } from "@/lib/portal/signedInQuery";
 import { emailRow, type RecoveryRetry, type RecoveryRow, stuckRow } from "./recoveryWords";
 
 const PAGE_SIZE = 50;
@@ -72,6 +73,23 @@ export function useRecoveryList(kind: RecoveryKind): RecoveryList {
     looking: status === "LoadingMore",
     rows: waiting ? undefined : rows,
   };
+}
+
+/**
+ * How much of each kind is stuck, and the kind to open when the address names none: the first with
+ * something in it. It stays that one while its rows are worked off. Null: nothing is stuck.
+ */
+export function useStuckKinds() {
+  const [referenceNow] = useState(() => Date.now());
+  const counts = useSignedInQuery(api.crm.recovery.counts, { referenceNow });
+  const [first, setFirst] = useState<RecoveryKind | null>();
+  if (counts && !first) {
+    const found = counts.find(({ count }) => count > 0)?.kind ?? null;
+    if (found !== first) {
+      setFirst(found);
+    }
+  }
+  return { counts, first };
 }
 
 /** Runs the one retry that the row's workflow has, and says what came of it. */

@@ -356,6 +356,7 @@ test.each(ALL_ROLES)(
     await stuckExport(t, jobCardId, "failed");
     const today = await openToday(t, "ops-head");
     const found: string[] = [];
+    const shown = new Map<string, number>();
     for (const kind of [
       "exports",
       "imports",
@@ -368,6 +369,9 @@ test.each(ALL_ROLES)(
         // Refused on its own page: nothing here, and no button.
         expect(rows ?? [], kind).toEqual([]);
         continue;
+      }
+      if (rows) {
+        shown.set(kind, rows.length);
       }
       const ids = kind === "reminders" ? ["scheduled"] : today[kind];
       for (const row of rows ?? []) {
@@ -393,6 +397,15 @@ test.each(ALL_ROLES)(
       roles: [role],
     });
     expect(emails).toEqual(kinds.includes("email") ? [eventId] : []);
+    // The numbers in the picker: of the same kinds, and as many as each list holds.
+    const counts = await actor(t, "ops-head").query(api.crm.recovery.counts, { referenceNow: NOW });
+    expect(counts).toEqual(
+      kinds.map((kind) => ({
+        complete: true,
+        count: kind === "email" ? emails.length : (shown.get(kind) ?? 0),
+        kind,
+      }))
+    );
     const mayOpen = new Set<string>(kinds);
     const listed = new Set(found);
     expect(listed.has("reminders")).toBe(mayOpen.has("reminders"));

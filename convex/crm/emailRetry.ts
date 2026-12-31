@@ -179,13 +179,18 @@ const STATE_ORDER = [
   "nobody",
 ] as const;
 
-async function failedEmail(
+/** An email that did not reach everyone, or is on its way again, when this person may know of it. */
+async function stuckEmail(
   ctx: QueryCtx,
   access: PortalAccess,
-  summary: Doc<"notificationEmailEventSummaries">,
-  now: number,
-  allowed: boolean
-): Promise<FailedEmail | null> {
+  summary: Doc<"notificationEmailEventSummaries">
+) {
+  if (
+    summary.exhausted + summary.skipped + summary.queued + summary.sending + summary.retrying ===
+    0
+  ) {
+    return null;
+  }
   const event = await readableEvent(ctx, access, summary.eventId);
   if (!event) {
     return null;
@@ -202,9 +207,21 @@ async function failedEmail(
   const underWay = jobs.some(
     (job) => job.retriedAt !== undefined && !stopped(job) && job.status !== "accepted"
   );
-  if (failedJobs.length === 0 && !underWay) {
+  return failedJobs.length === 0 && !underWay ? null : { counts, event, failedJobs, underWay };
+}
+
+async function failedEmail(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  summary: Doc<"notificationEmailEventSummaries">,
+  now: number,
+  allowed: boolean
+): Promise<FailedEmail | null> {
+  const stuck = await stuckEmail(ctx, access, summary);
+  if (!stuck) {
     return null;
   }
+  const { counts, event, failedJobs, underWay } = stuck;
   const states = await Promise.all(failedJobs.map((job) => retryFor(ctx, job, now)));
   const ready = states.filter((one) => one.state === "ready").length;
   const found = new Set<string>([
@@ -231,6 +248,19 @@ async function requireEmailOversight(ctx: QueryCtx | MutationCtx) {
   return access;
 }
 
+/** How many of the newest `limit` updates `listFailed` would show this person. */
+export async function countStuckEmails(ctx: QueryCtx, access: PortalAccess, limit: number) {
+  const newest = await ctx.db
+    .query("notificationEmailEventSummaries")
+    .withIndex("by_updatedAt")
+    .order("desc")
+    .take(limit + 1);
+  const stuck = await Promise.all(
+    newest.slice(0, limit).map((summary) => stuckEmail(ctx, access, summary))
+  );
+  return { complete: newest.length <= limit, count: compactPageItems(stuck).length };
+}
+
 /** Newest first. A page can come back short: it holds only what failed and this person may read. */
 export const listFailed = query({
   args: { paginationOpts: paginationOptsValidator, referenceNow: v.number() },
@@ -246,12 +276,7 @@ export const listFailed = query({
       resolveOperationalControl(ctx, RETRY_EMAIL_CONTROL, { at: now }),
     ]);
     const items = await Promise.all(
-      page.page.map((summary) =>
-        summary.exhausted + summary.skipped + summary.queued + summary.sending + summary.retrying >
-        0
-          ? failedEmail(ctx, access, summary, now, control.enabled)
-          : null
-      )
+      page.page.map((summary) => failedEmail(ctx, access, summary, now, control.enabled))
     );
     return { ...page, page: compactPageItems(items) };
   },

@@ -68,7 +68,8 @@ the steps.
 
 ### One retry by a person
 
-People who may see email delivery find what failed under **Recovery**, only for updates they may read
+**Recovery** opens on the first kind of work that has something stuck, and its picker has the number of
+each kind (`crm/recovery:counts`, from the newest 200 of each). People who may see email delivery find what failed there under **Email**, only for updates they may read
 (`convex/crm/emailRetry.ts`): the reason in plain words, never an address or a text of the provider.
 They can send a failed email once more. It goes to those it did not reach, who are still active and may
 still see the record; the claim checks that again. `retriedAt` is set in the same transaction, so a second

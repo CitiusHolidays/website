@@ -6,6 +6,7 @@ import {
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { mutation, type QueryCtx, query } from "../_generated/server";
+import { countStuckEmails } from "./emailRetry";
 import { getOfficeVisibleJob } from "./importProcessor";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity } from "./lib/activity";
@@ -195,6 +196,27 @@ function stuckPassportFile(doc: Doc<"passportNameScanTempDocs">): Item | null {
     : null;
 }
 
+/** Where each kind is read, newest first. `mine` is who started it; two kinds are the company's. */
+const newestOf = {
+  exports: (ctx: QueryCtx, mine: string) =>
+    ctx.db
+      .query("passengerExportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
+      .order("desc"),
+  imports: (ctx: QueryCtx, mine: string) =>
+    ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
+      .order("desc"),
+  job_card_clean_up: (ctx: QueryCtx, mine: string) =>
+    ctx.db
+      .query("jobCardDeletionOperations")
+      .withIndex("by_initiatedBy_startedAt", (q) => q.eq("initiatedBy", mine))
+      .order("desc"),
+  passport_clean_up: (ctx: QueryCtx) => ctx.db.query("passportNameScanTempDocs").order("desc"),
+  reminders: (ctx: QueryCtx) => ctx.db.query("portalWorkflowNudgeRuns").order("desc"),
+};
+
 async function pageOf(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -206,37 +228,25 @@ async function pageOf(
   const mine = startedBy(access);
   switch (kind) {
     case "imports": {
-      const page = await ctx.db
-        .query("passengerImportOperations")
-        .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
-        .order("desc")
-        .paginate(opts);
+      const page = await newestOf.imports(ctx, mine).paginate(opts);
       const items = await Promise.all(page.page.map((row) => stuckImport(ctx, access, row, now)));
       return { ...page, page: items };
     }
     case "exports": {
-      const page = await ctx.db
-        .query("passengerExportOperations")
-        .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
-        .order("desc")
-        .paginate(opts);
+      const page = await newestOf.exports(ctx, mine).paginate(opts);
       const items = await Promise.all(page.page.map((row) => stuckExport(ctx, access, row, now)));
       return { ...page, page: items };
     }
     case "job_card_clean_up": {
-      const page = await ctx.db
-        .query("jobCardDeletionOperations")
-        .withIndex("by_initiatedBy_startedAt", (q) => q.eq("initiatedBy", mine))
-        .order("desc")
-        .paginate(opts);
+      const page = await newestOf.job_card_clean_up(ctx, mine).paginate(opts);
       return { ...page, page: page.page.map((row) => stuckDeletion(row, now)) };
     }
     case "reminders": {
-      const page = await ctx.db.query("portalWorkflowNudgeRuns").order("desc").paginate(opts);
+      const page = await newestOf.reminders(ctx).paginate(opts);
       return { ...page, page: page.page.map((row) => stuckReminders(row, now)) };
     }
     case "passport_clean_up": {
-      const page = await ctx.db.query("passportNameScanTempDocs").order("desc").paginate(opts);
+      const page = await newestOf.passport_clean_up(ctx).paginate(opts);
       return { ...page, page: page.page.map(stuckPassportFile) };
     }
     default:
@@ -258,6 +268,60 @@ export const list = query({
     return { ...result, page: compactPageItems(result.page) };
   },
   returns: paginationResultValidator(itemValidator),
+});
+
+/** The list itself looks this far before it says that nothing recent is stuck. */
+const COUNT_FROM = 200;
+
+async function countOf(ctx: QueryCtx, access: PortalAccess, kind: RecoveryKind, now: number) {
+  const mine = startedBy(access);
+  const count = async <Row>(
+    newest: { take: (limit: number) => Promise<Row[]> },
+    stuck: (row: Row) => Item | null | Promise<Item | null>
+  ) => {
+    const rows = await newest.take(COUNT_FROM + 1);
+    const items = await Promise.all(rows.slice(0, COUNT_FROM).map(stuck));
+    return { complete: rows.length <= COUNT_FROM, count: compactPageItems(items).length };
+  };
+  switch (kind) {
+    case "email":
+      return await countStuckEmails(ctx, access, COUNT_FROM);
+    case "imports":
+      return await count(newestOf.imports(ctx, mine), (row) => stuckImport(ctx, access, row, now));
+    case "exports":
+      return await count(newestOf.exports(ctx, mine), (row) => stuckExport(ctx, access, row, now));
+    case "job_card_clean_up":
+      return await count(newestOf.job_card_clean_up(ctx, mine), (row) => stuckDeletion(row, now));
+    case "reminders":
+      return await count(newestOf.reminders(ctx), (row) => stuckReminders(row, now));
+    case "passport_clean_up":
+      return await count(newestOf.passport_clean_up(ctx), stuckPassportFile);
+    default:
+      return kind satisfies never;
+  }
+}
+
+/** How much is stuck of each kind this person may see, in the order of the page. */
+export const counts = query({
+  args: { referenceNow: v.number() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx);
+    const now = assertReferenceNow(args.referenceNow);
+    return await Promise.all(
+      recoveryKindsFor(access).map(async (kind) => ({
+        kind,
+        ...(await countOf(ctx, access, kind, now)),
+      }))
+    );
+  },
+  returns: v.array(
+    v.object({
+      /** False when older work was not looked at. */
+      complete: v.boolean(),
+      count: v.number(),
+      kind: v.union(listedKindValidator, v.literal("email")),
+    })
+  ),
 });
 
 /**
