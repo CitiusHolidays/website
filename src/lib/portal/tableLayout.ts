@@ -39,9 +39,10 @@ export function orderColumns<Column extends LayoutColumn>(
   if (known.length === 0) {
     return [...columns];
   }
-  const ordered = [...new Set(known)];
+  const placed = new Set(known);
+  const ordered = [...placed];
   for (const [index, column] of movable.entries()) {
-    if (!ordered.includes(column)) {
+    if (!placed.has(column)) {
       const before = movable[index - 1];
       ordered.splice(before ? ordered.indexOf(before) + 1 : 0, 0, column);
     }
@@ -69,13 +70,15 @@ export function fitLayout(
   columns: readonly (LayoutColumn & { sortable: boolean })[],
   { columns: order, hidden, sort }: TableLayout
 ) {
-  const known = movableColumns(columns).filter(({ id }) => order.includes(id));
+  const saved = new Set(order);
+  const away = new Set(hidden);
+  const known = movableColumns(columns).filter(({ id }) => saved.has(id));
   if (known.length === 0) {
     return null;
   }
   // A column made since the layout was saved follows its own default.
   const shown = Object.fromEntries(
-    known.filter(({ hideable }) => hideable).map(({ id }) => [id, !hidden.includes(id)])
+    known.filter(({ hideable }) => hideable).map(({ id }) => [id, !away.has(id)])
   );
   const sorts =
     sort && shown[sort.columnId] !== false

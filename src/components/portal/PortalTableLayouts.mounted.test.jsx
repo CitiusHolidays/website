@@ -29,10 +29,10 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
 });
 
-let OpenTableLayouts;
 let PortalAccessProvider;
 let PortalConfirmProvider;
 let SelectableDataTable;
+let useLayoutCommands;
 let useOpenTable;
 let container;
 let root;
@@ -62,16 +62,16 @@ beforeAll(async () => {
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = clearTimeout;
   [
-    { OpenTableLayouts },
     { PortalAccessProvider },
     { PortalConfirmProvider },
     { SelectableDataTable },
+    { useLayoutCommands },
     { useOpenTable },
   ] = await Promise.all([
-    import("@/components/portal/OpenTableLayouts"),
     import("@/components/portal/PortalAccessContext"),
     import("@/components/portal/PortalConfirmDialog"),
     import("@/components/portal/SelectableDataTable"),
+    import("@/components/portal/useLayoutCommands"),
     import("@/lib/portal/tableLayout"),
   ]);
 });
@@ -205,12 +205,13 @@ test("Only someone who manages staff is offered a role to save for", async () =>
 test("The search window applies a layout to the table on the page", async () => {
   layouts = [LAYOUT];
   let commands = [];
-  const onLayouts = (next) => {
-    commands = next;
-  };
+  function Layouts({ table }) {
+    commands = useLayoutCommands(table);
+    return null;
+  }
   function Search() {
     const table = useOpenTable();
-    return table ? <OpenTableLayouts onLayouts={onLayouts} table={table} /> : null;
+    return table ? <Layouts table={table} /> : null;
   }
   await draw("search", [], <Search />);
   expect(commands.map(({ name }) => name)).toEqual(["By city"]);

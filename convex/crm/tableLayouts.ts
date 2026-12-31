@@ -112,14 +112,15 @@ export const save = mutation({
     }
     const [tableId] = requiredIds([args.tableId], 1);
     const columns = requiredIds(args.columns, 1);
+    const saved = new Set(columns);
     const now = Date.now();
     const layout = {
       columns,
-      hidden: requiredIds(args.hidden, 0).filter((column) => columns.includes(column)),
+      hidden: requiredIds(args.hidden, 0).filter((column) => saved.has(column)),
       name,
       ownerAuthUserId: args.sharedRole ? undefined : authUserId,
       sharedRole: args.sharedRole,
-      sort: args.sort && columns.includes(args.sort.columnId) ? args.sort : undefined,
+      sort: args.sort && saved.has(args.sort.columnId) ? args.sort : undefined,
       tableId,
       updatedAt: now,
     };

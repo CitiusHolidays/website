@@ -4,9 +4,9 @@ import { Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { commandPalette, searchIntent } from "@/components/portal/commandWindows";
-import { OpenTableLayouts } from "@/components/portal/OpenTableLayouts";
 import { usePortalChrome } from "@/components/portal/portalChromeState";
 import { lateCodeHelp, useLateCode } from "@/components/portal/useLateCode";
+import { useLayoutCommands } from "@/components/portal/useLayoutCommands";
 import { usePortalOverlayFrame } from "@/components/portal/usePortalOverlayFrame";
 import { Button } from "@/components/ui/application-button";
 import {
@@ -40,14 +40,12 @@ function CommandsNotLoaded({ help: { label, message, onPress } }) {
  * The text box and its results. The box belongs to the page and stays the same element when the
  * results' code (`late`) arrives, so focus, caret and a word under composition are never handed over.
  */
-function CommandSearch({ late, onClose, onSaveView, workspace }) {
+function CommandSearch({ layouts, late, onClose, onSaveView, workspace }) {
   const { code: results, outdated, status } = late;
   const router = useRouter();
   const inputRef = useRef(null);
   const listId = useId();
   const [term, setTerm] = useState("");
-  const [layouts, setLayouts] = useState(NO_LAYOUTS);
-  const openTable = useOpenTable();
   const [picked, setPicked] = useState(NOTHING_PICKED);
   // Opened before the results were there, the window keeps the height it waited with until the next letter.
   const [keepsHeight, setKeepsHeight] = useState(!results);
@@ -113,7 +111,6 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
 
   return (
     <>
-      {openTable ? <OpenTableLayouts onLayouts={setLayouts} table={openTable} /> : null}
       <div className="flex shrink-0 items-center gap-2 border-brand-border/80 border-b px-3 py-2">
         <Search aria-hidden className="shrink-0 text-brand-muted" size={16} />
         <input
@@ -172,12 +169,17 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
   );
 }
 
+function TableCommandSearch({ table, ...search }) {
+  return <CommandSearch {...search} layouts={useLayoutCommands(table)} />;
+}
+
 /** Opens at once on ⌘K or the page's search button, also before the results' code is there. */
 export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
   const { setCommandSearch } = usePortalChrome();
   const [open, setOpen] = useState(false);
   const [timesOpened, setTimesOpened] = useState(0);
   const originRef = useRef(null);
+  const openTable = useOpenTable();
   const late = useLateCode(commandPalette, open);
   const { backdropStyle, frameStyle, panelStyle } = usePortalOverlayFrame({ open });
 
@@ -217,6 +219,7 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const search = { late, onClose: closePalette, onSaveView, workspace };
   return (
     <>
       {children}
@@ -233,13 +236,11 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
         viewportStyle={frameStyle}
       >
         <ControlledDialogTitle className="sr-only">Command palette</ControlledDialogTitle>
-        <CommandSearch
-          key={timesOpened}
-          late={late}
-          onClose={closePalette}
-          onSaveView={onSaveView}
-          workspace={workspace}
-        />
+        {openTable ? (
+          <TableCommandSearch key={timesOpened} table={openTable} {...search} />
+        ) : (
+          <CommandSearch key={timesOpened} layouts={NO_LAYOUTS} {...search} />
+        )}
       </ControlledDialog>
     </>
   );
