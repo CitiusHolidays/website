@@ -4,8 +4,6 @@ import { LEVELS } from "../../data/sacredBharat/levels";
 import { SITES } from "../../data/sacredBharat/sites";
 import { getCircuit, getSite, resolveSiteId, sitePoints } from "./catalogue";
 
-export type SacredLevel = (typeof LEVELS)[number];
-
 /** Known places only, each once, whatever ids they were saved under. */
 export function visitedSites(ids: Iterable<string>): Set<string> {
   const visited = new Set<string>();
@@ -20,7 +18,7 @@ export function visitedSites(ids: Iterable<string>): Set<string> {
 
 export const MAX_POINTS = SITES.reduce((total, site) => total + sitePoints(site), 0);
 
-export function levelForPoints(points: number): { level: SacredLevel; next: SacredLevel | null } {
+export function levelForPoints(points: number) {
   const reached = LEVELS.filter((level) => points >= level.minPoints).length;
   return { level: LEVELS[Math.max(0, reached - 1)], next: LEVELS[reached] ?? null };
 }

@@ -27,13 +27,13 @@ describe("Visit dates", () => {
     expect(pickVisitDate(undefined, "2019")).toBe("2019");
     const dates = [undefined, "2019", "2024", "2019-05", "2024-01", "2019-05-02", "2024-05-02"];
     for (const a of dates) {
-      expect(pickVisitDate(a, a)).toBe(a as never);
+      expect(pickVisitDate(a, a) === a).toBe(true);
       for (const b of dates) {
-        expect(pickVisitDate(a, b)).toBe(pickVisitDate(b, a) as never);
+        expect(pickVisitDate(a, b) === pickVisitDate(b, a)).toBe(true);
         for (const c of dates) {
-          expect(pickVisitDate(pickVisitDate(a, b), c)).toBe(
-            pickVisitDate(a, pickVisitDate(b, c)) as never
-          );
+          expect(
+            pickVisitDate(pickVisitDate(a, b), c) === pickVisitDate(a, pickVisitDate(b, c))
+          ).toBe(true);
         }
       }
     }

@@ -111,7 +111,7 @@ export const syncTripStamps = internalMutation({
         } else if (row.citiusBookingId !== bookingId) {
           await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
             citiusBookingId: bookingId,
-            ...(row.source === "citius_booking" ? { visitedOn } : {}),
+            visitedOn: row.source === "citius_booking" ? visitedOn : row.visitedOn,
           });
         }
       }),

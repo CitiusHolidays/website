@@ -121,11 +121,11 @@ describe("Badges", () => {
 describe("Any passport", () => {
   test("Scores the same as a plain recount, in any order, on the website and the server", () => {
     const worth = new Map<string, number>(COLLECTIONS.map(({ id, points }) => [id, points]));
-    const pool = [...SITES.map(({ id }) => id), ...Object.keys(RENAMED_SITE_IDS), "nowhere"];
+    const pool = [...SITES.map(({ id }) => id), ...RENAMED_SITE_IDS.keys(), "nowhere"];
     for (let seed = 1; seed <= 300; seed += 1) {
       const random = randomFrom(seed * 7919);
       const ids = Array.from({ length: random(260) }, () => pool[random(pool.length)]);
-      const places = new Set(ids.map((id) => RENAMED_SITE_IDS[id] ?? id));
+      const places = new Set(ids.map((id) => RENAMED_SITE_IDS.get(id) ?? id));
       let points = 0;
       const counts = new Map<string, number>();
       for (const site of SITES) {

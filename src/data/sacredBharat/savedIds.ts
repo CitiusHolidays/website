@@ -4,12 +4,14 @@
  */
 
 /** Old place id to the place it is now. Two old ids for one place are one visit and one score. */
-export const RENAMED_SITE_IDS: Readonly<Record<string, string>> = {
-  rameswaram: "ramanathaswamy",
-  // Our `ujjain` was the city. Its sacred place is the Mahakaleshwar temple.
-  ujjain: "mahakaleshwar",
-  varanasi: "kashi-vishwanath",
-};
+export const RENAMED_SITE_IDS = new Map(
+  Object.entries({
+    rameswaram: "ramanathaswamy",
+    // Our `ujjain` was the city. Its sacred place is the Mahakaleshwar temple.
+    ujjain: "mahakaleshwar",
+    varanasi: "kashi-vishwanath",
+  })
+);
 
 export interface RetiredTrail {
   id: string;

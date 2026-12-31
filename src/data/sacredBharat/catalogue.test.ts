@@ -95,13 +95,13 @@ describe("The places", () => {
   });
 
   test("Describes every place and records where it was checked", () => {
-    expect(sorted(Object.keys(SITE_DESCRIPTIONS))).toEqual(sorted(siteIds));
+    expect(sorted([...SITE_DESCRIPTIONS.keys()])).toEqual(sorted(siteIds));
     expect(sorted(sourceRecord.sites.map(({ id }) => id))).toEqual(sorted(siteIds));
     for (const { id, note, sources, status } of sourceRecord.sites) {
       expect([id, sources.length > 0]).toEqual([id, true]);
       expect([id, status === "not-confirmed-officially" && !note]).toEqual([id, false]);
     }
-    const written = [...Object.values(SITE_DESCRIPTIONS), ...CIRCUITS.map((c) => c.description)];
+    const written = [...SITE_DESCRIPTIONS.values(), ...CIRCUITS.map((c) => c.description)];
     expect(written.filter((text) => LONG_DASH.test(text))).toEqual([]);
   });
 
@@ -137,8 +137,8 @@ describe("Levels, badges and circuits", () => {
     const named = [
       ...CIRCUITS.flatMap((circuit) => circuit.siteIds),
       ...RETIRED_TRAILS.flatMap((trail) => trail.siteIds),
-      ...Object.values(RENAMED_SITE_IDS),
-      ...Object.keys(JOURNEY_NOTES),
+      ...RENAMED_SITE_IDS.values(),
+      ...JOURNEY_NOTES.keys(),
     ];
     expect(named.filter((id) => !siteIds.includes(id))).toEqual([]);
     for (const { siteIds: stops } of CIRCUITS) {

@@ -4,7 +4,6 @@ import { RENAMED_SITE_IDS, RETIRED_TRAILS } from "../../data/sacredBharat/savedI
 import { type SacredSite, SITES } from "../../data/sacredBharat/sites";
 
 const SITE_BY_ID = new Map(SITES.map((site) => [site.id, site]));
-const RENAMED_BY_ID = new Map(Object.entries(RENAMED_SITE_IDS));
 const POINTS_BY_COLLECTION = new Map<CollectionId, number>(
   COLLECTIONS.map(({ id, points }) => [id, points])
 );
@@ -12,7 +11,7 @@ const POINTS_BY_COLLECTION = new Map<CollectionId, number>(
 /** The place a saved or supplied id means today, or null when it was never one of ours. */
 export function resolveSiteId(id: string): string | null {
   const trimmed = id.trim();
-  const current = RENAMED_BY_ID.get(trimmed) ?? trimmed;
+  const current = RENAMED_SITE_IDS.get(trimmed) ?? trimmed;
   return SITE_BY_ID.has(current) ? current : null;
 }
 

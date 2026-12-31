@@ -8,7 +8,7 @@ scoring decision in [ADR 0023](../adr/0023-sacred-india-passport-catalogue-and-p
 | From `src/data/sacredBharat/` | Holds |
 | --- | --- |
 | `sites.ts` `SITES` | 182 places: `id`, `name`, `place`, `state`, `dedicatedTo`, `lat`, `lon`, `collections` |
-| `siteDescriptions.ts` `SITE_DESCRIPTIONS` | One or two sentences per place id |
+| `siteDescriptions.ts` `SITE_DESCRIPTIONS` | A map: `SITE_DESCRIPTIONS.get(site.id)` is one or two sentences |
 | `collections.ts` `COLLECTIONS` | 13 collections: `id`, `name`, `points`, `description`, best first |
 | `circuits.ts` `CIRCUITS` | 21 journeys: `id`, `name`, `description`, `collection`, `siteIds` in order |
 | `badges.ts` `BADGES` | 19 badges: `id`, `name`, `description` and the rule |

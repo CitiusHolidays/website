@@ -27,7 +27,7 @@ export function getTempleJourneyPlan(id: string, visitedIds: Iterable<string> = 
     return null;
   }
   const visited = visitedSites(visitedIds);
-  const notes = JOURNEY_NOTES[site.id];
+  const notes = JOURNEY_NOTES.get(site.id);
   const nearbySacredPlaces = SITES.filter((other) => other.id !== site.id)
     .map((other) => ({ km: distanceKm(site, other), other }))
     .filter(({ km }) => km <= NEARBY_KM)

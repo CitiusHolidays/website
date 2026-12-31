@@ -1,7 +1,11 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "../crm/lib/e2eOwnership";
-import { LEADERBOARD_POLICY, NAMELESS_PILGRIM } from "./sacredBharatLeaderboardPolicy";
+import {
+  LEADERBOARD_POLICY,
+  type LeaderboardPolicy,
+  NAMELESS_PILGRIM,
+} from "./sacredBharatLeaderboardPolicy";
 import { sacredBharatLeaderboardRanks } from "./sacredBharatLeaderboardRank";
 import { computeProgressSummary } from "./sacredBharatScoring";
 import { loadVisits } from "./sacredBharatVisits";
@@ -79,7 +83,7 @@ export async function refreshLeaderboardEntry(
   ctx: MutationCtx,
   authUserId: string,
   updatedAt = Date.now(),
-  policy = LEADERBOARD_POLICY
+  policy: LeaderboardPolicy = LEADERBOARD_POLICY
 ) {
   const existing = await leaderboardRowOf(ctx, authUserId);
   if (existing?.joinedAt !== undefined) {

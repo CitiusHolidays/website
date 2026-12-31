@@ -411,7 +411,7 @@ describe("a stop that is written but not known", () => {
         place,
         name,
         state,
-        JOURNEY_NOTES[id]?.nearestAirport ?? place,
+        JOURNEY_NOTES.get(id)?.nearestAirport ?? place,
       ]),
       // Names that hold, or nearly hold, one of the words.
       "Slater",

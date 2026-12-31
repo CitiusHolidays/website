@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import aggregateTest from "@convex-dev/aggregate/test";
+import { fromAny } from "@total-typescript/shoehorn";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { COLLECTIONS } from "../src/data/sacredBharat/collections";
@@ -301,13 +302,13 @@ describe("Joining a guest's draft to an account", () => {
     const t = createHarness();
     const asha = await signIn(t, "asha");
     await expect(
-      asha.mutation(api.sacredBharat.mergeGuestProgress, {
-        score: 16_360,
-        templeIds: ["udupi"],
-      } as never)
+      asha.mutation(
+        api.sacredBharat.mergeGuestProgress,
+        fromAny({ score: 16_360, templeIds: ["udupi"] })
+      )
     ).rejects.toThrow();
     await expect(
-      asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker", score: 9 } as never)
+      asha.mutation(api.sacredBharat.joinLeaderboard, fromAny({ name: "Walker", score: 9 }))
     ).rejects.toThrow();
     await expect(
       asha.mutation(api.sacredBharat.mergeGuestProgress, {
@@ -460,8 +461,11 @@ describe("The leaderboard", () => {
   test("Retires the first tracker's names and ranking, and can be repeated", async () => {
     vi.stubEnv("MIGRATION_SECRET", "passport-secret");
     const t = createHarness();
-    const [old, asha] = await Promise.all([signIn(t, "old"), signIn(t, "asha")]);
-    const id = await seedOldEntry(t, "old");
+    const [old, asha, id] = await Promise.all([
+      signIn(t, "old"),
+      signIn(t, "asha"),
+      seedOldEntry(t, "old"),
+    ]);
     await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "udupi" });
     await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
     const run = (secret: string) =>
