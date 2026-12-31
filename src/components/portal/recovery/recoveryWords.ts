@@ -41,7 +41,7 @@ export const NOTHING_WORDS = {
   exports: "None of your exports is stuck.",
   imports: "None of your imports is stuck.",
   job_card_clean_up: "Every Job Card you deleted is cleaned up.",
-  passport_clean_up: "No temporary passport file is left in Google Drive.",
+  passport_clean_up: "No temporary passport file is stuck in Google Drive.",
   reminders: "The daily reminders are running.",
 } satisfies Record<RecoveryKind, string>;
 
