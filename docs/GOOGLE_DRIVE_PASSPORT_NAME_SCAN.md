@@ -116,8 +116,8 @@ myaccount.google.com/permissions, signed in as that account, then press Retry re
 ## 7. Staff use it
 
 1. Share the Job Card's passport folder with the CRM account (Viewer is enough).
-2. In **Passport Documents**, press **Read names from Google Drive**, choose the Job Card, paste the
-   folder link and press **Read names**. The first successful scan links that folder to the Job
+2. In **Passport Documents**, press **Read passports from Google Drive**, choose the Job Card, paste the
+   folder link and press **Read passports**. The first successful scan links that folder to the Job
    Card. A folder can be linked to only one Job Card; moving a Job Card to a different folder needs
    an Admin or Operations Head. Deleting a Job Card frees its folder. Later scans start with the
    linked folder filled in.
@@ -126,7 +126,7 @@ myaccount.google.com/permissions, signed in as that account, then press Retry re
    staff the folder is shared with. File names are never stored. Names may hold letters in any
    script, spaces, hyphens and apostrophes only.
    A read that is missing a name part, may be cut short, or whose check digits did not prove it is
-   never ticked for you. Tick the rows to keep and press **Apply selected names**. Names are sent in
+   never ticked for you. Tick the rows to keep and press **Apply names and details**. Names are sent in
    batches of 25; a batch that fails marks only its own rows "Not applied. Try again."
 4. The portal asks before it names a traveller that another row already named, or clears a
    surname or given name the traveller already has.

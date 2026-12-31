@@ -379,7 +379,7 @@ function ReviewTable({
 }) {
   return (
     <div className="max-h-[50vh] overflow-auto rounded-lg border border-brand-border">
-      <table className="w-full min-w-[58rem] text-left text-sm">
+      <table className="w-full min-w-[72rem] text-left text-sm">
         <caption className="sr-only">Passports read from the Drive folder</caption>
         <thead className="bg-brand-light text-brand-muted text-xs">
           <tr>
@@ -389,13 +389,13 @@ function ReviewTable({
             <th className="p-2" scope="col">
               File
             </th>
-            <th className="p-2" scope="col">
+            <th className="min-w-[12rem] p-2" scope="col">
               Surname
             </th>
-            <th className="p-2" scope="col">
+            <th className="min-w-[13rem] p-2" scope="col">
               Given names
             </th>
-            <th className="p-2" scope="col">
+            <th className="min-w-[14rem] p-2" scope="col">
               Traveller
             </th>
             <th className="p-2" scope="col">
@@ -630,7 +630,7 @@ function ScanSummary({
           {capNotice(run)}
         </p>
       ) : null}
-      {run && run.cleanupPending > 0 ? (
+      {run && !running && run.cleanupPending > 0 ? (
         <p className="text-brand-muted text-xs" role="status">
           Temporary copy cleanup pending: {run.cleanupPending}{" "}
           {run.cleanupPending === 1 ? "copy" : "copies"} in the CRM Google account could not be
@@ -985,7 +985,7 @@ export function PassportNameScanModal({
       backdropClassName="absolute inset-0 bg-slate-950/65"
       onOpenChange={handleOpenChange}
       open={open}
-      popupClassName="relative max-h-[90vh] w-full max-w-5xl space-y-4 overflow-y-auto rounded-2xl border border-brand-border bg-white p-6 shadow-2xl"
+      popupClassName="relative max-h-[90vh] w-full max-w-7xl space-y-4 overflow-y-auto rounded-2xl border border-brand-border bg-white p-6 shadow-2xl"
       triggerless
       viewportClassName={`fixed inset-0 ${PORTAL_Z.nestedModal} grid place-items-center p-4`}
     >
