@@ -2,6 +2,7 @@
 
 import { ArrowDown, ChevronDown } from "lucide-react";
 import { useId } from "react";
+import { Button } from "@/components/ui/application-button";
 import { dayLabel, needsWidth, planAt, stopsOf, titleTraits } from "@/lib/account/dayPlan";
 import { useLocalClock } from "@/lib/account/useLocalClock";
 import { formatCount } from "@/lib/countMessage";
@@ -136,15 +137,23 @@ function Day({ isStacked, isToday, level, nextStop, packDay }) {
   );
 }
 
+/** Not a link to "#": that adds an entry to the browser's history, and Back then reloads the page. */
+function goToTarget(event) {
+  const target = document.getElementById(event.currentTarget.dataset.target);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ behavior: "instant", block: "start" });
+}
+
 /**
  * `level` is that of the plan's own heading; its days are one below. With `recordId` a narrow page
- * gets a way past the days to what stands after them.
+ * gets a way past the days to what stands after them. A trip that is not `isTaken` has no today.
  */
 export function DayPlan({
   children,
   days,
   endDate,
   isLead = true,
+  isTaken = true,
   level = 3,
   planText,
   recordId,
@@ -153,7 +162,11 @@ export function DayPlan({
 }) {
   const headingId = useId();
   const clock = useLocalClock(referenceNow);
-  const { coming, earlier, nextStop, today } = planAt(days, { endDate, startDate }, clock);
+  const { coming, earlier, nextStop, today } = planAt(
+    days,
+    { endDate, startDate },
+    isTaken ? clock : ""
+  );
   const isStacked = days.some(needsWidth);
   const Heading = `h${level}`;
   const rows = (list, todayIndex) => (
@@ -189,10 +202,16 @@ export function DayPlan({
           Day by day
         </Heading>
         {recordId ? (
-          <a className={`lg:hidden ${PLAN_LINK}`} href={`#${recordId}`}>
+          <Button
+            className={`lg:hidden ${PLAN_LINK}`}
+            data-target={recordId}
+            onClick={goToTarget}
+            surface="account"
+            type="button"
+          >
             Trip record
             <ArrowDown aria-hidden="true" className="shrink-0" size={16} />
-          </a>
+          </Button>
         ) : null}
       </div>
       {earlier.length > 0 ? (

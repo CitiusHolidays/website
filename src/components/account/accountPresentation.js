@@ -89,6 +89,19 @@ export function getTripNights(trip) {
   return Math.max(1, Math.round((end.getTime() - start.getTime()) / 86_400_000));
 }
 
+export const TRIP_IN_PROGRESS = "Trip in progress";
+
+const BOOKING_STATUSES = new Map([
+  ["cancelled", "Cancelled"],
+  ["confirmed", "Confirmed"],
+  ["failed", "Failed"],
+  ["pending", "Pending"],
+  ["refunded", "Refunded"],
+]);
+
+export const bookingStatusLabel = (status) => BOOKING_STATUSES.get(status) ?? (status || "Pending");
+
+/** `now` is the time the server drew the page with, so that the browser first draws the same words. */
 export function getDepartureLabel(startDate, now = Date.now()) {
   const start = parseAccountDate(startDate);
   if (!start) {
@@ -99,7 +112,7 @@ export function getDepartureLabel(startDate, now = Date.now()) {
   const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
   const daysUntilDeparture = (startDay - Date.parse(indiaCalendarDate(now))) / 86_400_000;
   if (daysUntilDeparture <= 0) {
-    return "Trip in progress";
+    return TRIP_IN_PROGRESS;
   }
   if (daysUntilDeparture === 1) {
     return "Departs tomorrow";

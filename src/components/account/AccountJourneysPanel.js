@@ -25,6 +25,7 @@ import {
 } from "./AccountUi";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import {
+  bookingStatusLabel,
   formatAccountAmount,
   formatAccountDateRange,
   getTripDestination,
@@ -129,7 +130,11 @@ function JourneyDetail({ booking, hasArrivalPacks, onBack, referenceNow, tripKey
         </div>
       </section>
 
-      <BookedDayPlan referenceNow={referenceNow} trip={trip} />
+      <p className="font-heading font-semibold text-[var(--account-night)] text-xl leading-snug tracking-[-0.015em]">
+        Booking status: {bookingStatusLabel(bookingData.status)}
+      </p>
+
+      <BookedDayPlan booking={bookingData} referenceNow={referenceNow} trip={trip} />
       <div className="grid gap-4 lg:grid-cols-2">
         <TravelInfoCard icon={<Plane size={18} />} title="Flights and PNR">
           <TravelInfoPlaceholder kind="flight" trip={trip} />
@@ -291,7 +296,10 @@ function JourneyOverview({
   payableJourneyIds,
   upcomingBookings,
 }) {
-  const [primaryJourney] = upcomingBookings;
+  // An unpaid booking may start first, but it never leads while a confirmed one is waiting.
+  const isConfirmed = ({ booking }) => booking.status === "confirmed";
+  const primaryJourney = upcomingBookings.find(isConfirmed) ?? upcomingBookings[0];
+  const otherJourneys = upcomingBookings.filter((journey) => journey !== primaryJourney);
   return (
     <m.div
       animate="visible"
@@ -341,11 +349,12 @@ function JourneyOverview({
             <JourneyOverviewCard
               booking={primaryJourney}
               onOpen={onOpenBooking}
+              referenceNow={referenceNow}
               tripKey={primaryJourney.tripKey}
             />
             {upcomingBookings.length > 1 ? (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {upcomingBookings.slice(1).map((booking) => (
+                {otherJourneys.map((booking) => (
                   <PastJourneyCard
                     booking={booking}
                     key={booking.booking.id}

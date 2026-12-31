@@ -22,10 +22,12 @@ import { formatCount } from "@/lib/countMessage";
 import Logo from "@/static/logos/logo.webp";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import {
+  bookingStatusLabel,
   formatAccountDateRange,
   getDepartureLabel,
   getTripDestination,
   getTripNights,
+  TRIP_IN_PROGRESS,
 } from "./accountPresentation";
 import { DayPlan, DayPlanPreview } from "./DayPlan";
 
@@ -117,11 +119,9 @@ export function NavButton({ active, onClick, icon, label, mobile = false, header
 }
 
 function StatusPill({ status }) {
-  const normalized = status === "confirmed" ? "Confirmed" : status || "Pending";
-  const isConfirmed = normalized === "Confirmed";
   return (
-    <Status surface="account" tone={isConfirmed ? "success" : "neutral"}>
-      {normalized}
+    <Status surface="account" tone={status === "confirmed" ? "success" : "neutral"}>
+      {bookingStatusLabel(status)}
     </Status>
   );
 }
@@ -210,10 +210,13 @@ export function CoverImage({ trip, image, className = "", sizes = "100vw", eager
   );
 }
 
-export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
+export function JourneyOverviewCard({ booking, onOpen, referenceNow, tripKey }) {
   const { trip, booking: bookingData } = booking;
   const destination = getTripDestination(trip);
   const nights = getTripNights(trip);
+  const departure = getDepartureLabel(trip.startDate, referenceNow);
+  // Nobody is on a trip whose booking is not confirmed.
+  const isUnpaidAndBegun = departure === TRIP_IN_PROGRESS && bookingData.status !== "confirmed";
   const days = daysOfBookedTrip(normalizeItinerary(trip?.itinerary));
 
   return (
@@ -230,10 +233,14 @@ export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[color-mix(in_srgb,var(--account-night)_92%,transparent)] via-[color-mix(in_srgb,var(--account-night)_18%,transparent)] to-black/10" />
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-5 sm:p-7">
-          <span className="material-decorative-glass inline-flex items-center gap-2 rounded-full bg-[var(--account-surface)]/95 px-3 py-2 font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.13em] shadow-sm backdrop-blur">
-            <Plane size={14} /> {getDepartureLabel(trip.startDate)}
-          </span>
-          <StatusPill status={bookingData.status} />
+          {isUnpaidAndBegun ? null : (
+            <span className="material-decorative-glass inline-flex items-center gap-2 rounded-full bg-[var(--account-surface)]/95 px-3 py-2 font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.13em] shadow-sm backdrop-blur">
+              <Plane size={14} /> {departure}
+            </span>
+          )}
+          <div className="ml-auto">
+            <StatusPill status={bookingData.status} />
+          </div>
         </div>
         <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-8">
           <p className="text-sm text-white/72">{destination}</p>
@@ -298,13 +305,17 @@ export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
   );
 }
 
-/** Every day of a trip booked on the site, or what a trip without a plan has always said. */
-export function BookedDayPlan({ referenceNow, trip }) {
+/**
+ * Every day of a trip booked on the site, or what a trip without a plan has always said. Only a
+ * confirmed booking is a trip somebody is on, so only its plan opens at today.
+ */
+export function BookedDayPlan({ booking, referenceNow, trip }) {
   const days = daysOfBookedTrip(normalizeItinerary(trip?.itinerary));
   return (
     <DayPlan
       days={days}
       endDate={trip.endDate}
+      isTaken={booking.status === "confirmed"}
       referenceNow={referenceNow}
       startDate={trip.startDate}
     >

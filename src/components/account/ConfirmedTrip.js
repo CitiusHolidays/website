@@ -53,13 +53,21 @@ function Fact({ label, value }) {
 
 function TripRecord({ canPay, hasArrivalPacks, id, referenceNow, reminders, trip }) {
   return (
-    <div className="max-w-[42rem] scroll-mt-28" id={id}>
+    <section
+      aria-labelledby={`${id}-heading`}
+      className="account-focus max-w-[42rem] scroll-mt-28"
+      id={id}
+      tabIndex={-1}
+    >
       {hasArrivalPacks && packForConfirmedTrip(trip, referenceNow) ? (
         <div className="mb-8">
           <ArrivalPackButton tripKey={trip.tripKey} />
         </div>
       ) : null}
-      <h4 className="border-[var(--account-night)] border-b-2 pb-2 font-heading font-semibold text-[var(--account-night)] text-lg leading-snug tracking-[-0.015em]">
+      <h4
+        className="border-[var(--account-night)] border-b-2 pb-2 font-heading font-semibold text-[var(--account-night)] text-lg leading-snug tracking-[-0.015em]"
+        id={`${id}-heading`}
+      >
         Trip record
       </h4>
       <dl>
@@ -85,7 +93,7 @@ function TripRecord({ canPay, hasArrivalPacks, id, referenceNow, reminders, trip
         This packet reflects the confirmed Citius record and cannot change staff, payment, passport,
         or visa records.
       </p>
-    </div>
+    </section>
   );
 }
 
