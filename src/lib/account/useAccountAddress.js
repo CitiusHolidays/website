@@ -6,6 +6,8 @@ import { accountHref, readAccountAddress } from "./accountAddress";
 const CHANGED = "citius:account-address";
 /** Marks a trip opened from the list, so its Back button can return to that exact place. */
 const OPENED_FROM_LIST = "accountTripFromList";
+/** How far down the list was when a trip was opened from it. */
+const LIST_SCROLL = "accountListScroll";
 
 function subscribe(onChange) {
   window.addEventListener("popstate", onChange);
@@ -39,7 +41,13 @@ export function openAccountTab(tab) {
   announce();
 }
 
+/** Puts the list back where it was. The browser tries too early, while the trip is still on screen. */
+export function restoreListScroll() {
+  window.scrollTo(0, window.history.state?.[LIST_SCROLL] ?? 0);
+}
+
 export function openAccountTrip(tripKey) {
+  window.history.replaceState({ ...window.history.state, [LIST_SCROLL]: window.scrollY }, "");
   window.history.pushState({ [OPENED_FROM_LIST]: true }, "", accountHref({ tripKey }));
   announce();
 }

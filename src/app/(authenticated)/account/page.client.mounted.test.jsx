@@ -29,7 +29,9 @@ beforeAll(async () => {
   globalThis.getComputedStyle = dom.window.getComputedStyle;
   globalThis.requestAnimationFrame = dom.window.requestAnimationFrame;
   globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame;
-  dom.window.scrollTo = () => undefined;
+  dom.window.scrollTo = (_x, y) => {
+    dom.window.scrollY = y;
+  };
   dom.window.matchMedia = () => ({
     addEventListener: () => undefined,
     matches: true,
@@ -88,15 +90,18 @@ async function openAt(address, { answer = () => Response.json(summary) } = {}) {
 describe("Account addresses on screen", () => {
   test("A trip opens at its own address, and Back returns to its card", async () => {
     const close = await openAt("/account");
+    dom.window.scrollY = 640;
     await press("View itinerary");
     await until(() => text().includes("Itinerary snapshot"));
     expect(dom.window.location.search).toBe(`?trip=${KEY}`);
+    expect(dom.window.scrollY).toBe(0);
     expect(dom.window.location.href).not.toContain("booking_secret_id");
 
     await act(async () => dom.window.history.back());
     await until(() => !text().includes("Itinerary snapshot"));
     expect(dom.window.location.search).toBe("");
     await until(() => document.activeElement?.dataset.tripKey === KEY);
+    expect(dom.window.scrollY).toBe(640);
     await close();
   });
 

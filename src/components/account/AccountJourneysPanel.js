@@ -8,6 +8,7 @@ import { packForBooking, packForConfirmedTrip } from "../../lib/account/arrivalP
 import {
   closeAccountTrip,
   openAccountTrip,
+  restoreListScroll,
   useAccountAddress,
 } from "../../lib/account/useAccountAddress";
 import { isRuntimeBoolean, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
@@ -524,6 +525,7 @@ function useTripFocus(tripKey) {
       document.getElementById("account-main")?.focus({ preventScroll: true });
       return;
     }
+    restoreListScroll();
     document.querySelector(`[data-trip-key="${previous}"]`)?.focus({ preventScroll: true });
   }, [tripKey]);
 }
