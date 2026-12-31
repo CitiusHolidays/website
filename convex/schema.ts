@@ -3103,6 +3103,10 @@ export default defineSchema({
   sacredBharatVisits: defineTable({
     authUserId: v.string(),
     citiusBookingId: v.optional(v.id("bookings")),
+    // When the pilgrim last chose the date, or chose to have none, and with which change. Zero when
+    // they never did.
+    datedAt: v.optional(v.number()),
+    datedBy: v.optional(v.string()),
     note: v.optional(v.string()),
     // Set when the pilgrim took a trip stamp off their passport, so that it does not come back.
     removedAt: v.optional(v.number()),

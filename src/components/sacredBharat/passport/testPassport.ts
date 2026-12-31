@@ -62,6 +62,9 @@ export function createShelf() {
 
 /** One saved thing, with when it was saved and by which change, as the server keeps it. */
 interface Row {
+  /** When somebody chose the date, or to have none, and with which change. */
+  datedAt: number;
+  datedBy: string;
   savedAt: number;
   savedBy: string;
 }
@@ -74,7 +77,12 @@ function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: numb
   const isNewer = isSpared(change.seen);
   /** A late change does not take over what was saved after it was made. */
   const stamp = (known?: Row) =>
-    known && isNewer(known) ? rowOf(known) : { savedAt, savedBy: change.id };
+    known && isNewer(known)
+      ? { savedAt: known.savedAt, savedBy: known.savedBy }
+      : { savedAt, savedBy: change.id };
+  const dated = { datedAt: savedAt, datedBy: change.id };
+  const hasNewerDate = ({ datedAt, datedBy }: Row) =>
+    isNewer({ savedAt: datedAt, savedBy: datedBy });
   const others = (id: string) => visits.filter(({ templeId }) => templeId !== id);
   switch (change.kind) {
     case "clear":
@@ -84,12 +92,16 @@ function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: numb
       };
     case "mark": {
       const { templeId, visitedOn } = change;
-      const known = visits.find((visit) => visit.templeId === templeId);
-      const date = (visitedOn === undefined ? known?.visitedOn : visitedOn) ?? undefined;
-      return {
-        plans,
-        visits: [...others(templeId), { templeId, visitedOn: date, ...stamp(known) }],
+      const known = visits.find((row) => row.templeId === templeId);
+      const choosesDate = visitedOn !== undefined && !(known && hasNewerDate(known));
+      const visit = {
+        templeId,
+        ...stamp(known),
+        ...(choosesDate
+          ? { ...dated, visitedOn: visitedOn ?? undefined }
+          : { ...datingOf(known), visitedOn: known?.visitedOn }),
       };
+      return { plans, visits: [...others(templeId), visit] };
     }
     case "merge": {
       const joined = mergeVisits([...visits, ...change.draft.visits], NOW);
@@ -101,14 +113,17 @@ function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: numb
           ...plans,
           ...mergePlanned(change.draft.wishlist)
             .filter(isNew)
-            .map((item) => ({ item, ...stamp() })),
+            .map((item) => ({ item, ...stamp(), ...datingOf() })),
         ],
         visits: joined.map((visit) => {
           const known = visits.find(({ templeId }) => templeId === visit.templeId);
-          return {
-            ...visit,
-            ...(known && !sent.has(visit.templeId) ? rowOf(known) : stamp(known)),
-          };
+          if (known && !sent.has(visit.templeId)) {
+            return known;
+          }
+          const row = { templeId: visit.templeId, ...stamp(known) };
+          return (known && hasNewerDate(known)) || known?.visitedOn === visit.visitedOn
+            ? { ...row, ...datingOf(known), visitedOn: known?.visitedOn }
+            : { ...row, ...dated, visitedOn: visit.visitedOn };
         }),
       };
     }
@@ -118,7 +133,7 @@ function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: numb
       if (change.planned) {
         return plans.some(isIt)
           ? { plans, visits }
-          : { plans: [...plans, { item: change.item, ...stamp() }], visits };
+          : { plans: [...plans, { item: change.item, ...stamp(), ...datingOf() }], visits };
       }
       return { plans: plans.filter((plan) => !isIt(plan) || isNewer(plan)), visits };
     }
@@ -130,10 +145,10 @@ function saveIn({ plans, visits }: Account, change: WaitingChange, savedAt: numb
     }
   }
 }
-const rowOf = ({ savedAt, savedBy }: Row): Row => ({ savedAt, savedBy });
+const datingOf = (row?: Row) => ({ datedAt: row?.datedAt ?? 0, datedBy: row?.datedBy ?? "" });
 const isSpared =
   ({ changes, version }: Seen) =>
-  ({ savedAt, savedBy }: Row) =>
+  ({ savedAt, savedBy }: Pick<Row, "savedAt" | "savedBy">) =>
     savedAt > version && !changes.includes(savedBy);
 
 /** Everybody's accounts. On a slow line it answers when the test says so, in the order it was asked. */

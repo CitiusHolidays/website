@@ -30,6 +30,8 @@ interface VisitGroup {
   merged: Pick<
     VisitRow,
     | "citiusBookingId"
+    | "datedAt"
+    | "datedBy"
     | "note"
     | "removedAt"
     | "savedAt"
@@ -53,6 +55,9 @@ export interface Seen {
 const wasSeen = (seen: Seen | undefined, savedAt: number, savedBy: string | undefined) =>
   !seen || savedAt <= seen.version || (savedBy !== undefined && seen.changes.includes(savedBy));
 
+/** Dates from before this was kept count from when they were saved. A trip's month is no choice. */
+const datedAtOf = (row: VisitRow) =>
+  row.datedAt ?? (row.visitedOn && row.source !== "citius_booking" ? savedAtOf(row) : 0);
 const savedAtOf = (row: VisitRow) => row.savedAt ?? row._creationTime;
 
 export async function visitRowsOf(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
@@ -145,6 +150,7 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
       const kept = group.filter((row) => row.removedAt === undefined);
       const live = kept.length > 0 ? kept : group;
       const keeper = live.find((row) => row.templeId === id) ?? live[0];
+      const dated = live.reduce((best, row) => (datedAtOf(row) > datedAtOf(best) ? row : best));
       const newest = live.reduce((best, row) => (savedAtOf(row) > savedAtOf(best) ? row : best));
       const dates = live.flatMap((row) => {
         const text = savedDate(row.visitedOn, now) ?? row.visitedOn?.trim();
@@ -162,6 +168,8 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
           keeper,
           merged: {
             citiusBookingId: live.find((row) => row.citiusBookingId)?.citiusBookingId,
+            datedAt: datedAtOf(dated),
+            datedBy: dated.datedBy,
             note: joinNotes([
               ...live.map((row) => row.note),
               ...dates.map((text) => earlierDate(text, visitedOn)),
@@ -218,6 +226,8 @@ async function writeGroup(
     keeper.citiusBookingId !== next.citiusBookingId ||
     keeper.note !== next.note ||
     keeper.removedAt !== next.removedAt ||
+    datedAtOf(keeper) !== next.datedAt ||
+    keeper.datedBy !== next.datedBy ||
     savedAtOf(keeper) !== next.savedAt ||
     keeper.savedBy !== next.savedBy ||
     (keeper.source ?? "self") !== next.source ||
@@ -231,6 +241,24 @@ async function writeGroup(
   ]);
 }
 
+/** The date that stands after a mark, and who chose it. */
+function datingOf(
+  group: VisitGroup,
+  { change, seen, visitedOn }: { change?: string; seen?: Seen; visitedOn?: string | null },
+  now: number
+) {
+  const { datedAt, datedBy, visitedOn: known } = group.merged;
+  return visitedOn === undefined || hasNewerDate(group, seen)
+    ? { datedAt, datedBy, visitedOn: known }
+    : { datedAt: now, datedBy: change, visitedOn: visitedOn ?? undefined };
+}
+
+const firstDate = (
+  visitedOn: string | null | undefined,
+  change: string | undefined,
+  now: number
+) => (visitedOn === undefined ? { datedAt: 0 } : { datedAt: now, datedBy: change });
+
 const isSpared = ({ merged }: VisitGroup, seen: Seen | undefined) =>
   !wasSeen(seen, merged.savedAt ?? 0, merged.savedBy);
 
@@ -243,6 +271,10 @@ function stampOf(group: VisitGroup, by: { change?: string; seen?: Seen }, now: n
   const isNewer = removedAt === undefined && !isFallen(group) && isSpared(group, by.seen);
   return isNewer ? { savedAt, savedBy } : { savedAt: now, savedBy: by.change };
 }
+
+/** Somebody chose the date after this page last looked, so an older choice must not replace it. */
+const hasNewerDate = ({ merged }: VisitGroup, seen: Seen | undefined) =>
+  merged.removedAt === undefined && !wasSeen(seen, merged.datedAt ?? 0, merged.datedBy);
 
 /**
  * Marks one place visited, or edits its date and note. `null` clears a date; leaving it out keeps
@@ -265,8 +297,8 @@ export async function saveVisit(
     const { merged } = group;
     const isShown = merged.removedAt === undefined && !isFallen(group);
     const isEdit = visit.note !== undefined || visit.visitedOn !== undefined;
-    const visitedOn =
-      visit.visitedOn === undefined ? merged.visitedOn : (visit.visitedOn ?? undefined);
+    const dating = datingOf(group, visit, now);
+    const { visitedOn } = dating;
     const note = visit.note === undefined ? merged.note : visit.note.trim();
     // What the pilgrim could not see here is kept beside what they write now.
     const isReadable = isShown && parseVisitDate(merged.visitedOn, now) !== null;
@@ -279,15 +311,16 @@ export async function saveVisit(
           ? undefined
           : earlierDate(merged.visitedOn, visitedOn),
       ]),
+      ...dating,
       removedAt: undefined,
       ...stampOf(group, visit, now),
       source: isShown && isEdit ? merged.source : "self",
-      visitedOn,
     });
     return;
   }
   await insertWithE2eOwnership(ctx, "sacredBharatVisits", {
     authUserId: owner.authUserId,
+    ...firstDate(visit.visitedOn, visit.change, now),
     note: visit.note?.trim() || undefined,
     savedAt: now,
     savedBy: visit.change,
@@ -376,7 +409,10 @@ export async function addVisits(
         return writeGroup(ctx, templeId, group, merged);
       }
       const known = parseVisitDate(merged.visitedOn, now) ?? undefined;
-      const visitedOn = pickVisitDate(known, visit.visitedOn) ?? merged.visitedOn;
+      // The best of both, unless the account's date was chosen after this passport was first sent.
+      const visitedOn = hasNewerDate(group, seen)
+        ? merged.visitedOn
+        : (pickVisitDate(known, visit.visitedOn) ?? merged.visitedOn);
       return writeGroup(ctx, templeId, group, {
         ...merged,
         note: joinNotes([
@@ -385,6 +421,7 @@ export async function addVisits(
         ]),
         removedAt: undefined,
         ...stampOf(group, { change, seen }, now),
+        ...(visitedOn !== merged.visitedOn && { datedAt: now, datedBy: change }),
         source: "self",
         visitedOn,
       });
@@ -394,6 +431,7 @@ export async function addVisits(
       .map(({ templeId, visitedOn }, index, added) =>
         insertWithE2eOwnership(ctx, "sacredBharatVisits", {
           authUserId: owner.authUserId,
+          ...firstDate(visitedOn, change, now),
           savedAt: now,
           savedBy: change,
           source: "self",

@@ -21,27 +21,6 @@ async function fetchToken() {
   }
 }
 
-const RETRY_MS = 3000;
-
-/** For a line that is opened again: a lost connection does not mean that somebody signed out. */
-function patientToken(isOver: () => boolean) {
-  return async () => {
-    while (!isOver()) {
-      try {
-        // biome-ignore lint/performance/noAwaitInLoops: each try follows the one that failed.
-        const { data, error } = await authClient.convex.token();
-        if (data?.token || error?.status === 401) {
-          return data?.token ?? null;
-        }
-      } catch {
-        // No connection yet.
-      }
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-    }
-    return null;
-  };
-}
-
 /** Opens the line, or joins it when it is open. The last one to let go closes it. */
 export function holdClient(onSignedIn?: (isSignedIn: boolean) => void) {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -52,7 +31,7 @@ export function holdClient(onSignedIn?: (isSignedIn: boolean) => void) {
     clearTimeout(closing);
     closing = null;
   }
-  let open = client ?? new ConvexReactClient(url);
+  const open = client ?? new ConvexReactClient(url);
   client = open;
   holders += 1;
   if (onSignedIn) {
@@ -67,24 +46,10 @@ export function holdClient(onSignedIn?: (isSignedIn: boolean) => void) {
       }
       closing = setTimeout(() => {
         if (holders === 0) {
-          client?.close();
           client = null;
+          open.close();
         }
       }, CLOSE_AFTER_MS);
-    },
-    /** Drops the line with everything still on its way, and opens a new one. */
-    renew() {
-      open.close();
-      const renewed = new ConvexReactClient(url);
-      client = renewed;
-      open = renewed;
-      if (onSignedIn) {
-        renewed.setAuth(
-          patientToken(() => client !== renewed),
-          onSignedIn
-        );
-      }
-      return renewed;
     },
   };
 }

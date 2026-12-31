@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { createPassportStore } from "./passportStore";
 import {
   createServer,
@@ -11,6 +11,7 @@ import {
   shownIn,
   temple,
 } from "./testPassport";
+import { noticeText } from "./words";
 
 const REFUSAL = /^(?:refused|clear-failed)$/;
 const EMPTY = { visits: [], wishlist: [] };
@@ -430,36 +431,22 @@ describe("Start again", () => {
     expect(shelf.readWaiting("asha")).toEqual([]);
   });
 
-  test("Goes no further on a line that was replaced, while the other changes do", async () => {
+  test("Says that it does not know yet, until the account answers", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
     server.signIn(store, "asha");
     await store.mark("konark");
-    const sent: string[] = [];
-    const wait = () => new Promise<void>(() => undefined);
-    let giveUp: () => void = () => undefined;
-    const stuck = {
-      save: ({ kind }: { kind: string }) =>
-        kind === "clear"
-          ? new Promise<void>((_, no) => {
-              giveUp = () => no(new Error("NO_ANSWER"));
-            })
-          : wait(),
-    };
-    store.accountArrived(stuck, { ...server.saved("asha"), version: 1 });
-    store.mark("somnath");
+    server.isSlow = true;
+    server.refuses = true;
+    jest.useFakeTimers();
     const answer = store.clear();
-    giveUp();
+    jest.advanceTimersByTime(6000);
+    jest.useRealTimers();
+    expect(store.snapshot().notice?.kind).toBe("clear-unknown");
+    await server.deliver();
     expect(await answer).toBe(false);
-    store.accountReplaced({
-      save: ({ kind }) => {
-        sent.push(kind);
-        return wait();
-      },
-    });
-    expect(sent).toEqual(["mark"]);
-    expect(store.snapshot()).toMatchObject({ isAccount: true, notice: { kind: "clear-failed" } });
-    expect(shownIn(store)).toEqual({ konark: "", somnath: "" });
+    expect(store.snapshot().notice?.kind).toBe("clear-failed");
+    expect(shownIn(store)).toEqual({ konark: "" });
   });
 });
 
@@ -489,6 +476,61 @@ describe("An undo that was made without a line", () => {
     expect(shownIn(reloaded)).toEqual({ konark: "2022" });
     expect(plansOf(reloaded.snapshot().planned)).toEqual(["temple:udupi"]);
     expect(phone.readWaiting("asha")).toEqual([]);
+  });
+});
+
+describe("A date that was chosen without a line", () => {
+  test("Gives way to a later one from another device, and the page says which stands", async () => {
+    const [phone, server] = [createShelf(), createServer()];
+    const onPhone = openTab(phone);
+    server.signIn(onPhone, "asha");
+    await onPhone.mark("somnath", "2020");
+    server.isSlow = true;
+    onPhone.mark("somnath", "2018");
+    server.closePage(onPhone);
+    server.isSlow = false;
+    const onLaptop = openTab(createShelf());
+    server.signIn(onLaptop, "asha");
+    await onLaptop.mark("somnath", "2022");
+
+    const reloaded = openPage(phone);
+    server.signIn(reloaded, "asha");
+    await settle();
+    expect(shownIn(reloaded)).toEqual({ somnath: "2022" });
+    const { notice } = reloaded.snapshot();
+    expect(notice).toMatchObject({ kind: "newer-date", templeId: "somnath", visitedOn: "2022" });
+    expect(notice && noticeText(notice)).toBe(
+      "Somnath Temple keeps the date 2022. It was chosen later on another device."
+    );
+  });
+
+  test("Is not mistaken for an older one when the same page chose twice", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.signIn(store, "asha");
+    server.isSlow = true;
+    store.mark("somnath", "2018");
+    store.mark("somnath", "2019");
+    await server.deliver();
+    expect(shownIn(store)).toEqual({ somnath: "2019" });
+    expect(store.snapshot().notice).toBeNull();
+  });
+
+  test("Of a guest's passport that is sent twice, does not undo a later choice", async () => {
+    const [phone, server] = [createShelf(), createServer()];
+    const onPhone = openTab(phone);
+    onPhone.mark("somnath", "2018");
+    server.isSlow = true;
+    server.signIn(onPhone, "asha");
+    server.closePage(onPhone, 1);
+    server.isSlow = false;
+    const onLaptop = openTab(createShelf());
+    server.signIn(onLaptop, "asha");
+    await onLaptop.mark("somnath", "2022");
+    const reloaded = openPage(phone);
+    server.signIn(reloaded, "asha");
+    await settle();
+    expect(shownIn(reloaded)).toEqual({ somnath: "2022" });
   });
 });
 

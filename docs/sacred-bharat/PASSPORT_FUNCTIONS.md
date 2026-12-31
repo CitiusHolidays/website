@@ -48,7 +48,8 @@ A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved 
 | `getMyProgress` (query) | | The passport, or null when signed out |
 | `markTempleVisited` | `templeId`, `visitedOn?` (null clears it), `note?` (up to 500 characters) | The passport. Also edits a visit |
 | `unmarkTempleVisited` | `templeId` | The passport |
-| `clearMyPassport` | `seen` | The passport. Removes at once every visit and plan the page had seen; a leaderboard name stays |
+| `readServerTime` | | The server's own time, for `until` below |
+| `clearMyPassport` | `seen`, `until?` (after it, refused with `TOO_LATE`) | The passport. Removes at once every visit and plan the page had seen; a leaderboard name stays |
 | `toggleWishlistItem` | `itemType`, `itemId`, `planned?` (say true or false to be safe to repeat) | The passport |
 | `mergeGuestProgress` | `visits?`, `wishlist?` | The passport. Safe to repeat |
 | `joinLeaderboard` | `name` | Their standing. Also changes the name |
@@ -58,9 +59,10 @@ A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved 
 The passport has a `version`: when the newest thing in it was saved, by the server's clock. Every
 function that changes it takes two more things, so that a late or repeated call is safe:
 
-- `change`: the page's own name for this change, the same each time it is sent.
+- `change`: the page's own name for this change, up to 64 characters, the same each time it is sent.
 - `seen`: `{ version, changes }`, the version the page had when somebody pressed, and the names of its
-  own changes without an answer. A removal spares everything saved after that. Only
+  own changes without an answer. A removal spares everything saved after that, and a date chosen after
+  that stands. Only
   `clearMyPassport` insists on it.
 
 A place can be visited and planned at once, so the page decides whether to grey out a planned place
@@ -80,7 +82,7 @@ places. Say that leaving removes the entry at once.
 ## Errors to word for people
 
 `UNAUTHORIZED`, `INVALID_TEMPLE`, `INVALID_VISIT_DATE`, `NOTE_TOO_LONG`, `INVALID_PLANNED_ITEM`,
-`DRAFT_TOO_LARGE`, and `{ code: "INVALID_NAME", problem }` with a problem from `checkChosenName`.
+`DRAFT_TOO_LARGE`, `INVALID_CHANGE`, `TOO_LATE`, and `{ code: "INVALID_NAME", problem }` with a problem from `checkChosenName`.
 
 ## Settings the owner has not confirmed
 
