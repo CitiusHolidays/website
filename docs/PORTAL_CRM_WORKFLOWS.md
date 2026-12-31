@@ -118,7 +118,7 @@ Head/director assignment can assign or reassign contracting and ticketing:
 - Contracting assignment: Admin, Directors, Director Cement, Contracting Head, Operations Head.
 - Ticketing assignment: Admin, Directors, Director Cement, Contracting Head, Operations Head, Head of Ticketing.
 
-Assignable contracting staff include `Contracting`, `Contracting Head`, and `Contracting Cement`. Assignable ticketing staff include `Ticketing` and `Head of Ticketing`.
+Assignable contracting staff include `Contracting`, `Contracting Head`, and `Contracting Cement`. Assignable ticketing staff include `Ticketing` and `Head of Ticketing`. A Job Card assigned directly takes no one whose only role there is `Contracting Cement` or `Operations Cement`; `src/lib/portal/assigneeRoles.js` holds whom each form offers, and a test compares it with the server for every role and kind of query.
 
 Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. Unless the ticketing scope is `Not required`, Head of Ticketing is included in head notifications, also while the scope is still blank; the notice then says that it is not set, and setting it later does not ask for a Ticketing SPOC a second time.
 

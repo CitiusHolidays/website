@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { act, createRef, useImperativeHandle, useState } from "react";
+import { assigneeRoles } from "@/lib/portal/assigneeRoles";
 import { assignTeamsForm } from "@/lib/portal/assignTeamsForm";
+import { PORTAL_ROLES } from "@/lib/portal/constants";
 import { createProductionModalCommandAdapter } from "@/lib/portal/modalCommandAdapter";
 import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import { createInitialModalForm, JOB_CARD_MODALS } from "@/lib/portal/modalLifecycle";
@@ -93,7 +95,7 @@ afterAll(() => {
   dom.window.close();
 });
 
-function Dialog({ initial, ref }) {
+function Dialog({ initial, modal = "assignQueryTeams", ref, team = TEAM }) {
   const [form, setForm] = useState(initial);
   useImperativeHandle(ref, () => ({ form }));
   return (
@@ -104,14 +106,14 @@ function Dialog({ initial, ref }) {
       form={form}
       has={always}
       isSaving={false}
-      modal="assignQueryTeams"
+      modal={modal}
       patchForm={(patch) => setForm((current) => changeForm(current, current, patch))}
       pendingExpenseProofFiles={[]}
       pendingProposalFiles={[]}
       pendingQueryFiles={[]}
       queries={QUERIES}
       submit={nothing}
-      team={TEAM}
+      team={team}
       updateForm={(name, value) =>
         setForm((current) => changeForm(current, current, { [name]: value }))
       }
@@ -119,10 +121,31 @@ function Dialog({ initial, ref }) {
   );
 }
 
-async function openAssignTeams() {
+async function openForm(props) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <PortalToastProvider>
+        <PortalConfirmProvider>
+          <Dialog {...props} />
+        </PortalConfirmProvider>
+      </PortalToastProvider>
+    )
+  );
+  const dialog = await openDialog();
+  expect(dialog).not.toBeNull();
+  return {
+    close: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+    dialog,
+  };
+}
+
+async function openAssignTeams() {
   const control = createRef();
   const initial = {
     ...createInitialModalForm({
@@ -135,25 +158,7 @@ async function openAssignTeams() {
     }),
     _opened: {},
   };
-  await act(async () =>
-    root.render(
-      <PortalToastProvider>
-        <PortalConfirmProvider>
-          <Dialog initial={initial} ref={control} />
-        </PortalConfirmProvider>
-      </PortalToastProvider>
-    )
-  );
-  const dialog = await openDialog();
-  expect(dialog).not.toBeNull();
-  return {
-    close: async () => {
-      await act(async () => root.unmount());
-      container.remove();
-    },
-    control,
-    dialog,
-  };
+  return { ...(await openForm({ initial, ref: control })), control };
 }
 
 const field = (dialog, key) => dialog.querySelector(`select[data-field-key="${key}"]`);
@@ -268,6 +273,28 @@ test("switching Query in Assign teams resets or refills the team and sends only 
         },
       ],
     ]);
+  } finally {
+    await page.close();
+  }
+});
+
+const EVERY_ROLE = PORTAL_ROLES.map((role) => ({ id: `staff-${role}`, name: role, roles: [role] }));
+
+// Whom each server command takes is held beside these roles, in assigneeRoles.convex.integration.ts.
+test.each([
+  ["assignContracting", "contracting", "staffId"],
+  ["assignQueryTeams", "contracting", "staffId"],
+  ["assignQueryTeams", "ticketing", "ticketingStaffId"],
+  ["assignQueryTicketing", "ticketing", "ticketingStaffId"],
+  ["assignJobCardCreator", "accounts", "staffId"],
+  ["assignContractingOwner", "contracting", "staffId"],
+  ["assignOperationsOwner", "operations", "staffId"],
+  ["assignTicketingOwner", "ticketing", "staffId"],
+])("%s offers the %s people its save accepts", async (modal, people, key) => {
+  const page = await openForm({ initial: { ...INITIAL_FORM }, modal, team: EVERY_ROLE });
+  try {
+    const offered = [...field(page.dialog, key).options].map(({ label, value }) => value && label);
+    expect(new Set(offered.filter(Boolean))).toEqual(new Set(assigneeRoles(modal)[people]));
   } finally {
     await page.close();
   }

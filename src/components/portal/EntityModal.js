@@ -5,7 +5,7 @@ import { getEntityModalTitle } from "@/components/portal/entityModal/entityModal
 import { useEntityModalEdits } from "@/components/portal/entityModal/useEntityModalEdits";
 import { useEntityModalLinking } from "@/components/portal/entityModal/useEntityModalLinking";
 import { useLinkedQuerySearch } from "@/components/portal/entityModal/useLinkedQuerySearch";
-import { CONTRACTING_TEAM_ROLES, TICKETING_TEAM_ROLES } from "@/lib/portal/constants";
+import { assigneeRoles } from "@/lib/portal/assigneeRoles";
 import {
   linkedPnrOptions,
   linkedTravellerOptions,
@@ -73,14 +73,11 @@ export function EntityModal({
       value: member.id,
     })),
   ];
-  const contractingTeamOptions = teamSelectOptions(team, CONTRACTING_TEAM_ROLES);
-  const operationsTeamOptions = teamSelectOptions(team, [
-    "Operations",
-    "Operations Head",
-    "Operations Cement",
-  ]);
-  const accountsTeamOptions = teamSelectOptions(team, ["Accounts", "Accounts Head"]);
-  const ticketingTeamOptions = teamSelectOptions(team, TICKETING_TEAM_ROLES);
+  const roles = assigneeRoles(modal);
+  const contractingTeamOptions = teamSelectOptions(team, roles.contracting);
+  const operationsTeamOptions = teamSelectOptions(team, roles.operations);
+  const accountsTeamOptions = teamSelectOptions(team, roles.accounts);
+  const ticketingTeamOptions = teamSelectOptions(team, roles.ticketing);
   const travellerOptions = withSavedLink(
     linkedTravellerOptions(travellers, form.jobCardId),
     form._savedTraveller,
