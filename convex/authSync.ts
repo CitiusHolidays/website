@@ -26,6 +26,29 @@ const identityToSyncInput = (identity: UserIdentity) => ({
   name: identity.name ?? undefined,
 });
 
+/**
+ * Better Auth's hooks know a person by the bare user id. After their first page load the profile is
+ * stored under the canonical id, and `authIdentityLinks` says which one. Without a single live link
+ * to a stored profile the person stays the bare id, and the next page load joins the two.
+ */
+async function storedIdentityOf(ctx: MutationCtx, authUserId: string) {
+  const links = await ctx.db
+    .query("authIdentityLinks")
+    .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", authUserId))
+    .take(2);
+  const [link] = links;
+  if (links.length !== 1 || link.status !== "linked") {
+    return { authUserId };
+  }
+  const profile = await ctx.db
+    .query("userProfiles")
+    .withIndex("by_authUserId", (q) => q.eq("authUserId", link.canonicalAuthUserId))
+    .first();
+  return profile && !profile.archivedAt
+    ? { authUserId: link.canonicalAuthUserId, legacyAuthUserId: authUserId }
+    : { authUserId };
+}
+
 export const syncFromIdentity = internalMutation({
   args: {
     authUserId: v.string(),
@@ -34,7 +57,11 @@ export const syncFromIdentity = internalMutation({
     legacyAuthUserId: v.optional(v.string()),
     name: v.optional(v.string()),
   },
-  handler: async (ctx, args) => await syncAuthRecords(ctx, args),
+  handler: async (ctx, args) =>
+    await syncAuthRecords(ctx, {
+      ...args,
+      ...(await storedIdentityOf(ctx, args.authUserId.trim())),
+    }),
   returns: authSyncResultValidator,
 });
 
