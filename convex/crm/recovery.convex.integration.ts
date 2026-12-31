@@ -252,3 +252,145 @@ test("each role is shown the kinds it may already work on, and refused the other
     await expect(list(t, "tm", kind)).rejects.toThrow("FORBIDDEN");
   }
 });
+
+/** What each kind's own page lets this person read today: ids, or null when it refuses them. */
+async function openToday(t: Harness, who: Actor): Promise<Record<Kind | "email", string[] | null>> {
+  const me = actor(t, who);
+  const ids = async (read: Promise<{ id: string }[]>) =>
+    await read.then(
+      (rows) => rows.map(({ id }) => id),
+      () => null
+    );
+  const run = () => me.query(api.crm.workflowNudges.getNudgeRun, { runKey: "scheduled" });
+  const drive = () => me.query(api.crm.googleDriveConnection.getConnectionStatus, {});
+  const emails = () => me.query(api.crm.notificationEmailLedger.listDeliverySummary, {});
+  return {
+    email: await ids(
+      emails().then(({ summaries }) => summaries.map(({ eventId }) => ({ id: eventId })))
+    ),
+    exports: await ids(
+      me.query(api.crm.imports.listMyPassengerExportOperations, { referenceNow: NOW })
+    ),
+    imports: await ids(
+      me.query(api.crm.imports.listMyPassengerImportOperations, { referenceNow: NOW })
+    ),
+    job_card_clean_up: await ids(
+      me.query(api.crm.jobCards.listMyDeletionOperations, { referenceNow: NOW })
+    ),
+    passport_clean_up: await ids(drive().then(() => [{ id: "drive" }])),
+    reminders: await ids(run().then((row) => (row ? [{ id: "scheduled" }] : []))),
+  };
+}
+
+test.each(Object.keys(ROLE_PERMISSIONS))(
+  "%s reads nothing in Recovery that its own pages do not already open",
+  async (role) => {
+    const t = harness();
+    const { jobCardId } = await seed(t);
+    const eventId = await t.run(async (ctx) => {
+      const staff = await ctx.db.query("staffUsers").collect();
+      const person = staff.find(({ email }) => email.startsWith("ops-head@"));
+      if (!person) {
+        throw new Error("No person to give the role to");
+      }
+      await ctx.db.patch("staffUsers", person._id, { roles: [role as "Admin"] });
+      const mine = { initiatedBy: `${ISSUER}|ops-head`, startedAt: LONG_AGO };
+      await ctx.db.insert("jobCardDeletionOperations", {
+        ...mine,
+        deletedCount: 3,
+        jobCardId: "gone",
+        jobCode: "JC-GONE",
+        lastProgressAt: LONG_AGO,
+        stage: "tickets",
+        stageCounts: [],
+        status: "failed",
+      });
+      await ctx.db.insert("portalWorkflowNudgeRuns", {
+        checked: 1,
+        cursor: null,
+        key: "scheduled",
+        referenceNow: LONG_AGO,
+        sent: 0,
+        stage: "tickets",
+        startedAt: LONG_AGO,
+        status: "failed",
+        updatedAt: LONG_AGO,
+      });
+      // An update for this role, and one for a role this person does not have.
+      const events = await Promise.all(
+        ([role, role === "HR" ? "Sales" : "HR"] as "HR"[]).map(async (recipientRole) => {
+          const id = await ctx.db.insert("notifications", {
+            body: "Synthetic",
+            createdAt: LONG_AGO,
+            recipientRole,
+            title: "Synthetic update",
+          });
+          await ctx.db.insert("notificationEmailOutbox", {
+            attempts: 1,
+            body: "Synthetic",
+            createdAt: LONG_AGO,
+            eventId: id,
+            failureCode: "provider_error",
+            idempotencyKey: `crm-notification/${id}/synthetic`,
+            nextAttemptAt: 0,
+            status: "failed",
+            title: "Synthetic update",
+            updatedAt: LONG_AGO,
+          });
+          const none = { queued: 0, retrying: 0, sending: 0, sent: 0, skipped: 0 };
+          await ctx.db.insert("notificationEmailEventSummaries", {
+            ...none,
+            eventId: id,
+            exhausted: 1,
+            total: 1,
+            updatedAt: LONG_AGO,
+          });
+          return id;
+        })
+      );
+      return String(events[0]);
+    });
+    await stuckImport(t, jobCardId, "ops-head", "partial");
+    await stuckExport(t, jobCardId, "failed");
+    const today = await openToday(t, "ops-head");
+    const found: string[] = [];
+    for (const kind of [
+      "exports",
+      "imports",
+      "job_card_clean_up",
+      "passport_clean_up",
+      "reminders",
+    ] as const) {
+      const rows = await list(t, "ops-head", kind).catch(() => null);
+      if (today[kind] === null) {
+        // Refused on its own page: nothing here, and no button.
+        expect(rows ?? [], kind).toEqual([]);
+        continue;
+      }
+      const ids = kind === "reminders" ? ["scheduled"] : today[kind];
+      for (const row of rows ?? []) {
+        found.push(kind);
+        expect(ids, kind).toContain(row.retry?.kind === "reminders" ? row.retry.runKey : row.id);
+      }
+    }
+    const emails = await actor(t, "ops-head")
+      .query(api.crm.emailRetry.listFailed, {
+        paginationOpts: { cursor: null, numItems: 20 },
+        referenceNow: NOW,
+      })
+      .then(
+        ({ page }) => page.map((row) => row.eventId),
+        () => []
+      );
+    expect(emails.every((id) => today.email?.includes(id))).toBe(true);
+    // The rows were there to be found, so an empty answer above is a refusal and not a gap.
+    const kinds = recoveryKindsFor({
+      allowed: true,
+      permissions: ROLE_PERMISSIONS[role as "Admin"],
+      roles: [role],
+    });
+    expect(emails).toEqual(kinds.includes("email") ? [eventId] : []);
+    expect(found.includes("reminders")).toBe(kinds.includes("reminders"));
+    expect(found.includes("job_card_clean_up")).toBe(kinds.includes("job_card_clean_up"));
+  }
+);
