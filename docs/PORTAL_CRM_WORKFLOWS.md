@@ -258,7 +258,7 @@ Each traveller then shows sending, sent, failed with a reason, or using the app 
 
 Changing or removing a traveller's email on the traveller form ends their unused invite, so a link sent to a wrong address stops working. Send a new one. A change of capitals or spaces only, or a first email address, ends nothing.
 
-Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and imported numbers are not touched. The preview notes whose number has no country code. When a phone channel is set up, the server picks it: WhatsApp for +91, RCS for every other country.
+Phone numbers are read, never guessed (`convex/lib/phoneNumber.ts`): a number typed or edited with its country code is saved as `+` and digits, any other stays as typed, and imported numbers are not touched. The preview notes whose number has no country code. When a phone channel is set up, the server picks it from the number's country: WhatsApp for India and every country that mainly uses WhatsApp, RCS for the rest, nothing for a blocked or unknown country (`convex/lib/phoneCountries.ts`).
 
 ## Legacy lead-stage migration
 

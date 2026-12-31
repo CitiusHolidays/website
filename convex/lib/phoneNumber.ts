@@ -1,3 +1,11 @@
+import {
+  blockedPhonePlace,
+  PHONE_COUNTRIES,
+  type PhoneChannel,
+  type PhoneCountryCode,
+  phoneCountry,
+} from "./phoneCountries";
+
 /**
  * Phone numbers as staff and spreadsheets write them. Reading one never guesses: ten bare digits
  * could belong to any country, so without its country code a number is reported, not completed.
@@ -8,7 +16,6 @@ const NON_DIGITS = /\D/g;
 const TRUNK_ZERO = /\(0\)/g;
 /** "+" or the "00" people dial abroad, then a country code (never starts with 0), 7 to 15 digits. */
 const WITH_COUNTRY_CODE = /^(?:\+|00)([1-9]\d{6,14})$/;
-const INDIA = "+91";
 
 export type PhoneNumberReading =
   | { kind: "country_code_missing" }
@@ -29,7 +36,24 @@ export function readPhoneNumber(raw: string): PhoneNumberReading {
     : { kind: "country_code_missing" };
 }
 
-/** Owner's rule (2026-12-22): WhatsApp in India, RCS everywhere else. A screen never picks it. */
-export function phoneChannel(internationalNumber: string) {
-  return internationalNumber.startsWith(INDIA) ? ("whatsapp" as const) : ("rcs" as const);
+export type PhoneRoute =
+  | { channel: PhoneChannel; country: PhoneCountryCode; kind: "channel" }
+  /** `place` is a country code, or a region's name. */
+  | { kind: "blocked"; place: string }
+  | { kind: "country_unknown" };
+
+/**
+ * Owner's rule (2026-12-30): WhatsApp for India and every country that mainly uses WhatsApp, RCS for
+ * the rest. A blocked place wins over the table, and an unknown country gets no channel. A screen
+ * never picks it.
+ */
+export function phoneRoute(internationalNumber: string): PhoneRoute {
+  const country = phoneCountry(internationalNumber);
+  if (!country) {
+    return { kind: "country_unknown" };
+  }
+  const place = blockedPhonePlace(internationalNumber, country);
+  return place
+    ? { kind: "blocked", place }
+    : { channel: PHONE_COUNTRIES[country].channel, country, kind: "channel" };
 }
