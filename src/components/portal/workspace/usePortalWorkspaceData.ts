@@ -26,7 +26,11 @@ import {
 } from "@/lib/portal/navigationPerformance";
 import { getDeepLinkQueryId, NOTIFICATION_INBOX_PAGE_SIZE } from "@/lib/portal/notificationTargets";
 import { mergeFocusedRow } from "@/lib/portal/paginatedRows";
-import { canHeadAssignQueryTeams, canUseTeamPicker } from "@/lib/portal/permissions";
+import {
+  canHeadAssignQueryTeams,
+  canOpenApprovals,
+  canUseTeamPicker,
+} from "@/lib/portal/permissions";
 import {
   getDialogDataDependencies,
   getPortalDataDependencies,
@@ -1105,7 +1109,7 @@ function useFinanceOverviewWorkspaceData(context: WorkspaceQueryContext) {
 function useApprovalReportWorkspaceData(context: WorkspaceQueryContext) {
   const page = usePaginatedQuery(
     api.crm.approvals.list,
-    context.canFetch && context.needs("approvals") && context.has(P.VIEW_APPROVALS)
+    context.canFetch && context.needs("approvals") && canOpenApprovals(context.has)
       ? approvalListArguments(context)
       : "skip",
     { initialNumItems: PAGE_SIZE }
@@ -1585,7 +1589,9 @@ function useKeptPageLists(context: WorkspaceQueryContext, lists: PageLists) {
   const pageLists: KeptList[] = hasOwnKey(KEPT_PAGE_LISTS, context.view)
     ? KEPT_PAGE_LISTS[context.view]
     : [];
-  const names = pageLists.filter(([, permission]) => context.has(permission)).map(([name]) => name);
+  const mayRead = ([name, permission]: KeptList) =>
+    name === "approvals" ? canOpenApprovals(context.has) : context.has(permission);
+  const names = pageLists.filter(mayRead).map(([name]) => name);
   const arrived = names.every((name) => lists[name] !== undefined);
   const empty = names.every((name) => {
     const list = lists[name];

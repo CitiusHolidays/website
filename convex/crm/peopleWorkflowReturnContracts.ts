@@ -12,6 +12,7 @@ const reviewStatusValidator = v.union(
 );
 const approvalOutputValidator = v.object({
   amount: v.number(),
+  canDecide: v.optional(v.boolean()),
   createdAt: isoDateTimeValidator,
   // Only for an expense approval whose expense still exists.
   currency: v.optional(expenseCurrencyValidator),

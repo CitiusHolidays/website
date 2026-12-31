@@ -1,5 +1,6 @@
 import { formatDisplayDate } from "@/lib/formatDate";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { canDecideApprovals } from "@/lib/portal/permissions";
 import { timeInStage } from "@/lib/portal/queryListPresentation";
 import {
   approvalAmountText,
@@ -84,7 +85,11 @@ export function approvalActions(
 ): ApprovalActions {
   const { decideApproval, deleteItem, has, openModal, removeApproval } = workspace;
   const approvalId = String(row.id);
-  if (!has(P.APPROVE_EXPENSES)) {
+  const mayAct =
+    row.status === "Pending"
+      ? canDecideApprovals(has) && row.canDecide !== false
+      : has(P.APPROVE_EXPENSES);
+  if (!mayAct) {
     return { main: null, menu: [] };
   }
   if (row.status !== "Pending") {

@@ -5,6 +5,8 @@ import { type AppSurface, isAppPilotOn, requireAppPilotForSurface } from "./appP
 import { CLOSED_JOB_CARD_STATUS, DEPARTURE_WINDOW_DAYS, listSet } from "./figureLists";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
+  canEditContractingRecord,
+  canEditOperationsRecord,
   canSeeJobCardRecord,
   canSeeQueryRecord,
   PERMISSIONS,
@@ -12,7 +14,7 @@ import {
   publicTravelBatch,
   requireStaff,
 } from "./lib";
-import { getPortalAccess } from "./lib/staffAccess";
+import { getPortalAccess, type PortalAccess } from "./lib/staffAccess";
 import { assertListSearchReady } from "./listSearch";
 import {
   applyCrmCreatedAtIndexRange,
@@ -20,8 +22,10 @@ import {
   applyCrmDateIndexRange,
   boundedPaginationOptions,
   loadRowsByIdInBatches,
+  mapInBoundedBatches,
 } from "./paginationPolicy";
 import { assertReferenceDate, shiftCalendarDate } from "./referenceTimePolicy";
+import { resolveTravellerGroupScope } from "./tourManagerGroupScope";
 
 export function projectJobCardListRow(
   job: Parameters<typeof publicJobCard>[0],
@@ -106,10 +110,36 @@ export async function handleJobCardListPage(
   const visibleRows = jobs.filter((job) =>
     canSeeJobCardRecord(access, job, job.queryId ? queryById.get(String(job.queryId)) : null)
   );
-  const page = visibleRows.map((job) =>
-    projectJobCardListRow(job, job.queryId ? queryById.get(String(job.queryId)) : null)
-  );
+  const page = await mapInBoundedBatches(visibleRows, async (job) => {
+    const linkedQuery = (job.queryId && queryById.get(String(job.queryId))) || null;
+    return {
+      ...projectJobCardListRow(job, linkedQuery),
+      ...(await jobCardHolderFlags(ctx, access, job, linkedQuery)),
+    };
+  });
   return { ...sourcePage, page };
+}
+
+/** What this person may do with the Job Card, by the rules `update` and `updateStatus` check. */
+export async function jobCardHolderFlags(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  job: Doc<"jobCards">,
+  linkedQuery: Doc<"queries"> | null
+) {
+  const may = (permissions: string[]) =>
+    permissions.some((permission) => access.permissions.includes(permission));
+  const { MANAGE_FINANCE, MANAGE_JOB_CARDS, MANAGE_OPERATIONS } = PERMISSIONS;
+  const holdsOperations = canEditOperationsRecord(access, job);
+  const canEdit =
+    may([MANAGE_JOB_CARDS, MANAGE_OPERATIONS]) &&
+    (holdsOperations || canEditContractingRecord(access, job));
+  const canMoveOn = may([MANAGE_JOB_CARDS, MANAGE_OPERATIONS, MANAGE_FINANCE]) && holdsOperations;
+  // Who leads one group of the trip holds only that group.
+  const holdsWhole =
+    (canEdit || canMoveOn) &&
+    (await resolveTravellerGroupScope(ctx, access, job, linkedQuery))?.kind === "jobCard";
+  return { canEdit: canEdit && holdsWhole, canMoveOn: canMoveOn && holdsWhole };
 }
 
 /**

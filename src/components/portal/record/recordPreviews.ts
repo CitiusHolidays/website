@@ -4,7 +4,11 @@ import type { PortalPassportTravellerRow } from "@/components/portal/workspace/p
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { buildThankYouDraft } from "@/lib/portal/guestContactPresentation";
 import { mayOpenPassportCheck } from "@/lib/portal/passportCheck";
-import { canAssignTourManagers, canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
+import {
+  canAssignTourManagers,
+  canDecideApprovals,
+  canViewPassportScansInWorkspace,
+} from "@/lib/portal/permissions";
 import { leadsWithAction, listedQuery } from "./query/listedQuery";
 import type { RecordPreview } from "./RecordDocument";
 import type { SharedRecordKind } from "./recordNames";
@@ -47,7 +51,10 @@ const PREVIEWS = {
       ? {
           code: row.requestCode,
           hasState: true,
-          reserved: (row.status === "Pending" ? both : menu)(has(P.APPROVE_EXPENSES)),
+          reserved:
+            row.status === "Pending"
+              ? both(canDecideApprovals(has) && row.canDecide !== false)
+              : menu(has(P.APPROVE_EXPENSES)),
           title: purposeOf(row) || row.requestCode,
         }
       : undefined;

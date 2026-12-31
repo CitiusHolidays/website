@@ -97,6 +97,8 @@ export interface PortalProposalListRow {
   hasCollaborators?: boolean;
   id: Key;
   itinerarySummary?: string;
+  /** The numbers of the Job Cards opened from it. */
+  jobCodes?: string[];
   landCostPerPax?: number;
   lastEditedAt?: string | null;
   lastEditedByName?: string | null;
@@ -246,6 +248,9 @@ export interface AccountsJobCardViewProps {
 }
 
 export interface PortalJobCardListRow {
+  /** The server's answers for this person and this Job Card. */
+  canEdit?: boolean;
+  canMoveOn?: boolean;
   clientName?: string;
   confirmedPax?: number;
   contractingOwnerName?: string;
@@ -831,6 +836,8 @@ export interface ExpensesViewProps {
 
 export interface PortalApprovalListRow {
   amount?: number;
+  /** The server's answer: this person may give the Finance decision on it. */
+  canDecide?: boolean;
   createdAt?: string;
   currency?: string;
   decidedAt?: string | null;

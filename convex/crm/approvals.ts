@@ -10,7 +10,7 @@ import {
   matchesManagerApprovedSnapshot,
 } from "./expensePolicy";
 import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
-import { assertMayDecideExpense } from "./expenseScope";
+import { assertMayDecideExpense, mayDecideExpense } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
@@ -44,8 +44,12 @@ async function publicApproval(
   approval: Doc<"approvalRequests">
 ) {
   const expense = await getApprovalExpense(ctx, approval);
+  const mayDecide = [PERMISSIONS.APPROVE_EXPENSES, PERMISSIONS.MANAGE_FINANCE].some((permission) =>
+    access.permissions.includes(permission)
+  );
   return {
     amount: approval.amount ?? 0,
+    canDecide: mayDecide && (!expense || (await mayDecideExpense(ctx, access, expense))),
     createdAt: new Date(approval.createdAt).toISOString(),
     currency: expense ? (expense.currency ?? "INR") : undefined,
     decidedAt: approval.decidedAt ? new Date(approval.decidedAt).toISOString() : null,
