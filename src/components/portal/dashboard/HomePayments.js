@@ -5,7 +5,7 @@ import { formatTotal } from "./homeFormat";
 
 /**
  * One line, while a payment waits to be checked or not every payment has been looked at. No line
- * means that all of them were looked at and match (crm/paymentReview).
+ * means that all of them were looked at, and each one matches or was marked (crm/paymentReview).
  */
 export function HomePayments({ data }) {
   const { complete, total } = data;

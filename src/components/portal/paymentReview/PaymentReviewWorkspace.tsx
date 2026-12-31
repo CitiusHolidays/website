@@ -14,6 +14,7 @@ import { PaymentPanel } from "./PaymentPanel";
 import { CHECKED_COLUMN, PAYMENT_COLUMNS, paymentLabel } from "./paymentReviewColumns";
 import {
   emptyWords,
+  markedWords,
   type PaymentRow,
   REVIEW_FILTERS,
   type ReviewFilters,
@@ -44,8 +45,21 @@ function useReviewFilters() {
   return { active, clear, filters, search, searchInput, setFilter };
 }
 
-/** What the list is, what cannot be on it, and whether it is all there. */
-function ReviewSummary({ onRetry, state }: { onRetry: () => void; state: LookState }) {
+const LINE_BUTTON = "ml-2 inline-flex items-center text-citius-blue underline max-md:min-h-11";
+
+/** What the list is, what cannot be on it, whether it is all there, and what was marked. */
+function ReviewSummary({
+  marked,
+  onRetry,
+  onShowMarked,
+  state,
+}: {
+  /** How many are marked as checked, or 0 while the list shows those. */
+  marked: number;
+  onRetry: () => void;
+  onShowMarked: () => void;
+  state: LookState;
+}) {
   const notWhole = stateWords(state);
   return (
     <div className="-mt-2 grid gap-1 text-pretty text-brand-muted text-sm">
@@ -58,14 +72,18 @@ function ReviewSummary({ onRetry, state }: { onRetry: () => void; state: LookSta
         <p className="font-medium text-brand-dark" role="status">
           {notWhole}
           {state === "failed" ? (
-            <button
-              className="ml-2 inline-flex items-center text-citius-blue underline max-md:min-h-11"
-              onClick={onRetry}
-              type="button"
-            >
+            <button className={LINE_BUTTON} onClick={onRetry} type="button">
               Try again
             </button>
           ) : null}
+        </p>
+      ) : null}
+      {marked > 0 ? (
+        <p>
+          {markedWords(marked)}.
+          <button className={LINE_BUTTON} onClick={onShowMarked} type="button">
+            Show {marked === 1 ? "it" : "them"}
+          </button>
         </p>
       ) : null}
     </div>
@@ -104,6 +122,7 @@ function PaymentReviewList() {
   // While it still looks, an empty list is drawn as loading and not as an answer.
   const rows = state === "looking" && shown.length === 0 ? undefined : shown;
   const checked = filters.status === "checked";
+  const marked = found.filter((row) => row.checked !== null).length;
   return (
     <PortalFilterActionsProvider clearAllFilters={clear}>
       <h1 className="sr-only">Payment review</h1>
@@ -124,14 +143,25 @@ function PaymentReviewList() {
         setJobCardFilter={undefined}
         setListFilterValue={setFilter}
         showPeriodFilter={false}
-        summary={<ReviewSummary onRetry={retry} state={state} />}
+        summary={
+          <ReviewSummary
+            marked={checked ? 0 : marked}
+            onRetry={retry}
+            onShowMarked={() => {
+              clear();
+              setFilter("status", "checked");
+            }}
+            state={state}
+          />
+        }
         title="Payment review"
       />
       <SelectableDataTable
         columns={checked ? [...PAYMENT_COLUMNS, CHECKED_COLUMN] : PAYMENT_COLUMNS}
         columnsId="payment-review"
-        empty={emptyWords(state, wholeCompany, checked)}
-        filtersActive={Boolean(filters.kind || search.trim())}
+        empty={emptyWords(state, { checked, marked, wholeCompany })}
+        // "No matches" is an answer too, so it waits until everything was looked at.
+        filtersActive={state === "done" && Boolean(filters.kind || search.trim())}
         loadingRows={LOADING_ROWS}
         onOpenRow={(row) => setPanel({ open: true, row })}
         openRowId={panel?.open ? panel.row.id : null}

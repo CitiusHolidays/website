@@ -1,6 +1,6 @@
 import { indiaDay } from "@/lib/portal/paymentLinkPresentation";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
-import { KIND_NAMES, money, type PaymentRow } from "./paymentReviewWords";
+import { dayOf, KIND_NAMES, money, type PaymentRow } from "./paymentReviewWords";
 
 export const paymentLabel = (row: PaymentRow) =>
   [KIND_NAMES[row.kind], row.subject].filter(Boolean).join(", ");
@@ -51,7 +51,7 @@ export const PAYMENT_COLUMNS: PortalGridColumn<PaymentRow>[] = [
   {
     id: "since",
     label: "Since",
-    render: ({ since }) => indiaDay(since),
+    render: ({ since }) => dayOf(since),
     sortValue: ({ since }) => since,
   },
 ];

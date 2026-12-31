@@ -4,7 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { resolveOperationalControl } from "./lib/operationalControls";
-import { lookAt } from "./paymentReviewProblems";
+import { type Look, lookInOrder, type Source, startLooking } from "./paymentReviewProblems";
 import {
   cursorValidator,
   JOB_LISTS,
@@ -32,13 +32,9 @@ const BEHIND = 10 * MINUTE;
 const LOOK_AT = 100;
 const STOPPED_AFTER = 2 * MINUTE;
 
-async function noteFinds(ctx: MutationCtx, sources: string[], now: number) {
+async function noteFinds(ctx: MutationCtx, looks: Look[], now: number) {
   await Promise.all(
-    [...new Set(sources)].map(async (source) => {
-      const { mayReturn, problems } = await lookAt(ctx, source, now);
-      if (!(mayReturn || problems.length > 0)) {
-        return;
-      }
+    [...new Set(looks.flatMap(({ at }) => at))].map(async (source) => {
       const known = await ctx.db
         .query("paymentReviewFinds")
         .withIndex("by_source", (q) => q.eq("source", source))
@@ -56,22 +52,27 @@ async function dropSettled(ctx: MutationCtx, now: number) {
     .query("paymentReviewFinds")
     .withIndex("by_lookedAt", (q) => q.lt("lookedAt", now - DAY))
     .take(LOOK_AT);
+  const { looks } = await lookInOrder(
+    ctx,
+    startLooking(ctx, now),
+    // SAFETY: only this job writes finds, and it writes sources.
+    old.map(({ source }) => source as Source)
+  );
+  await noteFinds(ctx, looks, now);
   await Promise.all(
-    old.map(async ({ _id, source }) => {
-      const { mayReturn, problems } = await lookAt(ctx, source, now);
-      if (mayReturn || problems.length > 0) {
-        await ctx.db.patch("paymentReviewFinds", _id, { lookedAt: now });
-      } else {
-        await ctx.db.delete("paymentReviewFinds", _id);
-      }
+    looks.map(({ at }, index) => {
+      const { _id, source } = old[index];
+      return at.some((one) => one === source)
+        ? ctx.db.patch("paymentReviewFinds", _id, { lookedAt: now })
+        : ctx.db.delete("paymentReviewFinds", _id);
     })
   );
-  return old.length === LOOK_AT;
+  return old.length === LOOK_AT || looks.length < old.length;
 }
 
 /**
  * Looks at the next records of the first list that has any, and says whether there were some. One
- * step takes one list, to stay small.
+ * step takes one list, and as many of its records as one step can read.
  */
 async function nextStep(
   ctx: MutationCtx,
@@ -85,13 +86,16 @@ async function nextStep(
   const { name, read } = JOB_LISTS[index];
   const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
   const items = await read(ctx, range);
-  const [last] = items.slice(-1);
-  if (!last) {
+  if (items.length === 0) {
     return await nextStep(ctx, lists, now, index + 1);
   }
   const sources = items.map(({ source }) => source);
-  await noteFinds(ctx, sources, now);
-  lists[name] = { at: last.at, created: last.created };
+  const { looks } = await lookInOrder(ctx, startLooking(ctx, now), sources);
+  await noteFinds(ctx, looks, now);
+  const [last] = items.slice(0, looks.length).slice(-1);
+  if (last) {
+    lists[name] = { at: last.at, created: last.created };
+  }
   return true;
 }
 

@@ -6,7 +6,7 @@ import { resolveOperationalControl } from "./lib/operationalControls";
 import { shouldApplyCementScope } from "./lib/recordScope";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { type PortalAccess, requireStaff } from "./lib/staffAccess";
-import { lookAt, type Problem, problemFields } from "./paymentReviewProblems";
+import { type Problem, problemFields, startLooking } from "./paymentReviewProblems";
 import { cursorValidator, PAYMENT_REVIEW_CONTROL, walk } from "./paymentReviewWalk";
 import { loadWritableJob } from "./tourManagerGroupScope";
 
@@ -91,7 +91,8 @@ async function rowsFor(ctx: Ctx, access: PortalAccess, problems: Problem[]) {
       return {
         ...problem,
         // A link past its end settles itself when it is checked, and until then its amount is blocked.
-        canCheck: marks && problem.kind !== "link_not_checked",
+        // What cannot be worked out cannot be called checked either.
+        canCheck: marks && !["link_not_checked", "not_readable"].includes(problem.kind),
         checked: check && {
           at: check.checkedAt,
           by: check.checkedByName,
@@ -163,11 +164,11 @@ async function requireRow(ctx: MutationCtx, id: string) {
   if (!(await isOn(ctx, now))) {
     throw new ConvexError("Payment review is switched off. Nothing was changed");
   }
-  const { problems } = await lookAt(ctx, id, now);
+  const look = await startLooking(ctx, now)(id);
   const [row] = await rowsFor(
     ctx,
     access,
-    problems.filter((problem) => problem.id === id)
+    look?.problems.filter((problem) => problem.id === id) ?? []
   );
   if (!row) {
     throw new ConvexError("This payment changed or is settled. Look at the list again");

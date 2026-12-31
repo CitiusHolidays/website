@@ -685,3 +685,55 @@ test("the second of two people who mark hears who was first", async () => {
   expect(await c.mark(id)).toEqual({ alreadyBy: null });
   expect(await c.mark(id, "Accounts", "Second reason")).toEqual({ alreadyBy: "Made-up Finance" });
 });
+
+describe("one record that is far too big", () => {
+  const notices = (c: Company, count: number, linkId: string, orderId: string) =>
+    c.t.run(async (ctx) => {
+      const rows = Array.from({ length: count }, (_, index) => ({
+        amountMinor: 100,
+        createdAt: NOW,
+        currency: "INR",
+        kind: "payment" as const,
+        linkId,
+        orderId,
+        paymentId: `${orderId}-${index}`,
+        providerKey: `payment:${orderId}-${index}`,
+      }));
+      await Promise.all(rows.map((row) => ctx.db.insert("paymentLinkFacts", row)));
+    });
+
+  test("an order nobody can work out is named, hides nothing, and lets the job go on", async () => {
+    const c = await company();
+    await notices(c, 150, "not-ours", "huge");
+    await c.pay("someone-elses-link", 5000);
+    const both = async () => new Set(kinds(await c.list()));
+    expect(await both()).toEqual(new Set(["not_readable", "unknown_payment"]));
+    vi.setSystemTime(Date.now() + HOUR);
+    await c.runJob();
+    await c.pay("another-link", 7000, "later");
+    vi.setSystemTime(Date.now() + HOUR);
+    await c.runJob();
+    const { complete, rows } = await c.list();
+    expect([complete, rows.filter(({ kind }) => kind === "unknown_payment").length]).toEqual([
+      true,
+      2,
+    ]);
+    const bad = rows.find(({ kind }) => kind === "not_readable");
+    expect(bad?.canCheck).toBe(false);
+    await expect(c.mark(bad?.id ?? "")).rejects.toThrow("FORBIDDEN");
+  });
+
+  test("a link with too many notices to count still shows, and a mark ends with its next change", async () => {
+    const c = await company();
+    await notices(c, 60, c.mice.linkId, "many");
+    await c.pay(c.mice.linkId, 100_000);
+    const over = async () =>
+      (await c.list()).rows.filter(({ kind }) => kind === "invoice_overpaid");
+    const [{ id }] = await over();
+    await c.mark(id);
+    expect(await over()).toMatchObject([{ checked: { by: "Made-up Finance" } }]);
+    vi.setSystemTime(Date.now() + 1);
+    await c.pay(c.mice.linkId, 100, "one-more");
+    expect(await over()).toMatchObject([{ checked: null }]);
+  });
+});

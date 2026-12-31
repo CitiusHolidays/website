@@ -15,7 +15,9 @@ export const money = (minor: number, currency: string) =>
   })}`;
 
 /** Day and time in India, as Payment links shows them, wherever the reader is. */
-export const dayAndTime = (time: number) => `${indiaDay(time)}, ${indiaTime(time)}`;
+export const dayOf = (time: number) => (time === 0 ? "Unknown" : indiaDay(time));
+export const dayAndTime = (time: number) =>
+  time === 0 ? "Unknown" : `${indiaDay(time)}, ${indiaTime(time)}`;
 
 /** What is wrong, as the list and its filter say it. */
 export const KIND_NAMES = {
@@ -29,6 +31,7 @@ export const KIND_NAMES = {
   invoice_overpaid: "More received than asked",
   link_not_checked: "Ended link not closed",
   link_overpaid: "Link paid too much",
+  not_readable: "Could not be worked out",
   other_currency: "Not in rupees",
   refund_not_applied: "Refund not taken off",
   unknown_payment: "Unknown payment",
@@ -93,6 +96,11 @@ export function paymentWords(row: PaymentRow) {
         advice: `Look in Cashfree for a second payment on this link. ${IN_CASHFREE}, or agree with the customer that it counts for the rest, and mark this as checked.`,
         what: `${amount} came in on a payment link for ${expected}. All of it is on ${invoice}.`,
       };
+    case "not_readable":
+      return {
+        advice: "Tell whoever looks after this site. The server log names the record.",
+        what: `${amount} could not be worked out here, so nobody can say whether it matches.`,
+      };
     case "other_currency":
       return {
         advice: `Look at the received amount of ${invoice}: the same number may have been added as rupees. Correct it to the value in rupees, or refund the payment in Cashfree.`,
@@ -117,8 +125,28 @@ export function paymentWords(row: PaymentRow) {
 export const invoiceHref = ({ invoiceId }: PaymentRow) =>
   invoiceId ? getNotificationHref({ entityId: invoiceId, entityType: "invoice", title: "" }) : null;
 
-/** What an empty list means. That all is well is said only when everything was looked at. */
-export function emptyWords(state: LookState, wholeCompany: boolean, checked: boolean) {
+/** "3 are marked as checked", or "" when none is. */
+export function markedWords(marked: number) {
+  return marked === 0 ? "" : `${marked} ${marked === 1 ? "is" : "are"} marked as checked`;
+}
+
+/**
+ * What an empty list means. That everything matches is said only when everything was looked at and
+ * nothing was marked: a marked payment is settled by a person, and still does not match.
+ */
+export function emptyWords(
+  state: LookState,
+  {
+    checked,
+    marked,
+    wholeCompany,
+  }: {
+    /** The list of marked ones is open. */
+    checked: boolean;
+    marked: number;
+    wholeCompany: boolean;
+  }
+) {
   if (state === "failed") {
     return "The payments could not be read, so this list says nothing about them.";
   }
@@ -127,6 +155,10 @@ export function emptyWords(state: LookState, wholeCompany: boolean, checked: boo
   }
   if (checked) {
     return "Nothing is marked as checked.";
+  }
+  if (marked > 0) {
+    const where = wholeCompany ? "" : " on the invoices you can open";
+    return `Nothing left to check${where}. ${markedWords(marked)}.`;
   }
   return wholeCompany
     ? "Every payment on record matches."

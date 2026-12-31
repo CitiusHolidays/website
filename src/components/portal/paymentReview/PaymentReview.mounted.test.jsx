@@ -177,6 +177,18 @@ test("nothing to check, for the whole company and for somebody who sees some inv
   expect(text()).not.toContain("Every payment on record matches.");
 });
 
+test("everything marked is not everything matching, and one press shows the marked ones", async () => {
+  const mark = { at: 1, by: "Asha", checkId: "c", reason: "x" };
+  await open({
+    first: page([payment({ checked: mark }), payment({ checked: mark, id: "booking:2" })]),
+  });
+  expect(text()).toContain("Nothing left to check. 2 are marked as checked.");
+  expect(text()).not.toContain("matches.");
+  await act(async () => button("Show them").click());
+  expect(document.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(button("Show them")).toBeUndefined();
+});
+
 test("a page without problems is not the end: it reads on, and says so until then", async () => {
   await open({ first: page([], { next: cursor("two") }) });
   expect(text()).toContain("Still looking through the payments");

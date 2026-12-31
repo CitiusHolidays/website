@@ -48,7 +48,10 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 7. Writing the notes from that code instead was rejected: every later writer of an invoice or link would have to remember it, and one that forgets is a silent "all is well".
 8. A flag on the link was rejected too: whether an invoice is overpaid also changes when staff edit it.
 
-The page says **Every payment on record matches** only after the server said that nothing is left to look at. While it is loading, when a part could not be read, and when there is more than 20 pages (about 2,000 records), it says that the list is not complete. The home line does the same.
+9. An invoice or an order is worked out once for each read, however many links or payments lead to it. A page or a step of the job that has read a lot ends early, and the next one starts at the first record that is left.
+10. A record with far more notices than a real one has cannot stop the others. A link with too many to count shows all the same, and its mark ends at its next change. An order with more than 100 notices, or a record that fails, is on the page as **Could not be worked out** and cannot be marked.
+
+The page says **Every payment on record matches** only after the server said that nothing is left to look at, and only when nobody marked a payment. Otherwise it says how many are marked, with a button that shows them. While it is loading, when a part could not be read, and when there is more than 20 pages (about 2,000 records), it says that the list is not complete. The home line does the same.
 
 ### Older payments
 
@@ -64,7 +67,7 @@ Run it again with the returned `next` as `cursor` until `next` is null, and add 
 
 - Reading needs `view:finance`. A payment of an invoice shows to whoever may open that invoice. Website bookings and unknown payments belong to no Job Card and show only to people who may change invoices.
 - **Mark as checked** needs what changing the invoice needs: `manage:finance` and a Job Card the person may change. It takes a reason, keeps the name, and can be undone; both stay on record in `paymentReviewChecks` for eight years.
-- A mark is for this one problem: its kind, its amounts, and the payments and refunds behind it. A new payment or refund, or another kind of problem on the same invoice, is a new row that nobody has checked. A late second notice of the same payment on an invoice changes nothing.
+- A mark is for this one problem: its kind, its amounts, and the payments and refunds behind it. A new payment or refund, or another kind of problem on the same invoice, is a new row that nobody has checked. A late second notice of the same payment in rupees changes nothing. For a payment in another currency it does, because the ledger then changes the invoice.
 - One thing it cannot tell apart: a received amount that staff type in, correct, and type in again exactly as it was, with no payment in between. That mark still counts.
 - When two people mark at once, the first mark stays, and the second person is told that their reason was not saved. **Put it back on the list** takes away only the mark that person was looking at.
 - Who may not change invoices sees only those of the invoices they may open, and an empty page says that. A payment whose invoice and Job Card were both deleted belongs to the whole company.

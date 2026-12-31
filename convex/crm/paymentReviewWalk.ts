@@ -1,7 +1,7 @@
 import { type Infer, v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { PAYMENT_CASE_REASONS } from "../lib/bookingPaymentHold";
-import { lookAt, type Problem, type Source } from "./paymentReviewProblems";
+import { lookInOrder, type Problem, type Source, startLooking } from "./paymentReviewProblems";
 
 /**
  * Reads everything that can hold a problem, a page at a time (docs/PAYMENT_REVIEW.md): what is
@@ -261,19 +261,14 @@ export const cursorValidator = v.object({
 });
 export type Cursor = Infer<typeof cursorValidator>;
 
-/** Records looked at in one page, and how many at once. */
+/** Records looked at in one page, and read from a list at once. */
 const PAGE = 100;
 const STEP = 20;
-/** One read may ask the database 4,096 times. A page ends here, well before that. */
-const MAX_ASKED = 1500;
 
-/** Whether a page has looked at enough, or asked the database enough. */
-async function isFull(ctx: Ctx, looked: number) {
-  const { databaseQueries } = await ctx.meta.getTransactionMetrics();
-  return looked >= PAGE || databaseQueries.used > MAX_ASKED;
-}
-
-/** One page, from `cursor` or the beginning. `next` is null only when the end was reached. */
+/**
+ * One page, from `cursor` or the beginning. `next` is null only when the end was reached. A page
+ * ends sooner when it has read a lot, so a heavy invoice makes more pages and never a failed one.
+ */
 export async function walk(
   ctx: Ctx,
   { cursor, fromStart = false, now }: { cursor: Cursor | null; fromStart?: boolean; now: number }
@@ -281,34 +276,34 @@ export async function walk(
   // It changes at every run, so a page left open is worked out again and a link that has ended shows.
   const progress = await progressOf(ctx, "page");
   const reached = fromStart ? {} : (progress?.lists ?? {});
+  const look = startLooking(ctx, now);
   let index = cursor ? PAGE_LISTS.findIndex(({ name }) => name === cursor.list) : 0;
   let after: Place | null = cursor && { at: cursor.at, created: cursor.created };
-  const seen = new Set<Source>();
   const problems = new Map<string, Problem>();
   let looked = 0;
   while (index >= 0 && index < PAGE_LISTS.length) {
     const list = PAGE_LISTS[index];
     const from = after ?? placeIn(reached, list.name);
     const until = list.endsNow ? now : Number.MAX_SAFE_INTEGER;
-    // biome-ignore lint/performance/noAwaitInLoops: each step starts where the last one ended, and the page stops when it has asked enough.
+    // biome-ignore lint/performance/noAwaitInLoops: each step starts where the last one ended, and the page stops when it has read enough.
     const items = await list.read(ctx, { after: from, limit: STEP, until });
-    const fresh = [...new Set(items.map(({ source }) => source))].filter((one) => !seen.has(one));
-    const looks = await Promise.all(fresh.map((source) => lookAt(ctx, source, now)));
-    for (const source of fresh) {
-      seen.add(source);
-    }
-    for (const problem of looks.flatMap((look) => look.problems)) {
+    const { full, looks } = await lookInOrder(
+      ctx,
+      look,
+      items.map(({ source }) => source)
+    );
+    for (const problem of looks.flatMap((one) => one.problems)) {
       problems.set(problem.id, problem);
     }
-    looked += items.length;
-    const [last] = items.slice(-1);
-    if (last && items.length === STEP) {
-      after = { at: last.at, created: last.created };
-    } else {
+    looked += looks.length;
+    if (looks.length === items.length && items.length < STEP) {
       index += 1;
       after = null;
+    } else {
+      const [last = from] = items.slice(0, looks.length).slice(-1);
+      after = { at: last.at, created: last.created };
     }
-    if (index < PAGE_LISTS.length && (await isFull(ctx, looked))) {
+    if (index < PAGE_LISTS.length && (full || looked >= PAGE)) {
       const { name } = PAGE_LISTS[index];
       const place = after ?? placeIn(reached, name);
       return { looked, next: { ...place, list: name }, problems: [...problems.values()] };
