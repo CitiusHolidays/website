@@ -42,10 +42,11 @@ function crossingsOf(plan: Plan, lost = LOST) {
     if (plan.kind === "before") {
       throw new TypeError(lost);
     }
-    const first = await run();
     if (plan.kind === "after") {
+      await run();
       throw new TypeError(lost);
     }
+    const first = await run();
     return plan.kind === "twice" ? await run() : first;
   };
   return { cross, steps };

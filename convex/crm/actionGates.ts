@@ -25,7 +25,8 @@ export function assertAnyPermission(
   access: Pick<PortalAccess, "permissions">,
   permissions: readonly string[]
 ) {
-  if (!permissions.some((permission) => access.permissions.includes(permission))) {
+  const held = new Set<string>(access.permissions);
+  if (!permissions.some((permission) => held.has(permission))) {
     throw new ConvexError("FORBIDDEN");
   }
 }

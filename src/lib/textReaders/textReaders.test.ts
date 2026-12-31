@@ -131,7 +131,7 @@ describe("Readers of outside text", () => {
     });
     expect(
       problems,
-      `Read dates with convex/crm/referenceTimePolicy.ts and phone numbers with convex/lib/phoneNumber.ts, and answer null for the rest. A reader that only tidies text belongs in TIDIES (src/lib/textReaders/readerRules.ts). ${HELP}`
+      `Read dates with calendarDayMs or instantMs (convex/crm/referenceTimePolicy.ts) and phone numbers with convex/lib/phoneNumber.ts, and answer null for the rest. A reader that only tidies text belongs in TIDIES (src/lib/textReaders/readerRules.ts). ${HELP}`
     ).toEqual([]);
   });
 
@@ -240,6 +240,7 @@ test("Discovery sees a new reader, and what it needs", () => {
     export function parseThing(raw: string, now: number) { return raw; }
     export const readOther = (text: string | null) => text;
     export function formatThing(value: string) { return value; }
+    export async function readLater(text: string) { return text; }
     function parseHidden(raw: string) { return raw; }`;
   expect(readersIn("made-up.ts", source)).toEqual([
     { file: "made-up.ts", moreArguments: 1, name: "parseThing", reads: "text" },

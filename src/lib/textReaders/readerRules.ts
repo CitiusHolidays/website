@@ -69,6 +69,8 @@ export const OTHER_ARGUMENTS: Given = {
   isPortalNavItemActive: ["/portal/queries"],
   isQueryCalendarOpen: ["month"],
   readCashfreeLink: [{ amountMinor: 100, linkId: "cit_1" }],
+  readField: ["name"],
+  readText: ["name"],
 };
 
 /**

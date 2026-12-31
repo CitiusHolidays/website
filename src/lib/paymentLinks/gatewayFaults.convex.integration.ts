@@ -38,6 +38,7 @@ const FORM = {
   sendSms: true,
 };
 
+const SENT_ID = /"link_id":"([^"]+)"/;
 const LINK_PATH = /\/links\/([^/]+)(\/cancel)?$/;
 const OUR_ID = /cit_\w+/;
 
@@ -121,7 +122,7 @@ async function office() {
   const cashfree = (url: string, init: RequestInit) => {
     const [, named = "", action = ""] = LINK_PATH.exec(url) ?? [];
     if (init.method === "POST" && !named) {
-      const { link_id: linkId }: { link_id: string } = JSON.parse(String(init.body));
+      const [, linkId = ""] = SENT_ID.exec(String(init.body)) ?? [];
       links.set(linkId, links.get(linkId) ?? "ACTIVE");
       return Promise.resolve(answer(linkId));
     }
@@ -273,8 +274,10 @@ test("Cashfree's notices end in the same money in any order, and sent twice", as
     },
     messages,
     result: async ({ invoiceId, rows, t }) => {
-      const [row] = await rows();
-      const invoice = await t.run((ctx) => ctx.db.get("invoices", invoiceId));
+      const [[row], invoice] = await Promise.all([
+        rows(),
+        t.run((ctx) => ctx.db.get("invoices", invoiceId)),
+      ]);
       return JSON.stringify({
         balance: invoice?.balanceAmount,
         received: invoice?.receivedAmount,

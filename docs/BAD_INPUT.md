@@ -6,7 +6,7 @@ reader is checked without anybody asking.
 
 | Test | What it tries |
 | --- | --- |
-| `src/lib/textReaders/textReaders.test.ts` | Every exported `clean…`, `extract…`, `is…`, `normalize…`, `parse…` and `read…` whose first argument is text, against `test-helpers/nastyText.ts` and made-up text |
+| `src/lib/textReaders/textReaders.test.ts` | Every exported `clean…`, `extract…`, `is…`, `normalize…`, `parse…` and `read…` whose first argument is text and that answers at once, against `test-helpers/nastyText.ts` and made-up text |
 | `src/lib/textReaders/sheetReaders.test.ts` | Every reader of a workbook: each row is imported, named as a duplicate or named as a problem |
 | `src/lib/cashfree/moneyRules.test.ts` | Amounts: paise to rupees and back, what a field shows is read back |
 | `convex/crm/lib/passportLines.test.ts` | The two lines at the foot of a passport: made-up holders, one character all along, one digit read wrong |
@@ -15,7 +15,8 @@ reader is checked without anybody asking.
 
 ## A reader fails
 
-- **Took junk for a value.** Answer null. Dates: `convex/crm/referenceTimePolicy.ts`. Phone numbers:
+- **Took junk for a value.** Answer null. Dates: `calendarDayMs` or `instantMs` in
+  `convex/crm/referenceTimePolicy.ts`. Phone numbers:
   `convex/lib/phoneNumber.ts`. Amounts: `readAmount` in `src/lib/portal/paymentLinkPresentation.ts`.
 - **It only tidies text** that something after it judges: add it to `TIDIES` in
   `src/lib/textReaders/readerRules.ts` with the reason.

@@ -63,7 +63,9 @@ export function readersIn(file: string, source: string): TextReader[] {
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   return parsed.statements.flatMap(exportedFunctions).flatMap(({ name, node }) => {
     const [first, ...more] = node.parameters;
-    const reads = first && READS.test(name) && whatItReads(first);
+    // What answers later asks a service or a key, and needs more than a table of texts.
+    const answersLater = node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.AsyncKeyword);
+    const reads = !answersLater && first && READS.test(name) && whatItReads(first);
     const needed = more.filter(({ initializer, questionToken }) => !(initializer || questionToken));
     return reads ? [{ file, moreArguments: needed.length, name, reads }] : [];
   });

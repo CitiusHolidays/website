@@ -46,7 +46,13 @@ export function jobCardRecordActions(
   const moveOn: RecordAction | null = status && {
     id: "move-on",
     label: `Move to ${status}`,
-    onSelect: status === "Closed" ? askToClose : () => move(status).catch(() => undefined),
+    onSelect:
+      status === "Closed"
+        ? askToClose
+        : () =>
+            move(status).catch(() => {
+              // `move` has already shown the refusal.
+            }),
     pendingLabel: "Moving…",
   };
   const edit: RecordAction | null = offers.edit

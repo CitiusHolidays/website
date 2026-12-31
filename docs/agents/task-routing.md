@@ -25,6 +25,8 @@ instead of silently choosing a behavior change.
 | Release, deploy, environment, Vercel, Convex target, E2E, browser proof, or rollback work | `RELEASE.md`, `config/environment.manifest.json`, `docs/LOCAL_DEV.md`, `docs/E2E_TESTING.md`, `docs/BROWSER_SMOKE.md`, and the local `verify-citius` skill for driving a local instance |
 | Issue, ticket, Wayfinder map, or planning-evidence work | `docs/agents/issue-tracker.md` and `docs/PLAN_MAP.md`; GitHub is canonical and `.scratch/` is local evidence |
 | A guard stopped your change, a lint message that names `docs/agents/guards.md`, or whether a second reader is needed | `docs/agents/guards.md` |
+| Money, access, deletion or consent code | Somebody other than the builder writes or checks its tests; run `bun run test:faults` and answer for each fault it lists: `docs/PLANTED_FAULTS.md` |
+| A test about flags, broken steps or bad input failed, or you add an action, a call to another service or a reader of outside text | `docs/ACTION_FLAGS.md`, `docs/FAULT_HARNESS.md`, `docs/BAD_INPUT.md` |
 | Repository health, lint, dead code, hooks, or command discovery | `AGENTS.md`, `package.json`, `docs/DEAD_CODE_INVENTORY.md`, and `docs/LOCAL_DEV.md` |
 
 ## Root-rule trace

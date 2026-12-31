@@ -86,6 +86,8 @@
           "src/components/portal/workspace/officeCheckIn/OfficeStaffDialog.tsx",
           "src/lib/portal/passengerImportClient.ts",
           "src/lib/cashfree/webhook.ts",
+          "config/mutation/run.ts",
+          "test-helpers/faultHarness.ts",
           "test-helpers/randomCases.ts"
         ],
         "rules": ["react-doctor/async-await-in-loop"]

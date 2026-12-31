@@ -144,10 +144,10 @@ describe("Readers of spreadsheets", () => {
   });
 });
 
-/** The people of these tabs left the group. Known fault: a workbook without the usual tab name is read whole. */
+/** The people of these tabs left the group, and a workbook without the usual tab name is read whole. */
 const LEFT_THE_GROUP = ["Drop out", "Dropouts", "Cancelled"];
 
-test.failing("Nobody is imported from a tab of people who left the group", () => {
+test("Nobody is imported from a tab of people who left the group", () => {
   const kind = sheetFor("parsePassportWorkbook");
   const passport = readers.find(({ name }) => name === "parsePassportWorkbook");
   const taken = LEFT_THE_GROUP.flatMap((tab) => {
