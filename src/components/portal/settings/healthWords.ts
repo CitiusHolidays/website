@@ -11,7 +11,7 @@ export interface Figure {
 }
 
 /** Said for anything without a record: nothing written down is not the same as nothing wrong. */
-export const UNKNOWN = "Unknown";
+const UNKNOWN = "Unknown";
 
 const count = (value: number) => value.toLocaleString("en-IN");
 const seconds = (ms: number) =>
@@ -30,7 +30,7 @@ const ASK_AGAIN = {
 } satisfies Record<EmailFailure["purpose"], string>;
 
 /** What happened, and what comes before asking for a new email. */
-const REASONS: Record<EmailFailure["reason"], { first?: string; what: string }> = {
+const REASONS = {
   network_error: { what: "The email service could not be reached." },
   never_finished: {
     what: "Sending began and no end was written down, so the email may or may not have arrived.",
@@ -54,10 +54,11 @@ const REASONS: Record<EmailFailure["reason"], { first?: string; what: string }> 
     first: "If it happens again, tell a developer.",
     what: "The reason is unknown.",
   },
-};
+} satisfies Record<EmailFailure["reason"], { first?: string; what: string }>;
 
 export function emailFailureWords({ count: times, purpose, reason }: EmailFailure) {
-  const { first, what } = REASONS[reason];
+  const { what, ...before } = REASONS[reason];
+  const first = "first" in before ? before.first : undefined;
   return {
     advice:
       first && purpose !== "account_deleted"
