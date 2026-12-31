@@ -7,23 +7,11 @@ import { internalMutation } from "./_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./crm/lib/e2eOwnership";
 import { indiaCalendarDate } from "./crm/referenceTimePolicy";
 import { passportOwnerOf, refreshLeaderboardEntry } from "./lib/sacredBharatLeaderboard";
-import {
-  hasStampLink,
-  type StampLink,
-  stampStateOf,
-  stampsOfAccess,
-  stampsOfBooking,
-} from "./lib/sacredBharatTripStampRules";
+import { earnedStamps, hasStampLink, standingMonth } from "./lib/sacredBharatTripStampRules";
 import { visitRowsOf } from "./lib/sacredBharatVisits";
 
 type VisitRow = Doc<"sacredBharatVisits">;
-interface Stamp {
-  link: StampLink;
-  visitedOn: string;
-}
 
-/** A person's trips are few; this only bounds one transaction. */
-const MAX_TRIPS = 200;
 /** Accounts brought up to date by one call of a trip. */
 const PEOPLE_PER_PAGE = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,46 +19,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DAYS_BACK = 7;
 /** Many times the trips that end in a week. */
 const MAX_FINISHED = 500;
-
-/** Every place this person's finished trips cover, with the earliest trip to each. */
-async function earnedStamps(ctx: MutationCtx, identityIds: string[], now: number) {
-  const perIdentity = await Promise.all(
-    identityIds.map(async (authUserId) => {
-      const [bookings, joined] = await Promise.all([
-        ctx.db
-          .query("bookings")
-          .withIndex("by_userId_createdAt", (q) => q.eq("userId", authUserId))
-          .take(MAX_TRIPS),
-        ctx.db
-          .query("customerJourneyEntitlements")
-          .withIndex("by_authUserId_and_revokedAt", (q) =>
-            q.eq("authUserId", authUserId).eq("revokedAt", undefined)
-          )
-          .take(MAX_TRIPS),
-      ]);
-      return await Promise.all([
-        ...bookings.map(async (booking) => ({
-          link: { citiusBookingId: booking._id },
-          stamps: await stampsOfBooking(ctx, booking, now),
-        })),
-        ...joined.map(async (access) => ({
-          link: { tripAccessId: access._id },
-          stamps: await stampsOfAccess(ctx, access, now),
-        })),
-      ]);
-    })
-  );
-  const byPlace = new Map<string, Stamp>();
-  for (const { link, stamps } of perIdentity.flat()) {
-    for (const siteId of stamps?.siteIds ?? []) {
-      const known = byPlace.get(siteId);
-      if (stamps && (!known || stamps.visitedOn < known.visitedOn)) {
-        byPlace.set(siteId, { link, visitedOn: stamps.visitedOn });
-      }
-    }
-  }
-  return byPlace;
-}
 
 /** The account behind a trip today. Null once it is deleted, so no passport starts again. */
 async function travellerOf(ctx: MutationCtx, authUserId: string) {
@@ -82,48 +30,41 @@ async function travellerOf(ctx: MutationCtx, authUserId: string) {
   return profile ? owner : null;
 }
 
+const UNLINKED = { citiusBookingId: undefined, tripAccessId: undefined };
+
 /**
  * Lets go of a trip that no longer stands. What the pilgrim recorded themselves stays. A stamp
- * they wrote a note or their own date on stays in the database unseen, off the passport and out of
- * the points, and what they wrote is back if they mark the place as their own visit. The link to a
- * trip that staff run always goes, since the traveller behind it may have been deleted.
+ * they wrote a note on, or chose the date of, stays in the database unseen, off the passport and out of
+ * the points, and what they wrote is back with the trip, or if they mark the place as their own
+ * visit. The link always goes, since the traveller behind it may have been deleted.
  */
-async function releaseStamp(ctx: MutationCtx, row: VisitRow, hasTripDate: boolean) {
-  if (row.source !== "citius_booking") {
-    await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
-      citiusBookingId: undefined,
-      tripAccessId: undefined,
-    });
-    return;
-  }
-  const hasOwnWords = Boolean(row.note?.trim() || (row.visitedOn && !hasTripDate));
-  if (row.removedAt !== undefined || !hasOwnWords) {
+async function releaseStamp(ctx: MutationCtx, row: VisitRow) {
+  const isOnlyStamp = row.source === "citius_booking" && row.removedAt === undefined;
+  if (isOnlyStamp && !(row.note?.trim() || row.visitedOn || row.datedAt)) {
     await ctx.db.delete("sacredBharatVisits", row._id);
-  } else if (row.tripAccessId) {
-    await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
-      tripAccessId: undefined,
-      visitedOn: hasTripDate ? undefined : row.visitedOn,
-    });
+  } else {
+    await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, UNLINKED);
   }
 }
 
-/** Hands a stamp to another trip. A date the pilgrim wrote on it stays. */
-async function moveStamp(ctx: MutationCtx, row: VisitRow, { link, visitedOn }: Stamp) {
-  const old = hasStampLink(row) ? await stampStateOf(ctx, row) : null;
-  const isTripDate = old ? old.hasTripDate : row.visitedOn === undefined;
-  await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
-    citiusBookingId: link.citiusBookingId,
-    tripAccessId: link.tripAccessId,
-    visitedOn:
-      row.source === "citius_booking" && row.removedAt === undefined && isTripDate
-        ? visitedOn
-        : row.visitedOn,
-  });
+/** One row for each place: the one that counts, or else what remembers that it was taken off. */
+function rowsByPlace(rows: readonly VisitRow[]) {
+  const byPlace = new Map<string, VisitRow>();
+  for (const row of rows) {
+    const siteId = resolveSiteId(row.templeId);
+    const known = siteId ? byPlace.get(siteId) : undefined;
+    if (siteId && (!known || known.removedAt !== undefined)) {
+      byPlace.set(siteId, row);
+    }
+  }
+  return byPlace;
 }
 
 /**
  * Makes one person's trip stamps match their trips. It can run any number of times, in any order.
- * It puts nobody on the leaderboard, only refreshes the points of someone who joined it.
+ * A stamp only names its trip: the month it shows is read from there. A place the pilgrim took off
+ * stays off, whatever happens to the trip. It puts nobody on the leaderboard, only refreshes the
+ * points of someone who joined it.
  */
 async function matchStamps(ctx: MutationCtx, userId: string) {
   const owner = await travellerOf(ctx, userId);
@@ -136,35 +77,29 @@ async function matchStamps(ctx: MutationCtx, userId: string) {
     earnedStamps(ctx, identityIds, now),
     visitRowsOf(ctx, identityIds),
   ]);
-  const rowByPlace = new Map(
-    rows.flatMap((row) => {
-      const siteId = resolveSiteId(row.templeId);
-      return siteId ? [[siteId, row] as const] : [];
-    })
-  );
+  const rowByPlace = rowsByPlace(rows);
   await Promise.all([
     ...rows.map(async (row) => {
-      if (hasStampLink(row) && !earned.has(resolveSiteId(row.templeId) ?? "")) {
-        const { hasTripDate, stands } = await stampStateOf(ctx, row);
-        if (!stands) {
-          await releaseStamp(ctx, row, hasTripDate);
-        }
+      const isEarned = earned.has(resolveSiteId(row.templeId) ?? "");
+      if (hasStampLink(row) && (row.removedAt !== undefined || !isEarned)) {
+        await releaseStamp(ctx, row);
       }
     }),
-    ...Array.from(earned, async ([templeId, stamp]) => {
+    ...Array.from(earned, async ([templeId, { link }]) => {
       const row = rowByPlace.get(templeId);
-      const { citiusBookingId, tripAccessId } = stamp.link;
       if (!row) {
         await insertWithE2eOwnership(ctx, "sacredBharatVisits", {
           authUserId,
-          ...stamp.link,
+          ...link,
           source: "citius_booking",
           templeId,
           visitedAt: now,
-          visitedOn: stamp.visitedOn,
         });
-      } else if (row.citiusBookingId !== citiusBookingId || row.tripAccessId !== tripAccessId) {
-        await moveStamp(ctx, row, stamp);
+      } else if (
+        row.removedAt === undefined &&
+        (row.citiusBookingId !== link.citiusBookingId || row.tripAccessId !== link.tripAccessId)
+      ) {
+        await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, link);
       }
     }),
   ]);
@@ -276,7 +211,62 @@ export const stampFinishedTrips = internalMutation({
           bookingId: _id,
         })
       ),
+      ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.releaseFallenStamps, {}),
     ]);
+    return null;
+  },
+  returns: v.null(),
+});
+
+/**
+ * The second half of the daily run: finds stamps whose trip no longer stands, however long ago it
+ * ended, in case a change to the trip did not reach them.
+ */
+export const releaseFallenStamps = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { continueCursor, isDone, page } = await ctx.db
+      .query("sacredBharatVisits")
+      .withIndex("by_tripAccessId", (q) => q.gt("tripAccessId", undefined))
+      .paginate({ cursor: args.cursor ?? null, numItems: PEOPLE_PER_PAGE });
+    const fallen = await Promise.all(
+      page.map(async (row) => ((await standingMonth(ctx, row)) ? [] : [row.authUserId]))
+    );
+    await Promise.all(
+      Array.from(new Set(fallen.flat()), (authUserId) =>
+        ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, { authUserId })
+      )
+    );
+    if (!isDone) {
+      await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.releaseFallenStamps, {
+        cursor: continueCursor,
+      });
+    }
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** Run it after a traveller changes: they may no longer go, or go with another group. */
+export const syncTravellerStamps = internalMutation({
+  args: { travellerIds: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const accesses = await Promise.all(
+      args.travellerIds.map(async (rawId) => {
+        const travellerId = ctx.db.normalizeId("travellers", rawId);
+        return travellerId
+          ? await ctx.db
+              .query("customerJourneyEntitlements")
+              .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+              .take(PEOPLE_PER_PAGE)
+          : [];
+      })
+    );
+    await Promise.all(
+      Array.from(new Set(accesses.flat().map((access) => access.authUserId)), (authUserId) =>
+        ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncPersonStamps, { authUserId })
+      )
+    );
     return null;
   },
   returns: v.null(),

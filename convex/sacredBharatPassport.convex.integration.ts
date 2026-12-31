@@ -172,6 +172,7 @@ describe("A pilgrim's passport", () => {
     const progress = await mark("2021-03-04");
     expect(progress.visits).toEqual([
       {
+        isTripDate: false,
         note: "With my mother",
         source: "self",
         templeId: "mahakaleshwar",
@@ -1315,13 +1316,6 @@ describe("Any mix of trips, notes, refunds and old rows", () => {
         }
       }
     }
-    forgetRemovedStamps() {
-      for (const place of [...this.removed]) {
-        if (!this.isStamped(place)) {
-          this.removed.delete(place);
-        }
-      }
-    }
   }
 
   /** What the first tracker may have left, two rows for one place included. */
@@ -1377,7 +1371,6 @@ describe("Any mix of trips, notes, refunds and old rows", () => {
       await sync(t, each.bookingId);
       each.isSynced = true;
     }
-    model.forgetRemovedStamps();
   }
 
   async function takeStep(t: Harness, pilgrim: Pilgrim, model: Model, random: Random) {

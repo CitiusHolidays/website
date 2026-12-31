@@ -11,6 +11,7 @@ import {
   shownIn,
   temple,
 } from "./testPassport";
+import type { WaitingChange } from "./waiting";
 import { noticeText } from "./words";
 
 const REFUSAL = /^(?:refused|clear-failed)$/;
@@ -627,6 +628,47 @@ describe("What the page says", () => {
     server.isSlow = false;
     await reloaded.mark("somnath");
     expect(reloaded.snapshot().notice).toMatchObject({ count: 1, kind: "refused" });
+  });
+});
+
+describe("A place that a Citius trip has lit", () => {
+  const trip = {
+    tripMonths: new Map([["kedarnath", "2026-12"]]),
+    version: 1,
+    visits: [{ templeId: "kedarnath" }],
+    wishlist: [],
+  };
+  const open = (save: () => Promise<void>) => {
+    const store = openTab(createShelf());
+    store.mark("kedarnath", "2019");
+    store.sessionChanged({ isKnown: true, owner: "asha" });
+    store.accountArrived({ save }, trip);
+    return store;
+  };
+
+  test("Keeps the year a guest gave, while the account answers and when it refuses", async () => {
+    const store = open(() => Promise.reject(new Error("refused")));
+    expect(shownIn(store)).toEqual({ kedarnath: "2019" });
+    await settle();
+    expect(shownIn(store)).toEqual({ kedarnath: "2019" });
+  });
+
+  test("Shows the trip's month until the pilgrim chooses a date, or none", () => {
+    const store = openTab(createShelf());
+    store.sessionChanged({ isKnown: true, owner: "asha" });
+    const sent: (string | null | undefined)[] = [];
+    const save = (change: WaitingChange) => {
+      sent.push(change.kind === "mark" ? change.visitedOn : "");
+      return new Promise<void>(() => undefined);
+    };
+    store.accountArrived({ save }, trip);
+    expect(shownIn(store)).toEqual({ kedarnath: "2026-12" });
+    // Marking it again does not make the trip's month the pilgrim's own choice.
+    store.mark("kedarnath");
+    expect(shownIn(store)).toEqual({ kedarnath: "2026-12" });
+    store.mark("kedarnath", null);
+    expect(shownIn(store)).toEqual({ kedarnath: "" });
+    expect(sent).toEqual([undefined, null]);
   });
 });
 

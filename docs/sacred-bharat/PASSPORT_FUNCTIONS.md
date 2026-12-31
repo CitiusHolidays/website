@@ -36,7 +36,7 @@ clearGuestDraft` and `merge: ` the mutation below. If it fails the draft stays a
 ## Signed in (`api.sacredBharat`)
 
 The passport is `{ visitedTempleIds, visits, wishlist, score, templeCount, level, levelTitle, ... }`.
-A visit is `{ templeId, visitedOn, note, source, visitedAt }`, where `source` is `self` or
+A visit is `{ templeId, visitedOn, isTripDate, note, source, visitedAt }`, where `source` is `self` or
 `citius_booking` (a trip stamp). A date or note added to a stamp leaves it a stamp, which goes if the
 trip is refunded. Marking the place with neither makes it the pilgrim's own visit. A note can hold a
 line "Earlier date: ..." with a date an old visit had.
@@ -100,9 +100,17 @@ for a website booking, or `tripAccessId` for a trip that staff run (the travelle
 
 - Staff choose a trip's places on its Job Card, under Destination page (`crm/tripSacredPlaces.ts`).
   Whoever may choose the destination page may do it.
-- Everybody who joined is stamped the day after the trip ends, by their own group's dates. A daily
-  job at 00:45 India time (`jobs.stamp_finished_trips`) looks back seven days. No end date, no stamp.
-- The stamps are matched again when places or dates change, when somebody joins or loses access, and
-  when a traveller, a Job Card or a booking changes. Matching twice changes nothing.
+- Everybody who joined and travels (`isTravelling`) is stamped the day after the trip ends, by their
+  own group's dates. No end date, no stamp.
+- **The month is never saved.** A stamp only names its trip, and the month is read from the trip
+  (`isTripDate`). So a date the pilgrim chose always stands, and the month goes when the trip does.
+- **Taken off is taken off.** The place is remembered without its trip, and no change to a trip
+  lights it again. Only the pilgrim can.
+- The stamps are matched again when places or dates change, when somebody joins, loses access or no
+  longer travels, and when a traveller, a Job Card or a booking changes. Every change to a traveller
+  reaches them through `scheduleCrmMetricSync`. Matching twice changes nothing.
+- A daily job at 00:45 India time lights trips that ended in the last seven days, and finds stamps
+  of any age whose trip no longer stands. `jobs.stamp_finished_trips` in Operational Controls stops
+  only that nightly run: the matching above goes on.
 - When access ends the link goes, also from a stamp the pilgrim wrote on. Nothing is sent to anyone,
   and a stamp puts nobody on the leaderboard.

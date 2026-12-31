@@ -2,6 +2,7 @@ import { resolveSiteId } from "../../src/lib/sacredBharat/catalogue";
 import { parseVisitDate } from "../../src/lib/sacredBharat/passportDraft";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { isTravelling } from "../crm/fieldSync";
 import { indiaCalendarDate } from "../crm/referenceTimePolicy";
 
 const FULL_DATE_LENGTH = "2027-01-31".length;
@@ -67,7 +68,7 @@ async function tripOfAccess(
     ctx.db.get("jobCards", access.jobCardId),
     ctx.db.get("travellers", access.travellerId),
   ]);
-  if (!(job && traveller) || traveller.cancellation || traveller.jobCardId !== job._id) {
+  if (!(job && traveller && isTravelling(traveller)) || traveller.jobCardId !== job._id) {
     return null;
   }
   const group = traveller.travelBatchId
@@ -87,25 +88,66 @@ export async function stampsOfAccess(
   return stampsOfTrip(await tripOfAccess(ctx, access), now);
 }
 
-/** Whether a stamp is still earned, and whether its date is the one the trip gave it. */
-export async function stampStateOf(ctx: QueryCtx | MutationCtx, row: Doc<"sacredBharatVisits">) {
-  const { citiusBookingId, datedAt, templeId, tripAccessId, visitedOn } = row;
+/** The month a stamp shows while its trip stands, or null once it no longer does. */
+export async function standingMonth(
+  ctx: QueryCtx | MutationCtx,
+  row: Pick<Doc<"sacredBharatVisits">, "citiusBookingId" | "templeId" | "tripAccessId">
+) {
   const now = Date.now();
-  const booking = citiusBookingId ? await ctx.db.get("bookings", citiusBookingId) : null;
-  const access = tripAccessId
-    ? await ctx.db.get("customerJourneyEntitlements", tripAccessId)
-    : null;
-  const [booked, joined] = await Promise.all([
-    tripOfBooking(ctx, booking),
-    tripOfAccess(ctx, access),
+  const [booking, access] = await Promise.all([
+    row.citiusBookingId ? ctx.db.get("bookings", row.citiusBookingId) : null,
+    row.tripAccessId ? ctx.db.get("customerJourneyEntitlements", row.tripAccessId) : null,
   ]);
-  const stamps = tripAccessId
-    ? stampsOfTrip(joined, now)
-    : stampsOfTrip(booking?.status === "confirmed" ? booked : null, now);
-  const siteId = resolveSiteId(templeId);
-  return {
-    // The trip behind an access may be deleted by now, but nobody has chosen the date it gave.
-    hasTripDate: tripAccessId ? !datedAt : visitedOn === (booked && stampMonth(booked, now)),
-    stands: Boolean(siteId && stamps?.siteIds.includes(siteId)),
-  };
+  const stamps = access
+    ? await stampsOfAccess(ctx, access, now)
+    : await stampsOfBooking(ctx, booking, now);
+  const siteId = resolveSiteId(row.templeId);
+  return stamps && siteId && stamps.siteIds.includes(siteId) ? stamps.visitedOn : null;
+}
+
+/** A person's trips are few; this only bounds one transaction. */
+const MAX_TRIPS = 200;
+
+/** Every place this person's finished trips cover, with what earned it: the earliest trip there. */
+export async function earnedStamps(
+  ctx: QueryCtx | MutationCtx,
+  identityIds: readonly string[],
+  now: number
+) {
+  const perIdentity = await Promise.all(
+    identityIds.map(async (authUserId) => {
+      const [bookings, joined] = await Promise.all([
+        ctx.db
+          .query("bookings")
+          .withIndex("by_userId_createdAt", (q) => q.eq("userId", authUserId))
+          .take(MAX_TRIPS),
+        ctx.db
+          .query("customerJourneyEntitlements")
+          .withIndex("by_authUserId_and_revokedAt", (q) =>
+            q.eq("authUserId", authUserId).eq("revokedAt", undefined)
+          )
+          .take(MAX_TRIPS),
+      ]);
+      return await Promise.all([
+        ...bookings.map(async (booking) => ({
+          link: { citiusBookingId: booking._id, tripAccessId: undefined },
+          stamps: await stampsOfBooking(ctx, booking, now),
+        })),
+        ...joined.map(async (access) => ({
+          link: { citiusBookingId: undefined, tripAccessId: access._id },
+          stamps: await stampsOfAccess(ctx, access, now),
+        })),
+      ]);
+    })
+  );
+  const byPlace = new Map<string, { link: StampLink; month: string }>();
+  for (const { link, stamps } of perIdentity.flat()) {
+    for (const siteId of stamps?.siteIds ?? []) {
+      const known = byPlace.get(siteId);
+      if (stamps && (!known || stamps.visitedOn < known.month)) {
+        byPlace.set(siteId, { link, month: stamps.visitedOn });
+      }
+    }
+  }
+  return byPlace;
 }

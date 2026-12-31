@@ -29,6 +29,12 @@ export async function scheduleCrmMetricSyncBatch(
     sourceIds,
     sourceType,
   });
+  if (sourceType === "travellers") {
+    // Every change to a traveller ends here, on whatever page staff made it.
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncTravellerStamps, {
+      travellerIds: sourceIds,
+    });
+  }
 }
 
 export async function scheduleFinanceMetricSync(

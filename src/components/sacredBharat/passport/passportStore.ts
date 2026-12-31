@@ -33,6 +33,8 @@ export interface PassportAccount {
 
 /** What the account holds, and the version the server gave it. */
 export interface SavedPassport extends PassportDraft {
+  /** The month a Citius trip gives a place, for as long as the pilgrim chooses no date. */
+  tripMonths?: ReadonlyMap<string, string>;
   version: number;
 }
 
@@ -152,8 +154,22 @@ export function createPassportStore(shelf: PassportShelf) {
   let notice: PassportNotice | null = null;
   let patience: ReturnType<typeof setTimeout> | null = null;
 
+  /** What the person chose themselves, without what a trip adds. */
+  const ownPassport = () => (owner ? waiting.reduce<PassportDraft>(changed, saved) : draft);
+
+  /** A trip's month shows only where nobody chose a date, or chose to have none. */
+  const withTripMonth = (visit: PassportVisit): PassportVisit => {
+    const { templeId, visitedOn } = visit;
+    const month = owner && saved.tripMonths?.get(templeId);
+    const isChosen = waiting.some(
+      (change) =>
+        change.kind === "mark" && change.templeId === templeId && change.visitedOn !== undefined
+    );
+    return month && !visitedOn && !isChosen ? { templeId, visitedOn: month } : visit;
+  };
+
   const publish = () => {
-    const passport = owner ? waiting.reduce<PassportDraft>(changed, saved) : draft;
+    const passport = ownPassport();
     const isGuest = isSessionKnown && !owner;
     snapshot = {
       isAccount: line !== null,
@@ -164,7 +180,7 @@ export function createPassportStore(shelf: PassportShelf) {
       isUnreachable,
       notice,
       planned: passport.wishlist,
-      visits: passport.visits,
+      visits: passport.visits.map(withTripMonth),
     };
     for (const listener of listeners) {
       listener();
@@ -418,7 +434,7 @@ export function createPassportStore(shelf: PassportShelf) {
     },
     /** Marks a place, or changes its date. `null` clears the date and leaving it out keeps it. */
     mark(templeId: string, visitedOn?: string | null) {
-      const known = snapshot.visits.find((visit) => visit.templeId === templeId)?.visitedOn;
+      const known = ownPassport().visits.find((visit) => visit.templeId === templeId)?.visitedOn;
       const date = visitedOn === undefined ? known : visitedOn;
       return makeChanges([
         { kind: "mark", templeId, ...(date !== undefined && { visitedOn: date }) },

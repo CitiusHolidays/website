@@ -82,9 +82,16 @@ export function attachAccount(store: PassportStore) {
       if (saved) {
         stopWaiting();
         store.accountArrived(account, {
+          tripMonths: new Map(
+            saved.visits.flatMap(({ isTripDate, templeId, visitedOn }) =>
+              isTripDate && visitedOn ? [[templeId, visitedOn] as const] : []
+            )
+          ),
           version: saved.version,
           visits: saved.visits
-            .map(({ templeId, visitedOn }) => (visitedOn ? { templeId, visitedOn } : { templeId }))
+            .map(({ isTripDate, templeId, visitedOn }) =>
+              visitedOn && !isTripDate ? { templeId, visitedOn } : { templeId }
+            )
             .reverse(),
           wishlist: saved.wishlist.map(({ itemId, itemType }) => ({ itemId, itemType })),
         });

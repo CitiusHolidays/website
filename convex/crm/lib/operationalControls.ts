@@ -687,10 +687,10 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Infrastructure",
     dependencies: [],
     description:
-      "Light the places of finished trips in the sacred places passport of the travellers who joined them.",
+      "Every night, light the sacred places of trips that ended in the last seven days, and take out those of trips that no longer count. Turning this off stops only the nightly run: choosing places, changing dates and joining a trip still light them.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.stamp_finished_trips",
-    label: "Sacred places of finished trips",
+    label: "Nightly run for sacred places of trips",
     standardEnabled: true,
   },
   {
