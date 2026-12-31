@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import nextConfig, {
   resolveBuildRevision,
@@ -31,6 +32,17 @@ describe("Next config cache headers", () => {
     const headers = await nextConfig.headers();
 
     expect(headers.some(({ source }) => source === "/_next/static/:path*")).toBe(false);
+  });
+
+  test("Keeps every email picture for long, and never the answer to a missing one", async () => {
+    const cacheFor = (name) => effectiveHeader(`/images/email/${name}`, "Cache-Control");
+    const pictures = readdirSync("public/images/email");
+    expect(pictures).toContain("citius-logo-v1.jpg");
+    expect(await Promise.all(pictures.map(cacheFor))).toEqual(
+      pictures.map(() => "public, max-age=31536000, immutable")
+    );
+    const missing = ["citius-logo-v2.jpg", "citius-logo-v1xjpg", "x-citius-logo-v1.jpg", "a/b.png"];
+    expect(await Promise.all(missing.map(cacheFor))).toEqual(missing.map(() => undefined));
   });
 
   test("Uses an exact revision as the served Next build identity", () => {

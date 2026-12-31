@@ -75,8 +75,10 @@ const nextConfig = {
       },
       {
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-        // Emails already sent keep these addresses, so a changed picture gets a new file name.
-        source: "/images/email/:picture",
+        // Emails already sent keep these addresses, so a changed picture gets a new file name. Each file
+        // is named, so that no host can keep the answer to a missing picture for a year.
+        source:
+          "/images/email/:picture(citius-logo-v1\\.jpg|citius-logo-on-blue-v1\\.png|planes-and-passport-v1\\.png)",
       },
       // Authenticated and session-aware routes must never be stored by a CDN
       // or replayed across users. Keep this explicit even when Cache Components
