@@ -518,6 +518,16 @@ describe("The person who asked hears the decision, in the app only", () => {
     expect(await mailTo(s, "asker")).toEqual([]);
   });
 
+  test("and not when they decided it themselves", async () => {
+    const s = setup();
+    await s.person("boss", ["Directors"]);
+    await s.person("hr", ["HR"]);
+    const leaveId = await s.request("boss");
+    await s.decide("boss", leaveId, "Rejected");
+    expect((await s.leave(leaveId))?.status).toBe("Rejected");
+    expect(await s.told("Leave rejected")).toEqual([]);
+  });
+
   test("with the reason, when any step rejects it", async () => {
     const s = await office();
     await s.as("manager").mutation(api.crm.leave.decide, {

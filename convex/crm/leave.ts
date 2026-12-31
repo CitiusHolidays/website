@@ -985,7 +985,7 @@ export async function decideLeaveRequest(ctx: MutationCtx, args: DecideLeaveArgs
     stage,
   });
   if (patch.status === "Approved" || patch.status === "Rejected") {
-    await notifyLeaveDecided(ctx, leave, patch.status, note);
+    await notifyLeaveDecided(ctx, access, leave, patch.status, note);
   }
 
   return { id: leaveId };

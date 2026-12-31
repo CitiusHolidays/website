@@ -24,6 +24,7 @@ import {
   isDirectorOrAdmin,
   NOTIFICATION_EMAIL_STAGGER_MS,
   normalizeEmail,
+  notifyStaffInApp,
   PERMISSIONS,
   publishWorkflowNotification,
   requireStaff,
@@ -328,9 +329,10 @@ export async function notifyLeaveReadyForHr(
   }
 }
 
-/** The decision is final: the person whose leave it is hears it in the app. */
+/** The decision is final: the person whose leave it is hears it in the app, unless they made it. */
 export async function notifyLeaveDecided(
   ctx: MutationCtx,
+  access: Pick<PortalAccess, "staffId">,
   leave: Doc<"staffLeaveRecords">,
   status: "Approved" | "Rejected",
   note: string
@@ -340,15 +342,11 @@ export async function notifyLeaveDecided(
   const to = formatDisplayDate(leave.endDate);
   const days = from === to ? `for ${from}` : `from ${from} to ${to}`;
   const reason = note ? ` ${approved ? "Note" : "Reason"}: ${note}` : "";
-  await publishWorkflowNotification(ctx, {
-    bellTargets: { kind: "staff", staffIds: [leave.staffId] },
-    content: {
-      body: `Your ${leave.leaveType ? `${leave.leaveType} ` : ""}leave ${days} was ${status.toLowerCase()}.${reason}`,
-      entityId: leave._id,
-      entityType: "leave",
-      title: approved ? "Leave approved" : "Leave rejected",
-    },
-    emailTargets: { kind: "none" },
+  await notifyStaffInApp(ctx, access, [leave.staffId], {
+    body: `Your ${leave.leaveType ? `${leave.leaveType} ` : ""}leave ${days} was ${status.toLowerCase()}.${reason}`,
+    entityId: leave._id,
+    entityType: "leave",
+    title: approved ? "Leave approved" : "Leave rejected",
   });
 }
 
