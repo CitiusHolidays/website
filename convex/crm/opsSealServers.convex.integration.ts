@@ -306,3 +306,34 @@ test("a batch whose own dates are made earlier waits 14 days, for its people too
   await night("2027-03-08T19:15:00Z");
   expect(await h.all("passportDetails")).toHaveLength(0);
 });
+
+const listOf = async (h: Awaited<ReturnType<typeof live>>["h"]) =>
+  await h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {});
+test("live under another address lists what already waited and the temporary copies, and deletes none by itself", async () => {
+  const w = await live();
+  be({ ...LIVE, CONVEX_SITE_URL: "https://api.citius.example" });
+  const before = w.drive();
+  vi.setSystemTime(Date.now() + 31 * 60_000);
+  await w.h.t.action(internal.crm.googleDriveMaintenanceActions.maintain, {});
+  await w.h.settle();
+  const status = await listOf(w.h);
+  expect(status.leftoverPassports).toMatchObject([
+    { files: [{ kind: "file" }], madeBy: "live.convex.site" },
+  ]);
+  expect(status.leftoverTempDocs).toMatchObject([{ count: 1 }]);
+  // The copy from before the marks is still live's to delete.
+  expect(lostOf(before, w.drive())).toEqual(["doc-old"]);
+});
+test("a copy of live's data on another server: its list says who made them, and nothing in Drive goes", async () => {
+  const w = await live();
+  be(TRIAL);
+  const before = w.drive();
+  await w.h.t.mutation(internal.crm.tripPassportCleanup.eraseTripStep, { jobCardId: w.trip });
+  await w.h.settle();
+  const status = await listOf(w.h);
+  expect(status.leftoverTempDocs).toEqual([]);
+  expect(status.leftoverPassports.map(({ madeBy }) => madeBy)).toEqual(["live.convex.site"]);
+  await w.h.t.action(internal.crm.googleDriveMaintenanceActions.maintain, {});
+  await w.h.settle();
+  expect(w.drive()).toEqual(before);
+});
