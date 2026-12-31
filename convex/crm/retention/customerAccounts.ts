@@ -20,7 +20,8 @@ import { normalizeEmail } from "../lib/staffAccess";
 /**
  * Customer accounts (director decision, 7 Nov 2026) are kept until the customer deletes them, or
  * three years with no activity. Activity is the latest of: the profile's `updatedAt` (every
- * sign-in schedules `authSync.syncFromIdentity`, which rewrites it), the Better Auth user's
+ * sign-in schedules `authSync.syncFromIdentity`, which rewrites it, and a page load of somebody
+ * signed in rewrites it when it is over 24 hours old), the Better Auth user's
  * `createdAt`/`updatedAt`, any session's `updatedAt`, and any booking or journey entitlement
  * of the account. Every identity id of the account counts: the profile's id and its linked
  * canonical or legacy id from `authIdentityLinks`.
