@@ -21,22 +21,34 @@ const SECRET_NAME_PATTERN = /SECRET|KEY|TOKEN|PASSWORD|DEPLOYMENT/;
 const SHARD_GATES_PATTERN = /^ {12}gates: (\S+)$/gm;
 const REQUIRED_SCRIPT_PATTERN = / {8}run: \|\n((?: {10}.*\n)+)/;
 const DEPLOY_JOB_CONDITION_PATTERN = /^ {2}(\w+):\n(?: {4}.*\n)*? {4}if: >-\n((?: {6}.*\n)+)/gm;
+const PICTURE_JOB_PATTERN = /^ {2}flow-visual:\n((?: {4}.*\n|\n)+)/m;
 
 describe("Credential-free hosted quality workflow", () => {
   test("Pins every third-party action to an immutable commit", () => {
     const references = [...workflow.matchAll(ACTION_REFERENCE_PATTERN)].map((match) => match[1]);
-    // Required quality, advisory visual flows, and Production build each check out and install the same pinned pair.
+    // Required quality, the optional pictures and Production build each check out and install the same
+    // pinned pair, and the pictures are uploaded.
     expect(references).toEqual([
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
+      "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
     ]);
     expect(
       references.every((reference) => IMMUTABLE_ACTION_REFERENCE_PATTERN.test(reference ?? ""))
     ).toBe(true);
+  });
+
+  test("Takes the pictures of every older flow, keeps them, and lets nothing wait for them", () => {
+    const [, job = ""] = PICTURE_JOB_PATTERN.exec(workflow) ?? [];
+    expect(job).toContain("run: bun run test:flows -- --browser --screenshots-dir");
+    expect(job).not.toContain("--filter");
+    expect(job).toContain("actions/upload-artifact@");
+    expect(job).toContain("continue-on-error: true");
+    expect(workflow).toContain("needs: [quality-shard, signed-in-crm]");
   });
 
   test("Is read-only, cancellable, bounded, and revision-labelled", () => {

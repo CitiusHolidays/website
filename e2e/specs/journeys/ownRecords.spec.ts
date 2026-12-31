@@ -1,13 +1,13 @@
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
-import { companyRecordsOn } from "../../helpers/companyRecords";
+import { listsToPress } from "../../helpers/companyRecords";
 import { whatDirectorsHave } from "../../helpers/directors";
 import { expectNothingDead, openFirstRecord } from "../../helpers/everyButton";
 import { workspaceOf } from "../../helpers/workspacePages";
 
 /** The lists of a page whose records open for this role, each by its tab when it has one. */
 const recordsOn = (href: string, role: E2eRoleProfileKey) =>
-  companyRecordsOn(href, role).filter(({ opens }) => opens);
+  listsToPress(href, role).filter(({ isNew, opens }) => opens && !isNew);
 
 /** ownButtons.spec.ts for records: what a role has there and Directors do not. */
 for (const role of E2E_ROLE_PROFILE_KEYS.filter((key) => key !== "admin")) {

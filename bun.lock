@@ -54,6 +54,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "2.5.11",
+        "@context-dot-dev/blood-browser": "0.1.14",
         "@edge-runtime/vm": "^5.0.0",
         "@mediapipe/tasks-vision": "1.2.2",
         "@next/playwright": "16.5.3",
@@ -209,6 +210,16 @@
     "@clack/core": ["@clack/core@1.5.1", "", { "dependencies": { "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-iHTrHA8MtVuLl2TfZySmcKv1qO2PoyC9Z7pfSDozEuV5vtY3/wcOPKJXlqJ5Oq2Cx5DDGQGAMVx6HZfRRoVEbQ=="],
 
     "@clack/prompts": ["@clack/prompts@1.8.1", "", { "dependencies": { "@clack/core": "1.5.1", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-dlT1m5e/0yUL0kRNcQn7yGLVThkgbB0Ga/1AmfDDC/8ik6AIiSf2QLQO2zPYvefsHP0aFgxO93cVLCCfDp7kzQ=="],
+
+    "@context-dot-dev/blood-browser": ["@context-dot-dev/blood-browser@0.1.14", "", { "optionalDependencies": { "@context-dot-dev/blood-browser-darwin-arm64": "0.1.14", "@context-dot-dev/blood-browser-linux-arm64": "0.1.14", "@context-dot-dev/blood-browser-linux-x64": "0.1.14", "@context-dot-dev/blood-browser-win32-x64": "0.1.14" }, "bin": { "blood-browser": "launcher.cjs" } }, "sha512-NHq0O49pdxpv4JY5bJ/peaQk7YQOB8qx60w95iA5zVwOt9zaR8HTu3EoDtVYYNB9z5lLO0CLE7a68n5moCwwkA=="],
+
+    "@context-dot-dev/blood-browser-darwin-arm64": ["@context-dot-dev/blood-browser-darwin-arm64@0.1.14", "", { "os": "darwin", "cpu": "arm64" }, "sha512-/mcF6nY6G/SKAK7RhCS5RTEoVLdD4cbqS7f7C0CHCBhdcZgB8NN+d90KbIAncD3Dot63j9pha+rAIjVTmNbglg=="],
+
+    "@context-dot-dev/blood-browser-linux-arm64": ["@context-dot-dev/blood-browser-linux-arm64@0.1.14", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-/6WdFcxK3DJ+5JqyJP3rPo6qnzzAeReg4N1lOK7vjtDUaxLEqMPB/3OT3/2F4vWd3BNiFRQsM2mQ8ucuDT66EQ=="],
+
+    "@context-dot-dev/blood-browser-linux-x64": ["@context-dot-dev/blood-browser-linux-x64@0.1.14", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-rS0oMTb+4RdVZUZr4UhapvFrdc31ffqAjYz+j1ZebOe2DgC6AUO3aF8w3e7w2kQdGAOYiMeTur2RtcI4W1B5YQ=="],
+
+    "@context-dot-dev/blood-browser-win32-x64": ["@context-dot-dev/blood-browser-win32-x64@0.1.14", "", { "os": "win32", "cpu": "x64" }, "sha512-sA9GCHLAxdhoKLe9PYrc0Gk8u18jzzEiS6adkcyhrU4TPs4JxWFfkDlX6NCu3AiKbUh4+bKvJ3MZripkb9SjFQ=="],
 
     "@convex-dev/aggregate": ["@convex-dev/aggregate@0.4.2", "", { "dependencies": { "@convex-dev/batch-worker": "0.3.7", "convex-helpers": "0.1.140" }, "peerDependencies": { "convex": "^1.49.0" } }, "sha512-EZSlh7m1MfBmS7ssi0K7I0raMwSi8DRLlCgTZd5epQPy3931efhG6rhD9kWoWmTctAROXbMmaQc2WOk5crkcHQ=="],
 

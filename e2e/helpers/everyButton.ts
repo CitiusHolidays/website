@@ -179,11 +179,17 @@ async function reacts(
   page.once("filechooser", note);
   page.once("popup", note);
   await press();
-  const deadline = Date.now() + patience;
-  let hasReacted = false;
-  while (!hasReacted && Date.now() < deadline) {
-    hasReacted = hasOpened || (await happened());
-  }
+  // Not a loop on the clock: in a flow that runs ahead, while the code of a form is still being read.
+  const hasReacted = await expect
+    .poll(async () => hasOpened || (await happened()), {
+      intervals: [10, 20, 50],
+      timeout: patience,
+    })
+    .toBe(true)
+    .then(
+      () => true,
+      () => false
+    );
   page.off("filechooser", note);
   page.off("popup", note);
   return hasReacted;

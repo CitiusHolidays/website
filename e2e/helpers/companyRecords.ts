@@ -87,12 +87,15 @@ const NOT_A_LIST = {
   "/portal/recovery": "sidebar.spec.ts opens it",
 } satisfies Record<string, string>;
 
+const isNewPage = (href: string) =>
+  !(hasOwnKey(COMPANY_RECORDS, href) || hasOwnKey(NOT_A_LIST, href));
+
 /** The records this role must see on a page. A page nobody has given one fails, so a new list gets it. */
 export function companyRecordsOn(href: string, role: E2eRoleProfileKey) {
   const records: readonly CompanyRecord[] = hasOwnKey(COMPANY_RECORDS, href)
     ? COMPANY_RECORDS[href]
     : [];
-  if (records.length === 0 && !hasOwnKey(NOT_A_LIST, href)) {
+  if (isNewPage(href)) {
     throw new Error(
       `${href} is new here. Give it a record in config/e2e/signed-in/company.ts and name it in e2e/helpers/companyRecords.ts`
     );
@@ -105,6 +108,16 @@ export function companyRecordsOn(href: string, role: E2eRoleProfileKey) {
       text:
         (role === "accounts" && accounts) || (CEMENT.some((key) => key === role) && cement) || text,
     }));
+}
+
+/**
+ * The lists of a page whose buttons get pressed. A new page has no line above yet: its buttons, and
+ * those of its first record if it has one, are pressed all the same, and sidebar.spec.ts asks for the line.
+ */
+export function listsToPress(href: string, role: E2eRoleProfileKey) {
+  return isNewPage(href)
+    ? [{ isNew: true, opens: true, tab: undefined, text: "" }]
+    : companyRecordsOn(href, role).map((record) => ({ ...record, isNew: false }));
 }
 
 export async function expectCompanyRecord(page: Page, text: string) {

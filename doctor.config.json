@@ -271,6 +271,24 @@
       {
         "files": ["src/lib/auth-login-pages.js"],
         "rules": ["react-doctor/clickjacking-redirect-risk"]
+      },
+      {
+        "files": [
+          "src/flows/browser/clock.ts",
+          "src/flows/browser/company.ts",
+          "src/flows/browser/tab.ts",
+          "src/flows/browser/testApi.ts",
+          "src/flows/browser/worker.ts"
+        ],
+        "rules": ["react-doctor/async-await-in-loop"]
+      },
+      {
+        "files": ["src/flows/browser/company.ts"],
+        "rules": ["react-doctor/server-sequential-independent-await"]
+      },
+      {
+        "files": ["src/flows/browser/testApi.ts"],
+        "rules": ["react-doctor/no-dynamic-import-path"]
       }
     ]
   }
