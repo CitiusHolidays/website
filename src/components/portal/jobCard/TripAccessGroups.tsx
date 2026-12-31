@@ -8,13 +8,28 @@ import type { TripAccessRead } from "./useTripAccess";
 
 const META = "text-[length:var(--portal-meta-size)] text-brand-muted";
 
+/** Every button on screen that takes a trip away or gives it back, by what it changes. */
+const accessIds = ({ open, taken }: TripAccessRead) =>
+  new Set<string>([...open.map(({ tripId }) => tripId), ...taken.map(({ holdId }) => holdId)]);
+
+/** The button of the row that a change made: "Give back" after taking away, and the other way round. */
+export function newAccessButton(before: TripAccessRead, now: TripAccessRead) {
+  const known = accessIds(before);
+  const made = [...accessIds(now)].find((id) => !known.has(id));
+  const buttons = document.querySelectorAll<HTMLElement>("[data-trip-access]");
+  return [...buttons].find(({ dataset }) => dataset.tripAccess === made) ?? null;
+}
+
 /** The quiet button at the end of a person's row. */
 export function AccessButton({
   children,
+  id,
   name,
   onPress,
 }: {
   children: string;
+  /** The trip or the record it changes, by which the focus finds it (`accessButton`). */
+  id: string;
   name: string;
   onPress: () => void;
 }) {
@@ -22,6 +37,7 @@ export function AccessButton({
     <button
       aria-label={`${children}: ${name}`}
       className="portal-quiet-btn ml-2 pointer-coarse:min-h-11 shrink-0"
+      data-trip-access={id}
       onClick={onPress}
       type="button"
     >
@@ -70,6 +86,7 @@ export function TripAccessGroups({
               action={
                 canChange ? (
                   <AccessButton
+                    id={person.tripId}
                     name={person.name}
                     onPress={() => onChange({ kind: "take", person })}
                   >
@@ -94,6 +111,7 @@ export function TripAccessGroups({
               action={
                 canChange ? (
                   <AccessButton
+                    id={person.holdId}
                     name={person.name}
                     onPress={() => onChange({ kind: "give", person })}
                   >

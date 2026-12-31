@@ -17,7 +17,7 @@ import {
   type TravellerId,
 } from "./inviteStates";
 import { type AccessChange, TripAccessForm } from "./TripAccessForm";
-import { AccessButton, TripAccessGroups } from "./TripAccessGroups";
+import { AccessButton, newAccessButton, TripAccessGroups } from "./TripAccessGroups";
 import type { CustomerInvites } from "./useCustomerInvites";
 import { useInviteLinks } from "./useInviteLinks";
 import type { TripAccessRead } from "./useTripAccess";
@@ -177,16 +177,31 @@ export function CustomerInviteList({
     ) : null;
   };
   /** `round` makes a fresh form each time; the last one stays drawn while its panel leaves. */
-  const [form, setForm] = useState<{ change: AccessChange; open: boolean; round: number }>();
+  const [form, setForm] = useState<{
+    /** Who had the trip when the form opened. */
+    before: TripAccessRead | undefined;
+    change: AccessChange;
+    open: boolean;
+    round: number;
+  }>();
   const openForm = (change: AccessChange) =>
-    setForm((last) => ({ change, open: true, round: (last?.round ?? 0) + 1 }));
+    setForm((last) => ({ before: access, change, open: true, round: (last?.round ?? 0) + 1 }));
   const closeForm = () => setForm((last) => last && { ...last, open: false });
+  /** The person who was just changed, in their new place, or the list when that is folded away. */
+  const focusAfter = (saved: boolean) =>
+    saved && form?.before && access
+      ? (newAccessButton(form.before, access) ?? document.getElementById(INVITE_LIST))
+      : null;
   const takeAwayFrom: RowAction = ({ fullName, travellerId }) => {
     const person = access?.canChange
       ? access.open.find((one) => one.travellerId === travellerId)
       : undefined;
     return person ? (
-      <AccessButton name={fullName} onPress={() => openForm({ kind: "take", person })}>
+      <AccessButton
+        id={person.tripId}
+        name={fullName}
+        onPress={() => openForm({ kind: "take", person })}
+      >
         Take access away
       </AccessButton>
     ) : null;
@@ -220,6 +235,7 @@ export function CustomerInviteList({
       {form ? (
         <TripAccessForm
           change={form.change}
+          focusAfter={focusAfter}
           key={form.round}
           onClose={closeForm}
           open={form.open}

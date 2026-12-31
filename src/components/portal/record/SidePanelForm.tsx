@@ -21,6 +21,7 @@ const focusedElement = () => globalThis.document?.activeElement ?? null;
 export function SidePanelForm({
   children,
   danger = false,
+  focusAfter,
   help,
   onClose,
   open,
@@ -33,6 +34,11 @@ export function SidePanelForm({
   children: ReactNode;
   /** The button takes something away. */
   danger?: boolean;
+  /**
+   * What gets the focus when the panel closes, before the button that opened it: the thing that was
+   * saved, or what took its place. `saved` is false after a cancel.
+   */
+  focusAfter?: (saved: boolean) => HTMLElement | null;
   help?: ReactNode;
   onClose: () => void;
   open: boolean;
@@ -47,6 +53,7 @@ export function SidePanelForm({
   const popupRef = useRef<HTMLDivElement>(null);
   // What had the focus when the panel opened gets it back.
   const [opener] = useState(focusedElement);
+  const saved = useRef(false);
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
@@ -72,6 +79,7 @@ export function SidePanelForm({
     setRefused("");
     try {
       await save();
+      saved.current = true;
       onClose();
     } catch (cause) {
       setRefused(errorWords(cause) || "This could not be saved. Try again.");
@@ -84,9 +92,10 @@ export function SidePanelForm({
     <RecordDrawer
       covered={covered}
       finalFocus={() =>
-        opener instanceof HTMLElement && opener.isConnected
+        focusAfter?.(saved.current) ??
+        (opener instanceof HTMLElement && opener.isConnected
           ? opener
-          : document.querySelector<HTMLElement>("main")
+          : document.querySelector<HTMLElement>("main"))
       }
       onRequestClose={guard.requestClose}
       open={open}

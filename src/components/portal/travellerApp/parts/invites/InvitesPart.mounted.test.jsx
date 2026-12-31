@@ -610,9 +610,24 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   await until(alertText);
   expect(alertText()).toContain("This person no longer has the trip");
   expect(dialog().querySelector("textarea").value).toBe("Left the company");
-  answer = () => ["Traveller 0", "Synthetic Organiser"];
+  const taken = {
+    by: "Ops Head",
+    holdId: "hold-0",
+    name: "Traveller 0",
+    reason: "Left the company",
+    takenAt: NOW,
+    travellerId: "t0",
+    wrongPerson: false,
+  };
+  // As with Convex, the lists are new by the time the change answers.
+  answer = async () => {
+    await change({ access: { canChange: true, open: [], taken: [taken] } });
+    return ["Traveller 0", "Synthetic Organiser"];
+  };
   await press("Take access away", dialog());
   await until(dialogIsGone);
+  await until(() => document.activeElement === named("Give back: Traveller 0"));
+  expect(document.activeElement).toBe(named("Give back: Traveller 0"));
   expect(document.body.textContent).toContain(
     "Traveller 0 and Synthetic Organiser can no longer open this trip"
   );
@@ -623,20 +638,13 @@ test("a trip is taken away and given back in the side panel, each with a reason"
     wrongPerson: false,
   });
 
-  const taken = {
-    by: "Ops Head",
-    holdId: "hold-0",
-    name: "Traveller 0",
-    reason: "Left the company",
-    takenAt: NOW,
-    travellerId: "t0",
-    wrongPerson: false,
-  };
-  await change({ access: { canChange: true, open: [], taken: [taken] } });
   expect(host.textContent).toContain("Ops Head, 15/12/2026: Left the company");
   // Listed once: not among those who can be invited.
   expect(group("open").textContent).not.toContain("Traveller 0");
-  answer = () => ({ opened: 1 });
+  answer = async () => {
+    await change({ access: { canChange: true, open: [person], taken: [] } });
+    return { opened: 1 };
+  };
   await ask("Give back: Traveller 0");
   await typeReason("Back on the trip");
   await press("Give access back", dialog());
@@ -646,4 +654,6 @@ test("a trip is taken away and given back in the side panel, each with a reason"
     name: "giveBack",
     reason: "Back on the trip",
   });
+  await until(() => document.activeElement === named("Take access away: Traveller 0"));
+  expect(document.activeElement).toBe(named("Take access away: Traveller 0"));
 });

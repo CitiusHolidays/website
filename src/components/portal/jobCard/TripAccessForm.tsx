@@ -44,10 +44,12 @@ function giveHelp({ name, reason, wrongPerson }: TakenAccess) {
 /** Takes a customer's trip away or gives it back, with the reason, in the side panel. */
 export function TripAccessForm({
   change,
+  focusAfter,
   onClose,
   open,
 }: {
   change: AccessChange;
+  focusAfter: (saved: boolean) => HTMLElement | null;
   onClose: () => void;
   open: boolean;
 }) {
@@ -77,6 +79,7 @@ export function TripAccessForm({
   return (
     <SidePanelForm
       danger={kind === "take"}
+      focusAfter={focusAfter}
       help={kind === "take" ? takeHelp(change.person, names) : giveHelp(change.person)}
       onClose={onClose}
       open={open}
