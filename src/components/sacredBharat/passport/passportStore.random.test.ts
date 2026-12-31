@@ -135,13 +135,13 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
       check();
     }
   };
-  const signIn = async (owner = pick(["asha", "asha", "ravi"]), isRefused = chance(3)) => {
+  const signIn = (owner = pick(["asha", "asha", "ravi"]), isRefused = chance(3)) => {
     if (!person) {
       note(`${owner} signs in${isRefused ? ", everything is refused" : ""}`);
       open(owner, isRefused);
     }
   };
-  const reload = async () => {
+  const reload = () => {
     const arrived = int(0, sent.length);
     const isRefused = chance(3);
     note(`reload, ${arrived} of ${sent.length} arrived${isRefused ? ", then refused" : ""}`);
@@ -208,7 +208,7 @@ function createHousehold({ chance, int, note, pick }: RandomCase) {
     server.closePage();
     sent = [];
     store = openPage(shelf);
-    await signIn(owner, false);
+    signIn(owner, false);
     await hearAnswers();
     expect(plain(server.saved(owner))).toEqual(plain(truthOf(owner)));
     expect(shelf.readWaiting(owner)).toEqual([]);
