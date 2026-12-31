@@ -136,7 +136,10 @@ async function watchForChange(page: Page, button: Locator | null) {
         "aria-pressed",
         "aria-sort",
         "disabled",
+        // A page of a PDF that is drawn larger or smaller changes only its size.
+        "height",
         "src",
+        "width",
       ],
       attributes: true,
       characterData: true,

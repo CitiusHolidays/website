@@ -26,6 +26,7 @@ const SAVED_BY = {
   Save: "journeys/writes.spec.ts",
   "Save draft": "post-tour-report.spec.ts",
   "Save profile": "journeys/writes.spec.ts",
+  "Save the note": "journeys/writes.spec.ts",
   "Send again: *": "journeys/adminOnly.spec.ts",
   "Send password reset": "journeys/writes.spec.ts",
   "Send to Sales for *": "workflow/role-semantics.spec.ts",

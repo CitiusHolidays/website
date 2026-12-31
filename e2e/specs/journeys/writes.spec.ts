@@ -187,6 +187,22 @@ test("admin: an outside tour manager's profile is saved", async ({ openAs }) => 
   ).toContainText("Leh, Baku");
 });
 
+test("admin: the note for a tour manager is saved", async ({ openAs }) => {
+  const page = await openAs("admin", { saveData: true });
+  await page.goto("/portal/operations/trips");
+  const trip = workspaceMain(page)
+    .getByRole("link", { name: /^Journey Textiles/ })
+    .first();
+  const id = ((await trip.getAttribute("href")) ?? "").split("/").at(-1);
+  await page.goto(`/portal/operations/trip/${id}?thing=tourManager.${id}`);
+  const note = recordDrawer(page).getByLabel(/^Note for /);
+  await note.fill("Meet at gate 4 at nine.");
+  await recordDrawer(page).getByRole("button", { exact: true, name: "Save the note" }).click();
+  await expect(page.getByText("The note is saved.")).toBeVisible();
+  await page.reload();
+  await expect(note).toHaveValue("Meet at gate 4 at nine.");
+});
+
 test("admin: a place is taken out of a destination page", async ({ openAs }) => {
   const page = await openAs("admin", { saveData: true });
   const main = await open(page, "/portal/destination-pages");
