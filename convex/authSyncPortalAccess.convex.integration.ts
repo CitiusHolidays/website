@@ -161,13 +161,17 @@ describe("Pages opened by somebody already known", () => {
       ).counts;
     // Four years later the person has never signed in again, only opened pages.
     later(4 * 365 * 24 * HOUR);
-    for (let visit = 0; visit < 5; visit += 1) {
+    const stamps = new Set<number>();
+    for (let visit = 0; visit < 12; visit += 1) {
       await openPages();
       expect(await outcomes()).toEqual({ kept_active: 1 });
       const [profile] = (await rows()).profiles;
       expect(Date.now() - profile.updatedAt).toBeLessThanOrEqual(24 * HOUR);
+      stamps.add(profile.updatedAt);
       later(13 * HOUR);
     }
+    // Six days with a visit every 13 hours: only every second visit is over a day after the stamp.
+    expect(stamps.size).toBe(6);
   });
 });
 
