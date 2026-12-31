@@ -69,6 +69,7 @@ const rowValidator = v.object({
   url: v.union(v.string(), v.null()),
 });
 
+/** Cashfree was asked about the link after its end. */
 const checkedAfterEnd = (link: Doc<"paymentLinks">) => link.updatedAt > link.expiresAt;
 
 function presentLink(link: Doc<"paymentLinks">, canManage: boolean): Infer<typeof rowValidator> {
@@ -255,6 +256,21 @@ function otherDetailsMessage(status: PaymentLinkStatus) {
   }
 }
 
+/** The invoice's links that may still bring in money, one past its end included. */
+export async function openLinksOf(ctx: QueryCtx, invoiceId: Id<"invoices">) {
+  const open = await Promise.all(
+    OPEN_LINK_STATUSES.map((status) =>
+      ctx.db
+        .query("paymentLinks")
+        .withIndex("by_invoiceId_and_status", (q) =>
+          q.eq("invoiceId", invoiceId).eq("status", status)
+        )
+        .take(MAX_LINKS_PER_INVOICE)
+    )
+  );
+  return open.flat();
+}
+
 /**
  * The invoice's balance less what its other unsettled links may still bring in. A link past its
  * end counts too until Cashfree closes it: it may have been paid at the last moment. Staff must
@@ -266,17 +282,8 @@ async function assertStillOwed(
   amountMinor: number,
   options: { except?: Id<"paymentLinks">; now: number }
 ) {
-  const open = await Promise.all(
-    OPEN_LINK_STATUSES.map((status) =>
-      ctx.db
-        .query("paymentLinks")
-        .withIndex("by_invoiceId_and_status", (q) =>
-          q.eq("invoiceId", invoice._id).eq("status", status)
-        )
-        .take(MAX_LINKS_PER_INVOICE)
-    )
-  );
-  const others = open.flat().filter((link) => link._id !== options.except);
+  const open = await openLinksOf(ctx, invoice._id);
+  const others = open.filter((link) => link._id !== options.except);
   const balance = Math.round(invoice.balanceAmount * 100);
   const unchecked = others.find((link) => link.expiresAt <= options.now && !checkedAfterEnd(link));
   if (unchecked && balance >= MIN_AMOUNT_MINOR) {
@@ -314,11 +321,17 @@ async function loadManagedInvoice(ctx: QueryCtx, access: PortalAccess, rawInvoic
   return invoice;
 }
 
-async function insertLink(
+/** Who a link is by: a staff member, or the customer it is for (customerPayments). */
+type LinkMaker = Pick<
+  Doc<"paymentLinks">,
+  "createdByName" | "createdByStaffId" | "customerEntitlementId"
+>;
+
+export async function insertLink(
   ctx: MutationCtx,
-  access: PortalAccess,
+  maker: LinkMaker,
   invoice: Doc<"invoices">,
-  request: LinkRequest,
+  request: Pick<LinkRequest, "expiresInMs" | "kept" | "recipientDigest">,
   now: number
 ) {
   const earlier = await ctx.db
@@ -329,11 +342,10 @@ async function insertLink(
     throw paymentLinkRefusal(409, `An invoice can have at most ${MAX_LINKS_PER_INVOICE} links`);
   }
   return await ctx.db.insert("paymentLinks", {
+    ...maker,
     ...request.kept,
     createAttempts: 1,
     createdAt: now,
-    createdByName: access.name,
-    createdByStaffId: access.staffId,
     expiresAt: now + request.expiresInMs,
     idempotencyKey: crypto.randomUUID(),
     invoiceId: invoice._id,
@@ -393,7 +405,8 @@ export const prepare = mutation({
           lastAttemptAt: now,
         });
       }
-      const id = earlier?._id ?? (await insertLink(ctx, access, invoice, request, now));
+      const maker = { createdByName: access.name, createdByStaffId: access.staffId };
+      const id = earlier?._id ?? (await insertLink(ctx, maker, invoice, request, now));
       link = await ctx.db.get("paymentLinks", id);
     }
     if (!link) {

@@ -15,6 +15,9 @@ const urls = {
   AI_RATE_LIMIT_SALT: "redacted",
   AI_RUNTIME_SECRET: "redacted",
   BETTER_AUTH_URL: "https://preview.citiusholidays.com",
+  CASHFREE_CLIENT_ID: "redacted",
+  CASHFREE_CLIENT_SECRET: "redacted",
+  CASHFREE_ENVIRONMENT: "sandbox",
   CONVEX_DEPLOYMENT: "preview:example",
   INBOUND_INTENT_GATEWAY_SECRET: "redacted",
   INBOUND_INTENT_RATE_LIMIT_SALT: "redacted",
@@ -28,6 +31,7 @@ const urls = {
   OPERATIONAL_CONTROL_GATEWAY_SECRET: "redacted",
   OPERATIONAL_CONTROL_SOURCE_REVISION: "abc1234",
   OPERATIONAL_CONTROL_TARGET_ID: "preview:example",
+  PAYMENT_MUTATION_SECRET: "redacted",
   SACRED_BHARAT_EVENT_GATEWAY_SECRET: "redacted",
   SITE_URL: "https://preview.citiusholidays.com",
   TURNSTILE_SECRET_KEY: "redacted",
@@ -51,6 +55,7 @@ function runtimeEvidenceBase(): ConvexRuntimeEnvironmentEvidence {
       "OPERATIONAL_CONTROL_GATEWAY_SECRET",
       "OPERATIONAL_CONTROL_SOURCE_REVISION",
       "OPERATIONAL_CONTROL_TARGET_ID",
+      "PAYMENT_MUTATION_SECRET",
       "RESEND_API_KEY",
       "SACRED_BHARAT_EVENT_GATEWAY_SECRET",
       "SITE_URL",
@@ -63,6 +68,30 @@ function runtimeEvidenceBase(): ConvexRuntimeEnvironmentEvidence {
 }
 
 describe("Target-aware environment preflight", () => {
+  test("Names each payment setting that is missing, on both servers", () => {
+    const complete = { ...urls, RESEND_API_KEY: "redacted" };
+    for (const name of [
+      "CASHFREE_CLIENT_ID",
+      "CASHFREE_CLIENT_SECRET",
+      "CASHFREE_ENVIRONMENT",
+      "PAYMENT_MUTATION_SECRET",
+    ]) {
+      const env = { ...complete, [name]: "" };
+      const result = evaluateEnvironmentPreflight(env, "preview", undefined, runtimeEvidence());
+      expect(result.errors).toEqual([`Missing required preview/nextServer variables: ${name}`]);
+    }
+    const names = runtimeEvidence().names.filter((name) => name !== "PAYMENT_MUTATION_SECRET");
+    const result = evaluateEnvironmentPreflight(
+      complete,
+      "preview",
+      undefined,
+      runtimeEvidence({ names })
+    );
+    expect(result.errors).toEqual([
+      "Missing required preview/convexRuntime variable names: PAYMENT_MUTATION_SECRET",
+    ]);
+  });
+
   test("Requires the preview registry keys without inspecting secret values", () => {
     const result = evaluateEnvironmentPreflight(
       { ...urls, RESEND_API_KEY: "redacted" },

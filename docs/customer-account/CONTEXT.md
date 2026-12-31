@@ -57,6 +57,8 @@ _Avoid_: deactivation, closing a Client, deleting Travellers, staff offboarding
 | --- | --- |
 | Public purchaser completes a Booking | Allow that Booking through a purchaser entitlement created in the same mutation. |
 | CRM operator grants an organizer or Traveller a confirmed journey | Allow only that immutable confirmed-journey packet through the explicit grant. |
+| The organizer of a confirmed journey asks for its invoices, while customer payments are switched on | Allow the number, amounts and due date of each issued invoice, and paying what is due. Drafts are not shown. |
+| A Traveller on the same trip asks for them | Deny, with the answer that an invoice which does not exist gets. |
 | Shared corporate or family email matches a Client | Deny; contact equality is not an entitlement. |
 | Account Holder changes email | Preserve access because the canonical identity and entitlement, not email, own it. |
 | Duplicate Client rows share contact details | Do not merge authority or fan out journeys. |

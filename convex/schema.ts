@@ -1576,7 +1576,8 @@ export default defineSchema({
     .index("by_hasOutstandingBalance_and_createdAt", ["hasOutstandingBalance", "createdAt"])
     .index("by_hasOutstandingBalance_and_dueDate", ["hasOutstandingBalance", "dueDate"]),
 
-  // Cashfree payment links staff made for an invoice (crm/paymentLinks). Amounts are paise. The
+  // Cashfree payment links for an invoice, made by staff (crm/paymentLinks) or by the customer who
+  // pays it (customerPayments). Amounts are paise. The
   // customer's full phone and email go to Cashfree only; what is kept here cannot reach them.
   paymentLinks: defineTable({
     amountMinor: v.number(),
@@ -1586,6 +1587,8 @@ export default defineSchema({
     createdAt: v.number(),
     createdByName: v.string(),
     createdByStaffId: v.optional(v.id("staffUsers")),
+    /** Set when the customer made it: the Journey Entitlement they paid under. */
+    customerEntitlementId: v.optional(v.id("customerJourneyEntitlements")),
     customerName: v.string(),
     emailHint: v.optional(v.string()),
     expiresAt: v.number(),

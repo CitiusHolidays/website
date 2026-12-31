@@ -178,6 +178,21 @@ describe("VerifyPaymentRequest", () => {
     expect(steps.map(([name]) => name)).toEqual(["booking", "payments"]);
   });
 
+  test("Calls money returned only once Cashfree says it is", async () => {
+    for (const refunds of [
+      { refundPendingMinor: 25_000 },
+      { refundedMinor: 10_000, refundPendingMinor: 15_000 },
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: verify sets the secret for its own run.
+      const { result, steps } = await verify({
+        fetchPayments: () => Promise.resolve([{ ...captured, ...refunds }]),
+      });
+      expect(result).toMatchObject({ code: "refund_pending", ok: false, status: 409 });
+      expect(result.error).toContain("has not been returned yet");
+      expect(steps.map(([name]) => name)).not.toContain("confirm");
+    }
+  });
+
   test("Confirms the one payment that still stands, also when part of it went back", async () => {
     const { result, steps } = await verify({
       fetchPayments: () =>

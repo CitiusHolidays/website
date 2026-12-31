@@ -151,11 +151,17 @@ describe("fetchCapturedPayments", () => {
         successfulPayment,
       ])
     ).toEqual([
-      { amountMinor: 12_500_050, currency: "INR", paymentId: "5114912345", refundedMinor: 0 },
+      {
+        amountMinor: 12_500_050,
+        currency: "INR",
+        paymentId: "5114912345",
+        refundedMinor: 0,
+        refundPendingMinor: 0,
+      },
     ]);
   });
 
-  test("adds up each payment's refunds, those on their way included and those given up on not", async () => {
+  test("adds up what went back and what is on its way apart, without refunds given up on", async () => {
     const refunds = [
       refund,
       ...["PENDING", "PENDING_APPROVAL", "ONHOLD", "SOMETHING_NEW"].map((refund_status) => ({
@@ -168,7 +174,10 @@ describe("fetchCapturedPayments", () => {
     ];
     const second = { ...successfulPayment, cf_payment_id: "2" };
     const found = await lookup([successfulPayment, second], createdOrder, refunds);
-    expect(found.map(({ refundedMinor }) => refundedMinor)).toEqual([5 * 10_025, 0]);
+    expect(found).toMatchObject([
+      { refundedMinor: 10_025, refundPendingMinor: 4 * 10_025 },
+      { refundedMinor: 0, refundPendingMinor: 0 },
+    ]);
   });
 
   test("does not ask for refunds while nothing was paid", async () => {

@@ -45,7 +45,8 @@ interface VerifyPaymentFailure {
     | "payment_mismatch"
     | "payment_refunded"
     | "payment_unsettled"
-    | "provider_unavailable";
+    | "provider_unavailable"
+    | "refund_pending";
   error: string;
   ok: false;
   status: number;
@@ -87,6 +88,19 @@ const PAYMENT_REFUNDED = failure(
   409,
   "This payment has been refunded. Please check your bookings or contact us."
 );
+
+// On its way back is not back: the customer would look for money that has not arrived, and the
+// refund can still fail.
+const REFUND_PENDING = failure(
+  "refund_pending",
+  409,
+  "A refund of this payment has been started, but the money has not been returned yet. Please check your bookings or contact us."
+);
+
+/** What is left of a payment once every refund that may still go through has. */
+function keptMinor({ amountMinor, refundedMinor, refundPendingMinor = 0 }: CapturedPayment) {
+  return amountMinor - refundedMinor - refundPendingMinor;
+}
 
 /** A payment Citius has but could not turn into a booking. Say so, and never invite a second one. */
 function heldPaymentResult(reason: string) {
@@ -194,11 +208,11 @@ export async function verifyPaymentRequest({
       "Your payment has not completed. Please contact support if you were charged."
     );
   }
-  const [payment, another] = payments.filter(
-    ({ amountMinor, refundedMinor }) => refundedMinor < amountMinor
-  );
+  const [payment, another] = payments.filter((entry) => keptMinor(entry) > 0);
   if (!payment) {
-    return PAYMENT_REFUNDED;
+    return payments.some(({ refundPendingMinor = 0 }) => refundPendingMinor > 0)
+      ? REFUND_PENDING
+      : PAYMENT_REFUNDED;
   }
   if (another) {
     // Cashfree sends one of them back on its own, and nothing here says which yet. The webhook

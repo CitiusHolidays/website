@@ -2,10 +2,13 @@
 
 Finance staff can make a Cashfree payment link for part or all of what a CRM invoice still owes. Cashfree texts or emails it to the customer, or staff copy it. The money is added to the invoice when Cashfree's signed notification arrives, and never from anything a browser or a status check says.
 
+A customer can also open a link for their own invoice, from their account: see [Customer payments](CUSTOMER_PAYMENTS.md). Such a link is in the same list, made by "<name> (customer)", and follows the money rules below.
+
 | Part | Where |
 | --- | --- |
 | What staff see in the invoice | `src/components/portal/paymentLinks/**`, `src/lib/portal/paymentLinkPresentation.ts` |
 | Routes staff use | `src/app/api/portal/payment-links/**`, `src/lib/paymentLinks/gateway.ts` |
+| Asking Cashfree for a link, for staff and customers | `src/lib/paymentLinks/linkAtCashfree.ts` |
 | Rules for making, cancelling and checking | `convex/crm/paymentLinks.ts` |
 | Notifications, one row each | `convex/crm/paymentLinkEvents.ts` |
 | Working out a link's money | `convex/crm/paymentLinkLedger.ts`, `convex/crm/lib/paymentLinkMoney.ts` |
@@ -47,6 +50,7 @@ Amber means that a person has to do something now. All dates and times are in In
 - If the invoice is settled, or owes less than its open links ask for, an amber line asks you to click **Cancel link**, so the customer does not pay twice or too much.
 - If a cancel gets no answer, click **Cancel link** again. Repeating it does no harm.
 - If a check says that the customer paid but the money is not on the invoice yet, wait for it. After an hour, ask an Admin to follow [When a payment notice is lost](#when-a-payment-notice-is-lost).
+- A link made by "<name> (customer)" is a payment page the customer opened. It asks for everything the invoice still owes, for 24 hours. To send a link of your own in that time, click **Cancel link** on it first. Do the same when you type in a bank transfer, or the customer can still pay the old amount on it.
 - No **New link** button? The invoice may be settled, open links may already ask for the whole balance, an expired link may need its check first, or new links may be switched off. The section says which. An Admin turns them on in **Settings**, under **Live feature controls**, at **Cashfree payment links**.
 
 ## Making a link

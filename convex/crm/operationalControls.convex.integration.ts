@@ -22,6 +22,7 @@ const RELEASE_TARGET = {
 const CASHFREE_CONTROL_KEYS = [
   "payments.cashfree_new_order",
   "payments.cashfree_payment_links",
+  "payments.customer_invoice_payments",
 ] as const;
 const RETENTION_JOB_CONTROLS = [
   ["anonymise_past_travellers", "jobs.anonymise_past_travellers"],
@@ -113,6 +114,7 @@ const resolveOperationalControlsForGateway = makeFunctionReference<
       | "jobs.cleanup_passenger_exports"
       | "payments.cashfree_new_order"
       | "payments.cashfree_payment_links"
+      | "payments.customer_invoice_payments"
       | "payments.razorpay"
       | "payments.razorpay_new_order"
     >;
@@ -695,7 +697,7 @@ describe("registered exact-Admin Operational Controls", () => {
       commandId: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
       reason: "Retire coarse controls and initialize the precise catalog.",
     });
-    expect(migrated.initializedControlKeys).toHaveLength(43);
+    expect(migrated.initializedControlKeys).toHaveLength(44);
     const direct = await t.run(async (ctx) => ctx.db.query("operationalControlStates").collect());
     expect(direct.filter((row) => row.key === "email.auth.verification")).toHaveLength(1);
     expect(direct.find((row) => row.key === "email.auth.verification")).toMatchObject({
@@ -713,10 +715,10 @@ describe("registered exact-Admin Operational Controls", () => {
       revision: 4,
       state: "safe_default",
     });
-    // The old provider's enabled switch is not handed on: both start at normal behavior, off.
+    // The old provider's enabled switch is not handed on: they all start at normal behavior, off.
     expect(
       direct
-        .filter((row) => row.key.startsWith("payments.cashfree_"))
+        .filter((row) => CASHFREE_CONTROL_KEYS.some((key) => key === row.key))
         .map(({ key, revision, state }) => ({ key, revision, state }))
         .sort((left, right) => left.key.localeCompare(right.key))
     ).toEqual(CASHFREE_CONTROL_KEYS.map((key) => ({ key, revision: 1, state: "default" })));
@@ -770,7 +772,7 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const catalog = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
 
-    expect(catalog).toHaveLength(43);
+    expect(catalog).toHaveLength(44);
     expect(catalog.map((entry) => entry.key)).toEqual(
       expect.arrayContaining([
         "email.auth.verification",
@@ -1107,14 +1109,14 @@ describe("registered exact-Admin Operational Controls", () => {
       expectedRevision: 0,
       reason: "Initialize the exact local release target for source verification.",
     });
-    expect(activated.initializedControlKeys).toHaveLength(43);
+    expect(activated.initializedControlKeys).toHaveLength(44);
     const persisted = await t.run(async (ctx) => ({
       audits: await ctx.db.query("operationalControlAuditEvents").collect(),
       markers: await ctx.db.query("operationalControlPlaneState").collect(),
       states: await ctx.db.query("operationalControlStates").collect(),
     }));
     expect(persisted.markers).toHaveLength(1);
-    expect(persisted.states).toHaveLength(43);
+    expect(persisted.states).toHaveLength(44);
     expect(persisted.audits).toContainEqual(
       expect.objectContaining({ action: "plane_activated", actorName: "Release setup" })
     );
