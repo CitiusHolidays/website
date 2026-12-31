@@ -14,6 +14,7 @@ import {
   getPassengerExportSourcePage,
   recordPassengerImportOperationBatch,
 } from "./imports";
+import { FAULT_MESSAGE } from "./importWorkerPolicy";
 import { getRolePermissions } from "./lib/rolePolicy";
 import { OPERATION_STALL_THRESHOLD_MS } from "./operationTimePolicy";
 
@@ -237,7 +238,7 @@ describe("ProcessImportRows failed count", () => {
         expect.objectContaining({
           id: "row-2",
           kind: "retryable",
-          message: "simulated insert failure",
+          message: FAULT_MESSAGE,
         }),
       ]);
       expect(result.total).toBe(2);

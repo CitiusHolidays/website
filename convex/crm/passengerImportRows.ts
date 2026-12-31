@@ -574,7 +574,9 @@ async function resolveBoundedTravellerMatch(
   if (decision?.action === "update") {
     const expected = await ctx.db.get("travellers", decision.travellerId);
     if (!(expected && String(expected.jobCardId) === String(jobCardId))) {
-      throw new ConvexError("Passenger import match no longer belongs to the selected Job Card");
+      throw new ConvexError(
+        "This guest left the Job Card while the sheet was being saved, so the row was not saved. Import the sheet again."
+      );
     }
     if (
       provenanceRefusesMatch(provenanceIncomplete, row, expected) &&

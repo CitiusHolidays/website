@@ -85,13 +85,19 @@ export function classifyImportError(cause: unknown): ImportFailureKind {
   return isFinal && !RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "terminal" : "retryable";
 }
 
-/** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
+const NOT_ALLOWED_MESSAGE =
+  "You can no longer change this guest or Job Card, so the row was not saved. Ask the Job Card's owner.";
+/** For what is no refusal but a fault: its own text is code, and only for the server's log. */
+export const FAULT_MESSAGE =
+  "This row could not be saved because something went wrong. Import the sheet again. If it stays, tell whoever looks after Connect the row and the time.";
+
+/** What staff read of a row that was not saved. A refusal's own words are in its `data`. */
 export function publicImportErrorMessage(cause: unknown) {
-  if (cause instanceof ConvexError && isRuntimeString(cause.data)) {
-    return cause.data;
+  const words = cause instanceof ConvexError && isRuntimeString(cause.data) ? cause.data : "";
+  if (words === "FORBIDDEN") {
+    return NOT_ALLOWED_MESSAGE;
   }
-  const message = cause instanceof Error ? cause.message : String(cause ?? "Import failed");
-  return message.replace(WHITESPACE_PATTERN, " ").trim().slice(0, 240) || "Import failed";
+  return words.replace(WHITESPACE_PATTERN, " ").trim() || FAULT_MESSAGE;
 }
 
 /** The payload differs on every try; the plain values of before must not leave the call. */

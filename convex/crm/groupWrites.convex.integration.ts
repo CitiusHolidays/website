@@ -1491,7 +1491,10 @@ describe("The same sheet again", () => {
     const { failed, remaining, rowResults } = await send();
     expect({ failed, remaining }).toEqual({ failed: 2, remaining: 1 });
     expect(rowResults.map(({ id, message }) => [id, message])).toEqual([
-      ["Sheet1:2", "Travel Batch not found for No such group"],
+      [
+        "Sheet1:2",
+        "Travel Batch not found for No such group. Add it to the Job Card or correct the sheet, then import again.",
+      ],
       ["Sheet1:3", ROW.oneGroup],
     ]);
   });

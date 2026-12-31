@@ -358,7 +358,7 @@ function recordFailedRow(
 ) {
   const isLate = cause instanceof ChangedSinceCheck;
   const kind = isLate ? "terminal" : classifyImportError(cause);
-  const message = publicImportErrorMessage(cause);
+  const message = isLate ? cause.message : publicImportErrorMessage(cause);
   const rowId = `${batchId}:row:${rowIndex}`;
   result.failed += 1;
   if (kind === "terminal") {

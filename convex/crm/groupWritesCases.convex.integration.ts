@@ -395,7 +395,11 @@ describe("receipts of an import", () => {
     const { completed, rowResults } = await importSheet(w, rows);
     expect(completed).toBe(true);
     expect(rowResults).toMatchObject([
-      { disposition: "failed", id: "id-Lost", message: "Travel Batch not found for Nowhere" },
+      {
+        disposition: "failed",
+        id: "id-Lost",
+        message: expect.stringContaining("Travel Batch not found for Nowhere."),
+      },
     ]);
   });
 });
