@@ -12,6 +12,12 @@ describe("Sign-in return path", () => {
     expect(resolveAuthReturnPath("/account", guest)).toBe("/account");
   });
 
+  test("Brings a guest back to the sacred places passport, and staff never", () => {
+    expect(resolveAuthReturnPath("/sacred-bharat/passport", guest)).toBe("/sacred-bharat/passport");
+    expect(resolveAuthReturnPath("/sacred-bharat", guest)).toBe("/sacred-bharat");
+    expect(resolveAuthReturnPath("/sacred-bharat/passport", getAuthVariant("employee"))).toBeNull();
+  });
+
   test("Refuses anything that could leave the site or the variant's area", () => {
     for (const value of [
       "https://evil.example/account",
@@ -23,6 +29,8 @@ describe("Sign-in return path", () => {
       " /account",
       "/accounts-and-more",
       "/accountX",
+      "/sacred-bharati",
+      "/sacred-bharat/../portal",
       "/portal",
       "/",
       "account",

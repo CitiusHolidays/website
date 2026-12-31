@@ -40,6 +40,7 @@ const AUTH_LOGIN_VARIANTS = {
       description: "Sign in to manage your bookings and travel profile.",
       title: "Guest Connect",
     },
+    returnAreas: ["/sacred-bharat"],
     visible: true,
   },
   vendor: {
