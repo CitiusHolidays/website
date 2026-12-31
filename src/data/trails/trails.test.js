@@ -8,6 +8,7 @@ import {
   getTrailSlugsForStaticParams,
   getTrailsForHub,
   groupTrailsForHub,
+  sacredSites,
   TRAILS,
   toYoutubeEmbedUrl,
 } from "../trails";
@@ -59,6 +60,25 @@ describe("Public trail catalog", () => {
     const [kailash] = groupTrailsForHub(getTrailsForHub());
     expect(kailash.label).toBe("Kailash Mansarovar, dates TBD");
     expect(JSON.stringify([TRAILS, kailash.label])).not.toMatch(NAMED_SEASON);
+  });
+
+  test("Places Gaurikunda after Drolma La, on the way down, as the day plan has it", () => {
+    const yatra = getTrailBySlug("kailash-mansarovar-14day");
+    const crossing = yatra.itinerary.find((day) => day.highlights.includes("Gaurikunda"));
+    const stops = {
+      dayPlan: crossing.highlights,
+      highlights: yatra.highlights.map((stop) => stop.title),
+      sacredSites: sacredSites.map((site) => site.name),
+    };
+    for (const names of Object.values(stops)) {
+      const pass = names.findIndex((name) => name.startsWith("Drolma La Pass"));
+      expect(pass).toBeGreaterThanOrEqual(0);
+      expect(names.indexOf("Gaurikunda")).toBeGreaterThan(pass);
+    }
+    expect(yatra.highlights.find((stop) => stop.title === "Gaurikunda").location).toBe(
+      "On the descent from Drolma La"
+    );
+    expect(JSON.stringify([TRAILS, sacredSites])).not.toMatch(/en route to drolma/i);
   });
 
   test("Preserves hub group ordering and URL helper behavior", () => {
