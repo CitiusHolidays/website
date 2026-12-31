@@ -6,7 +6,13 @@ import type { PortalTeamDirectoryRow } from "../portalViewTypes";
 
 const noLayouts = () => [];
 // The Columns menu asks for the saved layouts of the list, and there are none here.
-mock.module("convex/react", () => ({ useMutation: () => noLayouts, useQuery: noLayouts }));
+mock.module("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useMutation: () => noLayouts,
+  useQueries: () => ({ answer: noLayouts() }),
+  useQuery: noLayouts,
+}));
+mock.module("@/components/portal/PortalConfirmDialog", () => ({ usePortalConfirm: () => ({}) }));
 mock.module("@/components/portal/PortalToast", () => ({ usePortalToast: () => ({}) }));
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {

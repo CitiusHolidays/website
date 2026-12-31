@@ -15,6 +15,7 @@ mock.module("convex/react", () => ({
   useQueries: () => ({ answer: NO_LAYOUTS }),
   useQuery: () => NO_LAYOUTS,
 }));
+mock.module("@/components/portal/PortalConfirmDialog", () => ({ usePortalConfirm: () => ({}) }));
 mock.module("@/components/portal/PortalToast", () => ({ usePortalToast: () => ({}) }));
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
