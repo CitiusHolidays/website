@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { passportBytes } from "../../test-helpers/fakeGoogleDrive";
 import {
   endHarness,
   passportPage,
@@ -10,6 +12,7 @@ import {
 import { api, internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { encryptBuffer, encryptPassportFields } from "../lib/encryption";
 
 /** Guards that hold and that no test noticed when they were taken out. Made-up people only. */
 afterEach(endHarness);
@@ -253,4 +256,258 @@ test("a room taken away leaves the row that holds staff's note", async () => {
     .mutation(api.crm.rooms.undoMove, { before, seenRoom: room ?? "", travellerId });
   const rows = await h.t.run((ctx) => ctx.db.query("roomingListEntries").collect());
   expect(rows).toMatchObject([{ notes: "Ground floor" }]);
+});
+
+test.each([
+  ["the file", {}, { number: "Z0000001" }],
+  ["their passport", { number: "Z0000001" }, {}],
+  ["both", {}, {}],
+])(
+  "a waiting file with their name stays when %s has no number anybody could read",
+  async (_which, read, stored) => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    const { given, surname } = person(1);
+    const travellerId = await h.traveller(trip, {
+      fullName: `${given} ${surname}`,
+      givenName: given,
+      surname,
+    });
+    await h.drop(trip, ["a page that is no passport"]);
+    const [file] = await h.waiting(trip);
+    await h.t.run(async (ctx) => {
+      await ctx.db.patch("tripPassportFiles", file.id, {
+        detailsCiphertext: encryptPassportFields(read),
+        givenNames: given,
+        reason: "no_machine_readable_lines",
+        surname,
+      });
+      await ctx.db.insert("passportDetails", {
+        ...stamps(),
+        createdBy: "synthetic",
+        encryptedPayload: encryptPassportFields(stored),
+        status: "Received",
+        travellerId,
+      });
+    });
+    await h.as("operations").mutation(api.crm.travellers.remove, { travellerId });
+    await h.settle();
+    expect(await h.waiting(trip)).toHaveLength(1);
+  }
+);
+
+test("an iPhone photo whose sender lost the right while it was converted leaves no copy", async () => {
+  const h = await tripHarness();
+  const travellerId = await h.traveller(await h.jobCard());
+  const photo = encryptBuffer(readFileSync("test-helpers/fixtures/specimen.heic"));
+  const storageId = await h.t.run((ctx) =>
+    ctx.storage.store(new Blob([new Uint8Array(photo)], { type: "application/octet-stream" }))
+  );
+  const kept = h.ticking(
+    h.as("accounts").action(internal.crm.tripPassportActions.keepForTraveller, {
+      mimeType: "image/heic",
+      storageId,
+      travellerId,
+    })
+  );
+  await expect(kept).rejects.toThrow("FORBIDDEN");
+  expect(await h.blobs()).toEqual([]);
+});
+
+test("a converted photo that comes after the switch went off leaves no copy", async () => {
+  const h = await tripHarness({ drive: "off" });
+  const dropId = await h.startDrop(await h.jobCard(), 1);
+  await h.send(dropId, passportBytes(passportPage(person(1))));
+  const [file] = await h.all("tripPassportFiles");
+  const storageId = await h.t.run((ctx) => ctx.storage.store(new Blob(["converted"])));
+  await h.setControl("files.trip_passports", "disabled");
+  const isKept = await h.t.mutation(internal.crm.tripPassportFlow.replaceCopy, {
+    claim: file.claim,
+    fileId: file._id,
+    mimeType: "image/jpeg",
+    size: 9,
+    storageId,
+  });
+  expect(isKept).toBe(false);
+  expect(await h.blobs()).toHaveLength(1);
+  expect(await h.blobs()).not.toContain("converted");
+});
+
+describe("a trip long over with a group that travels later", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const trip = async (inGroup: boolean) => {
+    const h = await tripHarness();
+    const over = { travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" };
+    const jobCardId = await h.jobCard(over);
+    await h.drop(jobCardId, [passportPage(person(1))]);
+    const { id: travelBatchId } = await h
+      .as("ops-head")
+      .mutation(api.crm.jobCards.createTravelBatch, {
+        jobCardId: String(jobCardId),
+        travelEndDate: "2027-03-10",
+        travelStartDate: "2027-03-01",
+      });
+    if (inGroup) {
+      const [{ _id }] = await h.all("travellers");
+      await h.t.run((ctx) => ctx.db.patch("travellers", _id, { travelBatchId }));
+    }
+    // Longer than anything that just came is left alone.
+    vi.setSystemTime(Date.now() + 20 * day);
+    return { h, travelBatchId };
+  };
+  const passportsAfterTheNight = async (h: TripHarness) => {
+    vi.setSystemTime(Date.now() + day);
+    await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+    await h.settle();
+    return (await h.all("passportDetails")).length;
+  };
+
+  test("somebody in no group may travel with it, so their passport stays", async () => {
+    const { h } = await trip(false);
+    expect(await passportsAfterTheNight(h)).toBe(1);
+  });
+
+  test.each([
+    ["its people", true],
+    ["who is in no group", false],
+  ])("a wrong year on it leaves %s 14 days to have it put right", async (_who, inGroup) => {
+    const { h, travelBatchId } = await trip(inGroup);
+    await h.as("ops-head").mutation(api.crm.jobCards.updateTravelBatch, {
+      travelBatchId,
+      travelEndDate: "2026-03-10",
+      travelStartDate: "2026-03-01",
+    });
+    expect(await passportsAfterTheNight(h)).toBe(1);
+    vi.setSystemTime(Date.now() + 14 * day);
+    expect(await passportsAfterTheNight(h)).toBe(0);
+  });
+});
+
+/** Everything of the person is 20 days old but for one time, on a trip long over. */
+test.each([
+  "nothing",
+  "the person",
+  "the passport's row made",
+  "the passport's row changed",
+  "the staff check",
+  "a sheet's values",
+  "another file of it",
+])("only %s is from yesterday, and that decides", async (what) => {
+  const day = 24 * 60 * 60 * 1000;
+  const h = await tripHarness();
+  const trip = await h.jobCard({ travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" });
+  await h.drop(trip, [passportPage(person(1))]);
+  vi.setSystemTime(Date.now() + 20 * day);
+  const at = Date.now();
+  const [[guest], [passport], [file]] = [
+    await h.all("travellers"),
+    await h.all("passportDetails"),
+    await h.all("tripPassportFiles"),
+  ];
+  await h.t.run(async (ctx) => {
+    const touch = {
+      "a sheet's values": () => ctx.db.patch("passportDetails", passport._id, { importedAt: at }),
+      "another file of it": () => ctx.db.patch("tripPassportFiles", file._id, { updatedAt: at }),
+      nothing: async () => undefined,
+      "the passport's row changed": () =>
+        ctx.db.patch("passportDetails", passport._id, { updatedAt: at }),
+      "the passport's row made": () =>
+        ctx.db.patch("passportDetails", passport._id, { createdAt: at }),
+      "the person": () => ctx.db.patch("travellers", guest._id, { updatedAt: at }),
+      "the staff check": () => ctx.db.patch("passportDetails", passport._id, { checkedAt: at }),
+    }[what];
+    await touch?.();
+  });
+  vi.setSystemTime(at + day);
+  await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+  await h.settle();
+  expect(await h.all("passportDetails")).toHaveLength(what === "nothing" ? 0 : 1);
+});
+
+describe("a second file waits that has the number of somebody on the trip", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const waits = async (differs: { givenNames?: string; sex?: string }, days = 0) => {
+    const h = await tripHarness();
+    const over = { travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" };
+    const trip = await h.jobCard(days ? over : {});
+    await h.drop(trip, [passportPage(person(1))]);
+    vi.setSystemTime(Date.now() + days * day);
+    await h.drop(trip, ["a page that is no passport"]);
+    const [{ _id: passportId }] = await h.all("passportDetails");
+    const [{ _id: travellerId }] = await h.all("travellers");
+    const [{ id }] = await h.waiting(trip);
+    const { givenNames = person(1).given, sex = "M" } = differs;
+    await h.t.run(async (ctx) => {
+      // Typed by hand, without the gender.
+      await ctx.db.patch("passportDetails", passportId, {
+        encryptedPayload: encryptPassportFields({ number: "Z0000001" }),
+      });
+      await ctx.db.patch("travellers", travellerId, { gender: "Male" });
+      if (days) {
+        await ctx.db.patch("travellers", travellerId, { updatedAt: Date.now() - days * day });
+      }
+      await ctx.db.patch("tripPassportFiles", id, {
+        detailsCiphertext: encryptPassportFields({ number: "Z0000001", sex }),
+        givenNames,
+        reason: "which_group",
+        surname: person(1).surname,
+      });
+    });
+    const waiting = async () => (await h.waiting(trip)).length;
+    return { h, travellerId, waiting };
+  };
+
+  test.each([
+    ["is theirs and goes with them", {}, 0],
+    ["says another gender and stays", { sex: "F" }, 1],
+    ["has another name and stays", { givenNames: "Someone Else" }, 1],
+  ])("it %s", async (_what, differs, left) => {
+    const { h, travellerId, waiting } = await waits(differs);
+    await h.as("operations").mutation(api.crm.travellers.remove, { travellerId });
+    await h.settle();
+    expect(await waiting()).toBe(left);
+  });
+
+  test("the clean up after a trip leaves one that came yesterday", async () => {
+    const { h, waiting } = await waits({}, 20);
+    vi.setSystemTime(Date.now() + day);
+    await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+    await h.settle();
+    expect(await h.all("passportDetails")).toHaveLength(0);
+    expect(await waiting()).toBe(1);
+  });
+});
+
+test("only the picture is from yesterday, and that keeps the passport", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const h = await tripHarness();
+  const trip = await h.jobCard({ travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" });
+  await h.drop(trip, [passportPage(person(1))]);
+  vi.setSystemTime(Date.now() + 20 * day);
+  const [passport] = await h.all("passportDetails");
+  await h.t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["another picture"]));
+    await ctx.db.patch("passportDetails", passport._id, { storageId });
+  });
+  vi.setSystemTime(Date.now() + day);
+  await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+  await h.settle();
+  expect(await h.all("passportDetails")).toHaveLength(1);
+});
+
+test("200 passports of yesterday stay on a trip long over, and the clean up comes to an end", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const h = await tripHarness();
+  const trip = await h.jobCard({ travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" });
+  await h.drop(trip, ["a page that is no passport"]);
+  const [{ _creationTime, _id, ...row }] = await h.all("tripPassportFiles");
+  await h.t.run(async (ctx) => {
+    await Promise.all(
+      Array.from({ length: 199 }, () => ctx.db.insert("tripPassportFiles", { ...row }))
+    );
+  });
+  vi.setSystemTime(Date.now() + day);
+  await h.t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+  await h.settle();
+  expect(await h.all("tripPassportFiles")).toHaveLength(200);
 });
