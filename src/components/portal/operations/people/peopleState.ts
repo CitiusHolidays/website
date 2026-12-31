@@ -23,7 +23,7 @@ const START: PeopleView = {
 };
 const COLUMNS_KEY = "citius:operations:columns";
 const FIRST_COLUMNS = ["trip", "group", "passport", "visa", "room", "call"];
-const LOOKING_COLUMNS = ["trip", "ticket", "received", "exp", "call", "food", "hub"];
+const LOOKING_COLUMNS = ["trip", "ticket", "received", "exp", "kind", "call", "food", "hub"];
 
 const views = new Map<string, PeopleView>();
 const listeners = new Set<() => void>();
@@ -116,7 +116,7 @@ const visaText = ({ person }: PersonLine) =>
  * against the date (owner's decision, 7 November 2026) and sees nothing else of a passport. "received"
  * is for those alone, because the passport's own state says more to the others.
  */
-type Need = "expiry" | "passports" | "payment" | "received" | "rooming";
+type Need = "expiry" | "kind" | "passports" | "payment" | "received" | "rooming";
 type TableReader = Pick<
   TripReader,
   "readsExpiry" | "readsPassports" | "seesPayment" | "seesRooming"
@@ -130,6 +130,9 @@ function isMet(
       return seesPayment;
     case "rooming":
       return seesRooming;
+    case "kind":
+      // Whoever may not know the room itself is told the kind, as before Operations.
+      return !seesRooming;
     case "passports":
       return readsPassports;
     case "expiry":
@@ -187,6 +190,12 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
       person.room ||
       (trip.steps.some(({ done, step }) => step === "rooms" && done > 0) ? "No room" : ""),
     tone,
+  },
+  {
+    id: "kind",
+    label: "Kind of room",
+    needs: "kind",
+    text: ({ person }) => recorded(person, "roomType", person.roomType),
   },
   { id: "call", label: "Welcome call", text: ({ person }) => callWord(person.callingStatus) },
   {

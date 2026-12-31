@@ -3,7 +3,7 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/application-button";
-import { dayRange, plural, tripName } from "@/lib/portal/tripNeeds";
+import { dayRange, plural, tripKey, tripName } from "@/lib/portal/tripNeeds";
 import { TripsLoading } from "./OperationsFrame";
 import { tripHref } from "./operationsAddress";
 import { useOperations } from "./operationsContext";
@@ -16,9 +16,9 @@ export function ManagersPage() {
   if (!(managers && assignments && trips)) {
     return <TripsLoading />;
   }
-  const tripOf = (manager: Manager) => {
+  const tripsOf = (manager: Manager) => {
     const own = assignments.filter((one) => isAssignedTo(one, manager));
-    return trips.find((trip) =>
+    return trips.filter((trip) =>
       own.some(
         (one) =>
           one.jobCardId === trip.jobCardId &&
@@ -44,8 +44,7 @@ export function ManagersPage() {
       {managers.length === 0 ? <p>Nobody leads trips yet.</p> : null}
       <ul className="ops-lines">
         {managers.map((manager) => {
-          const trip = tripOf(manager);
-          const isAway = trip?.daysToGo !== null && (trip?.daysToGo ?? 1) <= 0;
+          const led = manager.isActive ? tripsOf(manager) : [];
           return (
             <li key={manager.id}>
               <span className="min-w-0">
@@ -62,16 +61,16 @@ export function ManagersPage() {
               </span>
               <span className="min-w-0">
                 {!manager.isActive && "Not leading trips"}
-                {manager.isActive && !trip && "Free"}
-                {manager.isActive && trip ? (
-                  <>
-                    {isAway ? "Away with " : "Next with "}
+                {manager.isActive && led.length === 0 && "Free"}
+                {led.map((trip) => (
+                  <span className="block" key={tripKey(trip)}>
+                    {trip.daysToGo !== null && trip.daysToGo <= 0 ? "Away with " : "Next with "}
                     <Link className="ops-link" href={tripHref(trip)} prefetch={false}>
                       {tripName(trip)}
                     </Link>
                     , {dayRange(trip.startDate, trip.endDate)}
-                  </>
-                ) : null}
+                  </span>
+                ))}
               </span>
               <Button
                 aria-label={`Open ${manager.name}`}

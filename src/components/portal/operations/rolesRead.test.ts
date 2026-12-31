@@ -8,8 +8,7 @@ import {
   getPermissionsForRoles,
 } from "@/lib/portal/permissions";
 import { type Departure, tripSteps } from "@/lib/portal/tripNeeds";
-import { lookFacts } from "./panels/LookPanel";
-import { outsideManagerFacts, staffManagerFacts } from "./panels/ManagerPanel";
+import { lookFacts, outsideManagerFacts, staffManagerFacts } from "./panels/readOnlyFacts";
 import { allowedColumns, allowedFilters } from "./people/peopleState";
 import { tripReaderOf } from "./tripReader";
 import type { Person } from "./useTrip";
@@ -36,6 +35,8 @@ const RIGHTS = {
   expiry: canViewPassportExpiryInWorkspace,
   "expiry and no scans": (access: Access) =>
     canViewPassportExpiryInWorkspace(access) && !canViewPassportScansInWorkspace(access),
+  "no rooming": (access: Access) =>
+    !(may(access, P.VIEW_OPERATIONS) || may(access, P.MANAGE_TRAVELLERS)),
   payment: (access: Access) => may(access, P.MANAGE_TRAVELLERS),
   rooming: (access: Access) => may(access, P.VIEW_OPERATIONS) || may(access, P.MANAGE_TRAVELLERS),
   scans: canViewPassportScansInWorkspace,
@@ -43,14 +44,16 @@ const RIGHTS = {
   visas: (access: Access) => may(access, P.VIEW_VISA),
 } satisfies Record<string, (access: Access) => boolean>;
 type Right = keyof typeof RIGHTS;
+const byLetter = (left: string, right: string) => left.localeCompare(right);
 
-const COLUMNS: Record<string, Right> = {
+const COLUMNS = {
   call: "anybody",
   exp: "expiry",
   food: "anybody",
   group: "anybody",
   guest: "anybody",
   hub: "anybody",
+  kind: "no rooming",
   mail: "anybody",
   note: "rooming",
   passport: "scans",
@@ -61,8 +64,8 @@ const COLUMNS: Record<string, Right> = {
   ticket: "anybody",
   trip: "anybody",
   visa: "anybody",
-};
-const FILTERS: Record<string, Right> = {
+} satisfies Record<string, Right>;
+const FILTERS = {
   call: "anybody",
   expiry: "expiry",
   food: "anybody",
@@ -70,8 +73,8 @@ const FILTERS: Record<string, Right> = {
   room: "rooming",
   visa: "anybody",
   who: "anybody",
-};
-const PERSON: Record<string, Right> = {
+} satisfies Record<string, Right>;
+const PERSON = {
   Email: "anybody",
   Food: "anybody",
   Guardian: "anybody",
@@ -85,17 +88,17 @@ const PERSON: Record<string, Right> = {
   "Visa appointment": "visas",
   "Visa notes": "visas",
   "Welcome call": "anybody",
-};
-const STAFF_MANAGER: Record<string, Right> = {
+} satisfies Record<string, Right>;
+const STAFF_MANAGER = {
   "Based in": "anybody",
   Email: "tour manager choice",
   Phone: "tour manager choice",
-};
-const OUTSIDE_MANAGER: Record<string, Right> = {
+} satisfies Record<string, Right>;
+const OUTSIDE_MANAGER = {
   Email: "anybody",
   Knows: "anybody",
   Phone: "anybody",
-};
+} satisfies Record<string, Right>;
 
 const ACCESSES = [
   ...Object.keys(ROLE_PERMISSIONS).map((role) => [role, accessOf([role])] as const),
@@ -103,12 +106,13 @@ const ACCESSES = [
   ["Outside tour manager", accessOf(["Tour Manager"], true)] as const,
 ].filter(([, access]) => may(access, P.VIEW_TRAVELLERS));
 
-const allowed = (rights: Record<string, Right>, access: Access) =>
-  Object.keys(rights)
-    .filter((name) => RIGHTS[rights[name] ?? "anybody"](access))
-    .sort();
+const allowed = (rights: Readonly<Record<string, Right>>, access: Access) =>
+  Object.entries(rights)
+    .filter(([, right]) => RIGHTS[right](access))
+    .map(([name]) => name)
+    .sort(byLetter);
 const labels = (facts: readonly (readonly [string, string])[]) =>
-  facts.map(([label]) => label).sort();
+  facts.map(([label]) => label).sort(byLetter);
 
 const CHILD = fromPartial<Person>({
   callingStatus: "Pending",
@@ -125,7 +129,7 @@ const VISA = fromPartial<NonNullable<Parameters<typeof lookFacts>[1]>>({
 });
 
 test("The roles that open Operations are the ones this test knows", () => {
-  expect(ACCESSES.map(([role]) => role).sort()).toEqual([
+  expect(ACCESSES.map(([role]) => role).sort(byLetter)).toEqual([
     "Admin",
     "Director Cement",
     "Directors",
@@ -145,11 +149,11 @@ test.each(ACCESSES)(
   (_role, access) => {
     const reader = tripReaderOf(access, true);
     const columns = allowedColumns(reader, false).map(({ id }) => id);
-    expect(columns.sort()).toEqual(allowed(COLUMNS, access));
+    expect(columns.sort(byLetter)).toEqual(allowed(COLUMNS, access));
     expect(
       allowedFilters(reader)
         .map(({ id }) => id)
-        .sort()
+        .sort(byLetter)
     ).toEqual(allowed(FILTERS, access));
   }
 );
