@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
-import { followLink, linksOf, withoutIds } from "../../helpers/links";
+import { type FoundLink, followLink, linksOf, withoutIds } from "../../helpers/links";
 import {
   expectLinkOpened,
   expectPageOpen,
@@ -17,9 +17,14 @@ import {
   workspaceOf,
 } from "../../helpers/workspacePages";
 
+/** Home's list of the five newest changes. Whoever works beside this journey moves it along. */
+const NEWEST_CHANGES = "What has changed";
+
 /**
  * Presses each different link and goes Back after each, as a person working down the page would. A form
- * that a link opened is left open, so one that comes back over a later link's page fails here.
+ * that a link opened is left open, so one that comes back over a later link's page fails here. The
+ * links found first must all stay, except in the newest changes: there it presses what stands there by
+ * then, until each was pressed.
  */
 async function pressEveryLink(page: Page, container: Locator, pages: readonly WorkspacePage[]) {
   await expect(
@@ -27,14 +32,28 @@ async function pressEveryLink(page: Page, container: Locator, pages: readonly Wo
   ).toBeVisible();
   const start = page.url();
   const links = (await linksOf(container)).filter(({ href }) => href.startsWith("/portal"));
-  for (const link of links) {
-    await test.step(`${withoutIds(link.href)} opens`, async () => {
-      await followLink(container, link, pages);
+  const pressed = new Set<string>();
+  const press = (part: Locator, link: FoundLink) =>
+    test.step(`${withoutIds(link.href)} opens`, async () => {
+      await followLink(part, link, pages);
       await page.goBack();
       await expect(page).toHaveURL(start);
+      pressed.add(link.href);
     });
+  for (const link of links.filter(({ section }) => section !== NEWEST_CHANGES)) {
+    await press(container, link);
   }
-  return links.map(({ href }) => withoutIds(href));
+  if (links.some(({ section }) => section === NEWEST_CHANGES)) {
+    const changes = container.getByRole("region", { name: NEWEST_CHANGES });
+    const nextChange = async () => {
+      await expect(changes.getByRole("link").first()).toBeVisible();
+      return (await linksOf(changes)).find(({ href }) => !pressed.has(href));
+    };
+    for (let link = await nextChange(); link; link = await nextChange()) {
+      await press(changes, link);
+    }
+  }
+  return [...pressed].map(withoutIds);
 }
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {

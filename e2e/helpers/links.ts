@@ -14,6 +14,8 @@ export const withoutIds = (href: string) => href.replace(/[A-Za-z0-9_]{32}/g, "â
 
 export interface FoundLink {
   href: string;
+  /** The heading of the block it is in, "" outside of one. */
+  section: string;
   /** What the link says, or its label when it only shows an icon. */
   words: string;
 }
@@ -32,11 +34,15 @@ export async function linksOf(part: Locator): Promise<FoundLink[]> {
         .map((link) => ({
           href: link.getAttribute("href") ?? "",
           inTable: link.closest("tbody tr") !== null,
+          section: link.closest("section")?.querySelector("h2")?.textContent ?? "",
           words: (link.getAttribute("aria-label") ?? link.innerText).replace(/\s+/g, " ").trim(),
         }))
     );
   const kinds = new Map(
-    found.map(({ href, inTable, words }) => [inTable ? withoutIds(href) : href, { href, words }])
+    found.map(({ href, inTable, section, words }) => [
+      inTable ? withoutIds(href) : href,
+      { href, section, words },
+    ])
   );
   // A record page's link to its own list goes Back by itself, so the sidebar journey's Back covers it.
   return [...kinds.values()].filter(({ href }) => !hasRecordPages(href));
