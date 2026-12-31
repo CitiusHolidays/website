@@ -14,6 +14,7 @@ import { PortalNavWorkProvider } from "@/components/portal/PortalNavWork";
 import { PortalSignInLost } from "@/components/portal/PortalSignInLost";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
 import { PortalTooltipGroup } from "@/components/portal/PortalTooltip";
+import { usePaymentReviewOpen } from "@/components/portal/paymentReview/usePaymentReviewOpen";
 import type { PortalNavShortcuts } from "@/components/portal/portalChromeState";
 import {
   type NotificationItem,
@@ -51,7 +52,6 @@ import { PORTAL_Z } from "@/lib/portal/zIndex";
 const BOOTH_ACCESS = optionalRead(api.eventPhotoBooth.getMyAccess, {});
 const BELL = optionalRead(api.crm.activity.notificationBellState, { limit: 8 });
 const NAV_SHORTCUTS = optionalRead(api.crm.navShortcuts.list, {});
-const PAYMENT_REVIEW = optionalRead(api.crm.paymentReview.isOpen, {});
 
 const ignoreAsyncError = (): void => undefined;
 
@@ -117,8 +117,7 @@ export default function PortalShell({
   const { isAuthenticated } = useConvexAuth();
   const portalQueriesEnabled = Boolean(isAuthenticated && access.allowed);
   const { data: eventPhotoBooth } = useOptionalRead(BOOTH_ACCESS, portalQueriesEnabled);
-  const { data: paymentReview } = useOptionalRead(
-    PAYMENT_REVIEW,
+  const paymentReview = usePaymentReviewOpen(
     portalQueriesEnabled && canAccessPage(access, "payment-review")
   );
   const { data: notificationBellState, failed: bellFailed } = useOptionalRead(

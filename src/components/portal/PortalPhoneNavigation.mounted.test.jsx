@@ -78,7 +78,10 @@ mock.module("@convex/_generated/api", () => ({
 }));
 
 const convex = {
-  query: (_reference, args) => {
+  query: (reference, args) => {
+    if (reference === "paymentReviewIsOpen") {
+      return Promise.resolve(false);
+    }
     dueSoonReads.push(args);
     return Promise.resolve(dueSoon);
   },

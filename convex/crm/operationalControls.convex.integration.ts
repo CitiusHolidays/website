@@ -1379,7 +1379,7 @@ describe("registered exact-Admin Operational Controls", () => {
             state,
           }))
       ).toEqual(
-        CASHFREE_CONTROL_KEYS.map((key) => ({
+        [...CASHFREE_CONTROL_KEYS, "payments.payment_review"].map((key) => ({
           effectiveEnabled: false,
           key,
           standardEnabled: false,

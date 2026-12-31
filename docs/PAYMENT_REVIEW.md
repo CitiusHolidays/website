@@ -1,6 +1,6 @@
 # Payment review
 
-Finance's list of Cashfree payments that do not match a booking or an invoice: `/portal/payment-review`. It is off until an Admin switches on **Payment review** (`payments.payment_review`) in Live Feature Controls. While it is off, the page is not in the menu, the Finance home has no line about it, and the server gives no rows.
+Finance's list of Cashfree payments that do not match a booking or an invoice: `/portal/payment-review`. It is off until an Admin switches on **Payment review** (`payments.payment_review`) in Live Feature Controls. While it is off, the page is not in the menu, the Finance home has no line about it, and the server gives no rows. The menu asks once when the workspace opens, so a page that was open before shows the line after a reload.
 
 It moves no money and sends nothing. Refunds are made in Cashfree, and only Cashfree's signed notices change a booking or an invoice ([Payment links](PAYMENT_LINKS.md#money), [Booking payments](BOOKING_PAYMENT_TRANSITIONS.md#payments-held-for-staff)).
 

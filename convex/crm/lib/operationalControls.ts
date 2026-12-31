@@ -386,10 +386,10 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Show Finance the Cashfree payments that do not match, on a page of their own and as one line on the Finance home. It moves no money and sends nothing. Off until an Admin switches it on.",
-    enforcement: "Payment review page and its commands",
-    key: "payments.payment_review",
-    label: "Payment review",
+      "Let a trip's organizer see its invoices in their account and pay what is due through Cashfree. Off until an Admin switches it on. Links staff send do not need it. Payments already started stay payable and are still recorded.",
+    enforcement: "Customer invoice reads and payment transaction",
+    key: "payments.customer_invoice_payments",
+    label: "Customers paying invoices",
     standardEnabled: false,
   },
   {
@@ -397,10 +397,10 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Let a trip's organizer see its invoices in their account and pay what is due through Cashfree. Off until an Admin switches it on. Links staff send do not need it. Payments already started stay payable and are still recorded.",
-    enforcement: "Customer invoice reads and payment transaction",
-    key: "payments.customer_invoice_payments",
-    label: "Customers paying invoices",
+      "Show Finance the Cashfree payments that do not match, on a page of their own and as one line on the Finance home. It moves no money and sends nothing. Off until an Admin switches it on.",
+    enforcement: "Payment review page and its commands",
+    key: "payments.payment_review",
+    label: "Payment review",
     standardEnabled: false,
   },
   {

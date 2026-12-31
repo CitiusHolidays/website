@@ -64,9 +64,6 @@ const useQuery = (query) => {
   if (query === "boothAccess") {
     return boothAccess;
   }
-  if (query === "paymentReviewIsOpen") {
-    return false;
-  }
   if (failing) {
     throw new Error("Function execution timed out");
   }
