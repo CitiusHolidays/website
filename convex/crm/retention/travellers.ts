@@ -3,6 +3,7 @@ import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { internalMutation, internalQuery } from "../../_generated/server";
 import { forgetConsentTurns } from "../../lib/customerAppConsent";
+import { forgetUnusedPhone } from "../../lib/customerPhoneConsent";
 import { invalidateDocumentPreviewSource } from "../documentPreviewLifecycle";
 import { scheduleCrmMetricSync } from "../financeMetricSync";
 import { removeFeedbackName } from "../lib/feedbackResponseDeletion";
@@ -126,6 +127,8 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     ctx.db.get("jobCards", traveller.jobCardId),
   ]);
   const now = Date.now();
+  const { startMs } = retentionCutoff(now, RETENTION_PERIODS.travellersAfterTrip);
+  await forgetUnusedPhone(ctx, traveller.contactNo, startMs);
   const patch = {
     ...NO_MINOR_STATUS,
     biometricAppointmentDate: undefined,

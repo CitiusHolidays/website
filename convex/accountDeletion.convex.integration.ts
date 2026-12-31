@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { fakeSent } from "../test-helpers/fakeSent";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import { eraseCustomerAccount } from "./lib/accountErasure";
@@ -694,6 +695,77 @@ describe("self-service account deletion", () => {
     expect(await erase()).toMatchObject({ feedbackPhotos: 0 });
     expect(await responses()).toEqual(once);
     await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+  });
+
+  test("forgets their phone numbers here and at Sent.dm, and keeps asking until Sent has", async () => {
+    vi.stubEnv("SENT_DM_API_KEY", "test-only");
+    vi.useFakeTimers();
+    const sent = fakeSent();
+    const lines = [false, true];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const working = init.method !== "DELETE" || (lines.shift() ?? true);
+      const reply = working ? await sent.answer(url, init) : null;
+      if (!reply) {
+        throw new TypeError("No answer");
+      }
+      return reply;
+    });
+    const t = createHarness();
+    const login = await createLogin(t, { email: "deleting@account-deletion.test", name: "A" });
+    await seedCustomerData(t, login);
+    const now = Date.now();
+    // Their number now, one on an archived duplicate profile, and somebody else's.
+    const phones = ["+910000000001", "+910000000002", "+910000000009"];
+    for (const phone of phones) {
+      await sent.answer("https://api.sent.dm/v3/contacts", {
+        body: JSON.stringify({ phone_number: phone }),
+        method: "POST",
+      });
+    }
+    await t.run(async (ctx) => {
+      for (const phone of phones) {
+        const contactId = await ctx.db.insert("customerPhoneContacts", {
+          channel: "whatsapp",
+          createdAt: now,
+          firstMessagedAt: now,
+          phone,
+          updatedAt: now,
+        });
+        await ctx.db.insert("customerPhoneConsents", {
+          action: "agreed",
+          at: now,
+          channel: "whatsapp",
+          contactId,
+          place: "traveller_form",
+          wording: "synthetic",
+        });
+      }
+    });
+
+    await asLogin(t, login).mutation(api.accountDeletion.deleteMyAccount, {
+      confirmation: "DELETE",
+    });
+    const kept = () =>
+      t.run(async (ctx) => ({
+        consents: (await ctx.db.query("customerPhoneConsents").collect()).length,
+        phones: (await ctx.db.query("customerPhoneContacts").collect()).map(({ phone }) => phone),
+        removals: await ctx.db.query("customerPhoneContactRemovals").collect(),
+      }));
+    expect(await kept()).toMatchObject({ consents: 1, phones: ["+910000000009"] });
+    expect(sent.contacts.size).toBe(3);
+
+    vi.advanceTimersByTime(MINUTE + 1000);
+    await t.finishInProgressScheduledFunctions();
+    expect(sent.contacts.size).toBe(2);
+    // Sent did not answer once: its own id is enough for the next try, so the number goes.
+    expect((await kept()).removals).toMatchObject([
+      { attempts: 1, sentContactId: expect.any(String) },
+    ]);
+    expect((await kept()).removals[0]).not.toHaveProperty("phone");
+    vi.advanceTimersByTime(5 * MINUTE + 1000);
+    await t.finishInProgressScheduledFunctions();
+    expect([...sent.contacts.values()].map(({ phone }) => phone)).toEqual(["+910000000009"]);
+    expect((await kept()).removals).toEqual([]);
   });
 
   test("a retry after deletion returns the same receipt and changes nothing", async () => {
