@@ -134,9 +134,9 @@ export const privacyPolicy = {
     {
       heading: "5. WhatsApp and RCS messages",
       list: [
-        "If you agree, we may send you messages about your trip by WhatsApp or RCS. RCS messages arrive in your phone’s own messaging app.",
-        "We send these messages only to people who have agreed to get them.",
-        "We send them through a service called Sent.dm. We share your phone number and the message with it, and it passes them to WhatsApp or the mobile network for delivery.",
+        "We are preparing to send messages about your trip by WhatsApp or RCS. RCS messages arrive in your phone’s own messaging app.",
+        "We will send these messages only to people who have agreed to get them.",
+        "They will go through a service called Sent.dm. We will share your phone number and the message with it, and it passes them to WhatsApp or the mobile network for delivery.",
         "You can stop these messages at any time. Tell us using the details in section 14. Stopping them does not affect your trip.",
       ],
     },
@@ -168,7 +168,7 @@ export const privacyPolicy = {
             "Convex runs our database and file storage.",
             "Resend sends our emails, such as sign-in emails, trip invites and enquiry alerts to our team.",
             "Cashfree takes payments, as described in section 2.",
-            "Sent.dm delivers WhatsApp and RCS messages, as described in section 5.",
+            "Sent.dm will deliver WhatsApp and RCS messages when we start sending them, as described in section 5.",
             "Google provides “Continue with Google” sign-in, and Google Drive for passport scans, as described in section 11.",
             "Cloudflare Turnstile checks that forms and chat are used by people, not bots. It receives your IP address for this check.",
             "OpenRouter and the AI companies named in section 6 run our chat.",
@@ -215,7 +215,7 @@ export const privacyPolicy = {
     {
       heading: "11. How we protect your data",
       list: [
-        "We encrypt passport details and passport scans before we store them in our system. Beside them we keep the expiry date, the last four characters of the passport number and a coded form of the number. We use these to warn about expiry and to find the right passport.",
+        "We encrypt passport details and passport scans before we store them in our system. Beside them we keep the name, the expiry date, the last four characters of the passport number and a coded form of the number. We use these to warn about expiry and to find the right passport.",
         "Passport scans may also be kept in a Google Drive folder for the trip. Our system can read the names and passport details from that folder. To do this, Google makes a temporary document from each scan, and we delete that document afterwards. If Google does not confirm the deletion, we try again.",
         "Details read from a scan are marked as not checked until a member of our staff has compared them with the passport.",
         "Staff can open passport details only if their role allows it. We keep a record each time someone opens them.",
@@ -229,11 +229,12 @@ export const privacyPolicy = {
       subsections: [
         {
           list: [
-            "Website enquiries that did not become a trip: 2 years.",
+            "Website enquiries that our team did not take further: 2 years.",
+            "Enquiries our team worked on, with the quotes we made: as long as we need them for our business records. You can ask us to delete them.",
             "Customer accounts: until you delete your account, or 3 years after its last activity. An account with saved Sacred Bharat data is kept until you delete it.",
-            "Bookings, payment records and invoices: 8 years, as tax rules require.",
+            "Bookings, payment records and invoices: at least 8 years, as tax rules require.",
             "Traveller records: 3 years after the trip. After that we remove the name, contact details and other personal details, and keep only what we need for trip counts and financial records.",
-            "Passport files, passport details and anything our system read from a passport scan in Google Drive: deleted 90 days after the trip ends. The original files in Google Drive stay there until a person deletes them.",
+            "Passport files, passport details and anything our system read from a passport scan in Google Drive: deleted 90 days after the trip ends. The name we confirmed for a traveller stays with the traveller record. The original files in Google Drive stay there until a person deletes them.",
             "Feedback responses and photos: 3 years.",
             "Our office staff’s access and activity logs: 1 year.",
             "Records of each time a tour manager opens a passport in Citius Connect: 1 year after the trip. Only our Operations Head and Admin can see them.",
@@ -290,7 +291,7 @@ export const privacyPolicy = {
               ". For security, you must have signed in within the last 10 minutes and type DELETE to confirm."
             ),
             "We then sign you out everywhere and delete your login, your profile, any passport details saved in it, your Sacred Bharat data, your access to your trips, the photos you sent with feedback from our app, and any parental consent you gave in the app.",
-            "We keep bookings, payment records and invoices for 8 years because tax rules require it. They are no longer linked to your account, and we remove passport, ID and date of birth details from website bookings.",
+            "We keep bookings, payment records and invoices for at least 8 years because tax rules require it. They are no longer linked to your account, and we remove passport, ID and date of birth details from website bookings.",
             "We keep the comments you sent from our app, without your name. Records about you as a traveller belong to the trip and follow the periods in section 12.",
             "We keep a note that an account was deleted, without your name or email address.",
           ],

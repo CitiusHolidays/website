@@ -5,15 +5,22 @@ import { resolvePolicyView } from "./policyView";
 
 const DESCRIPTION = "Terms & Conditions, Billing Policy, and Privacy Policy for Citius Holidays.";
 
-export const metadata = {
-  description: DESCRIPTION,
-  title: "Policies & Terms",
-  ...socialMetadata("home", {
-    description: DESCRIPTION,
-    path: "/policies",
-    title: "Policies & Terms",
-  }),
+const TITLES = {
+  billing: "Billing Policy",
+  privacy: "Privacy Policy",
+  terms: "Policies & Terms",
 };
+
+export async function generateMetadata({ searchParams }) {
+  const query = await searchParams;
+  const view = resolvePolicyView(query?.view);
+  const title = TITLES[view];
+  return {
+    description: DESCRIPTION,
+    title,
+    ...socialMetadata("home", { description: DESCRIPTION, path: "/policies", title }),
+  };
+}
 
 async function PoliciesPageContent({ searchParams }) {
   const query = await searchParams;

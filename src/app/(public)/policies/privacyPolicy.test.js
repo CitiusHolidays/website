@@ -100,7 +100,7 @@ describe("Privacy Policy", () => {
       [
         "unconvertedEnquiries",
         { years: 2 },
-        "Website enquiries that did not become a trip: 2 years.",
+        "Website enquiries that our team did not take further: 2 years.",
       ],
       [
         "inactiveCustomerAccounts",
@@ -110,7 +110,7 @@ describe("Privacy Policy", () => {
       [
         "bookingRecords",
         { years: 8 },
-        "Bookings, payment records and invoices: 8 years, as tax rules require.",
+        "Bookings, payment records and invoices: at least 8 years, as tax rules require.",
       ],
       ["travellersAfterTrip", { years: 3 }, "Traveller records: 3 years after the trip."],
       [

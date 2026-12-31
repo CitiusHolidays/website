@@ -23,7 +23,8 @@ const PUBLIC_OFFICES = {
   },
   kolkata: {
     address: {
-      contact: "1865, Rajdanga Main Rd, Rajdanga, Kasba, Kolkata, West Bengal 700107",
+      contact:
+        "207, The Chambers, 1865, Rajdanga Main Rd, Rajdanga, Kasba, Kolkata, West Bengal 700107",
       footer: "207, The Chambers, 1865 Rajdanga\nMain Road Kolkata, West\nBengal 700107",
     },
     city: "Kolkata",
