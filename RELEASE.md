@@ -444,6 +444,11 @@ preview fails.
 (`crm/personalHashWayBack`) ends: it leads to code that Convex then refuses. Never run it after the merge. It
 refuses by itself and changes nothing. Their rebuild can run again at any time; a second run changes nothing.
 
+**Two new fields need nothing.** `travellers.lastChanges` (which press changed a value last, and what was there
+before) and `roomFillRuns.undonePeople` (how many people the way back of a room press has taken out so far) are
+both optional and start empty. No command, no backfill: a row gets them with its next change. What was changed
+before this deploy has no mark, so its press cannot be taken back.
+
 To do, Trips, Calendar, trip passports and automatic rooms. The branch for the way back has to be ready
 before the merge: `docs/WAY_BACK.md` there says how to use it. `bun test
 config/release/way-back-schema.test.ts` has to pass first; it compares the two databases.
@@ -474,7 +479,8 @@ After each step, what can come back:
    WAY_BACK=<folder> bun test config/release/opsCheckRealWayBack.test.ts
    ```
 
-   Good: 2 pass, 0 skipped. Otherwise stop: Convex would refuse the way back.
+   Good: 4 pass, 0 skipped. Otherwise stop: Convex would refuse the way back, or a press from before it could take
+   away what somebody chose on it.
 
    Then look whether live knows that it is live. This prints names and no value:
 
