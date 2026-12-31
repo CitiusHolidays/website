@@ -8,7 +8,13 @@ import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 
 const noop = () => undefined;
 // The Columns menu of a page's main table asks for its saved layouts, and there are none here.
-mock.module("convex/react", () => ({ useMutation: () => noop, useQuery: () => [] }));
+const NO_LAYOUTS = [];
+mock.module("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useMutation: () => noop,
+  useQueries: () => ({ answer: NO_LAYOUTS }),
+  useQuery: () => NO_LAYOUTS,
+}));
 mock.module("@/components/portal/PortalToast", () => ({ usePortalToast: () => ({}) }));
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",

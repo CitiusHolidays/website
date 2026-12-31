@@ -2,7 +2,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -28,12 +28,20 @@ import {
   type TableLayout,
   writeColumnOrder,
 } from "@/lib/portal/tableLayout";
+import { useSavedLayouts } from "./useSavedLayouts";
 
 type SavedLayout = FunctionReturnType<typeof api.crm.tableLayouts.listForTable>[number];
 
 const ONLY_ME = "";
 const LINE =
   "flex min-h-9 pointer-coarse:min-h-11 max-md:min-h-11 w-full items-center rounded-lg px-2 text-left text-sm hover:bg-brand-light focus-visible:outline-2 focus-visible:outline-citius-blue";
+
+function emptyWords(answered: boolean, missing: boolean) {
+  if (missing) {
+    return "Your layouts cannot be read right now.";
+  }
+  return answered ? "None yet." : "Loading…";
+}
 
 function SavedLayouts({
   apply,
@@ -48,7 +56,7 @@ function SavedLayouts({
   onSave: () => void;
   tableId: string;
 }) {
-  const layouts = useQuery(api.crm.tableLayouts.listForTable, { tableId });
+  const { layouts, missing } = useSavedLayouts(tableId);
   const remove = useMutation(api.crm.tableLayouts.remove);
   const toast = usePortalToast();
   const choose = (layout: SavedLayout) => {
@@ -103,7 +111,7 @@ function SavedLayouts({
         </ul>
       ) : (
         <p className="px-2 py-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-          {layouts ? "None yet." : "Loading…"}
+          {emptyWords(layouts !== undefined, missing)}
         </p>
       )}
       <button className={`${LINE} font-medium text-citius-blue`} onClick={onSave} type="button">

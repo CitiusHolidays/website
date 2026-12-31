@@ -1,13 +1,12 @@
 "use client";
 
-import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { LAYOUT_GONE, type OpenTable } from "@/lib/portal/tableLayout";
+import { useSavedLayouts } from "./useSavedLayouts";
 
 /** The saved layouts of the table behind the search window, each as something to choose there. */
 export function useLayoutCommands(table: OpenTable) {
-  const layouts = useQuery(api.crm.tableLayouts.listForTable, { tableId: table.tableId });
+  const { layouts } = useSavedLayouts(table.tableId);
   const toast = usePortalToast();
   return (layouts ?? []).map((layout) => ({
     id: layout.id,

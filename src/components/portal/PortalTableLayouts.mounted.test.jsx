@@ -13,11 +13,12 @@ mock.module("@convex/_generated/api", () => ({
   api: { crm: { tableLayouts: { listForTable: "list", remove: "remove", save: "save" } } },
 }));
 mock.module("convex/react", () => ({
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: (name) => (args) => {
     sent.push([name, args]);
     return Promise.resolve();
   },
-  useQuery: () => layouts,
+  useQueries: (asked) => ("answer" in asked ? { answer: layouts } : {}),
 }));
 const toast = {
   error: (text) => toasts.push(["error", text]),
