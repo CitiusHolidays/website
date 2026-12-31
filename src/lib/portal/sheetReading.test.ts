@@ -486,6 +486,7 @@ describe("Faults that staff met on the live site", () => {
       );
       expect(reading.notes.filter((note) => note.startsWith("Food"))).toHaveLength(1);
       expect(reading.notes.join(" ")).toContain("“Chicken”");
+      expect(reading.notes.join(" ")).toContain("is saved as Veg. Correct the word");
     }
   });
 

@@ -987,6 +987,10 @@ class UnreadCells {
     this.byField.set(field, values);
   }
 
+  has(field: string) {
+    return this.byField.has(field);
+  }
+
   notes(fields: readonly SheetField[]) {
     return fields.flatMap(({ id, label }) => {
       const values = [...(this.byField.get(id)?.values() ?? [])].map(
@@ -1414,13 +1418,16 @@ function finishedReading(
   fields: readonly SheetField[],
   read: { left: number; taken: number }
 ): SheetReading {
+  const mealNote = unread.has("foodPreference")
+    ? ["A new guest whose food is left out is saved as Veg. Correct the word in the file first."]
+    : [];
   const problem =
     read.taken > 0 || reading.problem
       ? reading.problem
       : `None of the ${read.left} rows can be uploaded. The reason is beside each row below.`;
   return {
     ...reading,
-    notes: [...reading.notes, ...unread.notes(fields), ...oddDates.notes(fields)],
+    notes: [...reading.notes, ...unread.notes(fields), ...mealNote, ...oddDates.notes(fields)],
     problem,
   };
 }
