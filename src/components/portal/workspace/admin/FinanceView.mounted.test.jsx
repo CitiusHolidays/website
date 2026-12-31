@@ -289,4 +289,20 @@ describe("Finance", () => {
     expect(table().textContent).toContain("INV-001");
     expect(table().textContent).not.toContain("Action");
   });
+
+  test("an invoice the server keeps as it is offers neither editing nor deleting", async () => {
+    const paid = { ...invoice, canDelete: false, canEdit: false, invoiceNumber: "INV-002" };
+    const { choose, draw, table } = await mount({
+      rows: [{ ...invoice, canDelete: true, canEdit: true }],
+    });
+    await choose("Invoices");
+    const buttons = () =>
+      [...table().querySelectorAll("tbody td:last-child button")].map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent
+      );
+    expect(buttons()).toHaveLength(2);
+    await draw({ rows: [paid] });
+    expect(table().textContent).toContain("INV-002");
+    expect(buttons()).toEqual([]);
+  });
 });

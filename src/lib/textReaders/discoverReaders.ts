@@ -1,5 +1,4 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
@@ -71,13 +70,11 @@ export function readersIn(file: string, source: string): TextReader[] {
 }
 
 export function discoverReaders(): TextReader[] {
-  const listed = spawnSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", ...FOLDERS],
-    { cwd: REPOSITORY, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
+  return FOLDERS.flatMap((folder) =>
+    readdirSync(join(REPOSITORY, folder), { encoding: "utf8", recursive: true })
+      .map((file) => `${folder}/${file}`)
+      .filter((file) => SOURCE.test(file) && !NOT_SOURCE.test(file))
+      .sort()
+      .flatMap((file) => readersIn(file, readFileSync(join(REPOSITORY, file), "utf8")))
   );
-  return listed.stdout
-    .split("\n")
-    .filter((file) => SOURCE.test(file) && !NOT_SOURCE.test(file))
-    .flatMap((file) => readersIn(file, readFileSync(join(REPOSITORY, file), "utf8")));
 }

@@ -79,6 +79,7 @@
     "test:e2e:signed-in": "bun config/e2e/signed-in/run.ts",
     "test:e2e:smoke": "E2E_STRICT=1 playwright test --grep @smoke",
     "test:e2e:workflow": "E2E_STRICT=1 playwright test --grep @workflow",
+    "test:faults": "bun config/mutation/run.ts",
     "test:flows": "bun scripts/run-flows.ts",
     "test:local": "bun run test && bun run test:e2e",
     "typecheck": "next typegen && bun node_modules/@typescript/native/bin/tsc --noEmit --project tsconfig.json",
