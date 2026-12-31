@@ -1,38 +1,33 @@
 import {
   createUIMessageStream,
   createUIMessageStreamResponse,
-  type FinishReason,
-  toUIMessageChunk,
-  type UIMessageChunk,
+  type UIMessage,
+  type UIMessageStreamWriter,
 } from "ai";
-import type { JsonObject, JsonValue } from "@/lib/jsonValue";
-import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../runtimeValues";
-import { type AiFeature, planProviderAttempt } from "./runtimePolicy";
+import type { JsonValue } from "@/lib/jsonValue";
+import { isJsonObject } from "@/lib/jsonValue";
+import { isRuntimeNumber, isRuntimeString } from "../runtimeValues";
+import {
+  AllowanceUsedUpError,
+  asAllowanceUsedUp,
+  ModelAvailability,
+  ModelSilentError,
+} from "./modelAvailability";
+import type { AiFeature, AiRuntimePolicy } from "./runtimePolicy";
 
-type ProviderPartValue = DOMException | Error | JsonValue;
-
-interface ProviderRawPart {
-  delta?: string;
-  error?: DOMException | Error | JsonValue;
-  finishReason?: string;
-  reason?: string;
-  response?: JsonObject;
-  totalUsage?: JsonValue;
+/** The parts of an AI SDK `fullStream` that matter here. Anything else is passed over. */
+interface ModelPart {
+  error?: unknown;
+  finishReason?: unknown;
+  response?: unknown;
+  text?: unknown;
+  totalUsage?: unknown;
   type: string;
-  [key: string]: ProviderPartValue;
 }
 
-interface ProviderAttemptStream {
-  stream: ReadableStream<ProviderRawPart>;
-}
-
-interface ProviderStreamAttempt {
-  attempt: number;
-  fallback: boolean;
+interface ModelRequest {
   model: string;
-  remainingMs: number;
-  signal?: AbortSignal;
-  timeoutMs: number;
+  signal: AbortSignal;
 }
 
 export interface ProviderStreamTelemetry {
@@ -44,425 +39,384 @@ export interface ProviderStreamTelemetry {
   model: string;
   outputTokens?: number;
   terminalState: "completed" | "failed" | "interrupted";
-  /** Whether a finished answer looked up the approved facts; absent when the feature has no lookup. */
-  usedApprovedFacts?: boolean;
 }
 
+/** Resolves after `ms`, or never once `signal` aborts. Tests hand in a pretend one. */
+export type Wait = (ms: number, signal: AbortSignal) => Promise<void>;
+
 interface ProviderStreamOptions {
-  /** Set when every tool of the feature reads the approved facts, so its use can be recorded. */
-  factTools?: boolean;
+  /** Said as the answer when the account has no free requests left. */
+  allowanceUsedUpAnswer: string;
+  availability?: ModelAvailability;
   feature: AiFeature;
-  generateMessageId?: () => string;
-  minimumAttemptMs?: number;
-  models: readonly string[];
   now?: () => number;
   onError?: (cause: unknown) => string;
   onTelemetry?: (event: ProviderStreamTelemetry) => JsonValue | Promise<JsonValue>;
-  providerAttemptTimeoutMs?: number;
+  policy: AiRuntimePolicy;
   signal?: AbortSignal;
-  startAttempt: (
-    attempt: ProviderStreamAttempt
-  ) => Promise<ProviderAttemptStream> | ProviderAttemptStream;
-  totalTimeoutMs: number;
+  startModel: (request: ModelRequest) => { stream: ReadableStream<ModelPart> };
+  wait?: Wait;
 }
 
+/** The finish reason staff see in telemetry when the account's free requests ran out. */
+export const ALLOWANCE_USED_UP_REASON = "free-allowance-used-up";
+const SLOW_START_STATUS = "Taking a little longer than usual";
 const DEFAULT_STREAM_ERROR = "The AI service could not complete that response. Please try again.";
-const COMMIT_CHUNK_TYPES = new Set<UIMessageChunk["type"]>([
-  "tool-input-available",
-  "tool-input-error",
-  "tool-output-available",
-  "tool-output-error",
-  "tool-output-denied",
-  "source-url",
-  "source-document",
-  "file",
-]);
+const TEXT_ID = "answer";
+const sharedAvailability = new ModelAvailability();
 
-function isCommitChunk(chunk: UIMessageChunk): boolean {
-  if ("delta" in chunk && isRuntimeString(chunk.delta) && chunk.delta.trim()) {
-    return true;
-  }
-  return COMMIT_CHUNK_TYPES.has(chunk.type);
-}
-
-function errorDetails(cause: unknown): string {
-  if (cause instanceof Error) {
-    return `${cause.name} ${cause.message}`.toLowerCase();
-  }
-  return String(cause).toLowerCase();
-}
-
-function isTimeoutFailure(cause: unknown): boolean {
-  const details = errorDetails(cause);
-  return details.includes("timeout") || details.includes("timed out");
-}
-
-function usageNumber(usage: JsonValue, key: "inputTokens" | "outputTokens") {
-  if (!(usage && isRuntimeObject(usage) && !Array.isArray(usage))) {
-    return;
-  }
-  const value = usage[key];
-  return isRuntimeNumber(value) && Number.isFinite(value) ? value : undefined;
-}
-
-async function safelyRecordTelemetry(
-  callback: ProviderStreamOptions["onTelemetry"],
-  event: ProviderStreamTelemetry
-) {
-  try {
-    await callback?.(event);
-  } catch {
-    // Operational telemetry must never break or replace a user response.
-  }
-}
-
-interface ProviderWriter {
-  write: (chunk: UIMessageChunk) => void;
-}
-
-interface ProviderExecutionContext {
-  factTools: boolean;
-  feature: AiFeature;
-  minimumAttemptMs: number;
-  models: readonly string[];
-  now: () => number;
-  onError: (cause: unknown) => string;
-  onTelemetry: ProviderStreamOptions["onTelemetry"];
-  providerAttemptTimeoutMs: number;
-  signal?: AbortSignal;
-  startAttempt: ProviderStreamOptions["startAttempt"];
-  startedAt: number;
-  totalTimeoutMs: number;
-  writer: ProviderWriter;
-}
-
-interface ProviderExecutionState {
-  lastError: Error;
-  lastFallback: boolean;
-  lastModel: string;
-}
-
-interface ProviderAttemptState {
-  bufferedChunks: UIMessageChunk[];
-  committed: boolean;
-  finishReason?: FinishReason;
-  selectedModel: string;
-  totalUsage?: JsonValue;
-  usedApprovedFacts: boolean;
-}
-
-function writeProviderChunk(
-  state: ProviderAttemptState,
-  writer: ProviderWriter,
-  chunk: UIMessageChunk
-) {
-  if (state.committed) {
-    writer.write(chunk);
-    return;
-  }
-  state.bufferedChunks.push(chunk);
-  if (!isCommitChunk(chunk)) {
-    return;
-  }
-  state.committed = true;
-  for (const bufferedChunk of state.bufferedChunks) {
-    writer.write(bufferedChunk);
-  }
-  state.bufferedChunks.length = 0;
-}
-
-function updateProviderModel(state: ProviderAttemptState, part: ProviderRawPart) {
-  const { response } = part;
-  if (!(response && isRuntimeObject(response))) {
-    return;
-  }
-  const { modelId } = response;
-  if (isRuntimeString(modelId) && modelId) {
-    state.selectedModel = modelId;
-  }
-}
-
-function updateProviderFinish(state: ProviderAttemptState, part: ProviderRawPart) {
-  const { finishReason, totalUsage } = part;
-  // SAFETY: finish parts come from the AI SDK stream and its finishReason field uses FinishReason values.
-  state.finishReason = isRuntimeString(finishReason) ? (finishReason as FinishReason) : undefined;
-  state.totalUsage = totalUsage;
-}
-
-async function processProviderPart(
-  context: ProviderExecutionContext,
-  state: ProviderAttemptState,
-  fallback: boolean,
-  part: ProviderRawPart
-): Promise<boolean> {
-  if (part.type === "error") {
-    throw part.error;
-  }
-  if (part.type === "abort") {
-    const abortError = new DOMException(String(part.reason ?? "aborted"), "AbortError");
-    if (!(context.signal?.aborted || state.committed)) {
-      throw abortError;
-    }
-    context.writer.write({
-      reason: context.signal?.aborted ? "cancelled" : "interrupted",
-      type: "abort",
-    });
-    await safelyRecordTelemetry(context.onTelemetry, {
-      fallback,
-      feature: context.feature,
-      latencyMs: context.now() - context.startedAt,
-      model: state.selectedModel,
-      terminalState: "interrupted",
-    });
-    return true;
-  }
-  if (part.type === "finish-step") {
-    updateProviderModel(state, part);
-  }
-  if (part.type === "finish") {
-    updateProviderFinish(state, part);
-    return false;
-  }
-  if (part.type === "tool-result") {
-    state.usedApprovedFacts = true;
-  }
-  if (part.type === "start") {
-    return false;
-  }
-  // SAFETY: non-lifecycle provider parts are exactly the stream-part union accepted by toUIMessageChunk.
-  const chunk = toUIMessageChunk(part as never, {
-    sendFinish: false,
-    sendReasoning: true,
-    sendSources: false,
-    sendStart: false,
+const waitOnTheClock: Wait = (ms, signal) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   });
-  if (chunk) {
-    writeProviderChunk(state, context.writer, chunk);
-  }
-  return false;
-}
 
-function consumeProviderStream(
-  context: ProviderExecutionContext,
-  state: ProviderAttemptState,
-  fallback: boolean,
-  stream: ReadableStream<ProviderRawPart>
-): Promise<boolean> {
-  const reader = stream.getReader();
-  const readNext = async (): Promise<boolean> => {
-    const { done, value } = await reader.read();
+/** One model being asked. It reads ahead only as far as the first word. */
+class ModelAttempt {
+  finishReason?: string;
+  inputTokens?: number;
+  readonly model: string;
+  outputTokens?: number;
+  servedBy: string;
+  private readonly controller = new AbortController();
+  private readonly reader: ReadableStreamDefaultReader<ModelPart>;
+  private readonly wait: Wait;
+
+  constructor(
+    model: string,
+    startModel: ProviderStreamOptions["startModel"],
+    wait: Wait,
+    signal: AbortSignal
+  ) {
+    this.model = model;
+    this.servedBy = model;
+    this.wait = wait;
+    const stop = () => this.stop();
+    signal.addEventListener("abort", stop, { once: true });
+    this.controller.signal.addEventListener("abort", () =>
+      signal.removeEventListener("abort", stop)
+    );
+    this.reader = startModel({ model, signal: this.controller.signal }).stream.getReader();
+  }
+
+  /** Ends the request to the model, so nothing more is generated or counted. */
+  stop(): void {
+    this.controller.abort();
+    this.reader.cancel().catch(() => undefined);
+  }
+
+  /** The next words, or null once the model is done. */
+  async next(timeoutMs: number): Promise<string | null> {
+    const timer = new AbortController();
+    const silence = this.wait(timeoutMs, timer.signal).then(() => {
+      throw new ModelSilentError();
+    });
+    try {
+      return await Promise.race([this.readText(), silence]);
+    } finally {
+      timer.abort();
+    }
+  }
+
+  private async readText(): Promise<string | null> {
+    const { done, value: part } = await this.reader.read();
+    // A stopped request also ends the stream, which must not pass for a finished answer.
+    this.controller.signal.throwIfAborted();
     if (done) {
-      return false;
+      return null;
     }
-    if (await processProviderPart(context, state, fallback, value)) {
-      return true;
+    if (part.type === "text-delta" && isRuntimeString(part.text) && part.text) {
+      return part.text;
     }
-    return readNext();
-  };
-  return readNext().catch(async (cause) => {
-    const error = cause instanceof Error ? cause : new Error(String(cause));
-    await reader.cancel(error);
-    throw error;
-  });
-}
-
-async function recordInterruptedAttempt(
-  context: ProviderExecutionContext,
-  state: ProviderAttemptState,
-  fallback: boolean
-) {
-  context.writer.write({ reason: "cancelled", type: "abort" });
-  await safelyRecordTelemetry(context.onTelemetry, {
-    fallback,
-    feature: context.feature,
-    latencyMs: context.now() - context.startedAt,
-    model: state.selectedModel,
-    terminalState: "interrupted",
-  });
-}
-
-async function recordCommittedAttemptFailure(
-  context: ProviderExecutionContext,
-  state: ProviderAttemptState,
-  fallback: boolean,
-  error: Error
-) {
-  const timedOut = isTimeoutFailure(error);
-  if (timedOut) {
-    context.writer.write({ reason: "timeout", type: "abort" });
-  } else {
-    context.writer.write({ errorText: context.onError(error), type: "error" });
+    if (part.type === "error") {
+      throw part.error;
+    }
+    if (part.type === "abort") {
+      throw new DOMException("The model stopped early", "AbortError");
+    }
+    this.takeDetails(part);
+    return this.readText();
   }
-  await safelyRecordTelemetry(context.onTelemetry, {
-    fallback,
-    feature: context.feature,
-    latencyMs: context.now() - context.startedAt,
-    model: state.selectedModel,
-    terminalState: timedOut ? "interrupted" : "failed",
-  });
+
+  private takeDetails({ finishReason, response, totalUsage, type }: ModelPart): void {
+    if (type === "finish-step" && isJsonObject(response) && isRuntimeString(response.modelId)) {
+      this.servedBy = response.modelId || this.model;
+    }
+    if (type === "finish") {
+      this.finishReason = isRuntimeString(finishReason) ? finishReason : undefined;
+      if (isJsonObject(totalUsage)) {
+        const { inputTokens, outputTokens } = totalUsage;
+        this.inputTokens = isRuntimeNumber(inputTokens) ? inputTokens : undefined;
+        this.outputTokens = isRuntimeNumber(outputTokens) ? outputTokens : undefined;
+      }
+    }
+  }
 }
 
-async function runProviderAttempt(
-  context: ProviderExecutionContext,
-  executionState: ProviderExecutionState,
-  configuredModel: string,
-  attemptPlan: NonNullable<ReturnType<typeof planProviderAttempt>>
-): Promise<boolean> {
-  const { fallback, remainingMs, timeoutMs } = attemptPlan;
-  const state: ProviderAttemptState = {
-    bufferedChunks: [],
-    committed: false,
-    selectedModel: configuredModel,
-    usedApprovedFacts: false,
-  };
+interface StartedAnswer {
+  attempt: ModelAttempt;
+  opening: string;
+}
+
+type RaceEvent =
+  | { attempt: ModelAttempt; kind: "started"; opening: string }
+  | { attempt: ModelAttempt; cause: unknown; kind: "failed" }
+  | { kind: "slow" };
+
+interface RaceOptions {
+  availability: ModelAvailability;
+  now: () => number;
+  onSlow: () => void;
+  policy: AiRuntimePolicy;
+  signal: AbortSignal;
+  startModel: ProviderStreamOptions["startModel"];
+  wait: Wait;
+}
+
+/** Reads up to the first real word. White space alone is not a start. */
+async function openAttempt(attempt: ModelAttempt, timeoutMs: number): Promise<RaceEvent> {
   try {
-    const result = await context.startAttempt({
-      attempt: attemptPlan.attempt,
-      fallback,
-      model: configuredModel,
-      remainingMs,
-      signal: context.signal,
-      timeoutMs,
-    });
-    if (await consumeProviderStream(context, state, fallback, result.stream)) {
-      return true;
+    let opening = "";
+    while (!opening.trim()) {
+      // biome-ignore lint/performance/noAwaitInLoops: One stream is read in order.
+      const text = await attempt.next(timeoutMs);
+      if (text === null) {
+        throw new Error("AI provider returned no usable output");
+      }
+      opening += text;
     }
-    if (!state.committed) {
-      throw new Error("AI provider returned no usable output");
-    }
-    context.writer.write({ finishReason: state.finishReason, type: "finish" });
-    await safelyRecordTelemetry(context.onTelemetry, {
-      fallback,
-      feature: context.feature,
-      finishReason: state.finishReason,
-      inputTokens: usageNumber(state.totalUsage, "inputTokens"),
-      latencyMs: context.now() - context.startedAt,
-      model: state.selectedModel,
-      outputTokens: usageNumber(state.totalUsage, "outputTokens"),
-      terminalState: "completed",
-      usedApprovedFacts: context.factTools ? state.usedApprovedFacts : undefined,
-    });
-    return true;
-  } catch (error) {
-    executionState.lastError = error instanceof Error ? error : new Error(String(error));
-    if (context.signal?.aborted) {
-      await recordInterruptedAttempt(context, state, fallback);
-      return true;
-    }
-    if (state.committed) {
-      await recordCommittedAttemptFailure(context, state, fallback, executionState.lastError);
-      return true;
-    }
-    return false;
+    return { attempt, kind: "started", opening };
+  } catch (cause) {
+    return { attempt, cause, kind: "failed" };
   }
 }
 
-async function failProviderExecution(
-  context: ProviderExecutionContext,
-  state: ProviderExecutionState
-): Promise<never> {
-  await safelyRecordTelemetry(context.onTelemetry, {
-    fallback: state.lastFallback,
-    feature: context.feature,
-    latencyMs: context.now() - context.startedAt,
-    model: state.lastModel,
-    terminalState: "failed",
-  });
-  throw state.lastError;
+/** Whoever was asked earlier and is still silent rests, so the next visitor does not wait too. */
+function restTheSilent(
+  asked: Iterable<ModelAttempt>,
+  winner: ModelAttempt,
+  availability: ModelAvailability
+): void {
+  for (const attempt of asked) {
+    if (attempt === winner) {
+      return;
+    }
+    availability.learnFrom(attempt.model, new ModelSilentError());
+  }
 }
 
-async function runProviderModels(
-  context: ProviderExecutionContext,
-  state: ProviderExecutionState,
-  index: number
+/**
+ * Asks the first model, and the next one as well only when the first stays silent. A refusal moves
+ * straight on. Whoever speaks first gives the whole answer, and the other is stopped.
+ */
+async function firstToAnswer(options: RaceOptions): Promise<StartedAnswer> {
+  const { availability, now, onSlow, policy, signal, startModel, wait } = options;
+  const queue = [...availability.ready(policy.models)];
+  const running = new Map<ModelAttempt, Promise<RaceEvent>>();
+  let slow = new AbortController();
+  let slowAlarm: Promise<RaceEvent> | undefined;
+
+  const askNext = () => {
+    const model = queue.shift();
+    slow.abort();
+    slowAlarm = undefined;
+    if (model === undefined) {
+      return;
+    }
+    const attempt = new ModelAttempt(model, startModel, wait, signal);
+    running.set(attempt, openAttempt(attempt, policy.silenceTimeoutMs));
+    if (queue.length > 0 && running.size < 2) {
+      slow = new AbortController();
+      slowAlarm = wait(policy.secondModelAfterMs, slow.signal).then(() => ({ kind: "slow" }));
+    }
+  };
+
+  askNext();
+  try {
+    while (running.size > 0) {
+      const events = slowAlarm ? [...running.values(), slowAlarm] : [...running.values()];
+      // biome-ignore lint/performance/noAwaitInLoops: Each event decides whether another model is asked.
+      const event = await Promise.race(events);
+      if (event.kind === "started") {
+        restTheSilent(running.keys(), event.attempt, availability);
+        running.delete(event.attempt);
+        return event;
+      }
+      if (event.kind === "slow") {
+        onSlow();
+        askNext();
+        continue;
+      }
+      running.delete(event.attempt);
+      event.attempt.stop();
+      if (signal.aborted) {
+        throw event.cause;
+      }
+      const cause = asAllowanceUsedUp(event.cause, now()) ?? event.cause;
+      availability.learnFrom(event.attempt.model, cause);
+      if (cause instanceof AllowanceUsedUpError) {
+        throw cause;
+      }
+      if (running.size === 0) {
+        askNext();
+      }
+      if (running.size === 0) {
+        throw cause;
+      }
+    }
+    throw new Error("No AI model was asked");
+  } finally {
+    slow.abort();
+    for (const attempt of running.keys()) {
+      attempt.stop();
+    }
+  }
+}
+
+type Writer = UIMessageStreamWriter<UIMessage>;
+
+function writeWholeAnswer(writer: Writer, text: string): void {
+  writer.write({ id: TEXT_ID, type: "text-start" });
+  writer.write({ delta: text, id: TEXT_ID, type: "text-delta" });
+  writer.write({ id: TEXT_ID, type: "text-end" });
+  writer.write({ finishReason: "stop", type: "finish" });
+}
+
+async function passOn(
+  writer: Writer,
+  { attempt, opening }: StartedAnswer,
+  gapTimeoutMs: number
 ): Promise<void> {
-  const configuredModel = context.models[index];
-  if (configuredModel === undefined) {
-    return failProviderExecution(context, state);
+  writer.write({ id: TEXT_ID, type: "text-start" });
+  let text: string | null = opening;
+  while (text !== null) {
+    writer.write({ delta: text, id: TEXT_ID, type: "text-delta" });
+    // biome-ignore lint/performance/noAwaitInLoops: One stream is read in order.
+    text = await attempt.next(gapTimeoutMs);
   }
-  const attemptPlan = planProviderAttempt({
-    index,
-    minimumAttemptMs: context.minimumAttemptMs,
-    model: configuredModel,
-    now: context.now(),
-    providerAttemptTimeoutMs: context.providerAttemptTimeoutMs,
-    startedAt: context.startedAt,
-    totalTimeoutMs: context.totalTimeoutMs,
-  });
-  if (!attemptPlan) {
-    state.lastError = new Error("AI route budget exhausted", { cause: state.lastError });
-    return failProviderExecution(context, state);
-  }
-  if (context.signal?.aborted) {
-    const attemptState: ProviderAttemptState = {
-      bufferedChunks: [],
-      committed: false,
-      selectedModel: configuredModel,
-      usedApprovedFacts: false,
-    };
-    await recordInterruptedAttempt(context, attemptState, index > 0);
-    return;
-  }
-  state.lastFallback = attemptPlan.fallback;
-  state.lastModel = configuredModel;
-  if (await runProviderAttempt(context, state, configuredModel, attemptPlan)) {
-    return;
-  }
-  return runProviderModels(context, state, index + 1);
+  writer.write({ id: TEXT_ID, type: "text-end" });
+  writer.write({ finishReason: "stop", type: "finish" });
 }
+
+type Outcome = Pick<
+  ProviderStreamTelemetry,
+  "finishReason" | "inputTokens" | "model" | "outputTokens" | "terminalState"
+>;
 
 export function createAiProviderUiStream(options: ProviderStreamOptions) {
   const {
-    factTools = false,
+    allowanceUsedUpAnswer,
+    availability = sharedAvailability,
     feature,
-    generateMessageId = () => crypto.randomUUID(),
-    minimumAttemptMs = 1,
-    models,
     now = Date.now,
     onError = () => DEFAULT_STREAM_ERROR,
     onTelemetry,
-    providerAttemptTimeoutMs = Number.POSITIVE_INFINITY,
+    policy,
     signal,
-    startAttempt,
-    totalTimeoutMs,
+    startModel,
+    wait = waitOnTheClock,
   } = options;
-  const responseMessageId = generateMessageId();
 
   return createUIMessageStream({
     execute: async ({ writer }) => {
-      const context: ProviderExecutionContext = {
-        factTools,
-        feature,
-        minimumAttemptMs,
-        models,
-        now,
-        onError,
-        onTelemetry,
-        providerAttemptTimeoutMs,
-        signal,
-        startAttempt,
-        startedAt: now(),
-        totalTimeoutMs,
-        writer,
+      const startedAt = now();
+      const [firstModel = "unconfigured"] = policy.models;
+      const route = new AbortController();
+      const leave = () => route.abort(signal?.reason);
+      if (signal?.aborted) {
+        leave();
+      }
+      signal?.addEventListener("abort", leave, { once: true });
+      let answer: StartedAnswer | undefined;
+
+      const run = async (): Promise<Outcome> => {
+        answer = await firstToAnswer({
+          availability,
+          now,
+          onSlow: () =>
+            writer.write({
+              data: { text: SLOW_START_STATUS },
+              transient: true,
+              type: "data-status",
+            }),
+          policy,
+          signal: route.signal,
+          startModel,
+          wait,
+        });
+        await passOn(writer, answer, policy.gapTimeoutMs);
+        const { finishReason, inputTokens, outputTokens, servedBy } = answer.attempt;
+        return {
+          finishReason,
+          inputTokens,
+          model: servedBy,
+          outputTokens,
+          terminalState: "completed",
+        };
       };
-      writer.write({ messageId: responseMessageId, type: "start" });
-      await runProviderModels(
-        context,
-        {
-          lastError: new Error("No AI provider was attempted"),
-          lastFallback: models.length > 1,
-          lastModel: models.at(-1) ?? "unconfigured",
-        },
-        0
-      );
+
+      const explain = (cause: unknown): Outcome => {
+        const model = answer?.attempt.servedBy ?? firstModel;
+        if (signal?.aborted) {
+          writer.write({ reason: "cancelled", type: "abort" });
+          return { model, terminalState: "interrupted" };
+        }
+        if (cause instanceof AllowanceUsedUpError) {
+          writeWholeAnswer(writer, allowanceUsedUpAnswer);
+          return { finishReason: ALLOWANCE_USED_UP_REASON, model, terminalState: "failed" };
+        }
+        if (route.signal.aborted || (answer && cause instanceof ModelSilentError)) {
+          writer.write({ reason: "timeout", type: "abort" });
+          return { model, terminalState: "interrupted" };
+        }
+        writer.write({ errorText: onError(cause), type: "error" });
+        return { model, terminalState: "failed" };
+      };
+
+      const deadline = new AbortController();
+      const outOfTime = wait(policy.totalTimeoutMs, deadline.signal).then(() => {
+        route.abort();
+        throw new ModelSilentError();
+      });
+      let outcome: Outcome;
+      try {
+        outcome = await Promise.race([run(), outOfTime]);
+      } catch (cause) {
+        outcome = explain(cause);
+      } finally {
+        deadline.abort();
+        signal?.removeEventListener("abort", leave);
+        answer?.attempt.stop();
+      }
+      try {
+        await onTelemetry?.({
+          ...outcome,
+          fallback: answer !== undefined && answer.attempt.model !== firstModel,
+          feature,
+          latencyMs: now() - startedAt,
+        });
+      } catch {
+        // Operational telemetry must never break or replace a user response.
+      }
     },
-    generateId: generateMessageId,
     onError,
   });
 }
 
+/** Words must reach the browser as they are written, so nothing on the way may hold or repack them. */
+const STREAM_HEADERS = { "Cache-Control": "no-cache, no-transform" };
+
 export function createAiProviderResponse(options: ProviderStreamOptions): Response {
   return createUIMessageStreamResponse({
+    headers: STREAM_HEADERS,
     stream: createAiProviderUiStream(options),
+  });
+}
+
+/** An answer the site gives itself, sent the way a model's answer is. */
+export function createSiteAnswerResponse(text: string): Response {
+  return createUIMessageStreamResponse({
+    headers: STREAM_HEADERS,
+    stream: createUIMessageStream({ execute: ({ writer }) => writeWholeAnswer(writer, text) }),
   });
 }

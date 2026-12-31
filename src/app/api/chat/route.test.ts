@@ -28,10 +28,10 @@ afterEach(() => {
   }
 });
 
-function request(turnstileToken?: string) {
+function request(turnstileToken?: string, text = "Plan Kerala") {
   return new Request("http://localhost/api/chat", {
     body: JSON.stringify({
-      messages: [{ id: "message-1", parts: [{ text: "Plan Kerala", type: "text" }], role: "user" }],
+      messages: [{ id: "message-1", parts: [{ text, type: "text" }], role: "user" }],
       turnstileToken,
     }),
     headers: { "Content-Type": "application/json", Origin: "http://localhost" },
@@ -164,5 +164,29 @@ describe("Protected Concierge route", () => {
     expect(response.status).toBe(503);
     expect(controlChecks).toBe(2);
     expect(await response.json()).toEqual({ error: "Citius Concierge is currently paused." });
+  });
+
+  test("answers a question about our offices itself, after every check", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    const order: string[] = [];
+    const response = await handleChatRequest(request(undefined, "Your Mumbai phone number?"), {
+      consumeRateLimit: () => {
+        order.push("limit");
+        return Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 });
+      },
+      resolveControl: () => {
+        order.push("switch");
+        return Promise.resolve({
+          blockedBy: [],
+          enabled: true,
+          key: "ai.concierge",
+          reason: "standard",
+        });
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("+91 9920993259");
+    expect(order).toEqual(["switch", "limit", "switch"]);
   });
 });

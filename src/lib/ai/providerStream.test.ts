@@ -1,258 +1,344 @@
 import { describe, expect, test } from "bun:test";
+import { APICallError } from "ai";
+import { ModelAvailability } from "./modelAvailability";
 import {
+  ALLOWANCE_USED_UP_REASON,
   createAiProviderResponse,
   createAiProviderUiStream,
+  createSiteAnswerResponse,
   type ProviderStreamTelemetry,
 } from "./providerStream";
+import type { AiRuntimePolicy } from "./runtimePolicy";
 
-function fakeStream(parts: unknown[]) {
-  return new ReadableStream({
-    start(controller) {
-      for (const part of parts) {
-        controller.enqueue(part);
+const FIRST = "first:free";
+const SECOND = "second:free";
+const THIRD = "third:free";
+const POLICY: AiRuntimePolicy = {
+  gapTimeoutMs: 8000,
+  maxOutputTokens: 100,
+  models: [FIRST, SECOND, THIRD],
+  secondModelAfterMs: 1800,
+  silenceTimeoutMs: 12_000,
+  totalTimeoutMs: 45_000,
+};
+
+const settle = async () => {
+  for (let turn = 0; turn < 30; turn += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: Lets every promise already resolved run its course.
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+};
+
+/** Time that moves only when a test says so. */
+class PretendClock {
+  time = 0;
+  private alarms: { at: number; ring: () => void }[] = [];
+  readonly now = () => this.time;
+  readonly wait = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve) => {
+      const alarm = { at: this.time + ms, ring: resolve };
+      this.alarms.push(alarm);
+      signal.addEventListener("abort", () => {
+        this.alarms = this.alarms.filter((other) => other !== alarm);
+      });
+    });
+
+  async advance(ms: number) {
+    const end = this.time + ms;
+    await settle();
+    for (;;) {
+      const [next] = this.alarms.filter(({ at }) => at <= end).sort((a, b) => a.at - b.at);
+      if (!next) {
+        break;
       }
-      controller.close();
-    },
+      this.alarms = this.alarms.filter((alarm) => alarm !== next);
+      this.time = Math.max(this.time, next.at);
+      next.ring();
+      // biome-ignore lint/performance/noAwaitInLoops: Alarms ring one after another.
+      await settle();
+    }
+    this.time = end;
+  }
+}
+
+interface Reply {
+  after?: number;
+  error?: unknown;
+  hang?: boolean;
+  text?: readonly string[];
+}
+
+const finish = {
+  finishReason: "stop",
+  totalUsage: { inputTokens: 12, outputTokens: 7 },
+  type: "finish",
+};
+
+function refusal(statusCode: number, message: string, responseHeaders?: Record<string, string>) {
+  return new APICallError({
+    message,
+    requestBodyValues: {},
+    responseBody: JSON.stringify({ error: { code: statusCode, message } }),
+    responseHeaders,
+    statusCode,
+    url: "https://provider.invalid",
   });
 }
 
-async function collect(stream: ReadableStream<any>) {
-  const values: any[] = [];
-  for await (const value of stream) {
-    values.push(value);
-  }
-  return values;
+function scenario(
+  replies: Record<string, Reply>,
+  {
+    availability,
+    policy = POLICY,
+  }: { availability?: ModelAvailability; policy?: AiRuntimePolicy } = {}
+) {
+  const clock = new PretendClock();
+  const visitor = new AbortController();
+  const asked: { at: number; model: string }[] = [];
+  const stopped: string[] = [];
+  const telemetry: ProviderStreamTelemetry[] = [];
+  const chunks: any[] = [];
+  const stream = createAiProviderUiStream({
+    allowanceUsedUpAnswer: "Please call the team.",
+    availability: availability ?? new ModelAvailability(clock.now),
+    feature: "concierge",
+    now: clock.now,
+    onError: () => "Concierge unavailable.",
+    onTelemetry: async (event) => telemetry.push(event),
+    policy,
+    signal: visitor.signal,
+    startModel: ({ model, signal }) => {
+      asked.push({ at: clock.time, model });
+      signal.addEventListener("abort", () => stopped.push(model));
+      const reply = replies[model] ?? {};
+      return {
+        stream: new ReadableStream({
+          async start(controller) {
+            await clock.wait(reply.after ?? 0, signal);
+            controller.enqueue({ type: "start" });
+            for (const text of reply.text ?? []) {
+              controller.enqueue({ text, type: "text-delta" });
+            }
+            if (reply.error) {
+              controller.enqueue({ error: reply.error, type: "error" });
+            }
+            if (!reply.hang) {
+              controller.enqueue(finish);
+              controller.close();
+            }
+          },
+        }),
+      };
+    },
+    wait: clock.wait,
+  });
+  const done = (async () => {
+    for await (const chunk of stream) {
+      chunks.push(chunk);
+    }
+  })();
+  const text = () =>
+    chunks.flatMap((chunk) => (chunk.type === "text-delta" ? [chunk.delta] : [])).join("");
+  return { asked, chunks, clock, done, stopped, telemetry, text, visitor };
 }
 
-const successParts = (text: string) => [
-  { type: "start" },
-  { id: "text-1", type: "text-start" },
-  { id: "text-1", text, type: "text-delta" },
-  { id: "text-1", type: "text-end" },
-  {
-    finishReason: "stop",
-    rawFinishReason: "stop",
-    totalUsage: { inputTokens: 12, outputTokens: 7, totalTokens: 19 },
-    type: "finish",
-  },
-];
+const models = ({ asked }: { asked: { model: string }[] }) => asked.map(({ model }) => model);
 
-describe("Budgeted provider stream", () => {
-  test("Streams primary structured parts and completion telemetry", async () => {
-    const telemetry: ProviderStreamTelemetry[] = [];
-    const stream = createAiProviderUiStream({
-      feature: "concierge",
-      models: ["primary:free", "fallback:free"],
-      onTelemetry: async (event) => telemetry.push(event),
-      startAttempt: () => ({ stream: fakeStream(successParts("Hello")) }),
-      totalTimeoutMs: 1000,
-    });
+describe("Asking the models", () => {
+  test("one quick model costs one request and reports what it used", async () => {
+    const run = scenario({ [FIRST]: { after: 500, text: ["Hello ", "there"] } });
+    await run.clock.advance(500);
+    await run.done;
 
-    const chunks = await collect(stream);
-    expect(chunks.filter((chunk) => chunk.type === "start")).toHaveLength(1);
-    expect(chunks).toContainEqual({ delta: "Hello", id: "text-1", type: "text-delta" });
-    expect(chunks.at(-1)).toMatchObject({ finishReason: "stop", type: "finish" });
-    expect(telemetry).toEqual([
-      expect.objectContaining({
+    expect(models(run)).toEqual([FIRST]);
+    expect(run.text()).toBe("Hello there");
+    expect(run.chunks.at(-1)).toEqual({ finishReason: "stop", type: "finish" });
+    expect(run.telemetry).toEqual([
+      {
         fallback: false,
         feature: "concierge",
         finishReason: "stop",
         inputTokens: 12,
-        model: "primary:free",
+        latencyMs: 500,
+        model: FIRST,
         outputTokens: 7,
         terminalState: "completed",
-      }),
+      },
     ]);
   });
 
-  test("Says whether a finished answer looked up the approved facts, and nothing when it cannot", async () => {
-    const lookup = [
-      { type: "start" },
-      { input: {}, toolCallId: "t-1", toolName: "getCitiusProfile", type: "tool-call" },
-      {
-        input: {},
-        output: {},
-        toolCallId: "t-1",
-        toolName: "getCitiusProfile",
-        type: "tool-result",
-      },
-      ...successParts("Hello").slice(1),
-    ];
-    const recorded = async (parts: unknown[], factTools?: boolean) => {
-      const telemetry: ProviderStreamTelemetry[] = [];
-      await collect(
-        createAiProviderUiStream({
-          factTools,
-          feature: "concierge",
-          models: ["primary:free"],
-          onTelemetry: async (event) => telemetry.push(event),
-          startAttempt: () => ({ stream: fakeStream(parts) }),
-          totalTimeoutMs: 1000,
-        })
-      );
-      return telemetry.map(({ usedApprovedFacts }) => usedApprovedFacts);
+  test("a model that is gone or busy is passed over at once, and not asked again soon", async () => {
+    const clock = new PretendClock();
+    const availability = new ModelAvailability(clock.now);
+    const replies = {
+      [FIRST]: { after: 120, error: refusal(404, "unavailable for free") },
+      [SECOND]: { after: 120, error: refusal(429, "Provider returned error") },
+      [THIRD]: { text: ["Answer"] },
     };
-    expect(await recorded(lookup, true)).toEqual([true]);
-    expect(await recorded(successParts("Hello"), true)).toEqual([false]);
-    expect(await recorded(successParts("Hello"))).toEqual([undefined]);
-  });
-
-  test("Falls back only before visible or actionable output", async () => {
-    const attempts: string[] = [];
-    const telemetry: ProviderStreamTelemetry[] = [];
-    const stream = createAiProviderUiStream({
-      feature: "journeyPlanner",
-      models: ["primary:free", "fallback:free"],
-      onTelemetry: async (event) => telemetry.push(event),
-      startAttempt: ({ model }) => {
-        attempts.push(model);
-        return {
-          stream:
-            model === "primary:free"
-              ? fakeStream([
-                  { type: "start" },
-                  { error: new DOMException("timed out", "TimeoutError"), type: "error" },
-                ])
-              : fakeStream(successParts("Fallback itinerary")),
-        };
-      },
-      totalTimeoutMs: 1000,
-    });
-
-    const chunks = await collect(stream);
-    expect(attempts).toEqual(["primary:free", "fallback:free"]);
-    expect(chunks.some((chunk) => chunk.type === "error")).toBe(false);
-    expect(chunks).toContainEqual({
-      delta: "Fallback itinerary",
-      id: "text-1",
-      type: "text-delta",
-    });
-    expect(telemetry.at(-1)).toMatchObject({
-      fallback: true,
-      model: "fallback:free",
-      terminalState: "completed",
-    });
-  });
-
-  test("Preserves partial output and marks a post-output timeout interrupted", async () => {
-    let cancelledAttempts = 0;
-    let startedAttempts = 0;
-    const telemetry: ProviderStreamTelemetry[] = [];
-    const stream = createAiProviderUiStream({
-      feature: "concierge",
-      models: ["primary:free", "fallback:free"],
-      onTelemetry: async (event) => telemetry.push(event),
-      startAttempt: () => {
-        startedAttempts += 1;
-        return {
-          stream: new ReadableStream({
-            cancel() {
-              cancelledAttempts += 1;
-            },
-            start(controller) {
-              controller.enqueue({ type: "start" });
-              controller.enqueue({ id: "text-1", type: "text-start" });
-              controller.enqueue({ id: "text-1", text: "Partial answer", type: "text-delta" });
-              controller.enqueue({
-                error: new DOMException("timed out", "TimeoutError"),
-                type: "error",
-              });
-            },
-          }),
-        };
-      },
-      totalTimeoutMs: 1000,
-    });
-
-    const chunks = await collect(stream);
-    expect(chunks).toContainEqual({ delta: "Partial answer", id: "text-1", type: "text-delta" });
-    expect(chunks.at(-1)).toMatchObject({ reason: "timeout", type: "abort" });
-    expect(telemetry).toEqual([
-      expect.objectContaining({ model: "primary:free", terminalState: "interrupted" }),
+    const run = scenario(replies, { availability });
+    await run.clock.advance(240);
+    await run.done;
+    expect(run.asked).toEqual([
+      { at: 0, model: FIRST },
+      { at: 120, model: SECOND },
+      { at: 240, model: THIRD },
     ]);
-    expect(startedAttempts).toBe(1);
-    expect(cancelledAttempts).toBe(1);
+    expect(run.text()).toBe("Answer");
+    expect(run.telemetry.at(-1)).toMatchObject({ fallback: true, model: THIRD });
+    expect(run.chunks.some(({ type }) => type === "error")).toBe(false);
+
+    const next = scenario(replies, { availability });
+    await next.clock.advance(0);
+    await next.done;
+    expect(models(next)).toEqual([THIRD]);
+
+    clock.time = 61_000;
+    expect(availability.ready([FIRST, SECOND, THIRD])).toEqual([SECOND, THIRD]);
+    clock.time = 61 * 60_000;
+    expect(availability.ready([FIRST, SECOND, THIRD])).toEqual([FIRST, SECOND, THIRD]);
   });
 
-  test("Emits one safe error when all providers fail", async () => {
-    const telemetry: ProviderStreamTelemetry[] = [];
-    const stream = createAiProviderUiStream({
-      feature: "concierge",
-      models: ["primary:free", "fallback:free"],
-      onError: () => "Concierge unavailable.",
-      onTelemetry: async (event) => telemetry.push(event),
-      startAttempt: () => ({
-        stream: fakeStream([{ error: new Error("provider unavailable"), type: "error" }]),
-      }),
-      totalTimeoutMs: 1000,
+  test("a silent model gets company after 1.8 s, and only one answers", async () => {
+    const run = scenario({
+      [FIRST]: { after: 9000, text: ["Too late"] },
+      [SECOND]: { after: 700, text: ["Here"] },
     });
+    await run.clock.advance(1799);
+    expect(models(run)).toEqual([FIRST]);
+    await run.clock.advance(1);
+    expect(models(run)).toEqual([FIRST, SECOND]);
+    expect(run.chunks.at(-1)).toMatchObject({
+      data: { text: "Taking a little longer than usual" },
+      type: "data-status",
+    });
+    await run.clock.advance(700);
+    await run.done;
+    expect(run.text()).toBe("Here");
+    expect(run.telemetry.at(-1)?.latencyMs).toBe(2500);
+    expect(run.stopped).toContain(FIRST);
+    expect(run.asked).toHaveLength(2);
+  });
 
-    const chunks = await collect(stream);
-    expect(chunks.filter((chunk) => chunk.type === "error")).toEqual([
+  test("a slow first model still wins when it speaks first, and the second is stopped", async () => {
+    const run = scenario({
+      [FIRST]: { after: 2000, text: ["Mine"] },
+      [SECOND]: { after: 5000, text: ["Other"] },
+    });
+    await run.clock.advance(2000);
+    await run.done;
+    expect(run.text()).toBe("Mine");
+    expect(run.stopped).toContain(SECOND);
+    expect(run.telemetry.at(-1)).toMatchObject({ fallback: false, model: FIRST });
+  });
+
+  test("a used-up account is not walked model by model, and the visitor is told how to go on", async () => {
+    const clock = new PretendClock();
+    const availability = new ModelAvailability(clock.now);
+    const replies = {
+      [FIRST]: {
+        after: 100,
+        error: refusal(429, "Rate limit exceeded: free-models-per-day", {
+          "x-ratelimit-reset": String(5 * 60 * 60_000),
+        }),
+      },
+    };
+    const run = scenario(replies, { availability });
+    await run.clock.advance(100);
+    await run.done;
+    expect(models(run)).toEqual([FIRST]);
+    expect(run.text()).toBe("Please call the team.");
+    expect(run.chunks.at(-1)).toMatchObject({ type: "finish" });
+    expect(run.telemetry).toEqual([
+      expect.objectContaining({
+        finishReason: ALLOWANCE_USED_UP_REASON,
+        terminalState: "failed",
+      }),
+    ]);
+
+    const next = scenario(replies, { availability });
+    await next.clock.advance(0);
+    await next.done;
+    expect(next.asked).toEqual([]);
+    expect(next.text()).toBe("Please call the team.");
+
+    // Asked about again within ten minutes, in case credits were added.
+    clock.time = 11 * 60_000;
+    expect(availability.ready([FIRST])).toEqual([FIRST]);
+  });
+
+  test("with every model down there is one calm error", async () => {
+    const down = { error: new Error("unavailable") };
+    const run = scenario({ [FIRST]: down, [SECOND]: down, [THIRD]: { text: ["  "] } });
+    await run.clock.advance(0);
+    await run.done;
+    expect(models(run)).toEqual([FIRST, SECOND, THIRD]);
+    expect(run.chunks.filter(({ type }) => type === "error")).toEqual([
       { errorText: "Concierge unavailable.", type: "error" },
     ]);
-    expect(telemetry.at(-1)).toMatchObject({
-      fallback: true,
-      model: "fallback:free",
-      terminalState: "failed",
-    });
+    expect(run.telemetry.at(-1)).toMatchObject({ terminalState: "failed" });
   });
 
-  test("Route disconnect aborts active provider work and records interruption", async () => {
-    const controller = new AbortController();
-    let activeAttempts = 0;
-    let notifyAttemptStarted: (() => void) | undefined;
-    const attemptStarted = new Promise<void>((resolve) => {
-      notifyAttemptStarted = resolve;
-    });
-    const telemetry: ProviderStreamTelemetry[] = [];
-    const stream = createAiProviderUiStream({
-      feature: "concierge",
-      models: ["primary:free"],
-      onTelemetry: async (event) => telemetry.push(event),
-      signal: controller.signal,
-      startAttempt: ({ signal }) => ({
+  test("a model that stops half way keeps its words and no other takes over", async () => {
+    const run = scenario({ [FIRST]: { hang: true, text: ["Partial answer"] } });
+    await run.clock.advance(8000);
+    await run.done;
+    expect(run.text()).toBe("Partial answer");
+    expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
+    expect(models(run)).toEqual([FIRST]);
+    expect(run.stopped).toEqual([FIRST]);
+    expect(run.telemetry.at(-1)).toMatchObject({ terminalState: "interrupted" });
+  });
+
+  test("a visitor who leaves stops the model, before the first word and after it", async () => {
+    for (const reply of [{ after: 5000 }, { hang: true, text: ["Partial"] }]) {
+      const run = scenario({ [FIRST]: reply });
+      // biome-ignore lint/performance/noAwaitInLoops: Each case has its own clock.
+      await run.clock.advance(1000);
+      run.visitor.abort("gone");
+      await run.clock.advance(0);
+      await run.done;
+      expect(run.stopped).toEqual([FIRST]);
+      expect(models(run)).toEqual([FIRST]);
+      expect(run.telemetry).toEqual([expect.objectContaining({ terminalState: "interrupted" })]);
+    }
+  });
+
+  test("the whole answer has a deadline", async () => {
+    const run = scenario(
+      { [FIRST]: { hang: true } },
+      { policy: { ...POLICY, models: [FIRST], silenceTimeoutMs: 90_000 } }
+    );
+    await run.clock.advance(45_000);
+    await run.done;
+    expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });
+    expect(run.stopped).toEqual([FIRST]);
+  });
+});
+
+describe("What is sent to the browser", () => {
+  test("is an event stream nothing on the way may hold back or repack", async () => {
+    const response = createAiProviderResponse({
+      allowanceUsedUpAnswer: "",
+      feature: "journeyPlanner",
+      policy: POLICY,
+      startModel: () => ({
         stream: new ReadableStream({
-          start(streamController) {
-            activeAttempts += 1;
-            streamController.enqueue({ type: "start" });
-            notifyAttemptStarted?.();
-            signal?.addEventListener(
-              "abort",
-              () => {
-                activeAttempts -= 1;
-                streamController.error(new DOMException("disconnected", "AbortError"));
-              },
-              { once: true }
-            );
+          start(controller) {
+            controller.enqueue({ text: "Safe markdown", type: "text-delta" });
+            controller.close();
           },
         }),
       }),
-      totalTimeoutMs: 1000,
     });
-
-    const collecting = collect(stream);
-    await attemptStarted;
-    controller.abort("client-disconnected");
-    const chunks = await collecting;
-    expect(chunks.at(-1)).toMatchObject({ reason: "cancelled", type: "abort" });
-    expect(telemetry).toEqual([
-      expect.objectContaining({ model: "primary:free", terminalState: "interrupted" }),
-    ]);
-    expect(activeAttempts).toBe(0);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
+    expect(await response.text()).toContain("Safe markdown");
   });
 
-  test("Response helper serializes the same structured stream as SSE", async () => {
-    const response = createAiProviderResponse({
-      feature: "journeyPlanner",
-      models: ["primary:free"],
-      startAttempt: () => ({ stream: fakeStream(successParts("Safe markdown")) }),
-      totalTimeoutMs: 1000,
-    });
-    const body = await response.text();
-    expect(response.headers.get("content-type")).toContain("text/event-stream");
-    expect(body).toContain('"type":"text-delta"');
-    expect(body).toContain("Safe markdown");
-    expect(body).toContain("data: [DONE]");
+  test("is the same for an answer the site gives itself", async () => {
+    const body = await createSiteAnswerResponse("Call Mumbai.").text();
+    expect(body).toContain('"delta":"Call Mumbai."');
+    expect(body).toContain('"type":"finish"');
   });
 });
