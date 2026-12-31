@@ -8,7 +8,7 @@ const PUBLIC = new Set(["action", "mutation"]);
 const OUTSIDE_TEXT = /^(?:contentType|label|mimeType|name|title)$|[a-z]Name$/;
 /** The shared helpers, and the MIME check that has refused long types since before them. */
 const BOUNDING_HELPER = /^(?:bounded[A-Z]\w*|isAllowedAttachmentMimeType|claimedProofTypeError)$/;
-const HAS_LIMIT = /\blength\s*[<>]|\.slice\(0,/;
+const HAS_LIMIT = /\blength\s*[<>]|[<>]=?\s*[\w.?!()]+\.length\b|\.slice\(0,/;
 
 /** `v.string()` with nothing around it but `v.optional`. */
 function isPlainText(sourceCode: SourceCode, value: AstNode): boolean {
@@ -26,7 +26,13 @@ function isPlainText(sourceCode: SourceCode, value: AstNode): boolean {
 /** Whether a file compares this argument's length, or hands it to a function that does. */
 function limitsLength(path: string, field: string) {
   const text = readModule(path);
-  if (new RegExp(`\\b${field}[?!]?(?:\\.trim\\(\\))?\\.(?:length\\s*[<>]|slice\\(0,)`).test(text)) {
+  const value = `\\b${field}[?!]?(?:\\.trim\\(\\))?`;
+  const limits = [
+    `${value}\\.(?:length\\s*[<>]|slice\\(0,)`,
+    // `LONGEST < args.name.length` is the same check, written the other way round.
+    `[<>]=?\\s*(?:\\w+[?!]?\\.)*${value}\\.length\\b`,
+  ];
+  if (limits.some((limit) => new RegExp(limit).test(text))) {
     return true;
   }
   const calls = text.matchAll(new RegExp(`\\b(\\w+)\\((?:\\w+\\.)*${field}\\b`, "g"));

@@ -326,9 +326,18 @@ export const keep = internalMutation({ args: { name: v.string() }, handler: asyn
 function cleanName(name: string) { const text = name.trim(); if (text.length > 80) { throw new Error("Too long"); } return text; }
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: cleanName(args.name) }) });`,
   },
+  "a name limited in a helper with the limit written first": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+function checked(text: string) { if (80 < text.trim().length) { throw new Error("Too long"); } return text; }
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: checked(args.name) }) });`,
+  },
   "a name limited where it is saved": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { const name = args.name.trim(); if (name.length > 80) { return null; } return await ctx.db.insert("offices", { name }); } });`,
+  },
+  "a name limited with the limit written first": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; const LONGEST = 80;
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (LONGEST < args.name.length) { return null; } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
   "a name through the shared helper": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; import { boundedText } from "../lib/boundedText";

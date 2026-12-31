@@ -50,6 +50,7 @@ for each file. The counts only go down. One hit more and the guard shows every h
 
 - `bun run guards` compares the list with the code. The full test run does too.
 - `bun run guards -- --write` lowers the list after you fixed something. It never raises a count.
+- A file you rename takes its entry along at the commit, with the same count.
 - An entry that starts with KNOWN FAULT is real and reported. Fixing it is welcome.
 
 ## What a guard cannot see
@@ -61,7 +62,9 @@ a rule forgotten inside the owner's own file all get past. `KNOWN_ESCAPES` in
 
 ## Checks at a commit, and the second reader
 
-- `bun run guards:quick` runs the guards on changed files. Git runs it before a commit together with
+- `bun run guards:quick` runs the guards on changed files. A commit is judged by what is staged, not
+  by what else is in the folder. Git runs it together with
   formatting and React Doctor, for every tool alike.
 - `bun run review:needed` compares the change with main and says whether a second reader is needed,
-  why, and what to read first. When unsure it says needed. The owner approves every merge.
+  why, and what to read first. It lets through only plain documents, added tests, and changes it can
+  prove touch nothing but words, class names or comments (`config/guards/harmless.ts`). The owner approves every merge.

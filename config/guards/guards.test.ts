@@ -23,7 +23,23 @@ const RULES = [
   "trip-end",
 ];
 const GUARD_NAME = /See docs\/agents\/guards\.md, `([a-z-]+)`\.$/;
-const all = { ...PAST_FAULTS, ...WORKAROUNDS, ...CORRECT_CODE, ...KNOWN_ESCAPES };
+/** The same two reads, on one line and on two. A count must not move when a line is broken. */
+const ONE_LINE = {
+  code: "export const day = (at: Date) => [at.getDate(), at.getMonth()];",
+  path: "src/lib/portal/oneLine.ts",
+};
+const TWO_LINES = {
+  code: "export const day = (at: Date) => [\n  at.getDate(),\n  at.getMonth(),\n];",
+  path: "src/lib/portal/twoLines.ts",
+};
+const all = {
+  "one line": ONE_LINE,
+  "two lines": TWO_LINES,
+  ...PAST_FAULTS,
+  ...WORKAROUNDS,
+  ...CORRECT_CODE,
+  ...KNOWN_ESCAPES,
+};
 const messages = new Map<string, string[]>();
 let project = "";
 
@@ -91,4 +107,9 @@ describe("What still gets past, so that nobody relies on it", () => {
   test.each(Object.entries(KNOWN_ESCAPES))("%s", (name, sample) => {
     expect(heard(name, sample)).toEqual([]);
   });
+});
+
+test("Breaking a line in two does not change how many hits it has", () => {
+  expect(heard("one line", ONE_LINE)).toHaveLength(2);
+  expect(heard("two lines", TWO_LINES)).toHaveLength(2);
 });

@@ -181,7 +181,7 @@
   },
   "local-clock": {
     "convex/crm/leavePolicy.ts": {
-      "count": 4,
+      "count": 7,
       "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
     },
     "convex/lib/formatDate.ts": {
@@ -189,7 +189,7 @@
       "reason": "Makes and shows a day on the same clock, so the zone cancels out."
     },
     "src/components/account/accountPresentation.js": {
-      "count": 1,
+      "count": 3,
       "reason": "Makes and shows a day on the same clock, so the zone cancels out."
     },
     "src/components/layout/Footer.js": {
@@ -201,7 +201,7 @@
       "reason": "Good morning or good evening goes by the reader's own clock on purpose."
     },
     "src/components/portal/workspace/usePortalReferenceClock.ts": {
-      "count": 4,
+      "count": 7,
       "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
     },
     "src/data/yearsInBusiness.mjs": {
@@ -209,27 +209,27 @@
       "reason": "Whole years in business, where one day does not matter."
     },
     "src/lib/formatDate.js": {
-      "count": 3,
+      "count": 5,
       "reason": "Makes and shows a day on the same clock, so the zone cancels out."
     },
     "src/lib/portal/dayGroups.ts": {
-      "count": 3,
+      "count": 10,
       "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
     },
     "src/lib/portal/leavePolicy.js": {
-      "count": 4,
+      "count": 7,
       "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
     },
     "src/lib/portal/listFilterConfig.js": {
-      "count": 1,
+      "count": 3,
       "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
     },
     "src/lib/portal/queryListPresentation.ts": {
-      "count": 2,
+      "count": 5,
       "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
     },
     "src/lib/portal/workbookAdapter.ts": {
-      "count": 6,
+      "count": 7,
       "reason": "Excel's own day numbers, made and read on one clock."
     }
   },
@@ -307,7 +307,7 @@
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "convex/crm/metricAggregates.ts": {
-      "count": 1,
+      "count": 2,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "convex/crm/passengerImportMatching.ts": {
@@ -355,7 +355,7 @@
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/components/portal/dashboard/homeFormat.js": {
-      "count": 2,
+      "count": 3,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/components/portal/paymentLinks/PaymentLinkRow.tsx": {
@@ -403,7 +403,7 @@
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/lib/portal/jobCardListPresentation.ts": {
-      "count": 1,
+      "count": 2,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/lib/portal/leavePolicy.js": {
@@ -423,7 +423,7 @@
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/lib/portal/portalNavDueSoon.ts": {
-      "count": 1,
+      "count": 2,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/lib/portal/proposalListPresentation.ts": {

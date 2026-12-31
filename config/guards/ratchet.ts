@@ -35,7 +35,8 @@ const RATCHET_CLI = {
     "Compare every guard hit in the product with the reviewed list, which only goes down.",
   options: [
     {
-      description: "Lower the list to today's counts. It never raises one.",
+      description:
+        "Lower the list to today's counts and follow renamed files. It never raises a count.",
       name: "write",
       type: "boolean",
     },
@@ -96,6 +97,40 @@ export function lowerList(list: AllowanceList, counts: HitCounts): AllowanceList
   return next;
 }
 
+/** The list with each entry of a renamed file under its new name. Counts and reasons stay. */
+export function followRenames(
+  list: AllowanceList,
+  renames: ReadonlyMap<string, string>
+): AllowanceList {
+  return Object.fromEntries(
+    Object.entries(list).map(([guard, files]) => [
+      guard,
+      Object.fromEntries(
+        Object.entries(files)
+          .map(([path, entry]) => [renames.get(path) ?? path, entry] as const)
+          .sort(([left], [right]) => left.localeCompare(right))
+      ),
+    ])
+  );
+}
+
+export const listText = (list: AllowanceList) => `${JSON.stringify(list, null, 2)}\n`;
+
+/** Files renamed since the last commit: `git diff --name-status -z` says R, the old, the new. */
+export function renamedFiles(root: string, isStaged: boolean) {
+  const args = ["diff", isStaged ? "--cached" : "HEAD", "--name-status", "-z", "-M"];
+  const result = spawnSync("git", [...args, "--diff-filter=R"], { cwd: root, encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`git could not list the renamed files: ${result.stderr}`);
+  }
+  const parts = result.stdout.split("\0").filter(Boolean);
+  const renames = new Map<string, string>();
+  for (let place = 0; place + 2 < parts.length; place += 3) {
+    renames.set(parts[place + 1], parts[place + 2]);
+  }
+  return renames;
+}
+
 export function readList(): AllowanceList {
   return JSON.parse(readFileSync(LIST_PATH, "utf8"));
 }
@@ -130,7 +165,7 @@ export function findHits(paths: readonly string[] = ["convex", "src"]): HitCount
 }
 
 function main(write: boolean) {
-  const list = readList();
+  const list = write ? followRenames(readList(), renamedFiles(ROOT, false)) : readList();
   const counts = findHits();
   const { lowered, raised } = compareWithList(list, counts);
   const missing = Object.values(list)
@@ -148,7 +183,7 @@ function main(write: boolean) {
     );
   }
   if (write) {
-    writeFileSync(LIST_PATH, `${JSON.stringify(lowerList(list, counts), null, 2)}\n`);
+    writeFileSync(LIST_PATH, listText(lowerList(list, counts)));
     console.log(`Lowered ${lowered.length} entries.`);
   } else if (lowered.length > 0) {
     console.error(

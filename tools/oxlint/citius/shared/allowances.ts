@@ -45,16 +45,13 @@ export function guardRule(
     createOnce(context: Context) {
       let hits: Hit[] = [];
       let path = "";
-      const line = (node: AstNode) => context.sourceCode.getLoc(node).start.line;
       const visits = visitor({
         context,
         path: () => path,
         report: (hit) => {
-          // One statement with three getters is one thing to fix.
-          const isSameLine = hits.some(
-            ({ guard, node }) => guard === hit.guard && line(node) === line(hit.node)
-          );
-          if (!isSameLine) {
+          // Counted by the code itself, so that breaking a line in two changes no count.
+          const isSame = hits.some(({ guard, node }) => guard === hit.guard && node === hit.node);
+          if (!isSame) {
             hits.push({ data: {}, ...hit });
           }
         },

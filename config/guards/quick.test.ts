@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { guardTargets } from "./quick";
+import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
+import { copyStaged, guardTargets, moveListedRenames } from "./quick";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const read = (path: string) => readFileSync(resolve(ROOT, path), "utf8");
@@ -20,3 +22,68 @@ test("Git and the editor hook run the same script", () => {
   expect(read(".husky/pre-commit")).toContain("bun config/guards/quick.ts --staged");
   expect(read(".claude/hooks/react-doctor.mjs")).toContain('"config", "guards", "quick.ts"');
 });
+
+const LIST = "tools/oxlint/citius/allowances.json";
+const folders: string[] = [];
+afterEach(() => {
+  for (const folder of folders.splice(0)) {
+    rmSync(folder, { force: true, recursive: true });
+  }
+});
+
+/** A small project of its own, with one listed file already committed. */
+async function project() {
+  const root = mkdtempSync(join(tmpdir(), "citius-quick-"));
+  folders.push(root);
+  const git = async (...args: string[]) => {
+    const author = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+    const result = await runChild("git", [...author, ...args], { cwd: root });
+    expect([args[0], result.status, result.stderr]).toEqual([args[0], 0, expect.any(String)]);
+    return result.stdout;
+  };
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  await git("init", "-q");
+  write("convex/old.ts", "export const day = (at: number) => at;\n".repeat(5));
+  write("public/logo.png", "picture");
+  write(
+    LIST,
+    `${JSON.stringify({ "utc-day": { "convex/old.ts": { count: 2, reason: "Old" } } }, null, 2)}\n`
+  );
+  await git("add", "-A");
+  await git("commit", "-q", "-m", "start");
+  return { git, root, write };
+}
+
+test(
+  "Reads what is staged, not what else is in the folder",
+  async () => {
+    const { git, root, write } = await project();
+    write("convex/new.ts", "staged\n");
+    await git("add", "-A");
+    write("convex/new.ts", "in the folder only\n");
+    write("convex/unknown.ts", "never staged\n");
+    const copy = copyStaged(root);
+    folders.push(copy);
+    expect(readFileSync(join(copy, "convex/new.ts"), "utf8")).toBe("staged\n");
+    expect(() => readFileSync(join(copy, "convex/unknown.ts"))).toThrow();
+    expect(() => readFileSync(join(copy, "public/logo.png"))).toThrow();
+  },
+  CHILD_TEST_TIMEOUT_MS
+);
+
+test(
+  "A renamed file takes its entry along, in the commit and in the folder, with the same count",
+  async () => {
+    const { git, root } = await project();
+    await git("mv", "convex/old.ts", "convex/renamed.ts");
+    expect(moveListedRenames(root)).toBe(true);
+    const entry = { "utc-day": { "convex/renamed.ts": { count: 2, reason: "Old" } } };
+    expect(JSON.parse(await git("show", `:${LIST}`))).toEqual(entry);
+    expect(JSON.parse(readFileSync(join(root, LIST), "utf8"))).toEqual(entry);
+    expect(moveListedRenames(root)).toBe(false);
+  },
+  CHILD_TEST_TIMEOUT_MS
+);
