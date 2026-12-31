@@ -35,6 +35,20 @@ describe("What a visitor plainly said of their trip", () => {
     [["Travel date 18.04.2027, Nepal, 5 pax"], "Nepal", "5", "2027-04-18"],
   ]);
 
+  rows("Takes a question about an office for no wish", [
+    [["Are you in Mumbai? Need a trip"]],
+    [["Is Citius in Kolkata? Need a package"]],
+    [["I want to visit Citius Mumbai"]],
+    [["Is it possible to visit you in Kolkata"]],
+    [["Is there an office in Mumbai? We want to see Kerala"]],
+  ]);
+
+  rows("Keeps the trip through an ok", [
+    [["Kerala trip", "4 people", "ok thanks"], "Kerala", "4"],
+    [["okay, Kerala trip for 4 people"], "Kerala", "4"],
+    [["Kerala trip", "ok, not Kerala"]],
+  ]);
+
   rows("Leaves everything empty at a word it does not know, which may be a doubt", [
     [["Goa trip? Nah"]],
     [["Need the invoice for my Kerala trip"]],

@@ -34,8 +34,8 @@ a about advise all also am an and any april are arrange as ask at available best
 contact cost costs could create customise customize d date dates day departure detail details do does each email
 family few first flight flights for friend friends from fully fun get give good great group hello help hey hi how i
 idea ideas in include included interested is it itinerary june july kindly know let like list ll long looks love m
-make many march may me months month most much my name new next night of on one our out parents husband wife people per
-person persons perfect please possible price prices pricing private quote questions quotation re reach ready roughly
+make many march may me months month most much my name new next night of ok okay on one our out parents husband wife people
+per person persons perfect please possible price prices pricing private quote questions quotation re reach ready roughly
 route s safe season see send share should show some start starting starts stay suggest summer sure tell thank thanks
 that the their then there these thinking this those ticket tickets time to total total train transfer up us useful
 very visa we weather week weeks what when where which will winter with would year yes you your
@@ -67,9 +67,12 @@ const LONGEST_NAME = 4;
 const FROM = /\bfrom\s+$/i;
 const FROM_AFTER = /^\s+(?:se|से)(?!\p{L})/iu;
 const TO = /\bto\s+$/i;
-/** "New places", "my friend Sydney", "we're in Pune", "like Bali", "This is Paris", "Thanks, Paris". */
+/**
+ * "Citius Mumbai", "are you in Mumbai", "New places", "my friend Sydney", "we're in Pune", "like Bali",
+ * "This is Paris", "Thanks, Paris".
+ */
 const NOT_THAT =
-  /(?:\b(?:new|like|with|friend|wife|husband|mr|am|m|this is|name is|see you in|and i)|\b(?:thanks|thank you)[\s,]*|\b(?:is|are|am|re|m|stay|start|starting|parents|family|team|group) in)\s+$/i;
+  /(?:\b(?:citius|(?:you|citius) in|new|like|with|friend|wife|husband|mr|am|m|this is|name is|see you in|and i)|\b(?:thanks|thank you)[\s,]*|\b(?:is|are|am|re|m|stay|start|starting|parents|family|team|group) in)\s+$/i;
 /** "Delhi team", "the Bali of India", "Paris my wife", "Bangalore to Ooty". */
 const NOT_THAT_AFTER =
   /^\s+(?:to|of|my|ji|is my|and i|and me|team|corporate|group|family|friends|people|students|adults|train|flights?|departure)(?!\p{L})/iu;
