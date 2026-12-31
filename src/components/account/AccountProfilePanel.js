@@ -1,6 +1,7 @@
 "use client";
 
 import { ConvexError } from "convex/values";
+import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "@convex/lib/profileName";
 import { m } from "motion/react";
 import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
@@ -173,11 +174,11 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       return;
     }
 
-    if (trimmedName.length > 80) {
+    if (trimmedName.length > LONGEST_PROFILE_NAME) {
       dispatch({
         patch: {
           profileAlert: {
-            message: "Name is too long. Please keep it under 80 characters.",
+            message: PROFILE_NAME_TOO_LONG,
             type: "error",
           },
         },

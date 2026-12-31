@@ -511,6 +511,7 @@ import type * as lib_phoneNumber from "../lib/phoneNumber.js";
 import type * as lib_postTourFeedbackValidators from "../lib/postTourFeedbackValidators.js";
 import type * as lib_postTourReportContent from "../lib/postTourReportContent.js";
 import type * as lib_profileFallback from "../lib/profileFallback.js";
+import type * as lib_profileName from "../lib/profileName.js";
 import type * as lib_publishedPlan from "../lib/publishedPlan.js";
 import type * as lib_rateLimiterComponent from "../lib/rateLimiterComponent.js";
 import type * as lib_roomTypeValidators from "../lib/roomTypeValidators.js";
@@ -1071,6 +1072,7 @@ declare const fullApi: ApiFromModules<{
   "lib/postTourFeedbackValidators": typeof lib_postTourFeedbackValidators;
   "lib/postTourReportContent": typeof lib_postTourReportContent;
   "lib/profileFallback": typeof lib_profileFallback;
+  "lib/profileName": typeof lib_profileName;
   "lib/publishedPlan": typeof lib_publishedPlan;
   "lib/rateLimiterComponent": typeof lib_rateLimiterComponent;
   "lib/roomTypeValidators": typeof lib_roomTypeValidators;

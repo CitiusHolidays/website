@@ -2,6 +2,7 @@ import aggregateTest from "@convex-dev/aggregate/test";
 import { expect, test } from "vitest";
 import { api } from "./_generated/api";
 import { harness } from "./crm/appTrip.fixture";
+import { PROFILE_NAME_TOO_LONG } from "./lib/profileName";
 
 /** Any signed-in customer can call these, so a name has a longest length wherever one is saved. */
 const TOO_LONG = "a".repeat(201);
@@ -30,12 +31,30 @@ const passport = (displayName: string) => ({
 
 test("A profile name over the limit is refused, and one at the limit is saved", async () => {
   const { me } = customer();
-  await expect(me.mutation(api.userProfiles.updateMyProfile, { name: TOO_LONG })).rejects.toThrow(
-    REFUSED
-  );
-  const saved = await me.mutation(api.userProfiles.updateMyProfile, { name: ` ${LONGEST} ` });
-  expect(saved?.name).toBe(LONGEST);
+  const save = (name: string) => me.mutation(api.userProfiles.updateMyProfile, { name });
+  await expect(save("a".repeat(81))).rejects.toThrow(PROFILE_NAME_TOO_LONG);
+  const saved = await save(` ${"a".repeat(80)} `);
+  expect(saved?.name).toBe("a".repeat(80));
 });
+
+test.each([
+  ["bio", 500, "Your bio can have at most 500 characters"],
+  ["homeCity", 80, "Your home city can have at most 80 characters"],
+] as const)(
+  "A Sacred Bharat %s over %i characters is refused, one at the limit is saved",
+  async (field, longest, words) => {
+    const { me, t } = customer();
+    const save = (text: string) =>
+      me.mutation(api.sacredBharat.upsertMyPassportProfile, {
+        ...passport("Yatri"),
+        [field]: text,
+      });
+    await expect(save("a".repeat(longest + 1))).rejects.toThrow(words);
+    await save(` ${"a".repeat(longest)} `);
+    const [row] = await t.run((ctx) => ctx.db.query("sacredBharatProfiles").take(1));
+    expect(row?.[field]).toBe("a".repeat(longest));
+  }
+);
 
 test("A Sacred Bharat display name over the limit is refused, and nothing is saved", async () => {
   const { me, t } = customer();

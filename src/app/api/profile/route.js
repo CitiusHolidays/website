@@ -1,3 +1,4 @@
+import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "@convex/lib/profileName";
 import { anyApi } from "convex/server";
 import { NextResponse } from "next/server";
 import { fetchAuthMutation, fetchAuthQuery } from "@/lib/auth-server";
@@ -40,11 +41,8 @@ async function handleProfileUpdate(request) {
       );
     }
 
-    if (trimmedName !== undefined && trimmedName.length > 80) {
-      return NextResponse.json(
-        { error: "Name is too long. Please keep it under 80 characters." },
-        { status: 400 }
-      );
+    if (trimmedName !== undefined && trimmedName.length > LONGEST_PROFILE_NAME) {
+      return NextResponse.json({ error: PROFILE_NAME_TOO_LONG }, { status: 400 });
     }
 
     if (trimmedPhone && !isPhoneNumber(trimmedPhone)) {

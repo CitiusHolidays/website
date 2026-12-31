@@ -4,6 +4,7 @@ import { checkChosenName } from "../src/lib/sacredBharat/chosenName";
 import { parseVisitDate, resolvePlannedItem } from "../src/lib/sacredBharat/passportDraft";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { boundedText } from "./lib/boundedText";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
@@ -243,6 +244,9 @@ export const getMyPassportProfile = query({
   returns: nullablePassportProfileValidator,
 });
 
+const LONGEST_BIO = 500;
+const LONGEST_HOME_CITY = 80;
+
 export const upsertMyPassportProfile = mutation({
   args: {
     bio: v.optional(v.string()),
@@ -269,9 +273,9 @@ export const upsertMyPassportProfile = mutation({
     }
     const timestamp = now();
     const patch = {
-      bio: args.bio?.trim(),
+      bio: args.bio && boundedText(args.bio, "Your bio", LONGEST_BIO),
       displayName: checkedName(args.displayName),
-      homeCity: args.homeCity?.trim(),
+      homeCity: args.homeCity && boundedText(args.homeCity, "Your home city", LONGEST_HOME_CITY),
       isPublic: args.isPublic,
       shareRecentVisits: args.shareRecentVisits,
       shareWishlist: args.shareWishlist,
