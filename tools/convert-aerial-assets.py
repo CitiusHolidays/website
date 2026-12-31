@@ -20,7 +20,6 @@ OUT = REPO / "public" / "gallery" / "spiritual"
 
 # uuid fragment in filename -> output basename (no extension)
 MAP = {
-    "image-38f4b00f-82f0-4687-8458-d2120360a2aa": "aerial-hero-sky-path-2026",
     "image-6cdd49fd-98d8-40f0-a1bf-5e1006d0a990": "aerial-promo-overview",
     "image-2831b1b8-412f-4d68-9904-ae316df76b5a": "aerial-daywise-summary",
     "image-29f850a3-4e58-4e6c-9d26-727dda99f835": "aerial-day1-lucknow",
