@@ -35,6 +35,7 @@ const stageDefinitions = [
   ["travellerChecklists", "travellerChecklists", "travellerChecklist"],
   ["travellerChecklistStates", "travellerChecklistStates", "travellerChecklistState"],
   ["customerTripInvites", "customerTripInvites", "customerTripInvite"],
+  ["customerTripAccessHolds", "customerTripAccessHolds", "customerTripAccessHold"],
   ["customerParentalConsents", "customerParentalConsents", "customerParentalConsent"],
   ["fieldHeadcountStops", "fieldHeadcountStops", "fieldHeadcountStop"],
   ["fieldAnnouncements", "fieldAnnouncements", "fieldAnnouncement"],

@@ -490,6 +490,30 @@ export default defineSchema({
     .index("by_jobCardId_and_revokedAt", ["jobCardId", "revokedAt"])
     .index("by_travellerId_and_revokedAt", ["travellerId", "revokedAt"]),
 
+  // Trips staff took away from a customer (ADR 0020), kept after they are given back. While
+  // `givenBackAt` is unset nothing opens the trip to these accounts or, when set, this Traveller.
+  customerTripAccessHolds: defineTable({
+    authUserIds: v.array(v.string()),
+    /** The grants this ended, which giving back opens again. */
+    endedTripIds: v.array(v.id("customerJourneyEntitlements")),
+    givenBackAt: v.optional(v.number()),
+    givenBackByName: v.optional(v.string()),
+    givenBackByStaffId: v.optional(v.id("staffUsers")),
+    givenBackReason: v.optional(v.string()),
+    jobCardId: v.id("jobCards"),
+    takenAt: v.number(),
+    takenByName: v.string(),
+    takenByStaffId: v.id("staffUsers"),
+    takenReason: v.string(),
+    travellerId: v.optional(v.id("travellers")),
+    /** Instead of `travellerId`: the wrong account opened this Traveller's invite. */
+    wrongAccountOf: v.optional(v.id("travellers")),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_givenBackAt", ["jobCardId", "givenBackAt"])
+    .index("by_travellerId", ["travellerId"])
+    .index("by_wrongAccountOf", ["wrongAccountOf"]),
+
   // Single-use trip invites for the customer app (ADR 0020). Only a SHA-256 hash of the token is
   // stored; the link is shown to staff once. Claiming one creates a traveller entitlement that
   // names the invited Traveller row.

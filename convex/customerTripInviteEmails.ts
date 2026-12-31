@@ -22,6 +22,7 @@ import {
 } from "./customerTripInvites";
 import { sendCustomerMessage, TRIP_INVITE_EMAIL_CONTROL } from "./lib/customerMessages";
 import { didNotArrive, phoneMessagesOff, reachablePhone } from "./lib/customerPhoneOutbox";
+import { holdsTraveller, openHolds } from "./lib/customerTripAccessHolds";
 import {
   emailedInviteToken,
   firstName,
@@ -50,6 +51,7 @@ const choiceArgs = {
 };
 
 const skipReasonValidator = v.union(
+  v.literal("access_taken_away"),
   v.literal("age_not_recorded"),
   v.literal("already_in_app"),
   v.literal("cancelled"),
@@ -76,6 +78,12 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
   }
   return isGuestEmail(email) ? null : ("email_not_valid" as const);
 }
+
+/** Staff took the trip from this traveller: no invite, by email or by phone. */
+const isTakenAway = (
+  traveller: Doc<"travellers">,
+  holds: readonly Doc<"customerTripAccessHolds">[]
+) => isTravelling(traveller) && holdsTraveller(holds, traveller._id);
 
 type PhoneMessage = Doc<"customerPhoneMessages">;
 
@@ -111,7 +119,14 @@ async function phoneForInvite(
 const EMAIL_PROBLEMS = new Set<string | null>(["email_not_valid", "no_email"]);
 
 /** Who gets an invite now, and why the others do not. `phone` is set for those not sent an email. */
-async function checkByEmail(ctx: QueryCtx | MutationCtx, traveller: Doc<"travellers">) {
+async function checkByEmail(
+  ctx: QueryCtx | MutationCtx,
+  traveller: Doc<"travellers">,
+  holds: readonly Doc<"customerTripAccessHolds">[]
+) {
+  if (isTakenAway(traveller, holds)) {
+    return { phone: null, reason: "access_taken_away" as const, traveller };
+  }
   const mayBeInApp = isTravelling(traveller) && !inviteBlockedReason(traveller);
   const entitlement = mayBeInApp ? await activeTravellerEntitlement(ctx, traveller._id) : null;
   return { phone: null, reason: inviteSkipReason(traveller, entitlement !== null), traveller };
@@ -124,7 +139,8 @@ async function checkByEmail(ctx: QueryCtx | MutationCtx, traveller: Doc<"travell
 async function checkWithPhones(
   ctx: QueryCtx | MutationCtx,
   jobCardId: Id<"jobCards">,
-  travellers: Doc<"travellers">[]
+  travellers: Doc<"travellers">[],
+  holds: readonly Doc<"customerTripAccessHolds">[]
 ) {
   const [inApp, messages, consents] = await Promise.all([
     travellersInApp(ctx, jobCardId),
@@ -154,7 +170,9 @@ async function checkWithPhones(
   }
   return await Promise.all(
     travellers.map(async (traveller) => {
-      const reason = inviteSkipReason(traveller, inApp.has(traveller._id));
+      const reason = isTakenAway(traveller, holds)
+        ? ("access_taken_away" as const)
+        : inviteSkipReason(traveller, inApp.has(traveller._id));
       const phone =
         reason === null || EMAIL_PROBLEMS.has(reason)
           ? await phoneForInvite(ctx, traveller, lastTo.get(traveller._id), agreements)
@@ -188,9 +206,13 @@ async function resolveChoice(
     const ids = new Set(chosen.ids);
     travellers = travellers.filter((traveller) => ids.has(traveller._id));
   }
-  const checked = (await phoneMessagesOff(ctx, Date.now(), "trip_invite"))
-    ? await Promise.all(travellers.map((traveller) => checkByEmail(ctx, traveller)))
-    : await checkWithPhones(ctx, jobCardId, travellers);
+  const [holds, phonesOff] = await Promise.all([
+    openHolds(ctx, jobCardId),
+    phoneMessagesOff(ctx, Date.now(), "trip_invite"),
+  ]);
+  const checked = phonesOff
+    ? await Promise.all(travellers.map((traveller) => checkByEmail(ctx, traveller, holds)))
+    : await checkWithPhones(ctx, jobCardId, travellers, holds);
   return { access, checked, jobCardId };
 }
 

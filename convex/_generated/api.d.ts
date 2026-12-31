@@ -358,6 +358,7 @@ import type * as customerPhoneMessageActions from "../customerPhoneMessageAction
 import type * as customerPhoneMessages from "../customerPhoneMessages.js";
 import type * as customerPhoneWebhook from "../customerPhoneWebhook.js";
 import type * as customerPayments from "../customerPayments.js";
+import type * as customerTripAccess from "../customerTripAccess.js";
 import type * as customerTripFeedback from "../customerTripFeedback.js";
 import type * as customerTripInviteEmails from "../customerTripInviteEmails.js";
 import type * as customerTripInvites from "../customerTripInvites.js";
@@ -401,6 +402,7 @@ import type * as lib_customerPhoneMessageContent from "../lib/customerPhoneMessa
 import type * as lib_customerPhoneOutbox from "../lib/customerPhoneOutbox.js";
 import type * as lib_customerPhoneTables from "../lib/customerPhoneTables.js";
 import type * as lib_customerPaymentCodes from "../lib/customerPaymentCodes.js";
+import type * as lib_customerTripAccessHolds from "../lib/customerTripAccessHolds.js";
 import type * as lib_customerTripDetails from "../lib/customerTripDetails.js";
 import type * as lib_customerTripInvites from "../lib/customerTripInvites.js";
 import type * as lib_dayPlan from "../lib/dayPlan.js";
@@ -834,6 +836,7 @@ declare const fullApi: ApiFromModules<{
   customerPhoneMessages: typeof customerPhoneMessages;
   customerPhoneWebhook: typeof customerPhoneWebhook;
   customerPayments: typeof customerPayments;
+  customerTripAccess: typeof customerTripAccess;
   customerTripFeedback: typeof customerTripFeedback;
   customerTripInviteEmails: typeof customerTripInviteEmails;
   customerTripInvites: typeof customerTripInvites;
@@ -877,6 +880,7 @@ declare const fullApi: ApiFromModules<{
   "lib/customerPhoneOutbox": typeof lib_customerPhoneOutbox;
   "lib/customerPhoneTables": typeof lib_customerPhoneTables;
   "lib/customerPaymentCodes": typeof lib_customerPaymentCodes;
+  "lib/customerTripAccessHolds": typeof lib_customerTripAccessHolds;
   "lib/customerTripDetails": typeof lib_customerTripDetails;
   "lib/customerTripInvites": typeof lib_customerTripInvites;
   "lib/dayPlan": typeof lib_dayPlan;

@@ -153,6 +153,20 @@ ANSWERS["customerTripInvites:listForJobCard"] = {
     },
   ],
 };
+ANSWERS["customerTripAccess:listForJobCard"] = {
+  canChange: true,
+  open: [
+    {
+      fromInvite: false,
+      name: "Oma",
+      role: "organizer",
+      since: 1000,
+      travellerId: null,
+      tripId: "trip-1",
+    },
+  ],
+  taken: NONE,
+};
 ANSWERS["customerTripInviteEmails:preview"] = {
   paused: true,
   phoneWithoutCountryCode: NONE,
@@ -714,6 +728,15 @@ const GUARDED = [
     file: "jobCard/useInviteLinks.ts",
     keep: "Stay here",
     name: "invite links on screen",
+    show: () => <TravellerAppPart part="InvitesPart" />,
+  },
+  {
+    change: async () => {
+      await act(async () => document.querySelector('[aria-label="Take access away: Oma"]').click());
+      await type("Reason");
+    },
+    file: "record/SidePanelForm.tsx",
+    name: "a form in the side panel",
     show: () => <TravellerAppPart part="InvitesPart" />,
   },
   {

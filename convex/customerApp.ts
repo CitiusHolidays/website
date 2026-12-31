@@ -26,6 +26,14 @@ import {
   ensureCanonicalIdentityLink,
 } from "./lib/customerIdentityAccess";
 import {
+  entitlementJob,
+  holdsAccount,
+  holdsGrant,
+  holdsTraveller,
+  linkedAccountIds,
+  openHolds,
+} from "./lib/customerTripAccessHolds";
+import {
   flightsValidator,
   localContacts,
   localContactsValidator,
@@ -204,20 +212,6 @@ function isAppEntitlement(row: Entitlement) {
   );
 }
 
-async function entitlementJob(ctx: Ctx, row: Entitlement) {
-  if (row.jobCardId) {
-    return await ctx.db.get("jobCards", row.jobCardId);
-  }
-  const { queryId } = row;
-  if (!queryId) {
-    return null;
-  }
-  return await ctx.db
-    .query("jobCards")
-    .withIndex("by_queryId", (q) => q.eq("queryId", queryId))
-    .first();
-}
-
 async function entitlementTraveller(ctx: Ctx, row: Entitlement, job: Doc<"jobCards">) {
   if (!row.travellerId) {
     return null;
@@ -288,7 +282,8 @@ async function resolveTrip(ctx: Ctx, entitlement: Entitlement): Promise<Resolved
     return null;
   }
   const job = await entitlementJob(ctx, entitlement);
-  if (!(job && isAppPilotOn(job))) {
+  // Checked on every read, so a trip that was taken away is closed at the next request.
+  if (!(job && isAppPilotOn(job)) || holdsGrant(await openHolds(ctx, job._id), entitlement)) {
     return null;
   }
   const traveller = await entitlementTraveller(ctx, entitlement, job);
@@ -577,6 +572,10 @@ export const previewInvite = query({
       ctx.db.get("jobCards", invite.jobCardId),
       ctx.db.get("travellers", invite.travellerId),
     ]);
+    const holds = await openHolds(ctx, invite.jobCardId);
+    if (holdsTraveller(holds, invite.travellerId) || (caller && holdsAccount(holds, caller))) {
+      return { status: "expired" as const };
+    }
     // Only a Traveller recorded as an adult can hold a login; unset age is not adult (ADR 0018).
     if (!(job && traveller) || traveller.cancellation || traveller.isMinor !== false) {
       return { status: "invalid" as const };
@@ -659,6 +658,16 @@ async function loadClaim(ctx: MutationCtx, token: string, authUserId: string): P
   if (traveller.isMinor !== false) {
     // A minor, or a Traveller whose age is not recorded: never an adult login (ADR 0018).
     throw new ConvexError(TRIP_INVITE_ERRORS.minor);
+  }
+  const [holds, accountIds] = await Promise.all([
+    openHolds(ctx, job._id),
+    linkedAccountIds(ctx, authUserId),
+  ]);
+  if (
+    holdsTraveller(holds, traveller._id) ||
+    [...accountIds].some((id) => holdsAccount(holds, id))
+  ) {
+    throw new ConvexError(TRIP_INVITE_ERRORS.invalid);
   }
   const holders = await activeTravellerEntitlements(ctx, traveller._id);
   if (holders.some((row) => row.authUserId !== authUserId)) {

@@ -99,6 +99,7 @@ const READS = {
       travelStartDate: "2027-01-14",
     },
   }),
+  "customerTripAccess:listForJobCard": () => trip.access,
   "customerTripInvites:listForJobCard": () =>
     trip.rows && { canInvite: trip.canInvite, rows: trip.rows },
 };
@@ -564,4 +565,74 @@ test("letting go of the links puts the person on the list, asked or not", async 
   } else {
     Reflect.deleteProperty(navigator, "clipboard");
   }
+});
+
+const typeReason = (words) =>
+  settled(() => {
+    const field = dialog().querySelector("textarea");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set.call(
+      field,
+      words
+    );
+    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+
+test("a trip is taken away and given back in the side panel, each with a reason", async () => {
+  const person = {
+    fromInvite: true,
+    name: "Traveller 0",
+    role: "traveller",
+    since: NOW,
+    travellerId: "t0",
+    tripId: "trip-0",
+  };
+  const rows = many(2).map((row, at) => (at === 0 ? { ...row, appAccess: "joined" } : row));
+  await open({ access: { canChange: true, open: [person], taken: [] }, rows });
+  // Only for someone who can open the trip.
+  expect(named("Take access away: Traveller 1")).toBeUndefined();
+  await ask("Take access away: Traveller 0");
+  expect(dialog().getAttribute("data-testid")).toBe("portal-record-drawer");
+  await press("Take access away", dialog());
+  expect(calls).toEqual([]);
+  expect(dialog().querySelector("textarea").getAttribute("aria-invalid")).toBe("true");
+
+  await typeReason("Left the company");
+  answer = () => {
+    throw new ConvexError("This person no longer has the trip");
+  };
+  await press("Take access away", dialog());
+  await until(alertText);
+  expect(alertText()).toContain("This person no longer has the trip");
+  expect(dialog().querySelector("textarea").value).toBe("Left the company");
+  answer = () => null;
+  await press("Take access away", dialog());
+  await until(dialogIsGone);
+  expect(calls.at(-1)).toEqual({
+    name: "takeAway",
+    reason: "Left the company",
+    tripId: "trip-0",
+    wrongPerson: false,
+  });
+
+  const taken = {
+    by: "Ops Head",
+    holdId: "hold-0",
+    name: "Traveller 0",
+    reason: "Left the company",
+    takenAt: NOW,
+    travellerId: "t0",
+    wrongPerson: false,
+  };
+  await change({ access: { canChange: true, open: [], taken: [taken] } });
+  expect(host.textContent).toContain("Ops Head, 15/12/2026: Left the company");
+  answer = () => ({ opened: 1 });
+  await ask("Give back: Traveller 0");
+  await typeReason("Back on the trip");
+  await press("Give access back", dialog());
+  await until(dialogIsGone);
+  expect(calls.at(-1)).toEqual({
+    holdId: "hold-0",
+    name: "giveBack",
+    reason: "Back on the trip",
+  });
 });

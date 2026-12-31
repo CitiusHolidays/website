@@ -7,14 +7,16 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 });
 const mutationCalls = [];
 let data;
+let access;
 
 mock.module("@convex/_generated/api", () => ({
   api: {
+    customerTripAccess: { giveBack: "giveBack", listForJobCard: "access", takeAway: "takeAway" },
     customerTripInvites: { createInvites: "createInvites", listForJobCard: "listForJobCard" },
   },
 }));
 mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({
-  useTrackedQuery: () => data,
+  useTrackedQuery: (reference) => (reference === "access" ? access : data),
 }));
 mock.module("convex/react", () => ({
   useMutation: (reference) => (args) => {
@@ -62,6 +64,7 @@ afterAll(() => {
   dom.window.close();
 });
 afterEach(() => {
+  access = undefined;
   mutationCalls.length = 0;
   document.body.replaceChildren();
 });
@@ -185,4 +188,27 @@ test("a refused clipboard write tells the coordinator to copy the listed links",
       Reflect.deleteProperty(globalThis.navigator, "clipboard");
     }
   }
+});
+
+test("someone Sales let in shows although no traveller is on the trip", async () => {
+  data = { canInvite: true, rows: [] };
+  access = {
+    canChange: false,
+    open: [
+      {
+        fromInvite: false,
+        name: "Oma Organiser",
+        role: "organizer",
+        since: 1,
+        travellerId: null,
+        tripId: "trip-oma",
+      },
+    ],
+    taken: [],
+  };
+  const node = await mount();
+  expect(node.textContent).toContain("Oma Organiser");
+  expect(node.textContent).toContain("Sales opened this trip to them");
+  // A person who may only look gets no button.
+  expect(button(node, "Take access away")).toBeUndefined();
 });

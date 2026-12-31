@@ -7,6 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
+import { holdsGrant, isKeptFromAccount, openHolds } from "./lib/customerTripAccessHolds";
 import { dayPlanForPack, dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
 
@@ -84,7 +85,7 @@ async function packetForQuery(
       .withIndex("by_queryId", (q) => q.eq("queryId", queryRow._id))
       .first(),
   ]);
-  if (!offer) {
+  if (!offer || (jobCard && holdsGrant(await openHolds(ctx, jobCard._id), entitlement))) {
     return null;
   }
   const itinerary = jobCard ? await latestPublishedPlan(ctx, jobCard._id) : null;
@@ -253,6 +254,12 @@ export const grantConfirmedTripEntitlement = mutation({
     const accountHolder = await ctx.db.get("userProfiles", args.accountHolderProfileId);
     if (!(accountHolder && !accountHolder.archivedAt && accountHolder.authUserId?.includes("|"))) {
       throw new ConvexError("Account Holder not found");
+    }
+    const { authUserId, email } = accountHolder;
+    if (await isKeptFromAccount(ctx, queryRow._id, { authUserId, email })) {
+      throw new ConvexError(
+        "This person's access was taken away on the Job Card. Operations can give it back there"
+      );
     }
     const entitlementId = await upsertConfirmedJourneyEntitlement(ctx, {
       accountHolderProfileId: accountHolder._id,

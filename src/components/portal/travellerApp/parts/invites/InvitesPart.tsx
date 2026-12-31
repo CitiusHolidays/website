@@ -10,6 +10,7 @@ import {
   type CustomerInvites,
   useCustomerInvites,
 } from "@/components/portal/jobCard/useCustomerInvites";
+import { useTripAccess } from "@/components/portal/jobCard/useTripAccess";
 import { useActiveLocalReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
 import { PartFrame } from "../../PartFrame";
 import { PartNotice, PartWaiting } from "../../PartNotice";
@@ -76,6 +77,8 @@ function useLetter(jobCardId: string, fullName: string | undefined) {
 export default function InvitesPart() {
   const { jobCardId } = usePartPlace();
   const invites = useCustomerInvites(jobCardId);
+  const access = useTripAccess(jobCardId);
+  const others = (access?.open.length ?? 0) + (access?.taken.length ?? 0);
   const preview = useEmailPreview(jobCardId);
   const rows = invites?.rows ?? NO_ROWS;
   const sending = useInviteSending(jobCardId, rows, preview);
@@ -107,10 +110,11 @@ export default function InvitesPart() {
       {invites && rows.length === 0 ? (
         <p className="text-brand-muted text-sm">This trip has no travellers to invite yet.</p>
       ) : null}
-      {invites && rows.length > 0 ? (
+      {invites && rows.length + others > 0 ? (
         <>
           <NoEmail canInvite={invites.canInvite} preview={preview} />
           <CustomerInviteList
+            access={access}
             emails={{ ask: sending.ask, skips, waiting: preview.waiting }}
             invites={invites}
             jobCardId={jobCardId}

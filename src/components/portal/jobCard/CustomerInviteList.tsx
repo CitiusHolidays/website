@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { INVITE_LIST } from "./focusInviteList";
-import { type InviteChoice, InviteGroupRow } from "./InviteGroupRow";
+import { type InviteChoice, InviteGroupRow, type RowAction } from "./InviteGroupRow";
 import { InviteLinksPanel } from "./InviteLinksPanel";
 import {
   type InviteTraveller,
@@ -16,8 +16,11 @@ import {
   type Skips,
   type TravellerId,
 } from "./inviteStates";
+import { type AccessChange, TripAccessForm } from "./TripAccessForm";
+import { AccessButton, TripAccessGroups } from "./TripAccessGroups";
 import type { CustomerInvites } from "./useCustomerInvites";
 import { useInviteLinks } from "./useInviteLinks";
+import type { TripAccessRead } from "./useTripAccess";
 
 export interface InviteEmails {
   /** Asks before anything goes out. `sent` runs once it has. */
@@ -128,10 +131,13 @@ const WAITING_LINE = (
  * possible, or by a link that staff send themselves. Minors get neither: their guardians see them.
  */
 export function CustomerInviteList({
+  access,
   emails = null,
   invites: { canInvite, rows },
   jobCardId,
 }: {
+  /** Undefined while it loads. */
+  access?: TripAccessRead;
   /** Null where this person cannot email travellers. */
   emails?: InviteEmails | null;
   invites: CustomerInvites;
@@ -164,6 +170,21 @@ export function CustomerInviteList({
       </QuietAction>
     ) : null;
   };
+  /** `round` makes a fresh form each time; the last one stays drawn while its panel leaves. */
+  const [form, setForm] = useState<{ change: AccessChange; open: boolean; round: number }>();
+  const openForm = (change: AccessChange) =>
+    setForm((last) => ({ change, open: true, round: (last?.round ?? 0) + 1 }));
+  const closeForm = () => setForm((last) => last && { ...last, open: false });
+  const takeAwayFrom: RowAction = ({ fullName, travellerId }) => {
+    const person = access?.canChange
+      ? access.open.find((one) => one.travellerId === travellerId)
+      : undefined;
+    return person ? (
+      <AccessButton name={fullName} onPress={() => openForm({ kind: "take", person })}>
+        Take access away
+      </AccessButton>
+    ) : null;
+  };
   const groups = inviteGroups(people, skips);
   const [atFirst] = useState(() => new Set(groups.map(({ id }) => id)));
   return (
@@ -185,9 +206,19 @@ export function CustomerInviteList({
             key={group.id}
             line={group.id === "open" && emails?.waiting ? WAITING_LINE : undefined}
             onSend={send}
+            rowAction={takeAwayFrom}
           />
         ))}
       </ul>
+      {access ? <TripAccessGroups access={access} onChange={openForm} /> : null}
+      {form ? (
+        <TripAccessForm
+          change={form.change}
+          key={form.round}
+          onClose={closeForm}
+          open={form.open}
+        />
+      ) : null}
       {choice.picked.length > 0 ? (
         <ChoiceBar
           canInvite={canInvite}

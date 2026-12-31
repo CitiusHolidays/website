@@ -13,6 +13,7 @@ import {
 import { createActivity } from "./crm/lib/activity";
 import { normalizeEmail } from "./crm/lib/staffAccess";
 import { resolveTravellerAccess, travellerInGroupScope } from "./crm/tourManagerGroupScope";
+import { holdsTraveller, openHolds } from "./lib/customerTripAccessHolds";
 import {
   TRIP_INVITE_BATCH_LIMIT,
   TRIP_INVITE_HASH_PATTERN,
@@ -58,7 +59,12 @@ const inviteRowValidator = v.object({
     })
   ),
   /** Why staff cannot invite this Traveller, or null when they can. */
-  inviteBlockedReason: v.union(v.null(), v.literal("minor"), v.literal("age_not_recorded")),
+  inviteBlockedReason: v.union(
+    v.null(),
+    v.literal("access_taken_away"),
+    v.literal("minor"),
+    v.literal("age_not_recorded")
+  ),
   isMinor: v.boolean(),
   travellerId: v.id("travellers"),
 });
@@ -75,7 +81,11 @@ export function inviteBlockedReason(traveller: Doc<"travellers">) {
  * The Job Card and the travellers the caller may see on it: a Tour Manager-only grant narrows to
  * their own groups, as on the CRM traveller list.
  */
-async function loadInviteJob(ctx: QueryCtx | MutationCtx, access: PortalAccess, rawId: string) {
+export async function loadInviteJob(
+  ctx: QueryCtx | MutationCtx,
+  access: PortalAccess,
+  rawId: string
+) {
   if (isExternalTourManagerAccess(access)) {
     throw new ConvexError("FORBIDDEN");
   }
@@ -93,6 +103,8 @@ async function loadInviteJob(ctx: QueryCtx | MutationCtx, access: PortalAccess, 
     inScope: (traveller: Pick<Doc<"travellers">, "travelBatchId">) =>
       travellerInGroupScope(travellerAccess.scope, traveller),
     job,
+    /** Not only a tour manager's own group. */
+    wholeJob: travellerAccess.scope.kind === "jobCard",
   };
 }
 
@@ -171,7 +183,7 @@ export async function endTravellerAppAccess(ctx: MutationCtx, travellerId: Id<"t
 }
 
 /** Ends the Traveller's unused invite; its link stops working. False when they had none. */
-async function endUnusedInvite(
+export async function endUnusedInvite(
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
   endedByName: string,
@@ -309,12 +321,13 @@ export const listForJobCard = query({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.VIEW_TRAVELLERS);
     const { inScope, job } = await loadInviteJob(ctx, access, args.jobCardId);
-    const [travellers, inApp] = await Promise.all([
+    const [travellers, inApp, holds] = await Promise.all([
       ctx.db
         .query("travellers")
         .withIndex("by_jobCardId", (q) => q.eq("jobCardId", job._id))
         .take(2000),
       travellersInApp(ctx, job._id),
+      openHolds(ctx, job._id),
     ]);
     const rows = await Promise.all(
       travellers
@@ -342,7 +355,9 @@ export const listForJobCard = query({
                   status: inviteStatus(invite, args.referenceNow),
                 }
               : null,
-            inviteBlockedReason: inviteBlockedReason(traveller),
+            inviteBlockedReason: holdsTraveller(holds, traveller._id)
+              ? ("access_taken_away" as const)
+              : inviteBlockedReason(traveller),
             isMinor: traveller.isMinor === true,
             travellerId: traveller._id,
           };
@@ -377,6 +392,7 @@ export const createInvites = mutation({
       throw new ConvexError(`Send between 1 and ${TRIP_INVITE_BATCH_LIMIT} invites at a time`);
     }
     const { inScope, job } = await loadInviteJob(ctx, access, args.jobCardId);
+    const holds = await openHolds(ctx, job._id);
     const seen = new Set<string>();
     const now = Date.now();
     const created: {
@@ -406,6 +422,11 @@ export const createInvites = mutation({
       if (blocked === "age_not_recorded") {
         throw new ConvexError(
           `Record whether ${traveller.fullName} is an adult before inviting them to the app`
+        );
+      }
+      if (holdsTraveller(holds, traveller._id)) {
+        throw new ConvexError(
+          `${traveller.fullName}'s access was taken away. Give it back before inviting them`
         );
       }
       const reused = await ctx.db

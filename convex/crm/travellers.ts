@@ -10,6 +10,7 @@ import {
   endTravellerAppAccess,
 } from "../customerTripInvites";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { forgetHeldTraveller } from "../lib/customerTripAccessHolds";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
@@ -1376,6 +1377,7 @@ export async function deleteTravellerRecord(
     }),
     deleteEntityNotifications(ctx, "traveller", travellerId),
     endTravellerAppAccess(ctx, travellerId),
+    forgetHeldTraveller(ctx, travellerId),
     ctx.db.delete("travellers", travellerId),
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),

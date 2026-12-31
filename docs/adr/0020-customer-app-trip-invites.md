@@ -230,6 +230,14 @@ registration exist; it will use Better Auth's `phoneNumber` plugin.
   entitlement, not the account. An operator grant that a claim only linked to the Traveller keeps
   its access and loses the Traveller link. The owner's rule that access is never fully removed is kept by
   Operations practice: the control exists for wrong-person claims.
+- Staff take a trip away with `customerTripAccess:takeAway` (owner, 31 Dec 2026). It ends every open
+  grant of that person on the trip, operator grants too, and writes a `customerTripAccessHolds` row
+  with their accounts, their Traveller and the reason. Every read of a trip and every claim or grant
+  checks the open holds, so nothing opens it until `giveBack`, which reopens exactly the grants that
+  were ended. A person is their linked account ids, every account that holds the same Traveller, and
+  accounts that sign in with the same email address. The row is kept after giving back. Deleting or
+  anonymising the Traveller removes them from it, anonymising also clears the reasons, deleting the
+  login replaces the account, and deleting the Job Card deletes it.
 - On a phone with the app, the sign-in and invite links open the app directly (Universal Links on
   iOS, App Links on Android): the website serves `/.well-known/apple-app-site-association` and
   `/.well-known/assetlinks.json` for `/app/sign-in` and `/app/invite`, built from
