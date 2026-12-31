@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { readAccountAddress } from "@/lib/account/accountAddress";
+import { tripKeyFor } from "@/lib/account/tripKey.server";
 
 let tokenAcquisitions = 0;
 let identityStatus = "linked";
@@ -71,9 +73,10 @@ describe("Customer Travel Account tab links", () => {
     const unknown = await AccountPage({ searchParams: Promise.resolve({ tab: "admin" }) });
     const none = await AccountPage();
 
-    expect(settings.props.initialTab).toBe("settings");
-    expect(unknown.props.initialTab).toBe("journeys");
-    expect(none.props.initialTab).toBe("journeys");
+    const tabOf = (page) => readAccountAddress(page.props.initialQuery).tab;
+    expect(tabOf(settings)).toBe("settings");
+    expect(tabOf(unknown)).toBe("journeys");
+    expect(tabOf(none)).toBe("journeys");
   });
 });
 
@@ -83,6 +86,14 @@ describe("Customer Travel Account sign-in and support states", () => {
     await AccountPage({ searchParams: Promise.resolve({ tab: "admin" }) });
 
     expect(returnPaths).toEqual(["/account?tab=settings", "/account"]);
+  });
+
+  test("Sends a signed-out visitor back to the trip they asked for, and drops a made-up one", async () => {
+    const trip = tripKeyFor("booking_1");
+    await AccountPage({ searchParams: Promise.resolve({ trip }) });
+    await AccountPage({ searchParams: Promise.resolve({ trip: "//evil.test" }) });
+
+    expect(returnPaths).toEqual([`/account?trip=${trip}`, "/account"]);
   });
 
   test("Shows the support state, not an error page, for an identity that needs review", async () => {

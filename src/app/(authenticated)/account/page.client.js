@@ -8,6 +8,7 @@ import { AccountProfilePanel } from "@/components/account/AccountProfilePanel";
 import { AccountSettingsPanel } from "@/components/account/AccountSettingsPanel";
 import { AccountHeader } from "@/components/account/AccountSidebar";
 import { AccountHero } from "@/components/account/AccountUi";
+import { openAccountTab, useAccountAddress } from "@/lib/account/accountAddress";
 import { logout } from "@/lib/auth-client";
 
 const EMPTY_JOURNEYS = Object.freeze({ referenceNow: 0, summaries: [] });
@@ -33,10 +34,10 @@ export default function AccountClient({
   user,
   journeys = EMPTY_JOURNEYS,
   confirmedTripPage = EMPTY_CONFIRMED_TRIP_PAGE,
-  initialTab = "journeys",
+  initialQuery = "",
   portalUnauthorized = false,
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const { hasTrip, tab: activeTab } = useAccountAddress(initialQuery);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const groups = splitJourneys(journeys.summaries);
 
@@ -62,13 +63,13 @@ export default function AccountClient({
         activeTab={activeTab}
         isLoggingOut={isLoggingOut}
         onLogout={handleLogout}
-        onTabChange={setActiveTab}
+        onTabChange={openAccountTab}
         user={user}
       />
       <div className="mx-auto min-h-[calc(100vh-5rem)] max-w-[1440px] px-5 py-8 sm:px-8 sm:py-10 lg:px-12 lg:py-12">
         <main className="scroll-mt-24 outline-none" id="account-main" tabIndex={-1}>
           {portalUnauthorized ? <AccountPortalNotice /> : null}
-          {activeTab === "journeys" && <AccountHero user={user} />}
+          {activeTab === "journeys" && !hasTrip && <AccountHero user={user} />}
           <AnimatePresence initial={false} mode="sync">
             {activeTab === "journeys" && (
               <AccountJourneysPanel
@@ -76,6 +77,7 @@ export default function AccountClient({
                 confirmedTrips={confirmedTripPage.page}
                 confirmedTripsCursor={confirmedTripPage.continueCursor}
                 confirmedTripsDone={confirmedTripPage.isDone}
+                initialQuery={initialQuery}
                 key="journeys"
                 pastBookings={groups.past}
                 referenceNow={journeys.referenceNow}

@@ -1,9 +1,14 @@
 "use client";
 
 import { BedDouble, ChevronLeft, Compass, Plane } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
-import { useRef, useState } from "react";
+import { AnimatePresence, m, useIsPresent } from "motion/react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
+import {
+  closeAccountTrip,
+  openAccountTrip,
+  useAccountAddress,
+} from "../../lib/account/accountAddress";
 import { isRuntimeBoolean, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import {
   ACCOUNT_CONTAINER_VARIANTS,
@@ -298,6 +303,7 @@ function ConfirmedTripPackets({ hasMore, isLoadingMore, loadError, onLoadMore, p
 }
 
 function JourneyOverview({
+  brokenLink,
   cancelledBookings,
   confirmedTrips,
   confirmedTripsHasMore,
@@ -305,7 +311,6 @@ function JourneyOverview({
   confirmedTripsLoading,
   onLoadMoreConfirmedTrips,
   onOpenBooking,
-  onOpenFirstBooking,
   pastBookings,
   upcomingBookings,
 }) {
@@ -319,6 +324,15 @@ function JourneyOverview({
       key="journey-overview"
       variants={ACCOUNT_CONTAINER_VARIANTS}
     >
+      {brokenLink ? (
+        <p
+          className="account-card rounded-2xl px-5 py-4 text-[var(--account-ink)] text-sm leading-6"
+          role="status"
+        >
+          This link does not open a trip in your account. Your own trips are below. If you use more
+          than one email address with us, sign in with the one the trip was booked under.
+        </p>
+      ) : null}
       <ConfirmedTripPackets
         hasMore={confirmedTripsHasMore}
         isLoadingMore={confirmedTripsLoading}
@@ -343,15 +357,19 @@ function JourneyOverview({
 
         {primaryJourney ? (
           <div className="space-y-4">
-            <JourneyOverviewCard booking={primaryJourney} onOpen={onOpenFirstBooking} />
+            <JourneyOverviewCard
+              booking={primaryJourney}
+              onOpen={onOpenBooking}
+              tripKey={primaryJourney.tripKey}
+            />
             {upcomingBookings.length > 1 ? (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {upcomingBookings.slice(1).map((booking) => (
                   <PastJourneyCard
                     booking={booking}
-                    bookingId={booking.booking.id}
                     key={booking.booking.id}
                     onOpen={onOpenBooking}
+                    tripKey={booking.tripKey}
                   />
                 ))}
               </div>
@@ -392,9 +410,9 @@ function JourneyOverview({
             {pastBookings.map((booking) => (
               <PastJourneyCard
                 booking={booking}
-                bookingId={booking.booking.id}
                 key={booking.booking.id}
                 onOpen={onOpenBooking}
+                tripKey={booking.tripKey}
               />
             ))}
           </div>
@@ -417,9 +435,9 @@ function JourneyOverview({
             {cancelledBookings.map((booking) => (
               <PastJourneyCard
                 booking={booking}
-                bookingId={booking.booking.id}
                 key={booking.booking.id}
                 onOpen={onOpenBooking}
+                tripKey={booking.tripKey}
               />
             ))}
           </div>
@@ -429,6 +447,62 @@ function JourneyOverview({
   );
 }
 
+function openTripFromEvent(event) {
+  const { tripKey } = event.currentTarget.dataset;
+  if (tripKey) {
+    openAccountTrip(tripKey);
+  }
+}
+
+/** Loads one trip and shows it. The parent keys this by trip, so a late answer has nowhere to go. */
+function SelectedJourney({ bookingId, loadJourneyDetail, referenceNow }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+  // A trip that is leaving the screen stays as it was, whatever its answer says.
+  const isPresent = useIsPresent();
+  const load = useEffectEvent(() => loadJourneyDetail(bookingId, referenceNow));
+  const settle = useEffectEvent((loaded, message) => {
+    if (isPresent) {
+      setDetail(loaded);
+      setError(message);
+    }
+  });
+  useEffect(() => {
+    const show = async () => {
+      try {
+        const loaded = await load();
+        settle(loaded, loaded ? "" : "Journey details are no longer available.");
+      } catch {
+        settle(null, "Journey details could not be loaded. Please try again.");
+      }
+    };
+    show();
+  }, []);
+  return detail ? (
+    <JourneyDetail booking={detail} onBack={closeAccountTrip} />
+  ) : (
+    <JourneyDetailPending error={error} onBack={closeAccountTrip} />
+  );
+}
+
+/** A trip opens at its top. Going back puts the keyboard on the card the trip was opened from. */
+function useTripFocus(tripKey) {
+  const shown = useRef(tripKey);
+  useEffect(() => {
+    const previous = shown.current;
+    shown.current = tripKey;
+    if (previous === tripKey) {
+      return;
+    }
+    if (tripKey) {
+      window.scrollTo(0, 0);
+      document.getElementById("account-main")?.focus({ preventScroll: true });
+      return;
+    }
+    document.querySelector(`[data-trip-key="${previous}"]`)?.focus({ preventScroll: true });
+  }, [tripKey]);
+}
+
 export function AccountJourneysPanel({
   upcomingBookings,
   pastBookings,
@@ -436,13 +510,16 @@ export function AccountJourneysPanel({
   confirmedTrips = [],
   confirmedTripsCursor = "",
   confirmedTripsDone = true,
+  initialQuery = "",
   referenceNow,
   loadJourneyDetail = loadSelectedJourney,
   loadConfirmedTripsPage = loadNextConfirmedTripPage,
 }) {
-  const [selectedBookingId, setSelectedBookingId] = useState(null);
-  const [selectedBooking, setSelectedBooking] = useState(null);
-  const [detailError, setDetailError] = useState("");
+  const { hasTrip, tripKey } = useAccountAddress(initialQuery);
+  const selected = [...upcomingBookings, ...pastBookings, ...cancelledBookings].find(
+    (item) => tripKey && item.tripKey === tripKey
+  );
+  useTripFocus(selected ? tripKey : null);
   const [loadedConfirmedTrips, setLoadedConfirmedTrips] = useState(() =>
     mergeConfirmedTripPackets([], confirmedTrips)
   );
@@ -450,46 +527,6 @@ export function AccountJourneysPanel({
   const [confirmedTripDone, setConfirmedTripDone] = useState(confirmedTripsDone);
   const [confirmedTripsLoading, setConfirmedTripsLoading] = useState(false);
   const [confirmedTripsLoadError, setConfirmedTripsLoadError] = useState("");
-  const detailRequestId = useRef(0);
-  const closeDetail = () => {
-    detailRequestId.current += 1;
-    setSelectedBookingId(null);
-    setSelectedBooking(null);
-    setDetailError("");
-  };
-  const openBooking = async (bookingId) => {
-    if (!bookingId) {
-      return;
-    }
-    setSelectedBookingId(bookingId);
-    setSelectedBooking(null);
-    setDetailError("");
-    const requestId = detailRequestId.current + 1;
-    detailRequestId.current = requestId;
-    try {
-      const detail = await loadJourneyDetail(bookingId, referenceNow);
-      if (detailRequestId.current !== requestId) {
-        return;
-      }
-      setSelectedBooking(detail);
-      if (!detail) {
-        setDetailError("Journey details are no longer available.");
-      }
-    } catch {
-      if (detailRequestId.current === requestId) {
-        setDetailError("Journey details could not be loaded. Please try again.");
-      }
-    }
-  };
-  const openFirstBooking = () => {
-    openBooking(upcomingBookings[0]?.booking.id);
-  };
-  const openBookingFromEvent = (event) => {
-    const { bookingId } = event.currentTarget.dataset;
-    if (bookingId) {
-      openBooking(bookingId);
-    }
-  };
   const loadMoreConfirmedTrips = async () => {
     const cursor = confirmedTripCursor.current;
     if (confirmedTripsLoading || confirmedTripDone || !cursor) {
@@ -510,6 +547,7 @@ export function AccountJourneysPanel({
 
   let content = (
     <JourneyOverview
+      brokenLink={hasTrip}
       cancelledBookings={cancelledBookings}
       confirmedTrips={loadedConfirmedTrips}
       confirmedTripsHasMore={!confirmedTripDone}
@@ -517,23 +555,18 @@ export function AccountJourneysPanel({
       confirmedTripsLoading={confirmedTripsLoading}
       key="journey-overview"
       onLoadMoreConfirmedTrips={loadMoreConfirmedTrips}
-      onOpenBooking={openBookingFromEvent}
-      onOpenFirstBooking={openFirstBooking}
+      onOpenBooking={openTripFromEvent}
       pastBookings={pastBookings}
       upcomingBookings={upcomingBookings}
     />
   );
-  if (selectedBookingId) {
+  if (selected) {
     content = (
-      <JourneyDetailPending error={detailError} key="journey-detail-pending" onBack={closeDetail} />
-    );
-  }
-  if (selectedBooking) {
-    content = (
-      <JourneyDetail
-        booking={selectedBooking}
-        key={selectedBooking.booking.id}
-        onBack={closeDetail}
+      <SelectedJourney
+        bookingId={selected.booking.id}
+        key={tripKey}
+        loadJourneyDetail={loadJourneyDetail}
+        referenceNow={referenceNow}
       />
     );
   }

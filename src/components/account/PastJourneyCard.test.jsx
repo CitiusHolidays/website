@@ -15,9 +15,10 @@ const BOOKING = {
 describe("Past journey card", () => {
   test("Opens the journey in the Account rather than a public services address", () => {
     const markup = renderToStaticMarkup(
-      <PastJourneyCard booking={BOOKING} bookingId="booking-1" />
+      <PastJourneyCard booking={BOOKING} tripKey="tripkeytripkeytripkey1" />
     );
     expect(markup).toContain("Open itinerary for Synthetic journey");
     expect(markup).not.toContain("/services/");
+    expect(markup).not.toContain("booking-1");
   });
 });
