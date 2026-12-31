@@ -656,10 +656,15 @@ describe("What can stand in the way", () => {
     });
   });
 
-  test("A scan stored in the CRM shows as before, with no way to Google Drive", async () => {
+  test("A scan stored in the CRM can be downloaded, with no way to Google Drive", async () => {
     await check();
     await until(() => dialog().querySelector('[data-testid="viewer"]'));
-    expect(dialog().querySelector("a")).toBeNull();
+    const links = [...dialog().querySelectorAll("a")];
+    expect(links.map((link) => [link.textContent.trim(), link.getAttribute("href")])).toEqual([
+      ["Download", "/api/portal/files/passport/t-1"],
+    ]);
+    // Without the attribute the page's own viewer would take the press, or the page would be left.
+    expect(links[0].hasAttribute("download")).toBe(true);
     expect(text()).not.toContain("Google Drive");
   });
 
@@ -810,7 +815,8 @@ describe("What can stand in the way", () => {
     await press("viewer ready");
     expect(findButton(dialog(), "Zoom in")).toBeDefined();
     await press("viewer fails");
-    expect(text()).toContain("This scan could not be drawn.");
+    expect(text()).toContain("This scan could not be drawn. Try again, or download it.");
+    expect(dialog().querySelector("a[download]")).not.toBeNull();
     expect(text()).not.toContain("raw text");
     expect(calls(OPEN)).toHaveLength(1);
   });

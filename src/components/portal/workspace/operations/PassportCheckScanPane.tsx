@@ -1,11 +1,13 @@
 "use client";
 
-import { ImagePlus, Loader2, Minus, Plus, RotateCw, Scan } from "lucide-react";
+import { Download, ImagePlus, Loader2, Minus, Plus, RotateCw, Scan } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ChangeEvent, type DragEvent, type ReactNode, useId, useState } from "react";
 import type { PreviewViewerController } from "@/components/portal/document-preview/DocumentPreviewRenderers";
 import { FileField } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
+import { portalFileDownloadUrl } from "@/lib/portal/documentPreview";
+import { passportScanUrl } from "./passportScan";
 import { PICTURE_TYPES } from "./sendPassportPicture";
 import type { PassportCheckScan } from "./usePassportCheck";
 
@@ -28,7 +30,7 @@ function PaneLoading() {
   );
 }
 
-/** The viewer that Decrypt & View uses. It loads when the first scan is shown. */
+/** The viewer of every private file. It loads when the first scan is shown. */
 const ScanRenderer = dynamic(
   () =>
     import("@/components/portal/document-preview/DocumentPreviewRenderers").then(
@@ -40,6 +42,19 @@ const ScanRenderer = dynamic(
 const VIEW_BUTTON =
   "grid min-h-11 min-w-11 place-items-center rounded-md text-brand-dark hover:bg-brand-light lg:min-h-9 lg:min-w-9";
 
+/** The file as it is stored, by the route that asks for the right to it and records each download. */
+function DownloadScan({ travellerId }: { travellerId: string }) {
+  return (
+    <a
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 font-medium text-brand-dark text-sm hover:bg-brand-light lg:min-h-9"
+      download
+      href={portalFileDownloadUrl(passportScanUrl(travellerId))}
+    >
+      <Download aria-hidden="true" size={16} /> Download
+    </a>
+  );
+}
+
 function ScanTools({ viewer }: { viewer: PreviewViewerController }) {
   const { fitPage, rotateClockwise, zoomIn, zoomOut } = viewer;
   const tools = [
@@ -49,7 +64,7 @@ function ScanTools({ viewer }: { viewer: PreviewViewerController }) {
     ...(rotateClockwise ? [{ Icon: RotateCw, label: "Turn the scan", run: rotateClockwise }] : []),
   ];
   return (
-    <fieldset aria-label="Scan view" className="flex shrink-0 justify-end gap-1 px-2 pt-2">
+    <fieldset aria-label="Scan view" className="ml-auto flex gap-1">
       {tools.map(({ Icon, label, run }) => (
         <Button
           aria-label={label}
@@ -69,16 +84,21 @@ function ScanTools({ viewer }: { viewer: PreviewViewerController }) {
 const ignore = () => undefined;
 
 function ShownScan({
+  download,
   onFailed,
   scan: { file, objectUrl },
 }: {
+  download: ReactNode;
   onFailed: () => void;
   scan: Extract<PassportCheckScan, { status: "ready" }>;
 }) {
   const [viewer, setViewer] = useState<PreviewViewerController | null>(null);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {viewer ? <ScanTools viewer={viewer} /> : null}
+      <div className="flex shrink-0 flex-wrap gap-1 px-2 pt-2">
+        {download}
+        {viewer ? <ScanTools viewer={viewer} /> : null}
+      </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         <ScanRenderer
           bytes={file.bytes}
@@ -168,9 +188,11 @@ function NoPicture({ why }: { why: string }) {
 
 const NEVER_HAD_ONE = "The CRM has no picture of this passport yet.";
 
-const NOT_DRAWN = "This scan could not be drawn. Try again, or use Decrypt & View in the list.";
+const NOT_DRAWN = "This scan could not be drawn. Try again";
 
 interface ScanPaneProps {
+  /** Whose stored scan can be downloaded here. Absent where none is stored, or for nobody's yet. */
+  downloadOf?: string;
   onFail: (message: string) => void;
   onRetry: () => void;
   /** Absent for someone who may only look. */
@@ -178,10 +200,18 @@ interface ScanPaneProps {
   scan: PassportCheckScan;
 }
 
-function ScanContents({ onFail, onRetry, onUpload, scan }: ScanPaneProps) {
+function ScanContents({ downloadOf, onFail, onRetry, onUpload, scan }: ScanPaneProps) {
+  const download = downloadOf ? <DownloadScan travellerId={downloadOf} /> : null;
   switch (scan.status) {
     case "ready":
-      return <ShownScan key={scan.objectUrl} onFailed={() => onFail(NOT_DRAWN)} scan={scan} />;
+      return (
+        <ShownScan
+          download={download}
+          key={scan.objectUrl}
+          onFailed={() => onFail(`${NOT_DRAWN}${downloadOf ? ", or download it" : ""}.`)}
+          scan={scan}
+        />
+      );
     case "failed":
       return (
         <PaneNote>
@@ -194,6 +224,7 @@ function ScanContents({ onFail, onRetry, onUpload, scan }: ScanPaneProps) {
             >
               Load the scan again
             </Button>
+            {download}
           </div>
         </PaneNote>
       );

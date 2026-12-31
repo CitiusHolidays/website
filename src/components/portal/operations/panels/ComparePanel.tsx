@@ -52,6 +52,8 @@ export function CompareOne({
   const { canDecide, driveFileId, fields, hasScan } = opening.details;
   const scanPane = (
     <PassportCheckScanPane
+      // Whoever the server opened these details for may read the scan, too.
+      downloadOf={hasScan ? person.id : undefined}
       onFail={run.failScan}
       onRetry={run.retryScan}
       onUpload={canDecide ? run.addPicture : undefined}

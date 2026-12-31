@@ -11,7 +11,7 @@ import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
 import { openProblem } from "./passportCheckPresentation";
 import { passportScanUrl } from "./passportScan";
 
-/** A passport scan for the check, by the same private address and viewer as Decrypt & View. */
+/** A passport scan for the check, by its private address. */
 export interface PassportScanFile {
   bytes: ArrayBuffer;
   fileName: string;
@@ -59,9 +59,8 @@ export async function loadDrivePicture(
 }
 
 const PREPARING_POLL_MS = 1500;
-const NOT_SHOWN = "The scan could not be shown here. Try again, or use Decrypt & View in the list.";
-const NOT_HERE =
-  "Scans cannot be shown beside the details here. Use Decrypt & View in the list, then come back.";
+const NOT_SHOWN = "The scan could not be shown here. Try again, or download it.";
+const NOT_HERE = "Scans cannot be shown beside the details here. Download it, then come back.";
 
 function wait(delay: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {

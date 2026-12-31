@@ -619,6 +619,7 @@ function PersonForm({
 }
 
 function OpenPerson({ person, trip }: { person: Person; trip: Departure }) {
+  const { reader } = useOperations();
   const getPicture = useAction(api.crm.tripPassportActions.getPicture);
   const [hadPassport] = useState(!["", "none"].includes(person.passportCheckStatus));
   const toast = usePortalToast();
@@ -636,6 +637,7 @@ function OpenPerson({ person, trip }: { person: Person; trip: Departure }) {
   return (
     <div className="ops-split">
       <PassportCheckScanPane
+        downloadOf={person.hasPassportScan && reader.readsPassports ? person.id : undefined}
         onFail={picture.fail}
         onRetry={picture.load}
         onUpload={add}

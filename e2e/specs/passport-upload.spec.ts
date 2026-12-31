@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { openPortalAs } from "../helpers/auth";
 import { uniqueE2eLabel } from "../helpers/chainState";
@@ -21,7 +22,7 @@ test.describe("@smoke Passport upload", () => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
 
   // Needs a real backend: convex-test accepts the untyped file that Convex storage refuses.
-  test("Operations uploads a passport, sees the same file again and deletes it", async ({
+  test("Operations uploads a passport, downloads the same file and deletes it", async ({
     browser,
   }) => {
     const { context, page } = await openPortalAs(browser, "operations");
@@ -46,6 +47,10 @@ test.describe("@smoke Passport upload", () => {
     await page.reload();
     await expect(drawn).toBeVisible({ timeout: 20_000 });
     await expect(scan).not.toContainText("could not be drawn");
+    const downloadPromise = page.waitForEvent("download");
+    await scan.getByRole("link", { exact: true, name: "Download" }).click();
+    const download = await downloadPromise;
+    expect((await readFile(await download.path())).equals(MADE_UP_SCAN.buffer)).toBe(true);
 
     // Run cleanup removes the traveller but does not own passport files, so the picture goes here.
     await panel.getByRole("button", { exact: true, name: "Delete the passport" }).click();

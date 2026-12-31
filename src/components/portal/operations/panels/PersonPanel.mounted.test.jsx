@@ -48,6 +48,7 @@ const sent = [];
 let container;
 let parts;
 let person;
+let picture;
 let root;
 let trips = [];
 let visa;
@@ -59,7 +60,7 @@ mock.module("convex/react", () => ({
   useAction: (reference) => (args) => {
     const name = getFunctionName(reference);
     if (name.endsWith(":getPicture")) {
-      return new Promise(nothing);
+      return picture;
     }
     sent.push({ args, name });
     return Promise.resolve({ success: true });
@@ -121,6 +122,7 @@ beforeAll(async () => {
 beforeEach(() => {
   sent.length = 0;
   person = PERSON;
+  picture = new Promise(nothing);
   opened.length = 0;
   trips = [];
   assignment = {
@@ -216,6 +218,23 @@ test("It is there for whoever could delete a scan before, and only while there i
   person = { ...PERSON, hasPassportScan: false };
   await open();
   expect(button()).toBeUndefined();
+});
+
+test("Whoever may read passports downloads the stored scan by its private address", async () => {
+  const link = () => container.querySelector("a[download]");
+  picture = Promise.resolve({ status: "drive_unavailable" });
+  await open();
+  await until(link);
+  expect(link().textContent.trim()).toBe("Download");
+  expect(link().getAttribute("href")).toBe("/api/portal/files/passport/travellers_1");
+  await open({ readsPassports: false });
+  expect(link()).toBeNull();
+  await open();
+  expect(link()).not.toBeNull();
+  // Only Google Drive has this one, so there is no stored file to give.
+  person = { ...PERSON, hasPassportScan: false };
+  await open();
+  expect(link()).toBeNull();
 });
 
 const notesField = () => container.querySelector('textarea[data-field-key="visaNotes"]');
