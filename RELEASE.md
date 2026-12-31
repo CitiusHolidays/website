@@ -396,7 +396,9 @@ the release.
 
    Never revert the merge and deploy that. The first Query created after the release carries
    `salesStageChangedAt` and `contractingStageChangedAt`. The old schema has neither field, so Convex
-   refuses it and the build fails with the new version still live. The patch is the old code with the
+   refuses it and the build fails with the new version still live. It refuses every AI answer recorded
+   since as well, because those rows of `aiTelemetry` have `usedApprovedFacts`. So go back with the
+   site only (step 8), or keep that field in the schema. The patch is the old code with the
    new schema and the new rule for which day plan a traveller reads.
 
 ### When a stored total is wrong
