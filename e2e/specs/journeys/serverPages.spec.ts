@@ -76,8 +76,8 @@ async function addressesOn(page: Page, role: E2eRoleProfileKey, address: string)
 // A page in nobody's menu still opens, for a Director.
 const others = ROUTES.filter((route) => !(route.includes("[") || inAnyMenu.has(route)));
 /**
- * CI gives each half to a job of its own. A half of a role is one test, so that one person loads one
- * page at a time: each load writes to that person's profile, and Convex lets only one of them win.
+ * CI gives each half to a job of its own. A half of a role is one test: one session that opens one
+ * page after the other, as a person does.
  */
 const halves = [0, 1].flatMap((half) =>
   E2E_ROLE_PROFILE_KEYS.map((role) => {
