@@ -220,13 +220,15 @@ export async function company({ on = true } = {}) {
   const runJob = async () => {
     const places = () =>
       t.run(async (ctx) =>
-        JSON.stringify((await ctx.db.query("paymentReviewProgress").first())?.lists)
+        JSON.stringify(
+          (await ctx.db.query("paymentReviewProgress").collect()).map(({ lists }) => lists)
+        )
       );
     let before: string | undefined;
     let after = await places();
     do {
       before = after;
-      await t.mutation(internal.crm.paymentReviewJob.run, {});
+      await t.mutation(internal.crm.paymentReviewJob.run, { goesOn: true });
       after = await places();
     } while (after !== before);
   };

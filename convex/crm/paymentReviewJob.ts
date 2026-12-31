@@ -1,10 +1,18 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, internalQuery } from "../_generated/server";
 import { resolveOperationalControl } from "./lib/operationalControls";
 import { lookAt } from "./paymentReviewProblems";
-import { cursorValidator, JOB_LISTS, placeIn, progressOf, walk } from "./paymentReviewWalk";
+import {
+  cursorValidator,
+  JOB_LISTS,
+  type Place,
+  placeIn,
+  progressOf,
+  walk,
+} from "./paymentReviewWalk";
 
 /**
  * Every ten minutes, notes where Payment review has something to check, so that the page need not
@@ -22,7 +30,9 @@ const DAY = 24 * 60 * MINUTE;
  * far behind, so nothing appears before a place it has passed. The page reads the rest itself.
  */
 const BEHIND = 10 * MINUTE;
-const LOOK_AT = 50;
+/** Records in one step. */
+const LOOK_AT = 100;
+const STOPPED_AFTER = 2 * MINUTE;
 
 async function noteFinds(ctx: MutationCtx, sources: string[], now: number) {
   await Promise.all(
@@ -61,41 +71,55 @@ async function dropSettled(ctx: MutationCtx, now: number) {
   return old.length === LOOK_AT;
 }
 
-/** One step: the next records of the first list that is not done. Goes on by itself until all are. */
+/** Looks at the next records of the first list that has any, and says whether there were some. */
+async function nextStep(ctx: MutationCtx, lists: Record<string, Place>, now: number) {
+  for (const { name, read } of JOB_LISTS) {
+    const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
+    // biome-ignore lint/performance/noAwaitInLoops: one step takes the first list that has something, to stay small.
+    const items = await read(ctx, range);
+    const [last] = items.slice(-1);
+    if (last) {
+      const sources = items.map(({ source }) => source);
+      await noteFinds(ctx, sources, now);
+      lists[name] = { at: last.at, created: last.created };
+      return true;
+    }
+  }
+  return false;
+}
+
+async function keepProgress(
+  ctx: MutationCtx,
+  progress: Omit<Doc<"paymentReviewProgress">, "_creationTime" | "_id">
+) {
+  const known = await progressOf(ctx, progress.key);
+  await (known
+    ? ctx.db.replace("paymentReviewProgress", known._id, progress)
+    : ctx.db.insert("paymentReviewProgress", progress));
+}
+
+/** One step of the job. It goes on by itself until everything was looked at. */
 export const run = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { goesOn: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
     const now = Date.now();
     if (!(await resolveOperationalControl(ctx, PAYMENT_REVIEW_CONTROL, { at: now })).enabled) {
       return null;
     }
-    const progress = await progressOf(ctx);
+    const progress = await progressOf(ctx, "job");
+    // The run before is still going on. One that has stopped for this long has failed.
+    if (!args.goesOn && progress?.goesOn && now - progress.ranAt < STOPPED_AFTER) {
+      return null;
+    }
     const lists = { ...progress?.lists };
-    let more = false;
-    for (const { name, read } of JOB_LISTS) {
-      const range = { after: placeIn(lists, name), limit: LOOK_AT, until: now - BEHIND };
-      // biome-ignore lint/performance/noAwaitInLoops: one step takes the first list that has something, to stay small.
-      const items = await read(ctx, range);
-      const [last] = items.slice(-1);
-      if (last) {
-        await noteFinds(
-          ctx,
-          items.map(({ source }) => source),
-          now
-        );
-        lists[name] = { at: last.at, created: last.created };
-        more = true;
-        break;
-      }
+    const goesOn = (await nextStep(ctx, lists, now)) || (await dropSettled(ctx, now));
+    await keepProgress(ctx, { goesOn, key: "job", lists, ranAt: now });
+    const shown = await progressOf(ctx, "page");
+    if (!(goesOn && shown) || now - shown.ranAt >= MINUTE) {
+      await keepProgress(ctx, { goesOn, key: "page", lists, ranAt: now });
     }
-    more = more || (await dropSettled(ctx, now));
-    if (progress) {
-      await ctx.db.patch("paymentReviewProgress", progress._id, { lists, ranAt: now });
-    } else {
-      await ctx.db.insert("paymentReviewProgress", { lists, ranAt: now });
-    }
-    if (more) {
-      await ctx.scheduler.runAfter(0, internal.crm.paymentReviewJob.run, {});
+    if (goesOn) {
+      await ctx.scheduler.runAfter(0, internal.crm.paymentReviewJob.run, { goesOn });
     }
     return null;
   },

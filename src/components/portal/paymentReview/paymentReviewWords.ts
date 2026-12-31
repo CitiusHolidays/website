@@ -28,7 +28,7 @@ export const KIND_NAMES = {
   invoice_gone: "Paid on a deleted invoice",
   invoice_overpaid: "More received than asked",
   link_not_checked: "Ended link not closed",
-  link_overpaid: "Link paid more than once",
+  link_overpaid: "Link paid too much",
   other_currency: "Not in rupees",
   refund_not_applied: "Refund not taken off",
   unknown_payment: "Unknown payment",

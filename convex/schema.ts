@@ -1725,12 +1725,16 @@ export default defineSchema({
     .index("by_source", ["source"])
     .index("by_lookedAt", ["lookedAt"]),
 
-  // How far the job of Payment review has looked, for each list it reads. One row.
+  // How far the job of Payment review has looked, for each list it reads. Two rows: `job` moves at
+  // every step, and `page` follows it once a minute, so that an open page is not read again each step.
   paymentReviewProgress: defineTable({
+    /** The job has more to look at and goes on by itself. */
+    goesOn: v.boolean(),
+    key: v.union(v.literal("job"), v.literal("page")),
     /** By the list's name: the time and creation time of the last record looked at. */
     lists: v.record(v.string(), v.object({ at: v.number(), created: v.number() })),
     ranAt: v.number(),
-  }),
+  }).index("by_key", ["key"]),
 
   invoiceOutstandingProjectionReadiness: defineTable({
     cursor: v.union(v.string(), v.null()),

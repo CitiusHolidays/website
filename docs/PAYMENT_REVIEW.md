@@ -22,7 +22,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
 | Not in rupees | a payment on one of our links in another currency | it is refunded |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
-| Link paid more than once | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
+| Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
 | Refund not taken off | `paymentLinks.unappliedRefundMinor` | somebody marks it |
 | Paid on a deleted invoice | a link with money whose invoice is gone | it is refunded |
 | Ended link not closed | a link past its end that is still open | **Check status** or **Cancel link** on the invoice closes it |
@@ -40,7 +40,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 ## How it finds them
 
 1. Problems are kept as records of their own (`paymentReviewFinds`), which hold only the id of a booking, payment notice, invoice or link.
-2. Every ten minutes a job reads what changed since it last looked, by time, and notes where something is wrong. `paymentReviewProgress` holds how far it got.
+2. Every ten minutes a job reads what changed since it last looked, by time, and notes where something is wrong. `paymentReviewProgress` holds how far it got. A new run leaves one alone that is still going on.
 3. The page reads those notes and everything newer than the job has reached, a page at a time to the end. The job stays ten minutes behind, because a record can appear a moment after the time written on it.
 4. So the page does not depend on the job. Without it the page is slower, never wrong.
 5. Every row is worked out from the live records at the moment it is read. It goes as soon as it is settled, and the note goes a day later.

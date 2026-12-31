@@ -12,7 +12,7 @@ import { lookAt, type Problem, type Source } from "./paymentReviewProblems";
 type Ctx = MutationCtx | QueryCtx;
 
 /** The last record read of a list, by its own time and then by when it was made. */
-interface Place {
+export interface Place {
   at: number;
   created: number;
 }
@@ -244,7 +244,11 @@ const PAGE_LISTS: readonly List[] = [
   { name: "finds", read: finds },
 ];
 
-export const progressOf = (ctx: Ctx) => ctx.db.query("paymentReviewProgress").first();
+export const progressOf = (ctx: Ctx, key: "job" | "page") =>
+  ctx.db
+    .query("paymentReviewProgress")
+    .withIndex("by_key", (q) => q.eq("key", key))
+    .first();
 export const placeIn = (lists: Record<string, Place>, name: string) => lists[name] ?? START;
 
 export const cursorValidator = v.object({
@@ -271,8 +275,8 @@ export async function walk(
   ctx: Ctx,
   { cursor, fromStart = false, now }: { cursor: Cursor | null; fromStart?: boolean; now: number }
 ) {
-  // Every page reads it: a page left open is worked out again at each run, so a link that ends shows.
-  const progress = await progressOf(ctx);
+  // It changes at every run, so a page left open is worked out again and a link that has ended shows.
+  const progress = await progressOf(ctx, "page");
   const reached = fromStart ? {} : (progress?.lists ?? {});
   let index = cursor ? PAGE_LISTS.findIndex(({ name }) => name === cursor.list) : 0;
   let after: Place | null = cursor && { at: cursor.at, created: cursor.created };

@@ -36,8 +36,10 @@ const convex = {
 };
 const answerWith = async (answers) => {
   review = answers;
-  await act(async () => {
-    for (const listener of [...listeners]) {
+  // Answering can end a watch, so the list is taken before.
+  const told = Array.from(listeners);
+  await act(() => {
+    for (const listener of told) {
       listener();
     }
   });

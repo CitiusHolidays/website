@@ -356,77 +356,84 @@ test.each([40, 60, 80, 101])("%i problems of every kind: the page still opens", 
   await c.mark(rows.find(({ canCheck }) => canCheck)?.id ?? "");
 });
 
-/** `count` real problems of one or more kinds. Money on links comes with an invoice of its own. */
-async function problems(
-  c: Company,
-  count: number,
-  which: readonly ("booking" | "link" | "stray")[]
-) {
-  await c.t.run(async (ctx) => {
-    const link = await ctx.db.get("paymentLinks", c.mice.link);
-    const invoice = await ctx.db.get("invoices", c.mice.invoiceId);
-    const booking = await ctx.db.query("bookings").first();
-    if (!(link && invoice && booking)) {
-      throw new Error("no fixture");
-    }
-    const { _creationTime: _a, _id: _b, ...linkCopy } = link;
-    const { _creationTime: _c, _id: _d, ...invoiceCopy } = invoice;
-    const { _creationTime: _e, _id: _f, ...bookingCopy } = booking;
-    for (let index = 0; index < count; index += 1) {
-      const id = `many_${index}`;
-      if (which.includes("link")) {
-        const invoiceId = await ctx.db.insert("invoices", { ...invoiceCopy, invoiceNumber: id });
-        await ctx.db.insert("paymentLinks", {
-          ...linkCopy,
-          clientRequestId: id,
-          expiresAt: NOW - 1,
-          idempotencyKey: id,
-          invoiceId,
-          linkId: id,
-        });
+type Problems = (c: Company, id: string, index: number) => Promise<unknown>;
+
+/** One real problem of a kind. Money on links comes with an invoice of its own. */
+const PROBLEMS = {
+  booking: (c, id, index) =>
+    c.t.run(async (ctx) => {
+      const booking = await ctx.db.query("bookings").first();
+      if (!booking) {
+        throw new Error("no fixture");
       }
-      if (which.includes("stray")) {
-        for (const kind of ["payment", "link_order"] as const) {
-          await ctx.db.insert("paymentLinkFacts", {
-            amountMinor: 5000,
-            createdAt: NOW + index,
-            currency: "INR",
-            kind,
-            linkId: `stray-${index}`,
-            orderId: `order-${index}`,
-            paymentId: kind === "payment" ? id : undefined,
-            providerKey: `${kind}:${index}`,
-          });
-        }
+      const { _creationTime, _id, ...copy } = booking;
+      const entry = { expectedAmount: DUE, paidAmount: 100, paymentId: id, providerEventId: id };
+      const bookingId = await ctx.db.insert("bookings", {
+        ...copy,
+        paymentCases: [
+          {
+            ...entry,
+            detectedAt: NOW,
+            expectedCurrency: "INR",
+            paidCurrency: "INR",
+            reason: "amount_mismatch",
+            refundedAmount: 0,
+          },
+        ],
+        razorpayOrderId: id,
+      });
+      await ctx.db.insert("bookingPaymentEvents", {
+        bookingId,
+        createdAt: NOW + index,
+        outcome: "amount_mismatch",
+        paymentId: id,
+        providerEventId: id,
+        reason: "made up",
+        transition: "confirmed",
+      });
+    }),
+  link: (c, id) =>
+    c.t.run(async (ctx) => {
+      const link = await ctx.db.get("paymentLinks", c.mice.link);
+      const invoice = await ctx.db.get("invoices", c.mice.invoiceId);
+      if (!(link && invoice)) {
+        throw new Error("no fixture");
       }
-      if (which.includes("booking")) {
-        const entry = { expectedAmount: DUE, paidAmount: 100, paymentId: id, providerEventId: id };
-        const bookingId = await ctx.db.insert("bookings", {
-          ...bookingCopy,
-          paymentCases: [
-            {
-              ...entry,
-              detectedAt: NOW,
-              expectedCurrency: "INR",
-              paidCurrency: "INR",
-              reason: "amount_mismatch",
-              refundedAmount: 0,
-            },
-          ],
-          razorpayOrderId: id,
-        });
-        await ctx.db.insert("bookingPaymentEvents", {
-          bookingId,
+      const { _creationTime: _a, _id: _b, ...linkCopy } = link;
+      const { _creationTime: _c, _id: _d, ...invoiceCopy } = invoice;
+      const invoiceId = await ctx.db.insert("invoices", { ...invoiceCopy, invoiceNumber: id });
+      await ctx.db.insert("paymentLinks", {
+        ...linkCopy,
+        clientRequestId: id,
+        expiresAt: NOW - 1,
+        idempotencyKey: id,
+        invoiceId,
+        linkId: id,
+      });
+    }),
+  stray: (c, id, index) =>
+    c.t.run(async (ctx) => {
+      for (const kind of ["payment", "link_order"] as const) {
+        await ctx.db.insert("paymentLinkFacts", {
+          amountMinor: 5000,
           createdAt: NOW + index,
-          outcome: "amount_mismatch",
-          paymentId: id,
-          providerEventId: id,
-          reason: "made up",
-          transition: "confirmed",
+          currency: "INR",
+          kind,
+          linkId: `stray-${index}`,
+          orderId: `order-${index}`,
+          paymentId: kind === "payment" ? id : undefined,
+          providerKey: `${kind}:${index}`,
         });
       }
+    }),
+} satisfies Record<string, Problems>;
+
+async function problems(c: Company, count: number, which: readonly (keyof typeof PROBLEMS)[]) {
+  for (let index = 0; index < count; index += 1) {
+    for (const kind of which) {
+      await PROBLEMS[kind](c, `many_${index}`, index);
     }
-  });
+  }
 }
 
 describe("how many problems it can hold before it stops opening", () => {
@@ -438,7 +445,7 @@ describe("how many problems it can hold before it stops opening", () => {
     const c = await company();
     await problems(c, count, which);
     expect((await c.list()).on).toBe(true);
-    expect((await c.waiting()).total).toBeGreaterThan(0);
+    expect(await c.waiting()).toEqual({ complete: true, total: count * which.length });
   });
 });
 
@@ -583,6 +590,25 @@ describe("what the job has already passed", () => {
     expect(await finds()).toHaveLength(1);
     await passed(c, 2);
     expect(await finds()).toHaveLength(0);
+  });
+
+  test("a run that starts while another goes on leaves it alone, unless that one has stopped", async () => {
+    const c = await company();
+    await goodPayments(c, 101);
+    vi.setSystemTime(Date.now() + HOUR);
+    const start = () => c.t.mutation(internal.crm.paymentReviewJob.run, {});
+    const place = () =>
+      c.t.run(async (ctx) => {
+        const rows = await ctx.db.query("paymentReviewProgress").collect();
+        return JSON.stringify(rows.find(({ key }) => key === "job")?.lists);
+      });
+    await start();
+    const first = await place();
+    await start();
+    expect(await place()).toBe(first);
+    vi.setSystemTime(Date.now() + 3 * 60 * 1000);
+    await start();
+    expect(await place()).not.toBe(first);
   });
 
   test("while it is switched off the job notes nothing", async () => {
