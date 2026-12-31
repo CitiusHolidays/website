@@ -41,7 +41,12 @@ import {
   passportFieldsValidator,
 } from "./lib/passportCheckRules";
 import { extractPassportDetails } from "./lib/passportDetailsExtraction";
-import { type PassportFileType, passportFileName, passportFileType } from "./lib/passportFileType";
+import {
+  type PassportFileType,
+  passportFileExtension,
+  passportFileName,
+  passportFileType,
+} from "./lib/passportFileType";
 import { extractPassportName } from "./lib/passportNameExtraction";
 import {
   enforcePortalFileDownloadLimit,
@@ -255,6 +260,10 @@ async function saveToDrive(ctx: ActionCtx, token: DriveToken, work: Work): Promi
     });
     if (!kept) {
       throw new NotWanted();
+    }
+    // It got its name as a HEIC, which has no ending here. What goes into Drive is the converted copy.
+    if (!passportFileExtension(work.mimeType)) {
+      work.name += passportFileExtension(mimeType);
     }
     work.mimeType = mimeType;
     work.storageId = storageId;

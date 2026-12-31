@@ -331,7 +331,9 @@ describe("the picture beside the details", () => {
     expect(shown).toMatchObject({ mimeType: "image/jpeg", status: "picture" });
     const start = shown.status === "picture" ? new Uint8Array(shown.bytes).slice(0, 3) : null;
     expect(start).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
-    expect(h.drive.filesIn(h.drive.folders()[0].id)).toMatchObject([{ mimeType: "image/jpeg" }]);
+    expect(h.drive.filesIn(h.drive.folders()[0].id)).toMatchObject([
+      { mimeType: "image/jpeg", name: "Passport.jpg" },
+    ]);
   });
 
   test("the small one is small, recorded, refused to the same people, and has its own limit", async () => {

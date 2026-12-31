@@ -140,6 +140,7 @@ export function PassportDrop({ big = false, trip }: { big?: boolean; trip: Depar
           <h2>Drop all the passports here</h2>
           <p>
             Phone photos, scans and PDFs, all at once. Names, numbers and dates are read for you.
+            Fill the picture with the passport page, right way up.
           </p>
         </>
       ) : (
