@@ -9,6 +9,16 @@ const ROUTE_DEFINITIONS = {
     methods: ["GET", "POST"],
     responseMode: "json",
   },
+  "/api/account/invoice-payments": {
+    family: "payments",
+    methods: ["POST"],
+    responseMode: "json",
+  },
+  "/api/account/invoice-payments/[paymentId]": {
+    family: "payments",
+    methods: ["GET"],
+    responseMode: "json",
+  },
   "/api/account/journeys/[bookingId]": {
     family: "account",
     methods: ["GET"],

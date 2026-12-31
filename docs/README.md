@@ -13,6 +13,7 @@ provider or production proof.
 - [cnfast benchmark](CNFAST_BENCHMARK.md) - benchmark-only class-merging candidate decision (reference).
 - [Verification authority](VERIFICATION.md) - command and evidence vocabulary (reference).
 - [Backend infrastructure](BACKEND_INFRASTRUCTURE.md) - runtime and trust boundaries (reference/explanation).
+- [Payment links](PAYMENT_LINKS.md) and [customer payments](CUSTOMER_PAYMENTS.md) - how an invoice is paid, by a link staff send or from the customer's account; the second is the contract for the website and the app.
 - [Product strategy](PRODUCT_STRATEGY.md) - approved portfolio priority (explanation).
 - [Plan and issue handoff map](PLAN_MAP.md) - legacy pointer and authority map (reference).
 

@@ -46,6 +46,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("notifications.crm_bell"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
+  v.literal("payments.customer_invoice_payments"),
   v.literal("public.sacred_bharat_001")
 );
 
@@ -93,6 +94,7 @@ export type OperationalControlKey =
   | "notifications.crm_bell"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
+  | "payments.customer_invoice_payments"
   | "public.sacred_bharat_001";
 
 export const LEGACY_OPERATIONAL_CONTROL_KEYS = [
@@ -342,6 +344,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     enforcement: "Payment-link create route and transaction",
     key: "payments.cashfree_payment_links",
     label: "Cashfree payment links",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "Payments",
+    dependencies: [],
+    description:
+      "Let a trip's organizer see its invoices in their account and pay what is due through Cashfree. Off until an Admin switches it on. Links staff send do not need it. Payments already started stay payable and are still recorded.",
+    enforcement: "Customer invoice reads and payment transaction",
+    key: "payments.customer_invoice_payments",
+    label: "Customers paying invoices",
     standardEnabled: false,
   },
   {
