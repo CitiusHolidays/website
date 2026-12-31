@@ -473,3 +473,61 @@ test.each(ALL_ROLES)(
     expect(listed.has("job_card_clean_up")).toBe(mayOpen.has("job_card_clean_up"));
   }
 );
+
+/**
+ * Work whose starter's staff record was deleted. Imports, exports and Job Card clean-up show only to
+ * who started them, so nobody sees these. Who should is for the owner to say; a kind that somebody
+ * sees, or a new one that nobody sees, fails here.
+ */
+const SEEN_BY_NOBODY = ["exports", "imports", "job_card_clean_up"];
+
+test("work that a deleted staff member left unfinished: which kinds anybody still sees", async () => {
+  const t = harness();
+  const { jobCardId } = await seed(t);
+  await stuckImport(t, jobCardId, "ops-head", "partial");
+  await stuckExport(t, jobCardId, "failed");
+  const viewerId = await t.run(async (ctx) => {
+    await ctx.db.insert("jobCardDeletionOperations", {
+      deletedCount: 3,
+      initiatedBy: `${ISSUER}|ops-head`,
+      jobCardId: `${jobCardId}-gone`,
+      jobCode: "JC-GONE",
+      lastProgressAt: LONG_AGO,
+      stage: "tickets",
+      stageCounts: [],
+      startedAt: LONG_AGO,
+      status: "failed",
+    });
+    await ctx.db.insert("portalWorkflowNudgeRuns", {
+      checked: 1,
+      cursor: null,
+      key: "scheduled",
+      referenceNow: LONG_AGO,
+      sent: 0,
+      stage: "tickets",
+      startedAt: LONG_AGO,
+      status: "failed",
+      updatedAt: LONG_AGO,
+    });
+    const staff = await ctx.db.query("staffUsers").collect();
+    const starter = staff.find(({ email }) => email.startsWith("ops-head@"));
+    const viewer = staff.find(({ email }) => email.startsWith("sales@"));
+    if (!(starter && viewer)) {
+      throw new Error("No staff");
+    }
+    await ctx.db.delete("staffUsers", starter._id);
+    return viewer._id;
+  });
+  const kinds = ["exports", "imports", "job_card_clean_up", "reminders"] as const;
+  const seen = new Set<string>();
+  for (const role of ALL_ROLES) {
+    await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: [role] }));
+    for (const kind of kinds) {
+      const rows = await list(t, "sales", kind).catch(() => []);
+      if (rows.length > 0) {
+        seen.add(kind);
+      }
+    }
+  }
+  expect(kinds.filter((kind) => !seen.has(kind))).toEqual(SEEN_BY_NOBODY);
+});
