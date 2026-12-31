@@ -54,9 +54,6 @@ describe("retention schedule", () => {
       ])
     ).toBe("2026-03-01");
     expect(jobCardTripEndDate(card, [])).toBe("2026-01-10");
-    expect(jobCardTripEndDate(job({}), [batch({ travelStartDate: "2026-02-20" })])).toBe(
-      "2026-02-20"
-    );
     expect(jobCardTripEndDate(job({}), [batch({}), batch({ travelStartDate: "2026-02-20" })])).toBe(
       null
     );
@@ -71,7 +68,18 @@ describe("retention schedule", () => {
     expect(travellerTripEndDate(job({ travelEndDate: "2026-01-10" }), old)).toBe("2026-03-01");
     // A batch whose own dates cannot be read stays undated, whatever the Job Card says.
     expect(travellerTripEndDate(moved, batch({ travelStartDate: "TBD" }))).toBeNull();
-    expect(travellerTripEndDate(job({}), old)).toBe("2026-03-01");
+  });
+
+  test("a postponed trip, its Job Card dates cleared, is undated whatever its old batch says", () => {
+    const old = batch({ travelEndDate: "2026-03-01", travelStartDate: "2026-02-20" });
+    for (const cleared of [
+      job({}),
+      job({ travelStartDate: "" }),
+      job({ travelStartDate: "TBD" }),
+    ]) {
+      expect(travellerTripEndDate(cleared, old)).toBeNull();
+      expect(jobCardTripEndDate(cleared, [old])).toBeNull();
+    }
   });
 
   test("keeps the trip's last kept day and anything undated", () => {

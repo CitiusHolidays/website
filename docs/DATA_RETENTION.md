@@ -30,8 +30,10 @@ panel.
   28 February. The code is `convex/crm/lib/retentionSchedule.ts`.
 - **Trip end.** The end date, falling back to the start date. A traveller's trip ends on the later
   of the Job Card's own dates and their Travel Batch's, since a trip can be moved on the Job Card
-  alone. A whole Job Card ends on the latest of its own dates and all its batches. **A trip with no dates is never purged**; it shows in the reports as
-  `kept_undated`.
+  alone. A whole Job Card ends on the latest of its own dates and all its batches. **A trip whose Job Card has no
+  date is never purged**, even when an old batch still has one: staff clear the dates of a postponed
+  trip, and its records wait for the new date (owner decision, 31 December 2026). It shows in the
+  reports as `kept_undated`.
 - **Bounded runs.** Each run reads one page, applies it, and schedules the next page with the
   run's fixed time (`asOf`), following `crm/officeCheckInRetention`. No step scans unbounded.
   Each next page re-checks the job's control, so pausing a job stops a run in progress.

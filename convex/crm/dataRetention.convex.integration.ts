@@ -545,6 +545,28 @@ describe("passport scan retention (90 days after the trip)", () => {
     );
   });
 
+  test("a postponed trip keeps its passports until the Job Card has a date again", async () => {
+    const t = harness();
+    const f = await seedTrips(t);
+    const setDates = (dates: { travelEndDate?: string; travelStartDate?: string }) =>
+      t.run(async (ctx) => {
+        const traveller = await ctx.db.get("travellers", f.ids.ended);
+        if (traveller) {
+          await ctx.db.patch("jobCards", traveller.jobCardId, dates);
+        }
+      });
+    const purge = async () => {
+      await t.mutation(internal.crm.retention.passportScans.purgeExpired, {});
+      await runScheduled(t);
+      const kept = await t.run((ctx) => ctx.db.query("passportDetails").collect());
+      return kept.map((row) => row.travellerId);
+    };
+    await setDates({ travelEndDate: undefined, travelStartDate: undefined });
+    expect(await purge()).toContain(f.ids.ended);
+    await setDates({ travelEndDate: "2026-08-08", travelStartDate: "2026-08-01" });
+    expect(await purge()).not.toContain(f.ids.ended);
+  });
+
   test("the dry run counts without deleting", async () => {
     const t = harness();
     await seedTrips(t);
