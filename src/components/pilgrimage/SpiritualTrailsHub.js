@@ -1,52 +1,115 @@
 "use client";
 
 import { ArrowRight } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import AnimatedSection from "@/components/layout/AnimatedSection";
+import { heroSupportingLine } from "@/components/pilgrimage/trailDetail/trailArt";
 import { PUBLIC_FRAME, PUBLIC_SECTION_TITLE } from "@/components/ui/publicFrame";
 
-function TrailCard({ trail }) {
-  const isComingSoon = trail.status === "comingSoon";
+const isOnSale = (trail) => trail.status === "published";
+
+/** A route people can travel on: its photograph across two thirds of the page, its facts beside it. */
+function RouteRow({ trail }) {
+  const supportingLine = heroSupportingLine(trail);
   return (
-    <li className="flex">
+    <li>
       <Link
-        className="group flex w-full flex-col rounded-[1.5rem] bg-public-surface p-6 ring-1 ring-public-ink/10 transition-[box-shadow,transform] duration-200 fine-hover:hover:-translate-y-0.5 fine-hover:hover:shadow-[0_30px_60px_-30px_rgb(15_23_42/0.45)] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-4 motion-reduce:transition-none sm:p-7"
+        className="group grid gap-6 rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-8 lg:grid-cols-12 lg:gap-x-10"
         href={`/pilgrimage/${trail.slug}`}
       >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h4 className="font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
+        <div className="relative aspect-2/1 overflow-hidden rounded-[1.75rem] lg:order-last lg:col-span-8 lg:aspect-11/5">
+          <Image
+            alt=""
+            className="object-cover object-[50%_38%]"
+            fill
+            sizes="(max-width: 1023px) 100vw, 900px"
+            src={trail.heroBackground.src}
+          />
+        </div>
+        <div className="flex flex-col items-start lg:col-span-4">
+          <h4 className="text-balance font-heading font-semibold text-2xl text-public-night leading-[1.12] tracking-[-0.025em] md:text-3xl">
             {trail.title}
           </h4>
-          {trail.season ? (
-            <span className="rounded-full bg-public-paper px-2.5 py-0.5 font-medium text-public-orange-ink text-sm ring-1 ring-public-orange-ink/25">
-              {trail.season}
-            </span>
-          ) : null}
-          {isComingSoon ? (
-            <span className="rounded-full bg-public-paper px-2.5 py-0.5 font-medium text-public-orange-ink text-sm ring-1 ring-public-orange-ink/25">
-              Coming soon
-            </span>
-          ) : null}
-        </div>
-        {trail.tagline ? (
-          <p className="mt-1.5 text-public-orange-ink text-sm tabular-nums">{trail.tagline}</p>
-        ) : null}
-        {trail.subtitle ? (
-          <p className="mt-3 flex-1 text-pretty text-public-ink/78 text-sm leading-6">
-            {trail.subtitle}
+          <p className="mt-3 text-pretty text-public-orange-ink text-sm leading-6">
+            {trail.tagline}
           </p>
-        ) : (
-          <span className="flex-1" />
-        )}
-        <span className="mt-6 inline-flex items-center gap-2 self-start rounded-full bg-citius-blue px-4 py-2 font-semibold text-sm text-white transition-colors duration-200 fine-hover:group-hover:bg-[#2452a3]">
-          View route
-          <ArrowRight
-            aria-hidden="true"
-            className="size-4 transition-transform duration-200 fine-hover:group-hover:translate-x-0.5 motion-reduce:transition-none"
-          />
+          {supportingLine ? (
+            <p className="mt-3 max-w-[48ch] text-pretty text-base text-public-ink/78 leading-7">
+              {supportingLine}
+            </p>
+          ) : null}
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 lg:mt-auto">
+            <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-citius-blue px-5 font-semibold text-sm text-white transition-colors duration-200 fine-hover:group-hover:bg-[#2452a3]">
+              View route
+              <ArrowRight
+                aria-hidden="true"
+                className="size-4 transition-transform duration-200 fine-hover:group-hover:translate-x-0.5 motion-reduce:transition-none"
+              />
+            </span>
+            {trail.season ? (
+              <span className="font-medium text-public-night text-sm">{trail.season}</span>
+            ) : null}
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/** A route that is not open yet: one line, the whole line a link. */
+function RouteLine({ trail }) {
+  return (
+    <li className="border-public-ink/12 border-t last:border-b">
+      <Link
+        className="group grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 py-4 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2 md:grid-cols-[13rem_minmax(0,1fr)_auto]"
+        href={`/pilgrimage/${trail.slug}`}
+      >
+        <h4 className="font-heading font-semibold text-citius-blue text-lg tracking-[-0.015em] underline decoration-citius-blue/30 underline-offset-4 transition-colors duration-200 fine-hover:group-hover:decoration-citius-blue">
+          {trail.title}
+        </h4>
+        <p className="col-span-2 row-start-2 text-pretty text-public-ink/78 text-sm leading-6 md:col-span-1 md:col-start-2 md:row-start-1">
+          {trail.subtitle}
+        </p>
+        <span className="text-public-orange-ink text-sm md:col-start-3 md:row-start-1">
+          Coming soon
         </span>
       </Link>
     </li>
+  );
+}
+
+function RouteGroup({ group }) {
+  const titleId = `trail-group-${group.id}`;
+  const title = (
+    <h3
+      className="font-heading font-semibold text-lg text-public-night tracking-[-0.02em] lg:col-span-4"
+      id={titleId}
+    >
+      {group.label}
+    </h3>
+  );
+  if (group.trails.some(isOnSale)) {
+    return (
+      <section aria-labelledby={titleId}>
+        {title}
+        <ul className="mt-6 space-y-14 lg:mt-8">
+          {group.trails.map((trail) => (
+            <RouteRow key={trail.slug} trail={trail} />
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  return (
+    <section aria-labelledby={titleId} className="grid gap-x-10 gap-y-4 lg:grid-cols-12">
+      {title}
+      <ul className="lg:col-span-8">
+        {group.trails.map((trail) => (
+          <RouteLine key={trail.slug} trail={trail} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -68,21 +131,9 @@ export default function SpiritualTrailsHub({ groups }) {
           </p>
         </div>
 
-        <div className="mt-12 space-y-14 lg:mt-16 lg:space-y-16">
+        <div className="mt-12 space-y-16 lg:mt-16">
           {groups.map((group) => (
-            <section aria-labelledby={`trail-group-${group.id}`} key={group.id}>
-              <h3
-                className="font-heading font-semibold text-lg text-public-night tracking-[-0.02em]"
-                id={`trail-group-${group.id}`}
-              >
-                {group.label}
-              </h3>
-              <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {group.trails.map((trail) => (
-                  <TrailCard key={trail.slug} trail={trail} />
-                ))}
-              </ul>
-            </section>
+            <RouteGroup group={group} key={group.id} />
           ))}
         </div>
       </div>
