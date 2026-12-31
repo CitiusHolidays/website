@@ -1,0 +1,113 @@
+diff --git a/dist/index.js b/dist/index.js
+index 1dd2b94bc3a32e71627e72145a8f48f8cadba0e0..8ebd7f43fb92a3cf0be1b9d508edc05eb7fd091a 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -56,6 +56,10 @@ class DatabaseFake {
+     // visit documents in the table they read from. Kept in sync with
+     // `_documents` in `commit`.
+     _tableIds = new Map();
++    // Citius: ids of committed documents by the string in one field, per table
++    // and field, so an equality lookup does not visit the whole table. Built on
++    // the first lookup, and kept in sync with `_documents` in `commit`.
++    _idsByString = new Map();
+     _storage = {};
+     _nextQueryId = 1;
+     _nextDocId = 10000;
+@@ -257,6 +261,7 @@ class DatabaseFake {
+             const _id = id;
+             if (this._writes.length === 0) {
+                 const tableName = tableNameFromId(_id);
++                const before = this._documents[_id];
+                 if (write === null) {
+                     delete this._documents[_id];
+                     delete this._storage[_id];
+@@ -272,6 +277,7 @@ class DatabaseFake {
+                     }
+                     tableIds.add(_id);
+                 }
++                this._reindex(tableName, _id, before, this._documents[_id]);
+             }
+             else {
+                 this._addWrite(_id, write);
+@@ -482,9 +488,69 @@ class DatabaseFake {
+             pageStatus,
+         };
+     }
+-    _iterateDocs(tableName, callback) {
+-        const isInTable = (id) => tableNameFromId(id) === tableName;
+-        const ids = new Set(this._tableIds.get(tableName));
++    _reindex(tableName, id, before, after) {
++        for (const [fieldPath, byString] of this._idsByString.get(tableName) ?? []) {
++            const from = before && evaluateFieldPath(fieldPath, before);
++            const to = after && evaluateFieldPath(fieldPath, after);
++            if (from === to) {
++                continue;
++            }
++            if (typeof from === "string") {
++                byString.get(from)?.delete(id);
++            }
++            if (typeof to === "string") {
++                const ids = byString.get(to);
++                if (ids) {
++                    ids.add(id);
++                }
++                else {
++                    byString.set(to, new Set([id]));
++                }
++            }
++        }
++    }
++    _idsWithString(tableName, fieldPath, value) {
++        let fields = this._idsByString.get(tableName);
++        if (fields === undefined) {
++            fields = new Map();
++            this._idsByString.set(tableName, fields);
++        }
++        let byString = fields.get(fieldPath);
++        if (byString === undefined) {
++            byString = new Map();
++            for (const id of this._tableIds.get(tableName) ?? []) {
++                const string = evaluateFieldPath(fieldPath, this._documents[id]);
++                if (typeof string === "string") {
++                    const ids = byString.get(string);
++                    if (ids) {
++                        ids.add(id);
++                    }
++                    else {
++                        byString.set(string, new Set([id]));
++                    }
++                }
++            }
++            fields.set(fieldPath, byString);
++        }
++        return byString.get(value) ?? new Set();
++    }
++    // The committed documents that can be in the range: the whole table, or
++    // fewer when a field must equal a string. The caller checks the range.
++    _committedIdsFor(tableName, range) {
++        let fewest = this._tableIds.get(tableName);
++        for (const { fieldPath, type, value } of range) {
++            if (type === "Eq" && typeof value === "string") {
++                const ids = this._idsWithString(tableName, fieldPath, value);
++                if (fewest === undefined || ids.size < fewest.size) {
++                    fewest = ids;
++                }
++            }
++        }
++        return fewest;
++    }
++    _iterateDocs(tableName, callback, committedIds = this._tableIds.get(tableName)) {
++        const isInTable = (id) => id.endsWith(tableName) && tableNameFromId(id) === tableName;
++        const ids = new Set(committedIds);
+         for (let i = 0; i < this._writes.length; i++) {
+             for (const id of Object.keys(this._writes[i]).filter(isInTable)) {
+                 ids.add(id);
+@@ -544,7 +610,7 @@ class DatabaseFake {
+                     if (source.range.every((filter) => evaluateRangeFilter(doc, filter))) {
+                         results.push(doc);
+                     }
+-                });
++                }, this._committedIdsFor(tableName, source.range));
+                 break;
+             }
+             case "Search": {

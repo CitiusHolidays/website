@@ -92,6 +92,7 @@
   },
   "patchedDependencies": {
     "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
+    "convex-test@0.0.76": "patches/convex-test@0.0.76.patch",
   },
   "overrides": {
     "cross-spawn": "7.1.2",

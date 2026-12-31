@@ -183,6 +183,7 @@
     "node": ">=22.12 <27"
   },
   "patchedDependencies": {
-    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch"
+    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
+    "convex-test@0.0.76": "patches/convex-test@0.0.76.patch"
   }
 }
