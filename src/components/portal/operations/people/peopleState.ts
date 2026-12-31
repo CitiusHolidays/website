@@ -1,4 +1,4 @@
-import { isVisaSettled, PENDING_VISA_STATUSES } from "@convex/crm/figureLists";
+import { PENDING_VISA_STATUSES } from "@convex/crm/figureLists";
 import { useSyncExternalStore } from "react";
 import { type Departure, groupLabel, type TripReader } from "@/lib/portal/tripNeeds";
 import { lookUp } from "../lookUp";
@@ -77,10 +77,28 @@ export function saveColumns(next: readonly string[] | null) {
   tell();
 }
 
+/** What the table shows of a trip. A trip that is over has only what its people know of it. */
+type LineTrip = Pick<
+  Departure,
+  "clientName" | "jobCardId" | "jobCode" | "passportsRunningOut" | "steps" | "travelBatchId"
+>;
 export interface PersonLine {
   person: Person;
-  trip: Departure;
+  trip: LineTrip;
 }
+export const tripOfPerson = ({
+  clientName,
+  jobCardId,
+  jobCode,
+  travelBatchId,
+}: Person): LineTrip => ({
+  clientName,
+  jobCardId,
+  jobCode,
+  passportsRunningOut: [],
+  steps: [],
+  travelBatchId: travelBatchId || null,
+});
 
 function passportText({ person, trip }: PersonLine) {
   return trip.passportsRunningOut.some(({ id }) => id === person.id)
@@ -160,7 +178,7 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   { id: "note", label: "Special requests", text: ({ person }) => person.specialRequests },
 ];
 
-type TableReader = Pick<TripReader, "readsPassports" | "seesManagers">;
+type TableReader = Pick<TripReader, "readsPassports">;
 export function allowedColumns(reader: TableReader, isOneTrip: boolean) {
   return PEOPLE_COLUMNS.filter(
     ({ id, needs }) =>
@@ -183,19 +201,13 @@ export interface PeopleFilter {
   fits: (line: PersonLine, value: string) => boolean;
   id: string;
   label: string;
-  needs?: "managers" | "passports";
+  needs?: "passports";
   options: readonly string[];
 }
-/** The visas the figure on the home page counts, so its link shows the same people. */
+/** The office still has something to do for these visas. */
 export const NOT_SETTLED = "Still to come";
 const UNSETTLED_VISAS = new Set<string>(PENDING_VISA_STATUSES);
-/** Whoever the readiness figure of the home page still counts as missing. */
-export const NOT_READY = "Not ready";
-
 function fitsVisa(line: PersonLine, value: string) {
-  if (value === NOT_READY) {
-    return !isVisaSettled(line.person.visaStatus);
-  }
   return value === NOT_SETTLED
     ? line.person.visaRequired && UNSETTLED_VISAS.has(line.person.visaStatus)
     : visaText(line) === value;
@@ -229,7 +241,6 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
       "No visa needed",
       "Not recorded",
       NOT_SETTLED,
-      NOT_READY,
     ],
   },
   {
@@ -262,25 +273,9 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
     label: "Who",
     options: ["Children", "Travelling", "Not travelling"],
   },
-  {
-    fits: ({ person: { foodPreference, fullName, travelHub } }) =>
-      !(fullName && travelHub && foodPreference),
-    id: "details",
-    label: "Name, food and where they leave from",
-    options: ["Something missing"],
-  },
-  {
-    fits: ({ trip }) => !trip.tourManagerName,
-    id: "lead",
-    label: "Tour manager",
-    needs: "managers",
-    options: ["None yet"],
-  },
 ];
 export const allowedFilters = (reader: TableReader) =>
-  PEOPLE_FILTERS.filter(
-    ({ needs }) => !needs || (needs === "passports" ? reader.readsPassports : reader.seesManagers)
-  );
+  PEOPLE_FILTERS.filter(({ needs }) => needs !== "passports" || reader.readsPassports);
 
 export const isNarrowed = ({ filters, search }: PeopleView) =>
   search.trim() !== "" || Object.values(filters).some(Boolean);

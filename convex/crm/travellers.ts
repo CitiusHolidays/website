@@ -1,4 +1,4 @@
-import { paginationOptsValidator } from "convex/server";
+import { type PaginationOptions, paginationOptsValidator } from "convex/server";
 import { ConvexError, type Infer, type ObjectType, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -17,7 +17,7 @@ import { roomTypeValidator } from "../lib/roomTypeValidators";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { isRuntimeString, propertiesWhen } from "../lib/runtimeValues";
 import { appSurfaceValidator, requireConnectTrip } from "./appPilot";
-import { listSet } from "./figureLists";
+import { listSet, PENDING_VISA_STATUSES } from "./figureLists";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { roomsOfPeople } from "./hotelTexts";
 import { completeJobCardDeletionWorker, failJobCardDeletionOperation } from "./jobCardDeletion";
@@ -68,6 +68,7 @@ import {
 import {
   applyCrmCreatedAtIndexRange,
   applyCrmCursorFilters,
+  compactPageItems,
   loadRowsByIdInBatches,
   mapInBoundedBatches,
   paginateRanges,
@@ -695,6 +696,32 @@ function tripsOfList(
   });
 }
 
+/** The travellers of the visa records that wait for the office, as `visa.list` with `show: "pending"`. */
+async function pageOfPendingVisas(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  args: { createdAtFrom?: number; createdAtTo?: number; paginationOpts: PaginationOptions }
+) {
+  if (!access.permissions.includes(PERMISSIONS.VIEW_VISA)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  const records = await paginateRanges(
+    PENDING_VISA_STATUSES.map((status) =>
+      ctx.db
+        .query("visaRecords")
+        .withIndex("by_status_and_createdAt", (q) =>
+          applyCrmCreatedAtIndexRange(q.eq("status", status), args)
+        )
+        .order("desc")
+    ),
+    args.paginationOpts
+  );
+  const travellers = await mapInBoundedBatches(records.page, ({ travellerId }) =>
+    ctx.db.get("travellers", travellerId)
+  );
+  return { ...records, page: compactPageItems(travellers) };
+}
+
 export const listPage = query({
   args: {
     callingStatus: v.optional(v.string()),
@@ -720,9 +747,11 @@ export const listPage = query({
     passportStatus: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     search: v.optional(v.string()),
+    /** The people behind a figure of the home page. `visaPending` goes by the visa records, as it does. */
     show: v.optional(
       v.union(
         v.literal("detailsMissing"),
+        v.literal("visaPending"),
         v.literal("visaNotReady"),
         v.literal("withoutHotel"),
         v.literal("withoutPassport"),
@@ -797,24 +826,27 @@ export const listPage = query({
           visaStatus: args.visaStatus,
         },
       });
-    const sourcePage = await paginateRanges(
-      args.show === "withoutHotel" && !(search || normalizedJobCardId)
-        ? // No hotel is stored as an empty one, or not at all.
-          [undefined, ""].map((hotelAllocation) =>
-            narrow(
-              ctx.db
-                .query("travellers")
-                .withIndex("by_hotelAllocation_and_createdAt", (q) =>
-                  applyCrmCreatedAtIndexRange(q.eq("hotelAllocation", hotelAllocation), args)
-                )
-                .order("desc")
+    const loadPage = () =>
+      paginateRanges(
+        args.show === "withoutHotel" && !(search || normalizedJobCardId)
+          ? // No hotel is stored as an empty one, or not at all.
+            [undefined, ""].map((hotelAllocation) =>
+              narrow(
+                ctx.db
+                  .query("travellers")
+                  .withIndex("by_hotelAllocation_and_createdAt", (q) =>
+                    applyCrmCreatedAtIndexRange(q.eq("hotelAllocation", hotelAllocation), args)
+                  )
+                  .order("desc")
+              )
             )
-          )
-        : tripIds.map((tripId) =>
-            narrow(buildTravellerListSource(ctx, args, search, normalizedJobCardId ?? tripId))
-          ),
-      args.paginationOpts
-    );
+          : tripIds.map((tripId) =>
+              narrow(buildTravellerListSource(ctx, args, search, normalizedJobCardId ?? tripId))
+            ),
+        args.paginationOpts
+      );
+    const sourcePage =
+      args.show === "visaPending" ? await pageOfPendingVisas(ctx, access, args) : await loadPage();
     const set = listSet("travellers", args.show);
     const jobs = await loadRowsByIdInBatches(
       ctx,

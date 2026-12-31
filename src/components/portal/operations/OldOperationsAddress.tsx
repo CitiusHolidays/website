@@ -7,12 +7,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
-import { canViewPassportScansInWorkspace, hasPermission } from "@/lib/portal/permissions";
+import { hasPermission } from "@/lib/portal/permissions";
 import { tripThing } from "@/lib/portal/tripNeeds";
 import { lookUp } from "./lookUp";
 import { TripsLoading } from "./OperationsFrame";
 import { viewHref } from "./operationsAddress";
-import { allowedFilters, changePeopleView, NOT_READY, NOT_SETTLED } from "./people/peopleState";
+import { changePeopleView } from "./people/peopleState";
+import { shownPeopleHref } from "./people/shownPeople";
 
 type OldPage = "external" | "hotels" | "managers" | "passport" | "travellers" | "visa";
 
@@ -35,16 +36,6 @@ const KIND_OF = {
   traveller: "person",
   visa: "visa",
 } satisfies Record<string, "hotel" | "person" | "tourManager" | "visa">;
-
-/** What a figure of the home page counts, as a filter of the people here. */
-const SHOWN = {
-  detailsMissing: { details: "Something missing" },
-  pending: { visa: NOT_SETTLED },
-  visaNotReady: { visa: NOT_READY },
-  withoutHotel: { room: "No room" },
-  withoutPassport: { passport: "Missing" },
-  withoutTourManager: { lead: "None yet" },
-} satisfies Record<string, Record<string, string>>;
 
 const NOTHING_ASKED = new URLSearchParams();
 
@@ -129,24 +120,19 @@ function useNewAddress(page: OldPage, search: Pick<URLSearchParams, "get">) {
 export function OldOperationsAddress({ page }: { page: OldPage }) {
   const router = useRouter();
   const search = useSearchParams();
-  const access = usePortalServerAccess();
-  const mayLook = hasPermission(access, PORTAL_PERMISSIONS.VIEW_TRAVELLERS);
+  const mayLook = hasPermission(usePortalServerAccess(), PORTAL_PERMISSIONS.VIEW_TRAVELLERS);
+  const known = useNewAddress(page, mayLook ? search : NOTHING_ASKED);
   // The new page says so to somebody who may not see trips; asking for the record would only fail.
-  const next = useNewAddress(page, mayLook ? search : NOTHING_ASKED);
-  const shows = search.get("f_show") ?? "";
+  const figure = shownPeopleHref(page, new URLSearchParams(search));
+  const next = known === NOW.travellers && figure ? figure : known;
   useEffect(() => {
-    const filters = lookUp(SHOWN, shows);
-    const allowed = allowedFilters({
-      readsPassports: canViewPassportScansInWorkspace(access),
-      seesManagers: hasPermission(access, PORTAL_PERMISSIONS.VIEW_TOUR_MANAGERS),
-    });
-    // A filter somebody may not see would leave out people without saying why.
-    if (next === NOW.travellers && filters && allowed.some(({ id }) => id in filters)) {
-      changePeopleView("people", { filters });
+    if (next && next === figure) {
+      // An earlier filter would leave out some of the people the figure counts.
+      changePeopleView("people", { filters: {}, search: "" });
     }
     if (next) {
       router.replace(next);
     }
-  }, [access, next, router, shows]);
+  }, [figure, next, router]);
   return <TripsLoading movesOn />;
 }

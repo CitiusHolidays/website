@@ -58,6 +58,7 @@ function listOf(jobCardIds) {
   return list;
 }
 
+let address = "";
 let asked = "";
 let sizes = {};
 let parts;
@@ -71,14 +72,20 @@ mock.module("convex/react", () => ({
     return Promise.resolve(null);
   },
   usePaginatedQuery: (_reference, args) => {
-    asked = args.jobCardIds.join();
+    asked = args.jobCardIds?.join() ?? JSON.stringify(args);
     if (!server.lists.has(asked)) {
-      server.lists.set(asked, listOf(args.jobCardIds));
+      server.lists.set(asked, listOf(args.jobCardIds ?? Object.keys(sizes)));
     }
     const { loadMore, results, status } = server.lists.get(asked);
     return { loadMore, results, status };
   },
   useQuery: nothing,
+}));
+
+mock.module("next/navigation", () => ({
+  usePathname: () => "/portal/operations/people",
+  useRouter: () => ({ replace: nothing }),
+  useSearchParams: () => new URLSearchParams(address),
 }));
 
 beforeAll(async () => {
@@ -97,6 +104,7 @@ beforeAll(async () => {
   globalThis.IntersectionObserver = class {
     observe = nothing;
     disconnect = nothing;
+    unobserve = nothing;
   };
   dom.window.matchMedia = () => ({
     addEventListener: nothing,
@@ -116,6 +124,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  address = "";
   server.deletes.length = 0;
   server.lists.clear();
   container = document.body.appendChild(document.createElement("div"));
@@ -172,6 +181,22 @@ const button = (words) =>
   [...document.querySelectorAll("button")].find((one) => one.textContent.trim().startsWith(words));
 const press = (words) => act(async () => button(words).click());
 const view = (change) => act(async () => parts.changePeopleView("people", change));
+
+describe("A figure of the home page", () => {
+  test("lists whom the server counts, with people of a trip that is over, and says for which days", async () => {
+    address = "f_show=withoutHotel&from=2026-12-01&to=2026-12-21";
+    await open({ now: 2, over: 1 });
+    state.trips = state.trips.filter(({ jobCardId }) => jobCardId === "now");
+    await deliverAll();
+    expect(asked).toContain("withoutHotel");
+    expect(text()).toContain("Without a hotel: 3 people, as the home page counts them");
+    expect(text()).toContain("1 to 21 Dec");
+    expect(text()).toContain("Guest over 0001");
+    expect(container.querySelector('a[href="/portal/operations/people"]').textContent).toBe(
+      "Show everybody"
+    );
+  });
+});
 
 describe("The people of the trips", () => {
   test("608 people are all read without a press, with the true number from the start", async () => {

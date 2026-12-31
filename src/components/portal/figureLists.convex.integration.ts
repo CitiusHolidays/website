@@ -20,6 +20,7 @@ import {
   buildTicketAttentionRows,
   buildWorkflowRows,
 } from "@/components/portal/dashboard/homeModel";
+import { shownPeopleHref, shownPeopleOf } from "@/components/portal/operations/people/shownPeople";
 import { buildPortalWorkspaceRows } from "@/components/portal/workspace/portalWorkspaceRows";
 import {
   COUNTED_LISTS,
@@ -155,21 +156,11 @@ const LISTS = {
   "/portal/tickets": { rows: "allTickets", source: "tickets", view: "tickets" },
 } as const;
 
-/**
- * Addresses of the lists before the Operations area. Each goes on to People, which holds everybody and
- * filters by the same rule. What the number counts is checked against the server's own list of it.
- */
+/** Addresses of the lists before the Operations area. Each goes on to People, with the same figure. */
 const OLD_LISTS = {
   "/portal/travellers": "travellers",
-  "/portal/visa": "visas",
+  "/portal/visa": "visa",
 } as const;
-
-/** What an old address asks its list for. */
-const oldListArguments = ({ dateBounds, jobCardFilter, listFilters }: ListRequest) => ({
-  ...dateBounds,
-  jobCardId: jobCardFilter || undefined,
-  show: listFilters.show,
-});
 
 /** By name, as the values come from an address: the server refuses any that it does not know. */
 const listNamed = (name: string) =>
@@ -195,36 +186,42 @@ const LIST_READS = {
   proposals: { argumentsOf: proposalListArguments, name: "crm/proposals:listPage" },
   queries: { argumentsOf: queryListFilters, name: "crm/queries:listPage" },
   tickets: { argumentsOf: ticketListArguments, name: "crm/ticketing:listTickets" },
-  travellers: { argumentsOf: oldListArguments, name: "crm/travellers:listPage" },
-  visas: { argumentsOf: oldListArguments, name: "crm/visa:list" },
 };
 type ListSource = keyof typeof LIST_READS;
 
-async function openOldList(
-  person: Person,
-  source: (typeof OLD_LISTS)[keyof typeof OLD_LISTS],
-  searchParams: URLSearchParams
-) {
-  const { dateRange, jobCardFilter, listFilters, search } = parseUrlFilterState(searchParams);
-  const rows = await readAll(
-    pageReader(person, source, {
-      access: null,
-      dateBounds: buildDateBounds(dateRange),
-      jobCardFilter,
-      listFilters,
-      normalizedSearch: search,
-      referenceDate: TODAY,
-      view: "",
+/** As a person gets there: the old address goes on to People, and that page asks for its people. */
+async function openPeople({ actor }: Person, oldPage: string, searchParams: URLSearchParams) {
+  const address = shownPeopleHref(oldPage, searchParams) ?? "";
+  const people = shownPeopleOf(new URL(address, "https://portal.test").searchParams);
+  if (!people) {
+    throw new Error(`People shows no figure for ${oldPage}?${searchParams}`);
+  }
+  const rows = await readAll((paginationOpts) =>
+    actor.query(api.crm.travellers.listPage, { ...people.args, paginationOpts })
+  );
+  const ids = rows.map(({ id }) => id).sort(byText);
+  if (oldPage !== "visa") {
+    return ids;
+  }
+  // This figure counts visa records, and the made-up people have several: each is the person of one.
+  const { createdAtFrom, createdAtTo } = people.args;
+  const records: { id: string; travellerId?: string }[] = await readAll((paginationOpts) =>
+    actor.query(api.crm.visa.list, {
+      createdAtFrom,
+      createdAtTo,
+      paginationOpts,
+      show: "pending",
     })
   );
-  return rows.map(({ id }) => id).sort(byText);
+  expect(ids).toEqual(records.map(({ travellerId = "" }) => travellerId).sort(byText));
+  return records.map(({ id }) => id).sort(byText);
 }
 
 async function openList(person: Person, href: string) {
   const { pathname, searchParams } = new URL(href, "https://portal.test");
   const oldList = Object.entries(OLD_LISTS).find(([path]) => path === pathname)?.[1];
   if (oldList) {
-    return await openOldList(person, oldList, searchParams);
+    return await openPeople(person, oldList, searchParams);
   }
   const list = Object.entries(LISTS).find(([path]) => path === pathname)?.[1];
   if (!list) {
