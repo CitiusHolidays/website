@@ -79,7 +79,10 @@ what they return (`reading`) and hands back what staff choose (`reread`).
   elsewhere in a sheet with a visa or another document the window asks. An email that several guests
   share is saved for none of them. Hidden rows are read and named.
 - **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
-  as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
+  as an unknown gender or visa word, with their row or count. A text such as
+  "TBA" or "Applied 12/12/2026" is no passport number (`canBePassportNumber`): it is saved as written,
+  matches nobody and makes no key, so two people with "TBA" are two people. A later sheet replaces it
+  with the real number, and never the other way round. "NA" and a dash there are a blank cell.
 - **Words.** Meal words are read in one place (`normalizeFoodPreference`): "NV" is Non-Veg, and a word
   nobody knows is left out and named, never saved as Veg. Visa words outside the CRM's own are the
   lines of `VISA_WORDS`.

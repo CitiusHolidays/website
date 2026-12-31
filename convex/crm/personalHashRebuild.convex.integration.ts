@@ -26,6 +26,12 @@ import { earlierImportBatchId, SAME_NAME_GUESTS_MESSAGE } from "./importWorkerPo
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 const SECRET = "synthetic-migration-secret";
+const NO_NOTES = {
+  keysNotMatching: 0,
+  numbersNotOpened: 0,
+  numbersWrittenTwice: 0,
+  textsWithoutNumber: 0,
+};
 const plainHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 beforeEach(() => {
@@ -80,6 +86,12 @@ async function rebuildAll(f: Harness, calls = Number.POSITIVE_INFINITY) {
   return { changed, isDone: at === null };
 }
 
+/** The passports in the order the test named the guests; `setup` stores them all at once. */
+const passportsInOrder = async (f: Harness) => {
+  const passports = await passportsOf(f);
+  return f.ids.map((id) => passports.find(({ travellerId }) => travellerId === id));
+};
+
 const BOB = { fullName: "OTHER BOB", givenName: "BOB", number: "X0000001", surname: "OTHER" };
 const ANNA = {
   fullName: "ERIKSSON ANNA",
@@ -104,7 +116,7 @@ describe("rebuilding the plain hashes", () => {
     });
     expect((await rebuildAll(f)).changed).toBe(2);
     const hashes = async () =>
-      (await passportsOf(f)).map(({ passportNumberHash }) => passportNumberHash);
+      (await passportsInOrder(f)).map((passport) => passport?.passportNumberHash);
     const rebuilt = [keyedHash("X0000001"), keyedHash("Y7654321"), undefined];
     expect(await hashes()).toEqual(rebuilt);
 
@@ -135,11 +147,12 @@ describe("rebuilding the plain hashes", () => {
       const f = await setup(asBefore(BOB), dashed);
       if (when === "after") {
         await rebuildAll(f);
-        const saved = await passportsOf(f);
-        expect(saved.map(({ passportNumberHash }) => passportNumberHash)).toEqual(
+        const saved = await passportsInOrder(f);
+        expect(saved.map((passport) => passport?.passportNumberHash)).toEqual(
           ["X0000001", "Y7654321"].map(keyedHash)
         );
-        expect((await travellersOf(f))[1]?.importKey).toBe(keyedHash("passport:Y-7654321"));
+        const guest = (await travellersOf(f)).find(({ _id }) => _id === f.ids[1]);
+        expect(guest?.importKey).toBe(keyedHash("passport:Y-7654321"));
       }
       const rows = [
         sheetRow("NEW", "NAMEA", "X\u20130000001"),
@@ -151,7 +164,7 @@ describe("rebuilding the plain hashes", () => {
       ]);
       expect(await commitRows(f, rows)).toMatchObject({ created: 0, failed: 0, updated: 2 });
       // What staff wrote stays as they wrote it.
-      const [, kept] = await passportsOf(f);
+      const [, kept] = await passportsInOrder(f);
       expect(decryptPassportDetails(kept?.encryptedPayload ?? "")?.number).toBe("Y-7654321");
     }
   );
@@ -168,9 +181,9 @@ describe("rebuilding the plain hashes", () => {
     ]);
     expect(dryRun).toMatchObject({ numbersNotOpened: 0, numbersWrittenTwice: 1 });
     const done = await f.t.action(internal.crm.personalHashRebuild.rebuildAll, { secret: SECRET });
-    expect(done).toMatchObject({ isDone: true, numbersWrittenTwice: 1 });
-    const saved = await passportsOf(f);
-    expect(saved.map(({ passportNumberHash }) => passportNumberHash)).toEqual(
+    expect(done).toMatchObject({ isDone: true, notes: { numbersWrittenTwice: 1 } });
+    const saved = await passportsInOrder(f);
+    expect(saved.map((passport) => passport?.passportNumberHash)).toEqual(
       ["Y7654321", "Y-7654321", "X0000001"].map(keyedHash)
     );
     const asStaffSee = ({
@@ -358,9 +371,8 @@ describe("rebuilding the plain hashes", () => {
       receipts: 1,
     };
     const nothingToSay = {
+      ...NO_NOTES,
       messagesToRead: 0,
-      numbersNotOpened: 0,
-      numbersWrittenTwice: 0,
       unknownIds: 0,
     };
     expect(await dryRun()).toEqual({ ...nothingToSay, wouldChange });
@@ -455,13 +467,12 @@ describe("rebuilding the plain hashes", () => {
       changed: 10,
       isDone: true,
       left: {
+        ...NO_NOTES,
         messagesToRead: 0,
-        numbersNotOpened: 0,
-        numbersWrittenTwice: 0,
         unknownIds: 0,
         wouldChange: none,
       },
-      numbersWrittenTwice: 0,
+      notes: NO_NOTES,
       secondsImportsRefused: expect.any(Number),
       secondsWaited: 1,
     });

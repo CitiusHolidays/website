@@ -13,7 +13,7 @@ import {
   OTHER_NUMBER_MESSAGE,
   SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
-import { storedLastFours } from "./lib/passportFields";
+import { comparedPassportNumber, storedLastFours } from "./lib/passportFields";
 import { fullNameKey, nameWordsKey, sameTravellerName, sharedNameKeys } from "./lib/travellerNames";
 import type { IntroducedPassport } from "./passengerImportOperations";
 import { readPassportPayload } from "./passportDetailsWrite";
@@ -288,7 +288,8 @@ async function likenessOf(index: GuestIndex, person: SheetPerson, guest: Guest):
     ),
     // Only rows whose number nobody has are compared.
     hasOtherNumber: Boolean(
-      person.passportNumberHash && (saved?.passportNumberHash || details?.number)
+      person.passportNumberHash &&
+        (saved?.passportNumberHash || comparedPassportNumber(details?.number))
     ),
     phone: agree(normalizeContact(guest.contactNo).phone, normalizeContact(person.contactNo).phone),
     sameKey: importKeysOf(person).includes(guest.importKey ?? ""),

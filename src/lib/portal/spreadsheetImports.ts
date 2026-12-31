@@ -1,4 +1,5 @@
-import { normalizePassportNumber } from "@convex/crm/lib/passportFields";
+import { importKeyOfPerson } from "@convex/crm/lib/importKeys";
+import { canBePassportNumber, comparedPassportNumber } from "@convex/crm/lib/passportFields";
 import {
   parseIsoCalendarDate,
   parseNamedCalendarDate,
@@ -517,9 +518,11 @@ function formatDuration(value: WorkbookCellValue): string {
 }
 
 function passengerImportKey({ contactNo, dateOfBirth, fullName }: ImportKeyInput): string {
-  return [normalizedKey(fullName), normalizeImportedDate(dateOfBirth), normalizedKey(contactNo)]
-    .filter(Boolean)
-    .join("|");
+  return importKeyOfPerson({
+    contactNo: clean(contactNo),
+    dateOfBirth: normalizeImportedDate(dateOfBirth),
+    fullName: clean(fullName),
+  });
 }
 
 function hasPassengerHeaders(row: WorkbookRow): boolean {
@@ -639,7 +642,7 @@ function passportStatusFromValidity(
   if (validForTravel === false) {
     return "Pending";
   }
-  return passportNumber ? "Received" : undefined;
+  return canBePassportNumber(passportNumber) ? "Received" : undefined;
 }
 
 /** What people type where a value is still missing. */
@@ -652,10 +655,15 @@ const NO_PASSPORT_YET_RE = /^(applied|pending|awaited|not available|under renewa
 const saidCell = (value: WorkbookCellValue): WorkbookCellValue =>
   isRuntimeString(value) && PLACEHOLDER_RE.test(value.trim()) ? "" : value;
 
-/** Several guests can have "NA" or "Applied" there, and that does not make them one person. */
+const TO_BE_TOLD_RE = /^tb[acd]$/i;
+
+/**
+ * The number, or what staff wrote in its place: "TBA" and "Applied" are saved as they stand and are
+ * nobody's number (`canBePassportNumber`). "NA" and a dash say no more than a blank cell.
+ */
 function passportNumberFromCell(value: WorkbookCellValue): string {
-  const number = clean(value);
-  return PLACEHOLDER_RE.test(number) || NO_PASSPORT_YET_RE.test(number) ? "" : number;
+  const text = clean(value);
+  return PLACEHOLDER_RE.test(text) && !TO_BE_TOLD_RE.test(text) ? "" : text;
 }
 
 /** Only what the server takes; anything else is left out and named in the notes. */
@@ -683,7 +691,7 @@ function templateImportKey({
   fullName,
   passportNumber,
 }: TemplateImportKeyInput): string {
-  if (passportNumber) {
+  if (canBePassportNumber(passportNumber)) {
     return `passport:${passportNumber.toUpperCase()}`;
   }
   return passengerImportKey({ contactNo, dateOfBirth, fullName });
@@ -827,7 +835,9 @@ function templateRowBase({
   const nameParts = templateNameParts(row, headers);
   const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
-  const passportNumber = passportNumberFromCell(cell("passportNumber"));
+  const passportNumber = passportNumberFromCell(
+    getByHeader(row, headers, TEMPLATE_HEADINGS.get("passportNumber"))
+  );
   const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
   const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
   const validForTravel = isPassportValidForTravel(cell("passportValid"));
@@ -1258,7 +1268,10 @@ class PeopleOfOtherTabs {
     const same = (this.byName.get(this.key(person)) ?? []).find(
       ({ passport, sourceSheet }) =>
         sourceSheet !== person.sourceSheet &&
-        !differs(passport.number, person.passport.number) &&
+        !differs(
+          comparedPassportNumber(passport.number),
+          comparedPassportNumber(person.passport.number)
+        ) &&
         !differs(passport.dateOfBirth, person.passport.dateOfBirth)
     );
     return same
@@ -1676,7 +1689,7 @@ type PassengerRowParseResult =
   | { kind: "skipped"; value: SpreadsheetSkippedRow };
 
 function duplicatePassengerKey(passportNumber: string, importKey: string): string {
-  const number = normalizePassportNumber(passportNumber);
+  const number = comparedPassportNumber(passportNumber);
   return number ? `passport:${number}` : `row:${importKey}`;
 }
 
@@ -1723,7 +1736,9 @@ function parsePassengerDataRow({
 
   const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
-  const passportNumber = passportNumberFromCell(cell("passportNumber"));
+  const passportNumber = passportNumberFromCell(
+    getByHeader(row, headers, PASSENGER_HEADINGS.get("passportNumber"))
+  );
   const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
   const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
   const baseImportKey = passengerImportKey({ contactNo, dateOfBirth, fullName });
@@ -1749,7 +1764,7 @@ function parsePassengerDataRow({
         issueDate: passportIssueDate,
         number: passportNumber,
       },
-      passportStatus: passportNumber ? "Received" : undefined,
+      passportStatus: canBePassportNumber(passportNumber) ? "Received" : undefined,
       sourceDealerCode: clean(cell("dealerCode")),
       sourceDealerName: clean(cell("dealerName")),
       sourceDescription: clean(cell("description")),
@@ -1773,7 +1788,7 @@ function parsePassengerDataRow({
  */
 function passengerRowImportKey(row: ImportedTravellerRow, baseKeyRows: number) {
   const passportNumber = row.passport.number;
-  if (passportNumber && baseKeyRows > 1) {
+  if (canBePassportNumber(passportNumber) && baseKeyRows > 1) {
     return templateImportKey({
       contactNo: row.contactNo,
       dateOfBirth: row.passport.dateOfBirth,

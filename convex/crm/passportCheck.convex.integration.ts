@@ -911,6 +911,23 @@ describe("encrypted details leave the scan rows", () => {
       expect((await passportOf(h, h.ids.asha))?.fields).toMatchObject({ number: ASHA.number });
     });
 
+    test("a row only suggested for them stays when theirs has a word in the place of a number", async () => {
+      const { h } = await bothScanned();
+      await upload(h, h.ids.asha, { number: ROHIT.number });
+      const waiting = await heldBy(h, "file-asha");
+      await h.t.run(async (ctx) => {
+        const [record] = await ctx.db.query("passportDetails").collect();
+        await ctx.db.patch("passportDetails", record._id, {
+          encryptedPayload: encryptPassportFields({ number: "TBA" }),
+          lastFour: undefined,
+          passportNumberHash: undefined,
+        });
+      });
+      await act(h);
+      await settle(h);
+      expect(await heldBy(h, "file-asha")).toEqual(waiting);
+    });
+
     test.each([
       ["its own details cannot be opened", () => ({ detailsCiphertext: "not:a:payload" }), {}],
       [

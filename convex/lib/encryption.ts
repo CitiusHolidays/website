@@ -2,9 +2,9 @@
 
 import crypto from "node:crypto";
 import {
+  comparedPassportNumber,
   knownPassportFields,
   mergedPassportFields,
-  normalizePassportNumber,
   type PassportFields,
   passportLastFour,
   UNKNOWN_PASSPORT_VALUE,
@@ -159,7 +159,7 @@ export const keyedHash = (text: string) => keyedHashOfPlain(plainHash(text));
 
 /** What is stored beside a passport's encrypted number: its keyed hash and its last four characters. */
 export function passportNumberFacts(number: string | undefined) {
-  const compared = normalizePassportNumber(number ?? "");
+  const compared = comparedPassportNumber(number);
   return compared
     ? { lastFour: passportLastFour(compared), passportNumberHash: keyedHash(compared) }
     : {};

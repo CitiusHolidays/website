@@ -135,6 +135,10 @@ export function canBePassportNumber(text: string) {
   return POSSIBLE_NUMBER.test(plain) && !NOT_YET.test(plain) && !NA_WITHOUT_NUMBER.test(plain);
 }
 
+/** A number as it is compared, or nothing for a text that is none: "TBA" is nobody's number. */
+export const comparedPassportNumber = (text: string | undefined) =>
+  text && canBePassportNumber(text) ? normalizePassportNumber(text) : "";
+
 /** The last four characters of a number, stored in the clear beside its hash. */
 export const passportLastFour = (number: string) => normalizePassportNumber(number).slice(-4);
 
@@ -165,10 +169,15 @@ function comparable(field: PassportDetailField, value: string | undefined) {
   return field === "nationality" && INDIAN.has(text) ? "IND" : text;
 }
 
+const isKnownNumber = ({ number }: PassportFields) => comparedPassportNumber(number) !== "";
+
 /** The fields the incoming set knows and the stored one does not hold with the same value. */
 export function differingPassportFields(stored: PassportFields, incoming: PassportFields) {
   return passportFieldNames(incoming).filter(
-    (field) => comparable(field, stored[field]) !== comparable(field, incoming[field])
+    (field) =>
+      comparable(field, stored[field]) !== comparable(field, incoming[field]) &&
+      // "TBA" says nothing against a number that is known.
+      !(field === "number" && isKnownNumber(stored) && !isKnownNumber(incoming))
   );
 }
 
@@ -202,10 +211,13 @@ export function arrivingPassportDetails(input: {
   if (differs.length === 0) {
     return { kind: "same" };
   }
-  if (input.keepsSaved && differs.some((field) => stored[field])) {
+  // The number that takes the place of "TBA" fills it in.
+  const isFilled = (field: PassportDetailField) =>
+    field === "number" ? isKnownNumber(stored) || !isKnownNumber(incoming) : true;
+  if (input.keepsSaved && differs.some((field) => stored[field] && isFilled(field))) {
     return { differs, kind: "keep" };
   }
-  if (stored.number && differs.includes("number")) {
+  if (isKnownNumber(stored) && differs.includes("number")) {
     return { kind: "replace" };
   }
   return { differs, kind: verified ? "keep" : "merge" };

@@ -14,12 +14,14 @@ import {
 import { assertMigrationSecret } from "../migrationAuth";
 import { currentIntroductions, EARLIER_IMPORT_ID } from "./earlierImportValues";
 import { keyedImportedValues } from "./importSavedValues";
+import { importKeyOfPerson, textInNumberKey } from "./lib/importKeys";
 import {
-  normalizePassportNumber,
+  comparedPassportNumber,
   passportLastFour,
   passportNumberWithDashes,
 } from "./lib/passportFields";
-import { payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
+import { passportDetailsOf, payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
+import { normalizeIsoDate } from "./travellerGuardianPolicy";
 import {
   pauseTravellerImports,
   rebuildPlace,
@@ -35,19 +37,42 @@ import {
  * Every row, count and result stays.
  */
 
+/** What the rebuild leaves for somebody to know, in counts. */
+const noteFields = {
+  /** Import keys with a number that the guest's details do not have. They are keyed as they are. */
+  keysNotMatching: v.number(),
+  /** Passports whose number does not open. Their old hash is keyed as it is. */
+  numbersNotOpened: v.number(),
+  /** Numbers that two guests of a Job Card have, but for a space or a dash. Both stay as they are. */
+  numbersWrittenTwice: v.number(),
+  /** Texts such as "TBA" in the place of a number. They stay as written, and lose their hash. */
+  textsWithoutNumber: v.number(),
+};
+const notesValidator = v.object(noteFields);
+type RebuildNotes = Infer<typeof notesValidator>;
+const NO_NOTES: RebuildNotes = {
+  keysNotMatching: 0,
+  numbersNotOpened: 0,
+  numbersWrittenTwice: 0,
+  textsWithoutNumber: 0,
+};
+const addNotes = (left: RebuildNotes, right: Partial<RebuildNotes>): RebuildNotes => ({
+  keysNotMatching: left.keysNotMatching + (right.keysNotMatching ?? 0),
+  numbersNotOpened: left.numbersNotOpened + (right.numbersNotOpened ?? 0),
+  numbersWrittenTwice: left.numbersWrittenTwice + (right.numbersWrittenTwice ?? 0),
+  textsWithoutNumber: left.textsWithoutNumber + (right.textsWithoutNumber ?? 0),
+});
+
 /** What one page would change, and how the rebuild changes it. The dry run only counts. */
 interface PagePlan {
   isDone: boolean;
   nextCursor: string;
-  /** Numbers whose stored details did not open. They keep their old hash, keyed. */
-  notOpened?: number;
+  notes?: Partial<RebuildNotes>;
   /** Error messages of earlier imports that may quote a person. Nothing changes them. */
   toRead?: number;
   /** Ids in no form known here, which therefore stay as they are. */
   unknownIds?: number;
   writes: ((ctx: MutationCtx) => Promise<void>)[];
-  /** Numbers that somebody else on the Job Card has too, but for a space or a dash. Both stay. */
-  writtenTwice?: number;
 }
 interface PageOptions {
   cursor: string | null;
@@ -109,7 +134,13 @@ async function rebuiltNumber(ctx: QueryCtx, details: Doc<"passportDetails">) {
   if (!number) {
     return { outcome: "notOpened" as const, patch: kept };
   }
-  const compared = normalizePassportNumber(number);
+  const compared = comparedPassportNumber(number);
+  if (!compared) {
+    return {
+      outcome: "noNumber" as const,
+      patch: { lastFour: undefined, passportNumberHash: undefined },
+    };
+  }
   const patch = {
     lastFour: passportLastFour(compared),
     passportNumberHash: await keyedTextHash(compared),
@@ -119,7 +150,6 @@ async function rebuiltNumber(ctx: QueryCtx, details: Doc<"passportDetails">) {
   );
   // The hash beside it can be the right one already, or not of this number at all.
   if (
-    !compared ||
     patch.passportNumberHash === kept.passportNumberHash ||
     !asTyped.includes(kept.passportNumberHash)
   ) {
@@ -148,8 +178,11 @@ async function planPassports(ctx: QueryCtx, options: PageOptions) {
         await write.db.patch("passportDetails", _id, patch);
       })
     ),
-    notOpened: numbers.filter(({ outcome }) => outcome === "notOpened").length,
-    writtenTwice: numbers.filter(({ outcome }) => outcome === "writtenTwice").length,
+    notes: {
+      numbersNotOpened: numbers.filter(({ outcome }) => outcome === "notOpened").length,
+      numbersWrittenTwice: numbers.filter(({ outcome }) => outcome === "writtenTwice").length,
+      textsWithoutNumber: numbers.filter(({ outcome }) => outcome === "noNumber").length,
+    },
   };
 }
 
@@ -251,23 +284,51 @@ async function planImports(ctx: QueryCtx, options: PageOptions) {
   );
 }
 
+/**
+ * The key a sheet gave a guest, as it is made now. One made from "TBA" becomes the key of somebody
+ * without a number, when the guest's own details say "TBA" too.
+ */
+async function rebuiltKey(
+  ctx: QueryCtx,
+  { _id, contactNo, fullName }: Doc<"travellers">,
+  importKey: string
+) {
+  const text = textInNumberKey(importKey);
+  if (!text) {
+    return { importKey };
+  }
+  const details = await passportDetailsOf(ctx, _id);
+  const saved = details && (await readPassportPayload(details.encryptedPayload));
+  return saved?.number && saved.number.trim().toUpperCase() === text.trim().toUpperCase()
+    ? {
+        importKey: importKeyOfPerson({
+          contactNo,
+          dateOfBirth: normalizeIsoDate(saved.dateOfBirth) ?? "",
+          fullName,
+        }),
+      }
+    : { importKey, isNotMatching: true };
+}
+
 /** The keys the sheets gave guests, whatever is in them. */
 async function planGuests(ctx: QueryCtx, options: PageOptions) {
   const page = await ctx.db.query("travellers").paginate(options);
-  return planOf(
-    page,
-    page.page.flatMap(({ _id, importKey }) =>
-      importKey && isPlainValue(importKey)
-        ? [
-            async (write: MutationCtx) => {
-              await write.db.patch("travellers", _id, {
-                importKey: await keyedTextHash(importKey),
-              });
-            },
-          ]
+  const guests = await Promise.all(
+    page.page.flatMap((guest) =>
+      guest.importKey && isPlainValue(guest.importKey)
+        ? [rebuiltKey(ctx, guest, guest.importKey).then((key) => ({ ...key, _id: guest._id }))]
         : []
     )
   );
+  return {
+    ...planOf(
+      page,
+      guests.map(({ _id, importKey }) => async (write) => {
+        await write.db.patch("travellers", _id, { importKey: await keyedTextHash(importKey) });
+      })
+    ),
+    notes: { keysNotMatching: guests.filter((guest) => "isNotMatching" in guest).length },
+  };
 }
 
 const START: RebuildPlace = { cursor: null, stage: "passports" };
@@ -313,28 +374,27 @@ export const rebuild = internalMutation({
     const at = args.at ?? (await rebuildPlace(ctx)) ?? START;
     const importsRunning = await pauseTravellerImports(ctx, at);
     if (importsRunning > 0) {
-      return { changed: 0, importsRunning, next: at, writtenTwice: 0 };
+      return { changed: 0, importsRunning, next: at, notes: NO_NOTES };
     }
-    const { next, writes, writtenTwice = 0 } = await planPage(ctx, at, args.limit);
+    const { next, notes = {}, writes } = await planPage(ctx, at, args.limit);
     await Promise.all(writes.map((write) => write(ctx)));
     await (next ? pauseTravellerImports(ctx, next) : resumeTravellerImports(ctx));
-    return { changed: writes.length, importsRunning, next, writtenTwice };
+    return { changed: writes.length, importsRunning, next, notes: addNotes(NO_NOTES, notes) };
   },
   returns: v.object({
     changed: v.number(),
     importsRunning: v.number(),
     next: nextValidator,
-    writtenTwice: v.number(),
+    notes: notesValidator,
   }),
 });
 
 const previewValidator = v.object({
   next: nextValidator,
-  notOpened: v.number(),
+  notes: notesValidator,
   toRead: v.number(),
   unknownIds: v.number(),
   wouldChange: v.number(),
-  writtenTwice: v.number(),
 });
 type Preview = Infer<typeof previewValidator>;
 
@@ -344,8 +404,14 @@ export const previewPage = internalQuery({
   handler: async (ctx, args) => {
     assertMigrationSecret(args.secret);
     const page = await planPage(ctx, args.at ?? START, args.limit);
-    const { next, notOpened = 0, toRead = 0, unknownIds = 0, writes, writtenTwice = 0 } = page;
-    return { next, notOpened, toRead, unknownIds, wouldChange: writes.length, writtenTwice };
+    const { next, notes = {}, toRead = 0, unknownIds = 0, writes } = page;
+    return {
+      next,
+      notes: addNotes(NO_NOTES, notes),
+      toRead,
+      unknownIds,
+      wouldChange: writes.length,
+    };
   },
   returns: previewValidator,
 });
@@ -368,10 +434,7 @@ const countsFields = {
 const dryRunFields = {
   /** Error messages of earlier imports that may quote a person's details. */
   messagesToRead: v.number(),
-  /** Passports whose number does not open. Their old hash is keyed as it is. */
-  numbersNotOpened: v.number(),
-  /** Numbers that two guests of a Job Card have, but for a space or a dash. Both stay as they are. */
-  numbersWrittenTwice: v.number(),
+  ...noteFields,
   /** Receipts and batches whose id has no known form. */
   unknownIds: v.number(),
   wouldChange: v.object(countsFields),
@@ -392,8 +455,7 @@ async function countPlain(ctx: ActionCtx, { limit, secret }: PageArgs) {
     receipts: 0,
   };
   let messagesToRead = 0;
-  let numbersNotOpened = 0;
-  let numbersWrittenTwice = 0;
+  let notes = NO_NOTES;
   let unknownIds = 0;
   let at: RebuildPlace | null = START;
   while (at) {
@@ -406,12 +468,11 @@ async function countPlain(ctx: ActionCtx, { limit, secret }: PageArgs) {
     });
     wouldChange[stage] += page.wouldChange;
     messagesToRead += page.toRead;
-    numbersNotOpened += page.notOpened;
-    numbersWrittenTwice += page.writtenTwice;
+    notes = addNotes(notes, page.notes);
     unknownIds += page.unknownIds;
     at = page.next;
   }
-  return { messagesToRead, numbersNotOpened, numbersWrittenTwice, unknownIds, wouldChange };
+  return { messagesToRead, ...notes, unknownIds, wouldChange };
 }
 
 const manualArgs = { limit: v.optional(v.number()), secret: v.string() };
@@ -425,7 +486,7 @@ interface RebuildStep {
   changed: number;
   importsRunning: number;
   next: RebuildPlace | null;
-  writtenTwice: number;
+  notes: RebuildNotes;
 }
 const rebuildRef = makeFunctionReference<
   "mutation",
@@ -461,14 +522,14 @@ export const rebuildAll = internalAction({
   handler: async (ctx, args) => {
     const startedAt = Date.now();
     let changed = 0;
-    let numbersWrittenTwice = 0;
+    let notes = NO_NOTES;
     let secondsWaited = 0;
     let isDone = false;
     while (!isDone && Date.now() - startedAt < LONGEST_RUN_MS) {
       // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
       const step = await rebuildStep(ctx, args);
       changed += step.changed;
-      numbersWrittenTwice += step.writtenTwice;
+      notes = addNotes(notes, step.notes);
       isDone = step.next === null;
       if (step.importsRunning > 0) {
         secondsWaited += WAIT_MS / 1000;
@@ -480,7 +541,7 @@ export const rebuildAll = internalAction({
       changed,
       isDone,
       left: await countPlain(ctx, args),
-      numbersWrittenTwice,
+      notes,
       secondsImportsRefused,
       secondsWaited,
     };
@@ -489,7 +550,7 @@ export const rebuildAll = internalAction({
     changed: v.number(),
     isDone: v.boolean(),
     left: v.object(dryRunFields),
-    numbersWrittenTwice: v.number(),
+    notes: notesValidator,
     /** From the first page to the last, with the wait for an import that still ran. */
     secondsImportsRefused: v.number(),
     secondsWaited: v.number(),

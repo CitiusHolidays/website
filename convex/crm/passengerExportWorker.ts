@@ -19,8 +19,8 @@ import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../lib/runtim
 import { classifyImportError } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import {
+  comparedPassportNumber,
   knownPassportFields,
-  normalizePassportNumber,
   type PassportFields,
 } from "./lib/passportFields";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
@@ -191,7 +191,7 @@ export function mapPassportExceptionRow(
     ...passportFactsOf(row),
     hasNameParts: Boolean(clean(row.surname) || clean(row.givenName)),
   };
-  const number = normalizePassportNumber(facts.fields.number ?? "");
+  const number = comparedPassportNumber(facts.fields.number);
   return {
     contactNo: row.contactNo,
     createdAt: row.createdAt,

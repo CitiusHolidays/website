@@ -197,7 +197,7 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
   }
 }
 
-function assertPreparedRowIdentities(rows: InternalPassengerImportRow[]) {
+function assertRowIdentities(rows: PublicPassengerImportRow[]) {
   const rowIds = new Set<string>();
   const importKeys = new Set<string>();
   const sourcePositions = new Set<string>();
@@ -236,7 +236,7 @@ export function preparePassengerImportCommit(args: PassengerImportCommitArgs) {
   const kinds = operationKinds(args.rows);
   assertOperationManifest(args, kinds);
   const preparedRows = preparePassengerRows(args.rows);
-  assertPreparedRowIdentities(preparedRows);
+  assertRowIdentities(args.rows);
   return { kinds, preparedRows };
 }
 

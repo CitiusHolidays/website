@@ -204,7 +204,7 @@ describe("Two staff and one sheet at the same moment", () => {
   test("a detail that differs is still a conflict", async () => {
     const f = await setup();
     const sheet = (phone: string) =>
-      rowsOfSheet("traveller", HEADINGS, row("RAO", "MEERA", "12-Aug-1990", phone, "Z1"));
+      rowsOfSheet("traveller", HEADINGS, row("RAO", "MEERA", "12-Aug-1990", phone, "Z1112223"));
     const [access, [request]] = await Promise.all([
       opsAccess(f),
       passengerImportCommitRequests(f.jobCardId, sheet("9000000001")),

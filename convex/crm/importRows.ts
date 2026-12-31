@@ -16,8 +16,9 @@ import {
   internalPassengerImportRow as internalPassengerImportRowDefinition,
   publicPassengerImportRow as publicPassengerImportRowDefinition,
 } from "./importRowValidators";
+import { importKeyOfPerson, textInNumberKey } from "./lib/importKeys";
 import {
-  normalizePassportNumber,
+  comparedPassportNumber,
   passportNumberWithDashes,
   UNKNOWN_PASSPORT_VALUE,
 } from "./lib/passportFields";
@@ -109,15 +110,26 @@ export function prepareOtherRows({
 }) {
   return {
     otherPassportNumbers: otherPassportNumbers.map((number) => sheetPassportNumber(clean(number))),
-    otherRows: otherRows.map(({ dateOfBirth, passportNumber, ...row }) => ({
-      ...row,
-      ...savedImportKey(row),
-      ...sheetPassportNumber(clean(passportNumber), row.importKey),
-      ...propertiesWhen(dateOfBirth, () => ({ birthDate: dateOfBirth })),
-    })),
+    otherRows: otherRows.map(({ dateOfBirth, passportNumber, ...row }) => {
+      const importKey = sheetImportKey({ ...row, dateOfBirth });
+      return {
+        ...row,
+        ...savedImportKey({ ...row, importKey }),
+        ...sheetPassportNumber(clean(passportNumber), importKey),
+        ...propertiesWhen(dateOfBirth, () => ({ birthDate: dateOfBirth })),
+      };
+    }),
   };
 }
 export type OtherRowsOfSheet = ReturnType<typeof prepareOtherRows>;
+
+/** The key a sheet gives a guest. One made from "TBA" would mean everybody who has no number yet. */
+const sheetImportKey = (row: {
+  contactNo?: string;
+  dateOfBirth?: string;
+  fullName: string;
+  importKey: string;
+}) => (textInNumberKey(row.importKey) ? importKeyOfPerson(row) : row.importKey);
 
 /**
  * The key a guest is saved and compared with. A sheet's own holds the passport number, the birth
@@ -131,7 +143,7 @@ const savedImportKey = (row: { fullName: string; importKey: string }) => ({
 function sheetPassportNumber(passportNumber: string, importKey?: string) {
   const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
   const spaced = passportNumber.toUpperCase();
-  const compared = normalizePassportNumber(passportNumber);
+  const compared = comparedPassportNumber(passportNumber);
   const dashed = passportNumberWithDashes(passportNumber);
   const isSpaced = compared !== "" && spaced !== compared;
   const earlier = {
@@ -150,28 +162,32 @@ function sheetPassportNumber(passportNumber: string, importKey?: string) {
   };
 }
 
+/** What was saved of a number then: any text, hashed and cut with its dashes. */
+function numberAsBefore(number: string) {
+  const dashed = passportNumberWithDashes(number);
+  const spaced = number.toUpperCase();
+  return {
+    passportLastFour: number ? dashed.slice(-4) : undefined,
+    passportNumberHash: number ? plainHash(dashed) : undefined,
+    passportNumberSpacedHash: spaced === dashed ? undefined : plainHash(spaced),
+  };
+}
+
 /** The rows as they were prepared before, to know an import that ran then by its batches. */
 export const rowsAsBefore = (
   rows: PublicPassengerImportRow[],
   prepared: InternalPassengerImportRow[]
 ) =>
-  prepared.map(({ earlier, importKeyIsName: _isName, ...row }, position) => {
-    const passport = rows[position]?.passport;
+  prepared.map(({ earlier: _earlier, importKeyIsName: _isName, ...row }, position) => {
+    const { importKey, passport, passportStatus } = rows[position] ?? row;
     const number = knownPassportText(passport?.number);
     const details = normalizePassport(passport, number);
-    // Its number was hashed and cut with its dashes then.
-    const dashed = passportNumberWithDashes(number);
-    const { passportNumberDashedHash, passportNumberSpacedHash, ...values } = earlier ?? {};
     return {
       ...row,
-      ...values,
-      ...propertiesWhen(passportNumberDashedHash, () => ({
-        passportLastFour: dashed.slice(-4),
-        passportNumberHash: passportNumberDashedHash,
-      })),
+      importKey,
+      passportStatus,
+      ...numberAsBefore(number),
       passportContentFingerprint: details ? plainHash(JSON.stringify(details)) : undefined,
-      passportNumberSpacedHash:
-        dashed === number.toUpperCase() ? undefined : passportNumberSpacedHash,
     };
   });
 
@@ -192,6 +208,9 @@ export function preparePassengerRows(
     const normalizedGender = normalizePassengerGender(row.gender);
 
     const birthDate = normalizeIsoDate(passport?.dateOfBirth) ?? undefined;
+    const importKey = sheetImportKey({ ...row, dateOfBirth: birthDate });
+    // An older window calls "TBA" a received passport.
+    const isNoNumber = passportNumber !== "" && !comparedPassportNumber(passportNumber);
     return {
       ...rest,
       ...propertiesWhen(birthDate, () => ({ birthDate })),
@@ -199,12 +218,14 @@ export function preparePassengerRows(
         ? encryptPassportDetails(normalizedPassport)
         : undefined,
       gender: normalizedGender,
-      ...savedImportKey(row),
+      ...savedImportKey({ ...row, importKey }),
       passportContentFingerprint: normalizedPassport
         ? keyedHash(JSON.stringify(normalizedPassport))
         : undefined,
       passportExpiryDate: normalizePassportExpiryDate(knownPassportText(passport?.expiryDate)),
-      ...sheetPassportNumber(passportNumber, row.importKey),
+      ...sheetPassportNumber(passportNumber, importKey),
+      passportStatus:
+        isNoNumber && row.passportStatus === "Received" ? undefined : row.passportStatus,
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.
       roomType: roomType as InternalPassengerImportRow["roomType"],
     };
