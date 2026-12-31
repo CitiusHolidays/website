@@ -255,7 +255,7 @@ function ResponseForm({ token, form }: { token: string; form: PublicFeedbackForm
                 className={cn(
                   "min-h-11 rounded-lg px-4 py-2 text-start text-base transition-colors",
                   activeSection === group.key
-                    ? "bg-[#204C94] font-semibold text-white"
+                    ? "bg-[#204C94]/10 font-semibold text-[#204C94]"
                     : "text-[#535D6E] hover:text-[#204C94]",
                   focusOutline
                 )}
