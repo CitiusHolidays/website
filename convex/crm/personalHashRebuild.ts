@@ -5,8 +5,18 @@ import { internalAction, internalMutation, internalQuery } from "../_generated/s
 import { isPlainValue, KEYED_HASH_PREFIX } from "../lib/keyedHashFormat";
 import { boundedMigrationLimit } from "../lib/migrationBatch";
 import { keyedHashOf, keyedTextHash } from "../lib/passportPayloadCrypto";
+import {
+  type RebuildPlace,
+  type RebuildStage,
+  rebuildPlaceValidator,
+} from "../lib/travellerImportMarks";
 import { assertMigrationSecret } from "../migrationAuth";
 import { currentIntroductions, EARLIER_IMPORT_ID } from "./earlierImportValues";
+import {
+  pauseTravellerImports,
+  rebuildPlace,
+  resumeTravellerImports,
+} from "./travellerImportPause";
 
 /**
  * Turns what was stored about passport numbers and sheets before `keyedHash` into keyed hashes:
@@ -152,23 +162,9 @@ async function planGuests(ctx: QueryCtx, options: PageOptions) {
   );
 }
 
-const stageValidator = v.union(
-  v.literal("passports"),
-  v.literal("receipts"),
-  v.literal("batches"),
-  v.literal("imports"),
-  v.literal("guests")
-);
-type Stage = Infer<typeof stageValidator>;
-const placeValidator = v.object({
-  cursor: v.union(v.string(), v.null()),
-  stage: stageValidator,
-});
-type Place = Infer<typeof placeValidator>;
-
-const START: Place = { cursor: null, stage: "passports" };
+const START: RebuildPlace = { cursor: null, stage: "passports" };
 interface StagePlan {
-  following: Stage | null;
+  following: RebuildStage | null;
   most: number;
   plan: (ctx: QueryCtx, options: PageOptions) => Promise<PagePlan>;
 }
@@ -179,35 +175,43 @@ const STAGES = {
   imports: { following: "guests", most: 100, plan: planImports },
   passports: { following: "receipts", most: 100, plan: planPassports },
   receipts: { following: "batches", most: 20, plan: planReceipts },
-} satisfies Record<Stage, StagePlan>;
+} satisfies Record<RebuildStage, StagePlan>;
 
-async function planPage(ctx: QueryCtx, { cursor, stage }: Place, limit: number | undefined) {
+async function planPage(ctx: QueryCtx, { cursor, stage }: RebuildPlace, limit: number | undefined) {
   const { following, most, plan }: StagePlan = STAGES[stage];
   const page = await plan(ctx, { cursor, numItems: boundedMigrationLimit(limit, most) });
-  const after: Place | null = following && { cursor: null, stage: following };
+  const after: RebuildPlace | null = following && { cursor: null, stage: following };
   return { ...page, next: page.isDone ? after : { cursor: page.nextCursor, stage } };
 }
 
 const pageArgs = {
-  at: v.optional(placeValidator),
+  at: v.optional(rebuildPlaceValidator),
   limit: v.optional(v.number()),
   secret: v.string(),
 };
-const nextValidator = v.union(placeValidator, v.null());
+const nextValidator = v.union(rebuildPlaceValidator, v.null());
 
 /**
- * One page. Run it by hand, passing the `next` it returns as `at`, until `next` is null. It changes
- * only what is still plain, so it can stop, go on or run again at any point.
+ * One page. It goes on where the last one stopped, until `next` is null, and changes only what is
+ * still plain, so it can stop or run again at any point. Traveller imports are refused from the
+ * first page to the last. While one still runs, the page changes nothing and counts it in
+ * `importsRunning`.
  */
 export const rebuild = internalMutation({
   args: pageArgs,
   handler: async (ctx, args) => {
     assertMigrationSecret(args.secret);
-    const { next, writes } = await planPage(ctx, args.at ?? START, args.limit);
+    const at = args.at ?? (await rebuildPlace(ctx)) ?? START;
+    const importsRunning = await pauseTravellerImports(ctx, at);
+    if (importsRunning > 0) {
+      return { changed: 0, importsRunning, next: at };
+    }
+    const { next, writes } = await planPage(ctx, at, args.limit);
     await Promise.all(writes.map((write) => write(ctx)));
-    return { changed: writes.length, next };
+    await (next ? pauseTravellerImports(ctx, next) : resumeTravellerImports(ctx));
+    return { changed: writes.length, importsRunning, next };
   },
-  returns: v.object({ changed: v.number(), next: nextValidator }),
+  returns: v.object({ changed: v.number(), importsRunning: v.number(), next: nextValidator }),
 });
 
 const previewValidator = v.object({
@@ -232,7 +236,7 @@ export const previewPage = internalQuery({
 
 const previewPageRef = makeFunctionReference<
   "query",
-  { at: Place; limit?: number; secret: string },
+  { at: RebuildPlace; limit?: number; secret: string },
   Preview
 >("crm/personalHashRebuild:previewPage");
 
@@ -255,9 +259,9 @@ export const dryRun = internalAction({
     const wouldChange = { batches: 0, guests: 0, imports: 0, passports: 0, receipts: 0 };
     let messagesToRead = 0;
     let unknownIds = 0;
-    let at: Place | null = START;
+    let at: RebuildPlace | null = START;
     while (at) {
-      const { stage }: Place = at;
+      const { stage }: RebuildPlace = at;
       // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
       const page: Preview = await ctx.runQuery(previewPageRef, {
         at,

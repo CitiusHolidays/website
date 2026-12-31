@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../../convex/_generated/api";
 import { preparePassengerRows } from "../../../convex/crm/importRows";
 import {
+  afterStoppedRebuild,
   commitRows,
   type Harness,
   importOne,
@@ -137,6 +138,7 @@ test("Half way (passports done, guests not) numbers and keys still find the gues
     { fullName: "RAO MEERA KUMARI", importKey: MEERA.importKey }
   );
   await rebuild(f, "guests");
+  await afterStoppedRebuild(f);
   expect(await importOne(f, sheetRow("NEW", "NAME", "X0000001"))).toMatchObject({ updated: 1 });
   expect(await importOne(f, MEERA)).toMatchObject({ created: 0, updated: 1 });
 });

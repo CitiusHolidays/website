@@ -51,6 +51,7 @@ import {
 } from "./lib/teamTravelValidators";
 import { travelerCommentsValidator } from "./lib/travelerFeedbackValidators";
 import { checklistItemValidator } from "./lib/travellerChecklist";
+import { travellerImportMarkFields } from "./lib/travellerImportMarks";
 
 const bookingStatus = v.union(
   v.literal("pending"),
@@ -1037,6 +1038,9 @@ export default defineSchema({
     .index("by_operationId_batchIndex", ["operationId", "batchIndex"])
     .index("by_operationId_batchId", ["operationId", "batchId"])
     .index("by_operationId", ["operationId"]),
+
+  /** The traveller imports and the rebuild that run now, to keep them apart (`travellerImportPause`). */
+  travellerImportMarks: defineTable(travellerImportMarkFields).index("by_kind", ["kind"]),
 
   passengerExportOperations: defineTable({
     attemptCount: v.number(),

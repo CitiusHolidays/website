@@ -202,3 +202,12 @@ export const travellersOf = (f: Harness) =>
   );
 export const passportsOf = (f: Harness) =>
   f.t.run((ctx) => ctx.db.query("passportDetails").collect());
+
+/** A rebuild that stopped half way lets imports in again after two minutes. This is after them. */
+export const afterStoppedRebuild = (f: Harness) =>
+  f.t.run(async (ctx) => {
+    const marks = await ctx.db.query("travellerImportMarks").collect();
+    await Promise.all(
+      marks.map(({ _id }) => ctx.db.patch("travellerImportMarks", _id, { until: 0 }))
+    );
+  });

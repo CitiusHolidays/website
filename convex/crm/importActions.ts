@@ -41,6 +41,7 @@ import {
 } from "./passengerImportCommit";
 import { publicSheetMateValidator } from "./passengerImportMatching";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
+import { runTravellerImport } from "./travellerImportPause";
 
 const COMMAND_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -153,7 +154,15 @@ export const commitPassengerImport = action({
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {
     const access = await requireImportAccess(ctx, args.rows);
-    return await commitPassengerImportAction(ctx, access, args);
+    const request = {
+      batches: Math.ceil(args.rows.length / IMPORT_BATCH_SIZE),
+      hasSavedRows: (args.operation?.batchIndex ?? 0) > 0,
+    };
+    return await runTravellerImport(
+      ctx,
+      request,
+      async () => await commitPassengerImportAction(ctx, access, args)
+    );
   },
   returns: passengerImportCommitResultValidator,
 });

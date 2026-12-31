@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import type { FunctionReturnType } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  afterStoppedRebuild,
   commitRows,
   type Harness,
   passportsOf,
@@ -313,6 +314,7 @@ describe("rebuilding the plain hashes", () => {
     for (let calls = 0; !isDone; calls += 1) {
       const { checkValue, f } = await importedBefore();
       ({ isDone } = await rebuildAll(f, calls));
+      await afterStoppedRebuild(f);
       const { travellers: guests } = await everything(f);
       const answer = await send(f);
       expect({ calls, ...answer }).toMatchObject({ calls, created: 4, failed: 0, updated: 0 });
