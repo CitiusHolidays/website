@@ -1,5 +1,6 @@
 import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
+import { propertiesWhen } from "../lib/runtimeValues";
 import { fitsByNameParts, type GuestIndex, isNameOnlyKey } from "./importProcessor";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
@@ -58,6 +59,8 @@ type SheetPerson = Omit<SheetMate, "isEarlier">;
 export interface SheetRowMatch {
   basis: "importKey" | "name" | "passport";
   match: Guest | null;
+  /** What the preview says of a row it saves. */
+  note?: string;
   refusal?: string;
   sameNameTravellerIds: Id<"travellers">[];
 }
@@ -442,10 +445,18 @@ interface NameEdit {
   refusal?: string;
 }
 
+const lacksSurname = ({ surname }: TravellerIdentity) => !surname?.trim();
+
+/** Whether the row says the guest's whole name again and adds the surname that was missing. */
+const addsOnlySurname = (row: PassengerImportRow, guest: Guest) =>
+  lacksSurname(guest) &&
+  !lacksSurname(row) &&
+  fullNameKey({ fullName: row.givenName ?? "" }) === fullNameKey(guest);
+
 /**
- * A guest saved with one name can get the rest of it in the next sheet. The same birth date and phone
- * say that it is the same person. One of the two, with the other unknown, is not enough to change
- * somebody, so staff are asked.
+ * A guest saved without a surname can get it in the next sheet. The same birth date and phone say that
+ * it is the same person. Any less, or another longer name, is not enough to change somebody, so staff
+ * are asked. Two names that both have a surname are two people: twins share a birth date and a phone.
  */
 async function editedNameOf(
   index: GuestIndex,
@@ -455,7 +466,10 @@ async function editedNameOf(
   const words = nameWords(row);
   const alike = await Promise.all(
     free
-      .filter((candidate) => isLongerOrShorterName(candidate.words, words))
+      .filter(
+        ({ guest, words: guestWords }) =>
+          (lacksSurname(guest) || lacksSurname(row)) && isLongerOrShorterName(guestWords, words)
+      )
       .map(async ({ guest }) => ({ guest, ...(await likenessOf(index, row, guest)) }))
   );
   const possible = alike.filter(
@@ -466,7 +480,7 @@ async function editedNameOf(
   if (!only) {
     return { match: null };
   }
-  return possible.length === 1 && only.birthDate && only.phone
+  return possible.length === 1 && only.birthDate && only.phone && addsOnlySurname(row, only.guest)
     ? { match: only.guest }
     : { match: null, refusal: LONGER_NAME_MESSAGE };
 }
@@ -523,7 +537,12 @@ async function matchSheetRow(
   }
   if (named.length === 0) {
     const edited = await editedNameOf(index, row, free);
-    return result(edited.match, edited.refusal);
+    return {
+      ...result(edited.match, edited.refusal),
+      ...propertiesWhen(edited.match, () => ({
+        note: `This guest is saved as “${edited.match?.fullName}”. The row adds the surname.`,
+      })),
+    };
   }
   if (named.every(({ _id }) => taken.has(_id))) {
     const mayMean = await mayMeanGuestOnAnotherRow(index, row, named, withNumberOnSheet);

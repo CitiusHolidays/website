@@ -223,7 +223,7 @@ export async function previewPassengerImportRowsHandler(
   });
   const results = await Promise.all(
     args.rows.map(async (row, position) => {
-      const { basis, match, refusal, sameNameTravellerIds } = matches[position];
+      const { basis, match, note, refusal, sameNameTravellerIds } = matches[position];
       const guest = {
         basis,
         id: row.id,
@@ -235,8 +235,9 @@ export async function previewPassengerImportRowsHandler(
         return { ...guest, action: "refuse" as const, message: refusal };
       }
       const saved = match ? index.passports.get(match._id) : undefined;
-      const message =
+      const passportMessage =
         saved && importedPassportMessage(row, match, saved, await planImportedPassport(row, saved));
+      const message = [note, passportMessage].filter(Boolean).join(" ");
       return {
         ...guest,
         action: match ? ("update" as const) : ("create" as const),

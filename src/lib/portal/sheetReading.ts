@@ -72,6 +72,8 @@ export interface TabPlan extends SheetTab {
 }
 
 export interface SheetRules {
+  /** Headings of dates, as keys, that any document can have; see `doubtfulDates`. */
+  anyDocumentDates?: ReadonlySet<string>;
   /** Headings that can mean several fields. Staff decide, unless `decide` can tell from the cells. */
   decide?: (heading: string, cells: WorkbookCellValue[]) => string;
   fields: readonly SheetField[];
@@ -82,6 +84,10 @@ export interface SheetRules {
   mainFields: ReadonlySet<string>;
   /** What is missing before the rows can be read, as a sentence for staff; empty when nothing is. */
   missing: (fields: ReadonlySet<string>, unclear: readonly string[]) => string;
+  /** A heading that speaks of another document than the passport. */
+  otherDocument?: RegExp;
+  /** Fields after which such a date is the passport's. */
+  passportColumns?: ReadonlySet<string>;
   preferredTabs: readonly string[];
   /** Whether tabs of this kind belong together, so that all of them are read. */
   readsTogether: (plan: TabPlan) => boolean;
@@ -93,6 +99,9 @@ const HEADING_ROWS_SEARCHED = 40;
 const HEADING_ROWS_OFFERED = 12;
 const SAMPLE_ROWS = 3;
 const IN_BRACKETS = /\([^)]*\)|\[[^\]]*\]/g;
+/** What brackets may say without changing whose value it is, or which. */
+const PLAIN_BRACKETS =
+  /^(d+m+y+|m+d+y+|y+m+d+|asper\w*|asin\w*|asmentioned\w*|mandatory|compulsory|required|optional|ifany|ifavailable|ifapplicable|if\w*applicable|years?|yrs|inyears|yn|yesno|yesorno|mf|malefemale|\d*digits?|withcountrycode|withisdcode|withoutcountrycode|inr|rs|(in)?(capitals?|block|blockletters|capitalletters|full)|incapitalletters|vegnonveg|vegornonveg|vegnonvegjain|(first|last|middle|given|family)name|surname|forename|dob|doi|doe|mobile|phone|whatsapp|primary|self|traveller|traveler|passenger|guest|pax)$/;
 const LEADING_NUMBER = /^\s*\d+\s*[.)]\s*/;
 const AS_PER_ID =
   /(as)?(per|in|on|mentionedin|appearsin|appearingin)(the)?(your)?(passport|pp|ppt|govtidproof|govtid|governmentid|idproof|aadhaar|aadhar|aadharcard|aadhaarcard|pancard)$/;
@@ -183,8 +192,25 @@ function fieldIndexOf(rules: SheetRules): FieldIndex {
 
 const UNCLEAR = "?";
 
+/** "Email (Manager)" is somebody else's email, and "Passport No (Old)" is not the one to save. */
+function bracketsChangeIt(heading: string) {
+  const brackets = heading.match(IN_BRACKETS) ?? [];
+  return brackets.some((text) => {
+    const key = headingKey(text);
+    return key !== "" && !PLAIN_BRACKETS.test(key);
+  });
+}
+
 /** The field of a heading, `UNCLEAR`, or nothing. */
 function fieldOfHeading(index: FieldIndex, heading: string): string {
+  const whole = index.byKey.get(headingKey(heading));
+  if (!whole && bracketsChangeIt(heading)) {
+    return "";
+  }
+  return fieldOfWords(index, heading);
+}
+
+function fieldOfWords(index: FieldIndex, heading: string): string {
   const keys = lookupKeys(heading);
   for (const key of keys) {
     const field = index.rules.unclear.has(key) ? UNCLEAR : index.byKey.get(key);
@@ -195,7 +221,7 @@ function fieldOfHeading(index: FieldIndex, heading: string): string {
   // "Visa Status / Valid Visa" says one thing twice.
   const parts = heading.split("/");
   const [first = "", ...others] =
-    parts.length > 1 ? parts.map((part) => fieldOfHeading(index, part)) : [];
+    parts.length > 1 ? parts.map((part) => fieldOfWords(index, part)) : [];
   if (first && others.every((field) => field === first)) {
     return first;
   }
@@ -346,6 +372,10 @@ function templateColumns(index: FieldIndex, headings: string[]): string[] {
   const extra = headings.map((heading, column) =>
     fields[column] ? "" : fieldOfHeading(index, heading)
   );
+  const all = fields.map((field, column) => field || extra[column]);
+  for (const column of doubtfulDates(index, headings, all)) {
+    extra[column] = "";
+  }
   extra.forEach((field, column) => {
     const isOnly = extra.indexOf(field) === extra.lastIndexOf(field);
     if (
@@ -359,6 +389,29 @@ function templateColumns(index: FieldIndex, headings: string[]): string[] {
     }
   });
   return fields;
+}
+
+/**
+ * "Issue Date" and "Expiry Date" say nothing of which document they mean. Next to the passport number
+ * they are the passport's. In a sheet that speaks of a visa or another document they can be its own.
+ */
+function doubtfulDates({ rules }: FieldIndex, headings: string[], fields: string[]) {
+  const { anyDocumentDates, otherDocument, passportColumns } = rules;
+  if (!(anyDocumentDates && otherDocument && headings.some((text) => otherDocument.test(text)))) {
+    return [];
+  }
+  const doubtful: number[] = [];
+  let isBesidePassport = false;
+  for (const [column, heading] of headings.entries()) {
+    const isBareDate = lookupKeys(heading).some((key) => anyDocumentDates.has(key));
+    if (isBareDate && fields[column] && !isBesidePassport) {
+      doubtful.push(column);
+    }
+    if (!isBareDate) {
+      isBesidePassport = passportColumns?.has(fields[column]) ?? false;
+    }
+  }
+  return doubtful;
 }
 
 interface Matched {
@@ -386,6 +439,25 @@ function matchColumns(index: FieldIndex, headings: string[], rows: WorkbookRow[]
     return decided;
   });
   const questions: string[] = [];
+  const doubtful = doubtfulDates(index, headings, fields);
+  if (doubtful.length > 0) {
+    questions.push(
+      `${quoted(doubtful.map((column) => headings[column]))} can be the passport's or another document's. Say what it holds, or leave it out.`
+    );
+  }
+  for (const column of doubtful) {
+    fields[column] = "";
+  }
+  const isTaken = (field: string) => fields.includes(field);
+  const others = headings.filter((heading, column) => {
+    const field = fields[column] ? "" : fieldOfWords(index, heading);
+    return bracketsChangeIt(heading) && field !== "" && field !== UNCLEAR && !isTaken(field);
+  });
+  if (others.length > 0) {
+    questions.push(
+      `The brackets in ${quoted(others)} can mean somebody else, or an old value. Say what it holds, or leave it out.`
+    );
+  }
   for (const { id, label } of rules.fields) {
     const columns = fields.flatMap((field, column) => (field === id ? [column] : []));
     if (columns.length < 2) {

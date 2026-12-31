@@ -4,7 +4,8 @@ import {
   parseNumericDmyCalendarDate,
   parseNumericYmdCalendarDate,
 } from "@convex/crm/referenceTimePolicy";
-import { isRuntimeNumber, propertiesWhen } from "../runtimeValues";
+import { formatCount } from "../countMessage";
+import { isRuntimeNumber, isRuntimeString, propertiesWhen } from "../runtimeValues";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
@@ -297,6 +298,8 @@ function formatDateObject(value: Date): string {
   ].join("-");
 }
 
+/** "Not veg" and "No non-veg": what the guest does eat is a guess. */
+const NEGATED_MEAL_RE = /^(no|not|never|without)\b/i;
 /** The short spellings of a meal. Longer ones have "nonveg", "jain", "vegan" or "veg" in them. */
 const MEAL_SPELLINGS = new Map([
   ["nv", "Non-Veg"],
@@ -317,6 +320,9 @@ export function normalizeFoodPreference(value: WorkbookCellValue): string {
   const spelled = MEAL_SPELLINGS.get(key);
   if (spelled) {
     return spelled;
+  }
+  if (NEGATED_MEAL_RE.test(clean(value))) {
+    return "";
   }
   if (key.includes("nonveg")) {
     return "Non-Veg";
@@ -374,12 +380,14 @@ export function normalizePaymentType(value: WorkbookCellValue, fallback = "Compa
 }
 
 /**
- * Whole cells that mean a visa status in other words than the CRM's. "Valid Visa" and "Self Visa" are
- * left out until the owner says what they mean; then each is one line here, as `validvisa` and
- * `selfvisa`.
+ * Whole cells that mean a visa status in other words than the CRM's, as the owner said on 31 December
+ * 2026: a valid visa is done, and with a self visa the traveller arranges it. The CRM has no status for
+ * the latter; Not Required is the nearest, because Citius has nothing to do.
  */
 const VISA_WORDS = new Map([
   ["issued", "Approved"],
+  ["selfvisa", "Not Required"],
+  ["validvisa", "Approved"],
   ["visaissued", "Approved"],
 ]);
 
@@ -428,13 +436,18 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   return "";
 }
 
+const FIRST_DATE_YEAR = 1910;
+const LAST_DATE_YEAR = 2100;
+
 export function normalizeImportedDate(value: WorkbookCellValue): string {
   if (value instanceof Date) {
     return formatDateObject(value);
   }
   if (isRuntimeNumber(value)) {
     const parsed = parseExcelDateCode(value);
-    if (parsed) {
+    // 1985 is a year and 250388 a day typed without its strokes. As day counts they would be a day in
+    // 1905 and one in 2585.
+    if (parsed && parsed.y >= FIRST_DATE_YEAR && parsed.y <= LAST_DATE_YEAR) {
       return [
         String(parsed.y).padStart(4, "0"),
         String(parsed.m).padStart(2, "0"),
@@ -628,9 +641,14 @@ function passportStatusFromValidity(
 }
 
 /** What people type where a value is still missing. */
-const PLACEHOLDER_RE = /^(n\s*\/?\s*a|nil|none|null|tb[acd]|-+|\.+|_+|\?+|x+)$/i;
+const PLACEHOLDER_RE =
+  /^(n\s*\/?\s*a|n\.a\.?|not available|not applicable|nil|none|null|tb[acd]|-+|\.+|_+|\?+|x+)$/i;
 
 const NO_PASSPORT_YET_RE = /^(applied|pending|awaited|not available|under renewal|in process)\b/i;
+
+/** "NA" says no more than a blank cell, so it never replaces what is saved. */
+const saidCell = (value: WorkbookCellValue): WorkbookCellValue =>
+  isRuntimeString(value) && PLACEHOLDER_RE.test(value.trim()) ? "" : value;
 
 /** Several guests can have "NA" or "Applied" there, and that does not make them one person. */
 function passportNumberFromCell(value: WorkbookCellValue): string {
@@ -798,7 +816,7 @@ function templateRowBase({
   sheetName,
   sourceRowNumber,
 }: TemplateRowBaseInput): ImportedTravellerRow {
-  const cell = (id: string) => getByHeader(row, headers, TEMPLATE_HEADINGS.get(id));
+  const cell = (id: string) => saidCell(getByHeader(row, headers, TEMPLATE_HEADINGS.get(id)));
   const fullName = fullNameFromTemplateRow(row, headers);
   const nameParts = templateNameParts(row, headers);
   const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
@@ -916,9 +934,21 @@ function missingName(fields: ReadonlySet<string>, unclear: readonly string[]) {
 }
 
 const PEOPLE_RULES = {
+  anyDocumentDates: new Set([
+    ...["dateofissue", "issuedate", "issueddate", "issuedon"],
+    ...["dateofexpiry", "dateofexpiration", "expirydate", "expirationdate", "expiry", "expdate"],
+    ...["expireson", "validtill", "validupto", "validuntil", "doi", "doe"],
+  ]),
   likely: LIKELY_COLUMNS,
   mainFields: NAME_FIELDS,
   missing: missingName,
+  otherDocument: /\bvisa|insurance|\bpolicy\b|licen[cs]e|aadhaa?r|\bid card|\bpermit|vaccin/i,
+  passportColumns: new Set([
+    "passportNumber",
+    "passportIssueDate",
+    "passportExpiryDate",
+    "placeOfIssue",
+  ]),
   unclear: UNCLEAR_NAMES,
 };
 
@@ -938,8 +968,14 @@ const NOTED_VALUES = 4;
 
 /** Cells that were left out because they could not be read, by the field they were meant for. */
 class UnreadCells {
+  private readonly outcome: string;
   /** By field, then by the text without its case and spacing: "Valid Visa" and "Valid visa" are one. */
+
   private readonly byField = new Map<string, Map<string, { places: string[]; text: string }>>();
+
+  constructor(outcome = "not understood and left out") {
+    this.outcome = outcome;
+  }
 
   add(field: string, sheet: string, sourceRowNumber: number, cell: WorkbookCellValue) {
     const values = this.byField.get(field) ?? new Map<string, { places: string[]; text: string }>();
@@ -960,9 +996,7 @@ class UnreadCells {
       const more =
         values.length > NOTED_VALUES ? ` and ${values.length - NOTED_VALUES} other values` : "";
       return values.length > 0
-        ? [
-            `${label}, not understood and left out: ${values.slice(0, NOTED_VALUES).join(", ")}${more}.`,
-          ]
+        ? [`${label}, ${this.outcome}: ${values.slice(0, NOTED_VALUES).join(", ")}${more}.`]
         : [];
     });
   }
@@ -1103,12 +1137,20 @@ function templateSheet(plan: TabPlan, fields: readonly SheetField[]): SheetToRea
 }
 
 const NOT_GOING_RE = /^(late\s+)?(drop(ped)?[\s-]*out|not\s+(travell?ing|going|coming))$/i;
+const CANCELLED_RE = /^(trip\s+|booking\s+)?(cancell?ed|cancel)$/i;
+/** Where "Cancelled" is said of a visa, a ticket or a room, and not of the person. */
+const BOOKING_HEADING_RE = /visa|ticket|pnr|flight|hotel|room|payment|passport|insurance|air/i;
 const TOTAL_RE = /^((grand|sub|net|overall)[\s-]*)?totals?\b/i;
 
 /** Why a row of the list is not a person; empty when it may be one. */
 function notAPerson({ plan }: SheetToRead, { raw }: SheetRow) {
   const texts = raw.map(cellText).filter(Boolean);
-  const notGoing = texts.find((text) => NOT_GOING_RE.test(text));
+  const notGoing =
+    texts.find((text) => NOT_GOING_RE.test(text)) ??
+    plan.columns
+      .filter(({ heading }) => !BOOKING_HEADING_RE.test(heading))
+      .map(({ index }) => cellText(raw[index]))
+      .find((text) => CANCELLED_RE.test(text));
   if (notGoing) {
     return { reason: `The row says “${notGoing}”.`, status: "Not going" };
   }
@@ -1191,6 +1233,8 @@ class PeopleOfOtherTabs {
 }
 
 interface OpenedWorkbook {
+  /** Dates that the CRM's own sheets hand on as they stand, though they are none. */
+  oddDates: UnreadCells;
   reading: SheetReading;
   sheets: SheetToRead[];
   unread: UnreadCells;
@@ -1217,13 +1261,91 @@ const shownTab = ({
   ...tab
 }: TabPlan) => tab;
 
-function matchedDateCells(plans: TabPlan[]) {
-  return plans.flatMap((plan) => {
+function matchedDateCells(matched: TabPlan[]) {
+  return matched.flatMap((plan) => {
     const columns = plan.columns.filter(({ field }) => DATE_FIELDS.has(field));
-    return plan.isTemplate || !plan.isRead
-      ? []
-      : dataRows(plan).flatMap(({ raw }) => columns.map(({ index }) => raw[index]));
+    return dataRows(plan).flatMap(({ raw }) => columns.map(({ index }) => raw[index]));
   });
+}
+
+function hiddenRowNotes({ hiddenRows, rowNumbers }: WorkbookRows, read: TabPlan[]) {
+  return read.flatMap(({ headingHeight, headingRow, name }) => {
+    const below = rowNumbers?.[name]?.[Math.max(headingRow, 0) + headingHeight - 1] ?? 0;
+    const hidden = (hiddenRows?.[name] ?? []).filter((rowNumber) => rowNumber > below);
+    const listed = `${hidden.slice(0, 5).join(", ")}${hidden.length > 5 ? " and more" : ""}`;
+    return hidden.length > 0
+      ? [
+          `${name} has ${formatCount(hidden.length, "hidden row")}, which ${hidden.length === 1 ? "is" : "are"} read too: row ${listed}. Delete anybody who is not going, and choose the file again.`,
+        ]
+      : [];
+  });
+}
+
+/**
+ * Excel set to month-first dates turns 04/05/1981 into a date in April and leaves 25/03/1988 as text.
+ * A column with both, in which no real date has a day after the 12th, was very likely read so.
+ */
+function swappedDateNotes(plans: TabPlan[]) {
+  return plans.flatMap((plan) =>
+    plan.columns.flatMap(({ field, heading, index }) => {
+      const cells = DATE_FIELDS.has(field) ? dataRows(plan).map(({ raw }) => raw[index]) : [];
+      const dates = cells.filter((cell) => cell instanceof Date);
+      const { day } = dayOrderOf(cells);
+      return day && dates.length > 0 && dates.every((date) => date.getUTCDate() <= 12)
+        ? [
+            `“${heading}” has real dates beside text such as ${day}. Excel does that when it takes the month for the day, so check the dates: day and month can be the wrong way round.`,
+          ]
+        : [];
+    })
+  );
+}
+
+const hasField = ({ columns }: TabPlan, field: string) =>
+  columns.some((column) => column.field === field);
+
+/** What staff should know of matched columns. A tab without the kind's own column opens the matching. */
+function columnNotes(matched: TabPlan[], main: SheetField | undefined) {
+  const notes = matched.some((plan) => hasField(plan, "fullName") && !hasField(plan, "surname"))
+    ? [
+        "The whole name is in one column, so it is kept whole. Nothing says which part is the surname: check each name against the passport.",
+      ]
+    : [];
+  for (const plan of matched) {
+    if (main && !(hasField(plan, main.id) || plan.questions.length > 0)) {
+      notes.push(
+        `${plan.name} has no column recognised as “${main.label}”, so that stays as it is.`
+      );
+      plan.suggestsMatching = true;
+    }
+  }
+  return notes;
+}
+
+/** Which of day and month comes first in the dates of matched tabs, and whether staff have to say. */
+function dayOrderQuestion(matched: TabPlan[]) {
+  const order = dayOrderOf(matchedDateCells(matched));
+  const saysMonthFirst = matched.some(({ columns }) =>
+    columns.some(({ field, heading }) => DATE_FIELDS.has(field) && MONTH_FIRST_RE.test(heading))
+  );
+  const monthFirst = order.month || (saysMonthFirst ? order.either : "");
+  const example = order.day ? "" : monthFirst;
+  const notes =
+    order.either && !order.day && !example
+      ? [`Dates such as ${order.either} are read as day, month, year.`]
+      : [];
+  return { example, notes };
+}
+
+/** Excel's own errors stand in for a value that staff can still put right in the file. */
+function addExcelErrors({ errorCells }: WorkbookRows, read: TabPlan[], unread: UnreadCells) {
+  for (const { columns, name, sourceHeadingRow } of read) {
+    for (const { column, rowNumber, text } of errorCells?.[name] ?? []) {
+      const field = columns.find(({ index }) => index === column)?.field;
+      if (field && rowNumber > sourceHeadingRow) {
+        unread.add(field, name, rowNumber, text);
+      }
+    }
+  }
 }
 
 /** Finds the lists of people in a workbook, and what staff have to say before they can be read. */
@@ -1232,38 +1354,22 @@ function openPeopleWorkbook(workbook: WorkbookRows, input: OpenWorkbookInput): O
   const plans = planTabs(workbook, { ...PEOPLE_RULES, ...rules, fields }, choices);
   const read = plans.filter(({ isRead }) => isRead);
   const matched = read.filter(({ isTemplate }) => !isTemplate);
-  const notes: string[] = [];
-  const has = (plan: TabPlan, field: string) =>
-    plan.columns.some((column) => column.field === field);
-  if (matched.some((plan) => has(plan, "fullName") && !has(plan, "surname"))) {
-    notes.push(
-      "The whole name is in one column, so it is kept whole. Nothing says which part is the surname: check each name against the passport."
-    );
-  }
   const main = fields.find(({ id }) => id === mainField);
-  for (const plan of matched) {
-    if (main && !(has(plan, main.id) || plan.questions.length > 0)) {
-      notes.push(
-        `${plan.name} has no column recognised as “${main.label}”, so that stays as it is.`
-      );
-      plan.suggestsMatching = true;
-    }
-  }
-  const order = dayOrderOf(matchedDateCells(plans));
-  const saysMonthFirst = matched.some(({ columns }) =>
-    columns.some(({ field, heading }) => DATE_FIELDS.has(field) && MONTH_FIRST_RE.test(heading))
-  );
-  const monthFirst = order.month || (saysMonthFirst ? order.either : "");
-  const asksDayOrder = Boolean(monthFirst && !order.day);
-  if (order.either && !(order.day || asksDayOrder)) {
-    notes.push(`Dates such as ${order.either} are read as day, month, year.`);
-  }
+  const { example, notes: dayNotes } = dayOrderQuestion(matched);
+  const notes = [
+    ...columnNotes(matched, main),
+    ...dayNotes,
+    ...hiddenRowNotes(workbook, read),
+    ...swappedDateNotes(read),
+  ];
   const unread = new UnreadCells();
-  const waits = isWaiting(plans) || (asksDayOrder && !choices.dayOrder);
-  const dayOrder = asksDayOrder ? choices.dayOrder : undefined;
+  addExcelErrors(workbook, read, unread);
+  const waits = isWaiting(plans) || (example !== "" && !choices.dayOrder);
+  const dayOrder = example ? choices.dayOrder : undefined;
   return {
+    oddDates: new UnreadCells("not a full date, so check it after the upload"),
     reading: {
-      dayOrderExample: asksDayOrder ? monthFirst : "",
+      dayOrderExample: example,
       fields: fields.map(({ id, label }) => ({ id, label })),
       notes,
       problem: workbookProblem(plans, waits, "person"),
@@ -1304,7 +1410,7 @@ function workbookProblem(plans: TabPlan[], waits: boolean, what: "flight" | "per
 
 /** Adds what is only known once the rows were read. */
 function finishedReading(
-  { reading, unread }: OpenedWorkbook,
+  { oddDates, reading, unread }: OpenedWorkbook,
   fields: readonly SheetField[],
   read: { left: number; taken: number }
 ): SheetReading {
@@ -1312,7 +1418,11 @@ function finishedReading(
     read.taken > 0 || reading.problem
       ? reading.problem
       : `None of the ${read.left} rows can be uploaded. The reason is beside each row below.`;
-  return { ...reading, notes: [...reading.notes, ...unread.notes(fields)], problem };
+  return {
+    ...reading,
+    notes: [...reading.notes, ...unread.notes(fields), ...oddDates.notes(fields)],
+    problem,
+  };
 }
 
 /** What the ticketing sheet has of the fields below. */
@@ -1320,7 +1430,7 @@ const PASSENGER_CHECKED = new Set(["foodPreference", "gender"]);
 
 /** Cells that a row reader takes but does not understand. */
 function noteUnreadCells(
-  { unread }: OpenedWorkbook,
+  { oddDates, unread }: OpenedWorkbook,
   { plan }: SheetToRead,
   { raw, sourceRowNumber }: SheetRow,
   parsed: ImportedTravellerRow
@@ -1333,8 +1443,17 @@ function noteUnreadCells(
     ["roomType", parsed.roomType],
     ["visaStatus", parsed.visaStatus],
   ]);
+  const dates = new Map([
+    ["dateOfBirth", parsed.passport.dateOfBirth],
+    ["passportExpiryDate", parsed.passport.expiryDate],
+    ["passportIssueDate", parsed.passport.issueDate],
+  ]);
   for (const { field, index } of plan.columns) {
     const text = cellText(raw[index]);
+    const date = plan.isTemplate ? dates.get(field) : "";
+    if (date && !ISO_DATE_RE.test(date)) {
+      oddDates.add(field, plan.name, sourceRowNumber, date);
+    }
     const isKnown =
       !taken.has(field) || (parsed.importKind === "passenger" && !PASSENGER_CHECKED.has(field));
     if (!(isKnown || taken.get(field)) && text && !PLACEHOLDER_RE.test(text)) {
@@ -1373,6 +1492,26 @@ function readTemplateRow(
     ? NAME_ALONE_MESSAGE
     : "Row is missing SURNAME/GIVEN NAME or passenger name.";
   return { kind: "error", value: { id, message, sourceRowNumber, sourceSheet } };
+}
+
+/** One address for several guests is an office's. Each guest signs in with their own, so none gets it. */
+function leaveSharedEmailsOut(rows: ImportedTravellerRow[]) {
+  const guests = new Map<string, number>();
+  for (const { email } of rows) {
+    if (email) {
+      guests.set(email, (guests.get(email) ?? 0) + 1);
+    }
+  }
+  const shared = [...guests].filter(([, count]) => count > 1);
+  for (const row of rows) {
+    if (row.email && (guests.get(row.email) ?? 0) > 1) {
+      row.email = undefined;
+    }
+  }
+  const [first] = shared;
+  return first
+    ? `${formatCount(shared.length, "email")} left out, because several guests have the same one: “${first[0]}” stands beside ${first[1]} names. Guests sign in with their own email.`
+    : "";
 }
 
 const readTemplateWorkbook =
@@ -1431,6 +1570,10 @@ const readTemplateWorkbook =
           errors.push(entry.value);
         }
       }
+    }
+    const shared = leaveSharedEmailsOut(rows);
+    if (shared) {
+      opened.reading.notes.push(shared);
     }
     const left = skipped.length + errors.length;
     const reading = finishedReading(opened, fields, { left, taken: rows.length });
@@ -1505,7 +1648,7 @@ function parsePassengerDataRow({
   sheetName,
   sourceRowNumber,
 }: PassengerRowParseInput): PassengerRowParseResult {
-  const cell = (id: string) => getByHeader(row, headers, PASSENGER_HEADINGS.get(id));
+  const cell = (id: string) => saidCell(getByHeader(row, headers, PASSENGER_HEADINGS.get(id)));
   const status = isTicketingTemplate ? "CONFIRMED" : clean(cell("willingToGo")).toUpperCase();
   const fullName = passengerFullName(row, headers);
   const nameParts = passengerNameParts(row, headers);
@@ -1940,6 +2083,7 @@ function readFlightWorkbook(
     ? []
     : plans.flatMap((plan) => (plan.isRead ? flightGroupsOf(plan, unread, errors) : []));
   const opened: OpenedWorkbook = {
+    oddDates: new UnreadCells(),
     reading: {
       dayOrderExample: "",
       fields: FLIGHT_FIELDS.map(({ id, label }) => ({ id, label })),

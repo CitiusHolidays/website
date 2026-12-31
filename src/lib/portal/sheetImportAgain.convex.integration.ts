@@ -42,13 +42,64 @@ describe("A sheet that is edited and uploaded again", () => {
     ["a passport number", row("", "MEERA", "12-Aug-1974", "9000000001", "Z7654321")],
     ["a surname", row("IYER", "MEERA", "12-Aug-1974", "9000000001")],
     ["a surname and a passport number", row("IYER", "MEERA", "12-Aug-1974", "9000000001", "Z1")],
-    ["a second given name", row("", "MEERA DEVI", "12-Aug-1974", "9000000001")],
   ])("finds the guest with one name again: %s", async (_edit, edited) => {
     const f = await setup();
     await importSheet(f, "traveller", HEADINGS, MEERA);
     const again = await importSheet(f, "traveller", HEADINGS, edited);
     expect(again.previewed).toEqual(["update"]);
     expect(again.saved).toEqual(["updated"]);
+    expect(await travellersOf(f)).toHaveLength(1);
+  });
+
+  test("keeps twins who share a birth date and a phone apart, also when they come in two sheets", async () => {
+    const f = await setup();
+    const twin = (given: string) => row("KHAN", given, "12-Aug-1990", "9000000001");
+    await importSheet(f, "traveller", HEADINGS, twin("MOHAMMED"));
+    await importSheet(f, "traveller", HEADINGS, twin("MOHAMMED ALI"));
+    expect((await travellersOf(f)).map(({ fullName }) => fullName).sort()).toEqual([
+      "KHAN MOHAMMED",
+      "KHAN MOHAMMED ALI",
+    ]);
+  });
+
+  test("says in the preview whom it gives a surname", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, MEERA);
+    const rows = rowsOfSheet(
+      "traveller",
+      HEADINGS,
+      row("IYER", "MEERA", "12-Aug-1974", "9000000001")
+    );
+    const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, {
+      jobCardId: f.jobCardId,
+      rows,
+    });
+    expect(preview.rows[0]?.message).toBe(
+      "This guest is saved as “MEERA”. The row adds the surname."
+    );
+  });
+
+  test("never puts “NA” over a saved phone or passport date", async () => {
+    const f = await setup();
+    const headings = [...HEADINGS, "Passport expiry date"];
+    await importSheet(f, "traveller", headings, [
+      ...row("RAO", "ISHA", "12-Aug-1990", "9000000001", "Z1"),
+      "01-Jan-2031",
+    ]);
+    await importSheet(f, "traveller", headings, [...row("RAO", "ISHA", "NA", "NA", "Z1"), "NA"]);
+    const [[guest], [passport]] = await Promise.all([travellersOf(f), passportsOf(f)]);
+    expect(guest?.contactNo).toBe("9000000001");
+    expect(decryptPassportDetails(passport?.encryptedPayload ?? "")).toMatchObject({
+      dateOfBirth: "1990-08-12",
+      expiryDate: "2031-01-01",
+    });
+  });
+
+  test("asks when the row adds more than a surname", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, MEERA);
+    const longer = row("", "MEERA DEVI", "12-Aug-1974", "9000000001");
+    expect((await importSheet(f, "traveller", HEADINGS, longer)).previewed).toEqual(["refuse"]);
     expect(await travellersOf(f)).toHaveLength(1);
   });
 
@@ -213,11 +264,11 @@ describe("A guest whose save was cut off", () => {
     "[Request ID: 1] Server Error",
   ])("comes in with the next upload of the same sheet: %s", async (words) => {
     const f = await setup();
-    const access = await opsAccess(f);
-    const [request] = await passengerImportCommitRequests(
-      f.jobCardId,
-      rowsOfSheet("traveller", HEADINGS, ...people)
-    );
+    const rows = rowsOfSheet("traveller", HEADINGS, ...people);
+    const [access, [request]] = await Promise.all([
+      opsAccess(f),
+      passengerImportCommitRequests(f.jobCardId, rows),
+    ]);
     if (!request) {
       throw new Error("expected a request");
     }

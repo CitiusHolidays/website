@@ -74,6 +74,10 @@ what they return (`reading`) and hands back what staff choose (`reread`).
 - **Questions.** "Name" alone can be a person or a dealer, two columns can fit one field, and dates
   such as 03/25/1988 put the month first. The window asks, and nothing is uploaded before the answer.
   Staff can change any column. What they choose counts for that upload only.
+- **Whose value.** Brackets that name somebody else or an old value, such as "Email (Manager)", are
+  never read as the guest's own. "Issue Date" and "Expiry Date" are the passport's beside its number;
+  elsewhere in a sheet with a visa or another document the window asks. An email that several guests
+  share is saved for none of them. Hidden rows are read and named.
 - **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
   as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
 - **Words.** Meal words are read in one place (`normalizeFoodPreference`): "NV" is Non-Veg, and a word
@@ -107,9 +111,10 @@ row changes nobody and adds nobody. The preview and the reconciliation report bo
 | No guest has its number, the guest it fits has their own saved number on another row of the sheet, and neither birth date nor phone shows that they are two people | Add the person to the Job Card with that number, then import again |
 | Its name is a longer or shorter form of a guest's name, and only the birth date or only the phone says that it is the same person | Give that guest the name on the Job Card, or add the other person there, then import again |
 
-A guest saved under part of a name, such as one without a surname, is found again when the sheet has
-the whole name with the same birth date and phone. When only one of the two is known and agrees, the
-row is refused and staff are asked, because it can be a relative.
+A guest saved without a surname is found again when the sheet adds it, with the same birth date and
+phone, and the preview says so. Any other longer or shorter name for a guest without a surname is a
+question when the birth date or phone agrees. Two names that both have a surname are two people, also
+with one birth date and phone: they can be twins.
 
 A row that finds its guest can also change their full name, surname or given names. If the guest's
 passport was verified, the check then goes back to pending, even when the details stay as they are. The

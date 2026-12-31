@@ -10,6 +10,10 @@ export type WorkbookCellValue = string | number | boolean | Date | null | undefi
 export type WorkbookRow = WorkbookCellValue[];
 export type WorkbookSheetMap = Record<string, WorkbookRow[]>;
 export interface WorkbookRows {
+  /** Cells of each tab that show an Excel error such as #REF!. They are blank in `Sheets`. */
+  errorCells?: Record<string, { column: number; rowNumber: number; text: string }[]>;
+  /** The numbers of the rows that a filter or a person has hidden. */
+  hiddenRows?: Record<string, number[]>;
   /** Tabs that Excel does not show. */
   hiddenSheets?: string[];
   /** The number Excel shows beside each row of `Sheets`, which leaves blank rows out. */
@@ -181,6 +185,31 @@ function normalizeCellValue(value: ExcelJS.CellValue): WorkbookCellValue {
   return "";
 }
 
+const ZERO_PADDED = /^0{2,}$/;
+const WITH_PLUS = /^(?:"\+"|\\?\+)0+$/;
+
+/** A number whose format adds zeros or a plus in front, as it is seen: 01234567, +919800000001. */
+function numberAsShown(cell: ExcelJS.Cell): WorkbookCellValue {
+  const { numFmt = "", value } = cell;
+  if (!(isRuntimeNumber(value) && Number.isSafeInteger(value)) || value < 0) {
+    return;
+  }
+  if (WITH_PLUS.test(numFmt)) {
+    return `+${value}`;
+  }
+  return ZERO_PADDED.test(numFmt) && String(value).length < numFmt.length
+    ? String(value).padStart(numFmt.length, "0")
+    : undefined;
+}
+
+/** The Excel error a cell shows, its own or that of its formula. */
+function errorOf(value: ExcelJS.CellValue): string {
+  if (!isExcelCellObject(value)) {
+    return "";
+  }
+  return value.error ?? errorOf(value.result);
+}
+
 function isBlankRow(rowValues: WorkbookRow): boolean {
   return rowValues.every((value) => {
     if (value === null || value === undefined || value === "") {
@@ -220,6 +249,8 @@ export async function workbookRowsFromArrayBuffer(buffer: ArrayBuffer): Promise<
   const SheetNames: string[] = [];
   const hiddenSheets: string[] = [];
   const rowNumbers: Record<string, number[]> = {};
+  const errorCells: NonNullable<WorkbookRows["errorCells"]> = {};
+  const hiddenRows: Record<string, number[]> = {};
   for (const worksheet of workbook.worksheets) {
     const sheetName = worksheet.name;
     SheetNames.push(sheetName);
@@ -228,17 +259,34 @@ export async function workbookRowsFromArrayBuffer(buffer: ArrayBuffer): Promise<
     }
     const rows: WorkbookRow[] = [];
     const numbers: number[] = [];
+    const errors: NonNullable<WorkbookRows["errorCells"]>[string] = [];
+    const hidden: number[] = [];
     worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
       const values = rowValuesFromWorksheetRow(row);
+      row.eachCell((cell, column) => {
+        const shown = numberAsShown(cell);
+        if (shown !== undefined) {
+          values[column - 1] = shown;
+        }
+        const text = errorOf(cell.value);
+        if (text) {
+          errors.push({ column: column - 1, rowNumber, text });
+        }
+      });
       if (!isBlankRow(values)) {
         rows.push(values);
         numbers.push(rowNumber);
+        if (row.hidden) {
+          hidden.push(rowNumber);
+        }
       }
     });
     Sheets[sheetName] = rows;
     rowNumbers[sheetName] = numbers;
+    errorCells[sheetName] = errors;
+    hiddenRows[sheetName] = hidden;
   }
-  return { hiddenSheets, rowNumbers, SheetNames, Sheets };
+  return { errorCells, hiddenRows, hiddenSheets, rowNumbers, SheetNames, Sheets };
 }
 
 /** The only format the reader opens. Older `.xls` and `.csv` files have to be saved as this first. */

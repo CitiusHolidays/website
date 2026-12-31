@@ -113,9 +113,9 @@ describe("The sheet that staff could not import", () => {
       "Sr No",
       "Airlines",
     ]);
-    expect(reading.notes).toEqual([
-      "Visa status, not understood and left out: “Valid Visa” (34 rows), “Self Visa” (17 rows), “Emcee” (16 rows).",
-    ]);
+    expect(reading.notes).toEqual(["Visa status, not understood and left out: “Emcee” (16 rows)."]);
+    const visas = rows.slice(0, 5).map(({ visaStatus }) => visaStatus);
+    expect(visas).toEqual(["Approved", "Approved", "Approved", "Not Required", undefined]);
   });
 
   test("Names the other tabs with their counts and reads neither of them", async () => {
@@ -497,7 +497,97 @@ describe("Faults that staff met on the live site", () => {
         ["Shah", "Ravi", "Self Visa"],
       ],
     });
-    expect(rows.map(({ visaStatus }) => visaStatus)).toEqual(["Approved", undefined]);
+    expect(rows.map(({ visaStatus }) => visaStatus)).toEqual(["Approved", "Not Required"]);
+  });
+});
+
+describe("Whose value a column holds", () => {
+  const born = day("1988-03-05");
+  const date = day("2030-01-31");
+
+  test("Dates beside the passport number are the passport's, also in a sheet with a visa", async () => {
+    const { reading, rows } = await traveller({
+      A: [
+        ["Full Name", "Passport No", "Date of Issue", "Date of Expiry", "Visa Status"],
+        ["Asha Verma", "K1", day("2020-02-01"), date, "Issued"],
+      ],
+    });
+    expect(reading.problem).toBe("");
+    expect(rows[0]?.passport).toMatchObject({ expiryDate: "2030-01-31", issueDate: "2020-02-01" });
+  });
+
+  test("Dates after a visa number are a question", async () => {
+    const { reading, reread, rows } = await traveller({
+      A: [
+        ["Full Name", "Passport No", "Visa No", "Expiry Date"],
+        ["Asha Verma", "K1", "V1", date],
+      ],
+    });
+    expect(rows).toHaveLength(0);
+    expect(reading.problem).toContain("“Expiry Date” can be the passport's or another document's");
+    const leftOut = reread(tabChoice("A", { columns: [[0, "fullName"]] }));
+    expect(leftOut.rows[0]?.passport.expiryDate).toBe("");
+  });
+
+  test("Brackets with a format change nothing; brackets with somebody else are a question", async () => {
+    const formats = await traveller({
+      A: [
+        [
+          "Full Name (as in passport)",
+          "DOB (DD/MM/YYYY)",
+          "Mobile (with country code)",
+          "Gender (M/F)",
+        ],
+        ["Asha Verma", born, "+91 98765 00001", "F"],
+      ],
+    });
+    expect(formats.rows[0]).toMatchObject({
+      contactNo: "+91 98765 00001",
+      gender: "Female",
+      passport: { dateOfBirth: "1988-03-05" },
+    });
+    for (const heading of ["Email (Manager)", "Email [HR]", "Email ID (Dealer)"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one workbook after the other reads clearer.
+      const { reading, rows } = await traveller({
+        A: [
+          ["Full Name", heading],
+          ["Asha Verma", "boss@example.test"],
+        ],
+      });
+      expect(rows).toHaveLength(0);
+      expect(reading.problem).toContain(heading);
+    }
+    const beside = await traveller({
+      A: [
+        ["Full Name", "Email", "Email (Manager)"],
+        ["Asha Verma", "asha@example.test", "boss@example.test"],
+      ],
+    });
+    expect(beside.rows[0]?.email).toBe("asha@example.test");
+  });
+
+  test("The CRM's own headings never take a manager's email or a visa's dates either", async () => {
+    const { rows } = await traveller({
+      "Master list": [
+        ["SURNAME", "GIVEN NAME", "Dealer Name", "Email (Manager)", "Visa No", "Expiry Date"],
+        ["Verma", "Asha", "D", "boss@example.test", "V1", date],
+      ],
+    });
+    expect(rows[0]?.email).toBeUndefined();
+    expect(rows[0]?.passport.expiryDate).toBe("");
+  });
+
+  test("A year alone under the CRM's own headings is pointed out", async () => {
+    const { reading, rows } = await traveller({
+      "Master list": [
+        ["SURNAME", "GIVEN NAME", "Dealer Name", "Date of Birth"],
+        ["Verma", "Asha", "D", 1985],
+      ],
+    });
+    expect(rows[0]?.passport.dateOfBirth).toBe("1985");
+    expect(reading.notes).toContain(
+      "Date of birth, not a full date, so check it after the upload: “1985” (Master list row 2)."
+    );
   });
 });
 
