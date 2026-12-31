@@ -695,6 +695,18 @@ describe("PassportNameScanModal", () => {
     await view.unmount();
   });
 
+  test("does not call a temporary copy stuck while the scan is still using it", async () => {
+    queryResults.set("getScanAvailability", { connection: "connected" });
+    queryResults.set("getLatestScan", {
+      results,
+      run: run({ cleanupPending: 1, status: "scanning" }),
+      travellers,
+    });
+    const view = await mountModal();
+    expect(view.dialog.textContent).not.toContain("cleanup pending");
+    await view.unmount();
+  });
+
   test("prefills the Job Card's linked folder and says who may move it", async () => {
     queryResults.set("getScanAvailability", {
       boundFolderId: "folderLINKEDLINKED0000",

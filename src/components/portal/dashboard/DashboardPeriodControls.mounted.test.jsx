@@ -1,5 +1,14 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test callbacks are intentionally local.
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { dateRangeQueryArg } from "@/lib/portal/periodFilter";
@@ -145,6 +154,11 @@ const PLACES = {
 };
 
 describe("The two dates", () => {
+  // On the last day of a 31-day month MTD and 30d are the same dates, so use another day.
+  beforeEach(() => {
+    setSystemTime(new Date("2026-08-12T12:00:00+05:30"));
+  });
+
   for (const [place, open] of Object.entries(PLACES)) {
     test(`Come with Custom and go with a preset ${place}`, async () => {
       const { container, root } = await mountPeriodControls(NO_DATES);
