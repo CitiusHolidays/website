@@ -1,25 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { askForPage } from "./paymentRequests";
-import type { OpenedPage, Refusal } from "./paymentView";
+import { type InvoiceView, nextPage, type OpenedPage, type Refusal } from "./paymentView";
 
 /** How long an earlier page that nobody could confirm is left alone, as the server asks. */
 const UNCONFIRMED_WAIT_MS = 2 * 60_000;
 
+/** What the invoice asked for on the screen when Pay was pressed. */
+const askedOn = (invoice: InvoiceView) => `${invoice.dueMinor} ${nextPage(invoice).amountMinor}`;
+
 interface Outcome {
-  /** The page asks for another amount than the button said: shown before it is opened. */
-  changedPage?: OpenedPage;
+  /** The payment page asks for another sum than the button said. Its address is not kept. */
+  changedMinor?: number;
   invoiceId: string;
+  /** `askedOn` at the press: the outcome of a sum that is gone says nothing any more. */
+  on: string;
   refusal?: Refusal;
 }
 
 /**
- * Pay, for one invoice at a time. Each press has an id that is kept until a page opened, so a lost
- * answer or a second press gets the same page. A code that says so starts a new one.
+ * Pay, for one invoice at a time. Every press asks the server for the page, with the sum the person
+ * sees, and leaves for it only when both agree. No page is held for later: by then it may be paid,
+ * closed or for an old sum. The id of a press is kept until the server names a page, so a lost
+ * answer or a second press gets the same one.
  */
 export function usePayInvoice({
   onKnownPayment,
 }: {
-  /** The server named a payment of ours to look at. */
+  /** A payment of ours to ask about: the server named it, or the browser came back from it. */
   onKnownPayment: (paymentId: string) => void;
 }) {
   const requestIds = useRef(new Map<string, string>());
@@ -28,16 +35,24 @@ export function usePayInvoice({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [waited, setWaited] = useState<Outcome | null>(null);
 
-  // Back from Cashfree, a browser can show this page as it was left, with its button still busy.
+  const leftForRef = useRef<string | null>(null);
+
+  // Back from Cashfree, a browser can show this page as it was left: its button busy, its news old.
+  const comeBack = useEffectEvent((event: PageTransitionEvent) => {
+    if (!event.persisted) {
+      return;
+    }
+    busyRef.current = false;
+    setBusyId(null);
+    setOutcome(null);
+    if (leftForRef.current) {
+      onKnownPayment(leftForRef.current);
+    }
+  });
   useEffect(() => {
-    const comeBack = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        busyRef.current = false;
-        setBusyId(null);
-      }
-    };
-    window.addEventListener("pageshow", comeBack);
-    return () => window.removeEventListener("pageshow", comeBack);
+    const listener = (event: PageTransitionEvent) => comeBack(event);
+    window.addEventListener("pageshow", listener);
+    return () => window.removeEventListener("pageshow", listener);
   }, []);
 
   const unconfirmed = outcome?.refusal?.code === "payment_unconfirmed" ? outcome : null;
@@ -49,43 +64,48 @@ export function usePayInvoice({
     return () => clearTimeout(timer);
   }, [unconfirmed]);
 
-  const open = (invoiceId: string, page: OpenedPage) => {
-    requestIds.current.delete(invoiceId);
+  const leaveFor = ({ openUrl, paymentId }: OpenedPage) => {
+    leftForRef.current = paymentId;
     // The Back button then comes to this payment, and the page asks what became of it.
     window.history.replaceState(
       null,
       "",
-      `/account/payments?payment=${encodeURIComponent(page.paymentId)}`
+      `/account/payments?payment=${encodeURIComponent(paymentId)}`
     );
-    window.location.assign(page.openUrl);
+    window.location.assign(openUrl);
   };
 
-  const pay = async (invoiceId: string, shownMinor: number) => {
+  const pay = async (invoice: InvoiceView, shownMinor: number) => {
     if (busyRef.current) {
       return;
     }
+    const { id: invoiceId } = invoice;
     busyRef.current = true;
     setBusyId(invoiceId);
     setOutcome(null);
     const requestId = requestIds.current.get(invoiceId) ?? crypto.randomUUID();
     requestIds.current.set(invoiceId, requestId);
     const answer = await askForPage(invoiceId, requestId);
-    if (answer.kind === "page" && answer.page.amountMinor === shownMinor) {
-      // It stays busy: the browser is leaving for the payment page.
-      open(invoiceId, answer.page);
-      return;
+    if (answer.kind === "page") {
+      requestIds.current.delete(invoiceId);
+      if (answer.page.amountMinor === shownMinor) {
+        // It stays busy: the browser is leaving for the payment page.
+        leaveFor(answer.page);
+        return;
+      }
     }
     busyRef.current = false;
     setBusyId(null);
+    const on = askedOn(invoice);
     if (answer.kind === "page") {
-      setOutcome({ changedPage: answer.page, invoiceId });
+      setOutcome({ changedMinor: answer.page.amountMinor, invoiceId, on });
       return;
     }
     const { refusal } = answer;
     if (refusal.code === "request_used" || refusal.code === "already_paid") {
       requestIds.current.delete(invoiceId);
     }
-    setOutcome({ invoiceId, refusal });
+    setOutcome({ invoiceId, on, refusal });
     if (refusal.paymentId) {
       onKnownPayment(refusal.paymentId);
     }
@@ -95,8 +115,9 @@ export function usePayInvoice({
     busyId,
     /** Two minutes have passed since a page could not be confirmed. */
     mayRetry: unconfirmed !== null && waited === unconfirmed,
-    open,
-    outcome,
+    /** What the last press on this invoice brought, while the invoice still asks for the same. */
+    outcomeOf: (invoice: InvoiceView) =>
+      outcome?.invoiceId === invoice.id && outcome.on === askedOn(invoice) ? outcome : null,
     pay,
   };
 }

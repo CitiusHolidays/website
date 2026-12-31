@@ -16,7 +16,9 @@ import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
 import { getPaymentMutationSecret } from "@/lib/paymentVerification";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { type CashfreeCall, cancelLink, lookUpLink, readCashfreeLink } from "./cashfreeLink";
+import { closePage } from "./closePage";
 import {
+  type ClosedLinks,
   PAYMENT_LINK_BODY_LIMIT_BYTES,
   type PaymentLinkFinding,
   type PaymentLinkResponse,
@@ -87,7 +89,7 @@ class Stop extends Error {
   }
 }
 
-function respond(body: PaymentLinkResponse, status = 200) {
+function respond(body: ClosedLinks | PaymentLinkResponse, status = 200) {
   return Response.json(body, { headers: { "Cache-Control": "no-store" }, status });
 }
 
@@ -343,11 +345,34 @@ async function cancel(session: LinkSession, id: string) {
   return { status };
 }
 
+/** Ends the links that ask for too much since the caller changed the invoice's sums. */
+async function closeOutdated(session: LinkSession, request: Request): Promise<ClosedLinks> {
+  const read = await readJsonBodyWithinLimit(request, PAYMENT_LINK_BODY_LIMIT_BYTES);
+  const body = read.ok && "value" in read ? read.value : null;
+  if (!(isJsonObject(body) && isRuntimeString(body.invoiceId))) {
+    throw new Stop(400, MESSAGES.invalid);
+  }
+  const { read: query, serverSecret, transport } = session;
+  const links = await query(
+    api.crm.paymentLinks.listOutdated,
+    { invoiceId: body.invoiceId, serverSecret },
+    transport
+  );
+  const outcomes = await Promise.all(
+    links.map((link) =>
+      // One that could not be closed or written down stays open here, where staff see it.
+      closePage(session, link, { byStaff: true }).catch(() => "unknown" as const)
+    )
+  );
+  const count = (wanted: string) => outcomes.filter((outcome) => outcome === wanted).length;
+  return { closed: count("closed"), paid: count("paid"), stillOpen: count("unknown") };
+}
+
 async function answer(
   operation: Operation,
   request: Request,
   deps: PaymentLinkDeps,
-  work: (session: LinkSession) => Promise<PaymentLinkResponse>
+  work: (session: LinkSession) => Promise<ClosedLinks | PaymentLinkResponse>
 ) {
   try {
     return respond(await work(await openSession(request, deps)));
@@ -375,4 +400,18 @@ export async function handleCancelPaymentLink(
   deps: PaymentLinkDeps = {}
 ) {
   return await answer("cancel", request, deps, async (session) => await cancel(session, id));
+}
+
+/** POST { invoiceId }: after staff changed what an invoice asks for or has received. */
+export async function handleCloseOutdatedLinks(request: Request, deps: PaymentLinkDeps = {}) {
+  if (!readCashfreeConfig(deps.env ?? process.env)) {
+    // Every save of an invoice asks this, also on a site that never had payment links.
+    return respond({ closed: 0, paid: 0, stillOpen: 0 });
+  }
+  return await answer(
+    "cancel",
+    request,
+    deps,
+    async (session) => await closeOutdated(session, request)
+  );
 }

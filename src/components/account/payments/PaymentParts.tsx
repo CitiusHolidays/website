@@ -212,12 +212,15 @@ export function PayAction({
   );
 }
 
-/** The payment page asks for another amount than the button said. */
+/** The payment page asks for another amount than the button said. Going on asks the server again. */
 export function ChangedAmount({
   amountMinor,
+  disabled,
   onContinue,
 }: {
   amountMinor: number;
+  /** Another invoice's page is being opened. */
+  disabled: boolean;
   onContinue: () => void;
 }) {
   return (
@@ -225,7 +228,13 @@ export function ChangedAmount({
       <p className="text-[var(--account-ink)] text-sm leading-6" role="alert">
         The amount changed while you were here. The payment page asks for {amountText(amountMinor)}.
       </p>
-      <Button className={`mt-3 ${PRIMARY}`} onClick={onContinue} surface="account" type="button">
+      <Button
+        className={`mt-3 ${PRIMARY}`}
+        disabled={disabled}
+        onClick={onContinue}
+        surface="account"
+        type="button"
+      >
         Continue to pay {amountText(amountMinor)}
       </Button>
     </div>

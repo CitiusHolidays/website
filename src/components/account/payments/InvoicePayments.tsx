@@ -30,8 +30,11 @@ export function InvoicePayments({
   /** Another payment of theirs that the server named when they pressed Pay. */
   const [namedId, setNamedId] = useState<string | null>(null);
   const { checkAgain, notice, status } = usePaymentStatus(namedId ?? paymentId);
-  const { busyId, mayRetry, open, outcome, pay } = usePayInvoice({
-    onKnownPayment: setNamedId,
+  const { busyId, mayRetry, outcomeOf, pay } = usePayInvoice({
+    onKnownPayment: (id) => {
+      setNamedId(id);
+      checkAgain();
+    },
   });
   const handlers = { checkAgain, name, returnPath };
   const isFirst = ({ id }: InvoiceView) => Number(id === firstId);
@@ -53,12 +56,13 @@ export function InvoicePayments({
       ) : null}
       <ul className="grid gap-5">
         {ordered?.map((invoice) => {
-          const mine = outcome?.invoiceId === invoice.id ? outcome : null;
+          const mine = outcomeOf(invoice);
           const news = invoice.id === invoiceOfPayment?.id ? notice : null;
           // A press is newer than what became of the payment before it, unless it points to that one.
           const shown =
             mine?.refusal && !mine.refusal.paymentId ? refusalNotice(mine.refusal) : news;
-          const { changedPage } = mine ?? {};
+          const { changedMinor } = mine ?? {};
+          const offered = invoice.dueMinor > 0 ? changedMinor : undefined;
           return (
             <li className={CARD} key={invoice.id}>
               <h2 className="font-medium text-[var(--account-muted)] text-sm">
@@ -74,20 +78,21 @@ export function InvoicePayments({
                 {...handlers}
                 mayRetry={mayRetry}
                 notice={shown}
-                payAgain={() => pay(invoice.id, invoice.dueMinor)}
+                payAgain={() => pay(invoice, invoice.dueMinor)}
               />
-              {changedPage ? (
+              {offered === undefined ? null : (
                 <ChangedAmount
-                  amountMinor={changedPage.amountMinor}
-                  onContinue={() => open(invoice.id, changedPage)}
+                  amountMinor={offered}
+                  disabled={busyId !== null}
+                  onContinue={() => pay(invoice, offered)}
                 />
-              ) : null}
-              {invoice.dueMinor > 0 && !changedPage && (shown?.payable ?? true) ? (
+              )}
+              {invoice.dueMinor > 0 && offered === undefined && (shown?.payable ?? true) ? (
                 <PayAction
                   busy={busyId === invoice.id}
                   disabled={busyId !== null && busyId !== invoice.id}
                   invoice={invoice}
-                  onPay={(amountMinor) => pay(invoice.id, amountMinor)}
+                  onPay={(amountMinor) => pay(invoice, amountMinor)}
                 />
               ) : null}
             </li>

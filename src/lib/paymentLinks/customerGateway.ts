@@ -14,7 +14,8 @@ import { readJsonBodyWithinLimit } from "@/lib/http/readJsonBody";
 import { isJsonObject } from "@/lib/jsonValue";
 import { getPaymentMutationSecret } from "@/lib/paymentVerification";
 import { isRuntimeString } from "@/lib/runtimeValues";
-import { cancelLink, type LinkLookup, lookUpLink, readCashfreeLink } from "./cashfreeLink";
+import { type LinkLookup, lookUpLink } from "./cashfreeLink";
+import { closePage, wasPaid } from "./closePage";
 import type { PaymentLinkDeps } from "./gateway";
 import {
   type KnownLink,
@@ -138,10 +139,6 @@ async function openSession(request: Request, deps: PaymentLinkDeps): Promise<Lin
   };
 }
 
-const wasPaid = (lookup: LinkLookup) =>
-  lookup.kind === "found" &&
-  (lookup.link.paidMinor > 0 || ["PAID", "PARTIALLY_PAID"].includes(lookup.link.status));
-
 type Step = FunctionReturnType<typeof api.customerPayments.prepareMyPayment>;
 type StepOf<Kind extends Step["kind"]> = Extract<Step, { kind: Kind }>;
 
@@ -161,28 +158,6 @@ async function giveOpenPage(session: LinkSession, { link, madeBy, url }: StepOf<
   }
   // Without an answer it is still the same page, and it can be paid once only.
   return { link, madeBy, url };
-}
-
-/** Closes a page that must not be paid any more, and says what became of it. */
-async function closePage(
-  session: LinkSession,
-  link: KnownLink
-): Promise<"closed" | "paid" | "unknown"> {
-  const reply = await cancelLink(session.call, link.linkId)
-    .then((answered) => readCashfreeLink(answered, link))
-    .catch(() => null);
-  const lookup: LinkLookup = reply
-    ? { kind: "found", link: reply }
-    : await lookUpLink(session.call, link);
-  if (wasPaid(lookup)) {
-    // The payment got there first.
-    return "paid";
-  }
-  if (lookup.kind !== "found" || lookup.link.status === "ACTIVE") {
-    return "unknown";
-  }
-  await save("cancel", link, () => recordFound(session, link, lookup.link));
-  return "closed";
 }
 
 /**

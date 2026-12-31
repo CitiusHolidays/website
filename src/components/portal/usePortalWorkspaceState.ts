@@ -22,6 +22,7 @@ import {
 import { modalSubmission } from "@/lib/portal/modalSubmission";
 import { openNewRecordTab } from "@/lib/portal/newRecordTab";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
+import { closedLinksNews, closeOutdatedLinks } from "@/lib/portal/paymentLinkRequests";
 import { dateRangeQueryArg } from "@/lib/portal/periodFilter";
 import {
   canViewPassportExpiryInWorkspace,
@@ -924,6 +925,19 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
 
   const isFormOpen = useFormStillOpen(modal);
   // The open form shows why a save failed. A notice says it only when that form has gone.
+  /** Saved sums can leave an open payment link asking for too much. The save does not wait for it. */
+  const saveInvoice = async (values: Parameters<typeof updateInvoice>[0]) => {
+    const saved = await updateInvoice(values);
+    if (values.expectedAmount !== undefined || values.receivedAmount !== undefined) {
+      closeOutdatedLinks(values.invoiceId).then((outcome) => {
+        const news = closedLinksNews(outcome);
+        if (news) {
+          (news.act ? toast.error : toast.success)(news.text);
+        }
+      });
+    }
+    return saved;
+  };
   const reportLostFailure = (message: string) => (isFormOpen(modal) ? "" : toast.error(message));
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -971,7 +985,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 has,
                 pendingExpenseProofFiles,
                 updateExpense,
-                updateInvoice,
+                updateInvoice: saveInvoice,
                 updateLeave,
                 uploadExpenseProofFiles: submission.uploadExpenseProofFiles,
                 upsertStaff,

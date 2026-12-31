@@ -18,6 +18,7 @@ import { handlePayInvoice, handlePaymentStatus } from "./customerGateway";
 import {
   handleCancelPaymentLink,
   handleCheckPaymentLink,
+  handleCloseOutdatedLinks,
   handleCreatePaymentLink,
   type PaymentLinkDeps,
 } from "./gateway";
@@ -277,6 +278,14 @@ async function agency() {
         await read(await handleCancelPaymentLink(request(), id, deps("farah"))),
       check: async (id: Id<"paymentLinks">) =>
         await read(await handleCheckPaymentLink(request(), id, deps("farah"))),
+      /** What the workspace asks for right after such an edit. */
+      closeOutdated: async (person: Person = "farah") => {
+        const response = await handleCloseOutdatedLinks(
+          request({ invoiceId: ids.invoiceId }),
+          deps(person)
+        );
+        return { ...(await response.json()), http: response.status };
+      },
       edit: (change: { expectedAmount?: number; receivedAmount?: number }) =>
         as("farah").mutation(api.crm.finance.updateInvoice, {
           invoiceId: ids.invoiceId,
@@ -702,6 +711,61 @@ describe("once", () => {
     const reply = await a.pay({ requestId: SECOND });
     expect(reply.http).toBe(200);
     expect(linkIdOf(reply)).not.toBe(linkIdOf(old));
+    expect(a.cashfree.payable()).toHaveLength(1);
+  });
+});
+
+describe("right after staff changed an invoice's sums", () => {
+  const nothing = { closed: 0, http: 200, paid: 0, stillOpen: 0 };
+
+  test.each([
+    ["everything came by bank transfer", { receivedAmount: AGREED }],
+    ["the price went down", { expectedAmount: AGREED - 50_000 }],
+  ])("%s: the customer's open page cannot be paid any more", async (_label, change) => {
+    const a = await agency();
+    await a.pay();
+    expect(await a.staff.closeOutdated()).toEqual(nothing);
+    await a.staff.edit(change);
+    expect(await a.staff.closeOutdated()).toEqual({ ...nothing, closed: 1 });
+    expect(a.cashfree.payable()).toEqual([]);
+    const { links } = await a.state();
+    expect(links.map(({ status }) => status)).toEqual(["cancelled"]);
+    expect(await a.staff.closeOutdated()).toEqual(nothing);
+  });
+
+  test("a link from staff ends when it alone asks for too much, and stays when it still fits", async () => {
+    const a = await agency();
+    await a.staff.link(100_000);
+    await a.staff.edit({ receivedAmount: AGREED - 100_000 });
+    expect(await a.staff.closeOutdated()).toEqual(nothing);
+    expect(a.cashfree.payable()).toHaveLength(1);
+    await a.staff.edit({ receivedAmount: AGREED - 99_999 });
+    expect(await a.staff.closeOutdated()).toEqual({ ...nothing, closed: 1 });
+    expect(a.cashfree.payable()).toEqual([]);
+    // The rest can be paid at once, at the new sum.
+    expect(await a.pay()).toMatchObject({ payment: { amountMinor: 9_999_900 } });
+  });
+
+  test("a payment that got there first is told, and no answer leaves the page open here", async () => {
+    const a = await agency();
+    await a.pay();
+    const [page] = a.cashfree.payable();
+    await a.staff.edit({ receivedAmount: AGREED });
+    a.cashfree.faults.push("request_lost", "request_lost");
+    expect(await a.staff.closeOutdated()).toEqual({ ...nothing, stillOpen: 1 });
+    expect((await a.state()).links.map(({ status }) => status)).toEqual(["active"]);
+    a.cashfree.pay(page?.id ?? a.fail());
+    expect(await a.staff.closeOutdated()).toEqual({ ...nothing, paid: 1 });
+  });
+
+  test("nobody but staff who may change the invoice can end a page", async () => {
+    const a = await agency();
+    await a.pay();
+    await a.staff.edit({ receivedAmount: AGREED });
+    for (const person of ["asha", "ravi", "stranger"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one person after the other.
+      expect(await a.staff.closeOutdated(person)).toMatchObject({ http: 403 });
+    }
     expect(a.cashfree.payable()).toHaveLength(1);
   });
 });

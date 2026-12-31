@@ -475,6 +475,32 @@ export const getForStaffAction = query({
   }),
 });
 
+/**
+ * Server-only, after staff changed an invoice's sums: its open links that must not be paid any more.
+ * That is a link that alone asks for more than is due now, and a page a customer opened when all
+ * open links together do. Links from staff that fit one by one are left for staff to choose from.
+ */
+export const listOutdated = query({
+  args: { invoiceId: v.string(), serverSecret: v.string() },
+  handler: async (ctx, args) => {
+    assertPaymentMutationSecret(args.serverSecret);
+    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
+    const invoice = await loadManagedInvoice(ctx, access, args.invoiceId);
+    const open = await openLinksOf(ctx, invoice._id);
+    const dueMinor = Math.round(invoice.balanceAmount * 100);
+    const askedMinor = open.reduce((sum, { amountMinor }) => sum + amountMinor, 0);
+    return open
+      .filter(
+        ({ amountMinor, customerEntitlementId }) =>
+          amountMinor > dueMinor || (customerEntitlementId && askedMinor > dueMinor)
+      )
+      .map(({ _id, amountMinor, linkId }) => ({ amountMinor, id: _id, linkId }));
+  },
+  returns: v.array(
+    v.object({ amountMinor: v.number(), id: v.id("paymentLinks"), linkId: v.string() })
+  ),
+});
+
 const statusResult = v.object({ status: paymentLinkStatusValidator });
 
 /** The staff member the route speaks for, or the link's maker when their session just ended. */

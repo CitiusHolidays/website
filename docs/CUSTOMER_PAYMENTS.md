@@ -33,7 +33,8 @@ Never show "paid" because the browser came back. Only `state` says so.
 - `?trip=<journeyId>` is one trip, `?payment=<paymentId>` the trip of that payment with its invoice on top. Without either it is the only trip, or a choice of them.
 - `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
 - Anyone but the organizer gets the words and title of an address that does not exist, the same for a real trip or payment and a made-up one. Next.js sends the status before it knows, so it is 200 where a made-up address has 404. That shows that the page exists, which is no secret, and nothing about a trip.
-- Pay shows the amount the payment page will ask for. If the server names another amount, the customer sees it and presses again before the page opens.
+- Every press asks the server for the page, with the sum on the screen, and the browser leaves only when both agree. If the server names another sum, the customer sees it, and the next press asks again. No page is held for later: the offer goes when the invoice's sums change.
+- A page that the browser restores after Back drops its old news and asks what became of the payment.
 - News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**. If the check gets no answer, the page says so and shows neither "paid" nor Pay.
 - After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
 - With the switch off, the address of an earlier payment still says what became of it, without Pay.
@@ -117,13 +118,18 @@ A page the customer opened stays open for 24 hours. PROVISIONAL: `CUSTOMER_LINK_
 
 ### When staff type in money by hand
 
-A page that is open at that moment does not close by itself. If the open links now ask for more than is due:
+Pages that ask for too much after that are ended at Cashfree, so that nobody can pay the old amount:
 
-- **The customer's own page** is closed at Cashfree the next time we hear from them: when they press Pay, before they are told that nothing is due, or when their screen asks what became of that page. Reading the invoices closes nothing, but no longer shows the page. Pay closes nothing while the switch is off.
-- **If we do not hear from them, the page can be paid until its end, up to 24 hours after they opened it.** Someone who goes back to an old tab with Cashfree's page and pays there pays the old amount.
-- **A link from staff** stays open until staff cancel it or it ends, up to 30 days. It is not handed out in the meantime.
+| When | What ends |
+| --- | --- |
+| **Staff save a new Expected or Received amount** in the workspace | At once, right after the save (`POST /api/portal/payment-links/outdated`): every link that alone asks for more than is due now, from staff too, and the customer's own page when all open links together do |
+| **The customer presses Pay**, or their screen asks what became of a page | The customer's own page, as before. A new page is given only once the old one is closed |
 
-Staff see today's amber line on the invoice, which asks them to click **Cancel link**, and the customer's page in the list as made by "<name> (customer)". So whoever types in a transfer should cancel the open links there and then. That closes the page at once.
+Staff read what happened. A page that was paid first is told as paid, and its notice adds the money. If Cashfree does not confirm, the page **can still be paid**: a customer's own up to 24 hours after they opened it, a link from staff up to 30 days. Staff then read that they have to click **Cancel link**, the amber line on the invoice stays, and the customer's page is tried again the next time we hear from them.
+
+What is left open on purpose: links from staff that fit one by one but not together. Nobody but staff knows which one to keep, so the amber line asks them to cancel one. The customer gets none of them meanwhile.
+
+The save itself does not wait for Cashfree. A change that reaches an invoice in another way than the workspace's form closes nothing by itself; today there is none.
 
 ## What became of it
 
@@ -199,7 +205,7 @@ Every refusal is `{ "code": "…", "error": "words for the customer" }`. Branch 
 
 What this cannot rule out:
 
-- a customer pays a page that was already open when staff typed in a transfer for the same money, at any time until that page is closed ([above](#when-staff-type-in-money-by-hand));
+- a customer pays a page in the moments before staff's change has closed it, or later when Cashfree did not confirm the closing ([above](#when-staff-type-in-money-by-hand));
 - a bank completes a payment that was still pending when its page was closed or ran out.
 
 The invoice then shows more received than expected: Finance shows "INR 500 over" as its balance in the list and **Overpaid** in its side panel. Nothing is stopped or sent, and staff refund the difference.

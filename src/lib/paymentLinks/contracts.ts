@@ -23,6 +23,15 @@ export type PaymentLinkResponse =
   | { id: string; message?: string; status: PaymentLinkStatus; url: string | null }
   | { finding?: PaymentLinkFinding; message?: string; status: PaymentLinkStatus };
 
+/** What became of an invoice's links that ask for too much after staff changed its sums. */
+export interface ClosedLinks {
+  closed: number;
+  /** Paid before they could be closed. The money is added when Cashfree's notice arrives. */
+  paid: number;
+  /** Cashfree did not confirm it, so they may still be paid. */
+  stillOpen: number;
+}
+
 interface PaymentLinkRequest {
   amountMinor: number;
   clientRequestId: string;

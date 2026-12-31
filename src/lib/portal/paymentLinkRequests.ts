@@ -1,7 +1,7 @@
 import type { PaymentLinkStatus } from "@convex/crm/lib/paymentLinkMoney";
 import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
-import type { PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
-import { isRuntimeString } from "@/lib/runtimeValues";
+import type { ClosedLinks, PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
+import { isRuntimeNumber, isRuntimeString } from "@/lib/runtimeValues";
 import { isPaymentLinkStatus } from "./paymentLinkPresentation";
 
 /** The payment link routes, as the invoice drawer calls them. Nothing typed is kept or logged here. */
@@ -119,3 +119,51 @@ async function act(linkId: string, action: "cancel" | "check"): Promise<Refused 
 
 export const cancelPaymentLink = (linkId: string) => act(linkId, "cancel");
 export const checkPaymentLink = (linkId: string) => act(linkId, "check");
+
+/** Ends the links that ask for too much since this invoice's sums changed. Null without an answer. */
+export async function closeOutdatedLinks(invoiceId: string): Promise<ClosedLinks | null> {
+  try {
+    const response = await fetch(`${ROUTE}/outdated`, {
+      body: JSON.stringify({ invoiceId }),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+    });
+    const { closed, paid, stillOpen } = await readAnswer(response);
+    return response.ok &&
+      isRuntimeNumber(closed) &&
+      isRuntimeNumber(paid) &&
+      isRuntimeNumber(stillOpen)
+      ? { closed, paid, stillOpen }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What to tell staff after that, or null when no link was concerned. */
+export function closedLinksNews(
+  outcome: ClosedLinks | null
+): { act: boolean; text: string } | null {
+  if (!outcome) {
+    return {
+      act: true,
+      text: "The invoice is saved, but its payment links could not be checked. Open the invoice, and press Cancel link on any that asks for the old amount.",
+    };
+  }
+  const { closed, paid, stillOpen } = outcome;
+  if (stillOpen > 0) {
+    return {
+      act: true,
+      text: "Cashfree did not confirm that an open payment link for the old amount is closed. Open the invoice and press Cancel link on it.",
+    };
+  }
+  if (paid > 0) {
+    return {
+      act: true,
+      text: "The customer has just paid on a payment link of this invoice. Cashfree's notice adds it by itself, so do not type it in.",
+    };
+  }
+  return closed > 0
+    ? { act: false, text: "The open payment link for the old amount is closed." }
+    : null;
+}

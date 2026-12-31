@@ -71,9 +71,24 @@ async function show(props = {}) {
       />
     )
   );
+  const again = (next) =>
+    act(() =>
+      mounted.render(
+        <InvoicePayments
+          firstId={null}
+          invoices={[INVOICE]}
+          name="Asha Example"
+          paymentId={null}
+          returnPath="/account/payments"
+          {...props}
+          {...next}
+        />
+      )
+    );
   const button = (words) =>
     [...container.querySelectorAll("button")].find((one) => one.textContent.startsWith(words));
   return {
+    again,
     button,
     press: (words) => act(async () => button(words).click()),
     text: () => container.textContent,
@@ -184,5 +199,56 @@ describe("pressing Pay", () => {
     await page.press("Save and continue");
     expect(page.text()).toContain("Start with your country code");
     expect(requests).toHaveLength(1);
+  });
+});
+
+// Found by review: the page that was offered was opened later without asking the server again.
+describe("a payment page the server named earlier", () => {
+  const pageFor = (amountMinor, paymentId = "payment_2") =>
+    Response.json({
+      payment: { amountMinor, openUrl: `https://pay.example.test/${paymentId}`, paymentId },
+    });
+
+  test("is not offered any more once nothing is due", async () => {
+    answers = [pageFor(16_000_000)];
+    const page = await show();
+    await page.press("Pay");
+    expect(page.button("Continue to pay")).toBeDefined();
+    await page.again({ invoices: [{ ...INVOICE, dueMinor: 0, receivedMinor: 25_000_000 }] });
+    expect(page.text()).toContain("Nothing due");
+    expect(page.button("Continue to pay")).toBeUndefined();
+  });
+
+  test("is not offered for the old sum after the price went down", async () => {
+    answers = [pageFor(16_000_000)];
+    const page = await show();
+    await page.press("Pay");
+    await page.again({ invoices: [{ ...INVOICE, dueMinor: 5_000_000, totalMinor: 15_000_000 }] });
+    expect(page.button("Continue to pay")).toBeUndefined();
+    expect(page.button("Pay ₹50,000.00")).toBeDefined();
+  });
+
+  test("is asked for again on every press, and a further change is shown, not opened", async () => {
+    answers = [pageFor(16_000_000), pageFor(17_000_000, "payment_3"), refused("nothing_due")];
+    const page = await show();
+    await page.press("Pay");
+    await page.press("Continue to pay ₹1,60,000.00");
+    expect(requests).toHaveLength(2);
+    expect(page.button("Continue to pay ₹1,70,000.00")).toBeDefined();
+    await page.press("Continue to pay ₹1,70,000.00");
+    expect(requests).toHaveLength(3);
+    expect(page.text()).toContain("Words of nothing_due.");
+    expect(page.button("Continue to pay")).toBeUndefined();
+  });
+
+  test("a page the browser restored forgets the offer", async () => {
+    answers = [pageFor(16_000_000)];
+    const page = await show();
+    await page.press("Pay");
+    const event = new dom.window.Event("pageshow");
+    Object.defineProperty(event, "persisted", { value: true });
+    await act(() => dom.window.dispatchEvent(event));
+    expect(page.button("Continue to pay")).toBeUndefined();
+    expect(page.button("Pay ₹1,50,000.00").disabled).toBe(false);
   });
 });
