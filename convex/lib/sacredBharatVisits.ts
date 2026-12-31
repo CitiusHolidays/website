@@ -176,17 +176,7 @@ export async function saveVisit(
   });
 }
 
-/** Takes a place off the passport. A trip stamp is remembered as removed so it does not come back. */
-export async function removeVisit(
-  ctx: MutationCtx,
-  owner: PassportOwner,
-  templeId: string,
-  now: number
-) {
-  const group = groupVisitRows(await visitRowsOf(ctx, owner.identityIds), now).get(templeId);
-  if (!group) {
-    return;
-  }
+async function removeGroup(ctx: MutationCtx, templeId: string, group: VisitGroup, now: number) {
   if (group.merged.citiusBookingId) {
     await writeGroup(ctx, templeId, group, {
       ...group.merged,
@@ -199,6 +189,35 @@ export async function removeVisit(
   await Promise.all(
     [group.keeper, ...group.extras].map((row) => ctx.db.delete("sacredBharatVisits", row._id))
   );
+}
+
+/** Takes a place off the passport. A trip stamp is remembered as removed so it does not come back. */
+export async function removeVisit(
+  ctx: MutationCtx,
+  owner: PassportOwner,
+  templeId: string,
+  now: number
+) {
+  const group = groupVisitRows(await visitRowsOf(ctx, owner.identityIds), now).get(templeId);
+  if (group) {
+    await removeGroup(ctx, templeId, group, now);
+  }
+}
+
+/** Empties the passport in one step: every visit and every plan, all or none. */
+export async function removeEverything(ctx: MutationCtx, owner: PassportOwner, now: number) {
+  const [visits, planned] = await Promise.all([
+    visitRowsOf(ctx, owner.identityIds),
+    plannedRowsOf(ctx, owner.identityIds),
+  ]);
+  await Promise.all([
+    ...Array.from(groupVisitRows(visits, now), ([templeId, group]) =>
+      removeGroup(ctx, templeId, group, now)
+    ),
+    ...Array.from(groupPlannedRows(planned).values()).flatMap(({ rows }) =>
+      rows.map((row) => ctx.db.delete("sacredBharatWishlist", row._id))
+    ),
+  ]);
 }
 
 /**

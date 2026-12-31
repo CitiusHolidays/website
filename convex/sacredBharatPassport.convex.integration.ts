@@ -630,6 +630,38 @@ describe("Citius trip stamps", () => {
     expect(Object.keys(await passport(asha))).toEqual(["kedarnath"]);
   });
 
+  test("Starting again empties one passport, its stamps too, and leaves others alone", async () => {
+    const t = createHarness();
+    await expect(t.mutation(api.sacredBharat.clearMyPassport, {})).rejects.toThrow("UNAUTHORIZED");
+    const [asha, ravi] = await Promise.all([signIn(t, "asha"), signIn(t, "ravi")]);
+    const { bookingId } = await book(t, "asha", KEDAR);
+    await sync(t, bookingId);
+    const draft = {
+      visits: [{ templeId: "somnath", visitedOn: "2019" }],
+      wishlist: [
+        { itemId: "udupi", itemType: "temple" as const },
+        { itemId: "twelve-jyotirlingas", itemType: "trail" as const },
+      ],
+    };
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, draft);
+    await ravi.mutation(api.sacredBharat.mergeGuestProgress, draft);
+    await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+
+    const cleared = await asha.mutation(api.sacredBharat.clearMyPassport, {});
+    expect([placesOf(cleared), plansOf(cleared)]).toEqual([{}, []]);
+    await asha.mutation(api.sacredBharat.clearMyPassport, {});
+    await sync(t, bookingId);
+    expect(await passport(asha)).toEqual({});
+    expect(await passport(ravi)).toEqual({ somnath: "2019" });
+    // She stays joined under her name, with no place on the board until she marks one.
+    expect(await t.query(api.sacredBharat.getLeaderboard, {})).toEqual([]);
+    expect(await asha.query(api.sacredBharat.getMyLeaderboardRank, {})).toMatchObject({
+      displayName: "Walker",
+      rank: null,
+      score: 0,
+    });
+  });
+
   test("Start no passport for a deleted account", async () => {
     const t = createHarness();
     const { bookingId } = await book(t, "deleted", KEDAR);

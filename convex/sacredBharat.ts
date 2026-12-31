@@ -20,6 +20,7 @@ import { computeProgressSummary, getLevelForScore } from "./lib/sacredBharatScor
 import {
   loadPlanned,
   loadVisits,
+  removeEverything,
   removeVisit,
   saveVisit,
   setPlanned,
@@ -280,6 +281,20 @@ export const unmarkTempleVisited = mutation({
     const owner = await mutationIdentity(ctx, identity);
     const timestamp = now();
     await removeVisit(ctx, owner, knownTempleId(args.templeId), timestamp);
+    await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
+    return await buildProgressPayload(ctx, owner.identityIds);
+  },
+  returns: sacredProgressValidator,
+});
+
+/** Starts the passport again: no visits and no plans. A leaderboard name stays. Safe to repeat. */
+export const clearMyPassport = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await getIdentityOrThrow(ctx);
+    const owner = await mutationIdentity(ctx, identity);
+    const timestamp = now();
+    await removeEverything(ctx, owner, timestamp);
     await refreshLeaderboardEntry(ctx, owner.authUserId, timestamp);
     return await buildProgressPayload(ctx, owner.identityIds);
   },

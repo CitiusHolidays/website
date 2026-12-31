@@ -45,6 +45,7 @@ circuit's saved type is `trail`.
 | `getMyProgress` (query) | | The passport, or null when signed out |
 | `markTempleVisited` | `templeId`, `visitedOn?` (null clears it), `note?` (up to 500 characters) | The passport. Also edits a visit |
 | `unmarkTempleVisited` | `templeId` | The passport |
+| `clearMyPassport` | | The passport, empty. Removes every visit and plan at once; a leaderboard name stays |
 | `toggleWishlistItem` | `itemType`, `itemId`, `planned?` (say true or false to be safe to repeat) | The passport |
 | `mergeGuestProgress` | `visits?`, `wishlist?` | The passport. Safe to repeat |
 | `joinLeaderboard` | `name` | Their standing. Also changes the name |

@@ -350,6 +350,7 @@ export const __convexExportSurface = [
   sacredBharat.getMyProgress,
   sacredBharat.markTempleVisited,
   sacredBharat.unmarkTempleVisited,
+  sacredBharat.clearMyPassport,
   sacredBharat.mergeGuestProgress,
   sacredBharat.toggleWishlistItem,
   sacredBharat.joinLeaderboard,
