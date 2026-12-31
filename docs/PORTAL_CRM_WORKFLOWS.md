@@ -91,7 +91,9 @@ All of these are bells in the app only, and so are these: a new head count on a 
 price on a sent proposal, the Head of Ticketing while a new or changed query has a blank scope, Operations
 for new dates on a confirmed query, the SPOCs for new dates on Travel in Series and another Tour Manager
 on the Job Card, everybody told of a confirmation that changed the dates, and a decided leave. Emails are
-sent only where they were before: `emailsStayTheSame.convex.integration.ts` holds who gets which.
+sent only where they were before, with two exceptions the owner asked for: a second invitation of the
+same colleague to a proposal sends nothing, and a staff address corrected before the first invitation
+gets the only one. `emailsStayTheSame.convex.integration.ts` holds who gets which.
 
 Approx. margin stays empty until Order Confirmed and is entered manually by Sales. It must not be auto-calculated from budget or contracting costs.
 

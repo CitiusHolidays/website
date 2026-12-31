@@ -8,8 +8,10 @@ import { modules } from "../test.setup";
 
 /**
  * The owner decides who gets an email and when. Every list below was written by the website as it was
- * on 31 December 2026, before the new notices, which are in the app only. A step that queues other
- * emails than these needs the owner's word first.
+ * on 31 December 2026, before the new notices, which are in the app only. Two steps differ, by the
+ * owner's word of that day: a second invitation of the same colleague to a proposal sends nothing, and
+ * a staff address corrected before the first invitation gets the only one. A third
+ * difference needs the owner first.
  */
 const ISSUER = "https://emails-stay.test";
 const DATES = { travelEndDate: "2027-03-15", travelStartDate: "2027-03-10" };
@@ -489,9 +491,7 @@ test("a colleague invited twice", async () => {
       "proposal, first": [
         "ticketing: Proposal access shared",
       ],
-      "proposal, second": [
-        "ticketing: Proposal access shared",
-      ],
+      "proposal, second": [],
     }
   `);
 });
@@ -620,6 +620,7 @@ test("the invitation of a person whose address is corrected before they signed i
       .filter((row) => row.name.includes("staffAction"))
       .map((row) => `${row.name} ${row.args[0]?.email ?? ""}`.trim())
   );
+  // One invitation as before. `staffEmailCorrection` follows it to the address it goes to: the right one.
   expect(planned).toMatchInlineSnapshot(`
     [
       "crm/staffAction:provisionStaffUser wrong@example.invalid",

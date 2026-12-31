@@ -236,7 +236,17 @@ export const provisionStaffUser = internalAction({
     name: v.string(),
     staffId: v.id("staffUsers"),
   },
-  handler: async (ctx, args) => provisionStaffCore(ctx, args),
+  handler: async (
+    ctx,
+    { staffId, ...planned }
+  ): Promise<Infer<typeof provisionResultValidator>> => {
+    // The person as they are now: the office may have corrected the email since this was planned.
+    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
+    const { email, name } = staff ?? planned;
+    const result = await provisionStaffCore(ctx, { email, name, staffId });
+    await inviteIfCorrectedSince(ctx, staffId, email);
+    return result;
+  },
   returns: provisionResultValidator,
 });
 
@@ -394,6 +404,25 @@ async function startOnboarding(
   };
 }
 
+async function inviteUnverified(ctx: ActionCtx, staffId: Id<"staffUsers">) {
+  const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
+  if (!staff?.authUserId) {
+    return;
+  }
+  const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
+  if (account && !account.emailVerified) {
+    await startOnboarding(ctx, staff);
+  }
+}
+
+/** For an email corrected while its first invitation was made, before there was an account to move. */
+async function inviteIfCorrectedSince(ctx: ActionCtx, staffId: Id<"staffUsers">, email: string) {
+  const latest = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, { staffId });
+  if (latest && latest.email !== email) {
+    await inviteUnverified(ctx, staffId);
+  }
+}
+
 /**
  * Runs after the office changes a staff email. Someone who never verified the old address has no
  * way in yet, so they are invited at the new one, as if it had been right from the start. Someone
@@ -402,14 +431,7 @@ async function startOnboarding(
 export const inviteAtCorrectedEmail = internalAction({
   args: { staffId: v.id("staffUsers") },
   handler: async (ctx, args) => {
-    const staff = await ctx.runQuery(internal.crm.staff.getStaffForOnboarding, args);
-    if (!staff?.authUserId) {
-      return null;
-    }
-    const account = await authComponent.getAnyUserById(ctx, staff.authUserId);
-    if (account && !account.emailVerified) {
-      await startOnboarding(ctx, staff);
-    }
+    await inviteUnverified(ctx, args.staffId);
     return null;
   },
   returns: v.null(),
