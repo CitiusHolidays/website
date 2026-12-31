@@ -488,3 +488,51 @@ test("With no head approver set, the Directors and Admins who can approve are to
   await lab.decide("hr", leaveId, "Approved");
   expect(await lab.leave(leaveId)).toMatchObject({ status: "Approved" });
 });
+
+describe("The person who asked hears the decision, in the app only", () => {
+  const office = async () => {
+    const s = setup();
+    const manager = await s.person("manager", ["Sales Head"]);
+    await s.person("hr", ["HR"]);
+    await s.person("asker", ["Sales"], manager);
+    const leaveId = await s.request("asker");
+    const heard = async () => ({
+      approved: await s.told("Leave approved"),
+      rejected: await s.told("Leave rejected"),
+    });
+    return { ...s, heard, leaveId };
+  };
+  const mailTo = (s: ReturnType<typeof setup>, name: string) =>
+    s.t.run(async (ctx) =>
+      (await ctx.db.query("notificationEmailOutbox").collect()).filter(
+        (row) => row.recipient === `${name}@leave-requests.test`
+      )
+    );
+
+  test("once it is final, not at the first step", async () => {
+    const s = await office();
+    await s.decide("manager", s.leaveId, "Approved");
+    expect(await s.heard()).toEqual({ approved: [], rejected: [] });
+    await s.decide("hr", s.leaveId, "Approved");
+    expect(await s.heard()).toEqual({ approved: ["asker"], rejected: [] });
+    expect(await mailTo(s, "asker")).toEqual([]);
+  });
+
+  test("with the reason, when any step rejects it", async () => {
+    const s = await office();
+    await s.as("manager").mutation(api.crm.leave.decide, {
+      decisionNote: "Peak week",
+      leaveId: s.leaveId,
+      status: "Rejected",
+    });
+    expect(await s.heard()).toEqual({ approved: [], rejected: ["asker"] });
+    const [notice] = await s.t.run(async (ctx) =>
+      (await ctx.db.query("notifications").collect()).filter(
+        (row) => row.title === "Leave rejected"
+      )
+    );
+    expect(notice?.body).toContain("28/12/2026");
+    expect(notice?.body).toContain("Peak week");
+    expect(await mailTo(s, "asker")).toEqual([]);
+  });
+});

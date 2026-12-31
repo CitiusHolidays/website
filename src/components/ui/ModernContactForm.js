@@ -355,22 +355,22 @@ function useModernContactForm(initialValues) {
 
 function ContactFormSuccess({ onStartAnother }) {
   return (
-    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
+    <div className="rounded-2xl border border-public-green/50 bg-public-green/15 p-6">
       <div className="flex items-start gap-4">
-        <CheckCircle2 aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-emerald-700" />
+        <CheckCircle2 aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-public-ink" />
         <div>
           <h3
-            className="scroll-mt-32 font-semibold text-emerald-950 text-lg outline-none"
+            className="scroll-mt-32 font-semibold text-lg text-public-ink outline-none"
             ref={focusOnMount}
             tabIndex={-1}
           >
             Thank you, your enquiry is with us
           </h3>
-          <p className="mt-2 text-emerald-900/80 text-sm leading-6">
+          <p className="mt-2 text-public-ink/85 text-sm leading-6">
             Our team will reply with a proposal or next steps within two business days.
           </p>
           <button
-            className="mt-4 inline-flex min-h-11 items-center rounded-full border border-emerald-700/30 px-5 font-medium text-emerald-900 text-sm transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700 focus-visible:outline-offset-2"
+            className="mt-4 inline-flex min-h-11 items-center rounded-full border border-public-ink/25 px-5 font-medium text-public-ink text-sm transition-colors hover:bg-public-green/25 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2"
             onClick={onStartAnother}
             type="button"
           >

@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { formatMoney } from "../lib/money";
 import type { RuntimeObject } from "../lib/runtimeValues";
+import { firstReviewOf, staffByAuthUserId } from "./expenseApprovers";
 import { assertValidExpenseLifecycle, expenseRejectionReason } from "./expenseLifecycle";
 import {
   getExpenseApprovalSnapshot,
@@ -17,8 +18,6 @@ import {
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
-  isDirectorOrAdmin,
-  isExternalTourManagerStaff,
   nextCode,
   PERMISSIONS,
   type PortalAccess,
@@ -28,58 +27,6 @@ import {
   type WorkflowNotificationPlan,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
-
-async function staffByAuthUserId(ctx: MutationCtx, authUserId?: string) {
-  if (!authUserId) {
-    return null;
-  }
-  return await ctx.db
-    .query("staffUsers")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .unique();
-}
-
-/**
- * External tour managers have no reporting manager (no HR record). Their trip expense goes to the
- * Job Card's Operations owner for the manager step, then to Finance as usual.
- */
-async function externalExpenseApproverId(ctx: MutationCtx, expense: Doc<"expenseEntries">) {
-  const job = expense.jobCardId ? await ctx.db.get("jobCards", expense.jobCardId) : null;
-  const ownerId = job?.operationsOwnerId
-    ? ctx.db.normalizeId("staffUsers", job.operationsOwnerId)
-    : null;
-  if (!ownerId) {
-    throw new ConvexError(
-      "Ask Operations to set an Operations owner on this Job Card before submitting the expense"
-    );
-  }
-  return ownerId;
-}
-
-async function resolveExpenseSubmitterAndManager(
-  ctx: MutationCtx,
-  access: PortalAccess,
-  expense: Doc<"expenseEntries">
-) {
-  const submitter =
-    (await staffByAuthUserId(ctx, expense.createdBy)) ??
-    (access.staffId ? await ctx.db.get("staffUsers", access.staffId) : null);
-  const managerId =
-    submitter && isExternalTourManagerStaff(submitter)
-      ? await externalExpenseApproverId(ctx, expense)
-      : (submitter?.reportingManagerStaffId ?? null);
-  const manager = managerId ? await ctx.db.get("staffUsers", managerId) : null;
-  if (!submitter) {
-    throw new ConvexError("Expense submitter staff record not found");
-  }
-  if (!manager?.active) {
-    if (isDirectorOrAdmin(access)) {
-      return { manager: null, submitter };
-    }
-    throw new ConvexError("Reporting manager is not configured for this expense submitter");
-  }
-  return { manager, submitter };
-}
 
 async function notifyExpenseSubmitter(
   ctx: MutationCtx,
@@ -197,7 +144,10 @@ export async function handleSubmitExpenseForApproval(
   if (alreadyPendingSubmission) {
     return { id: expenseId };
   }
-  const { manager } = await resolveExpenseSubmitterAndManager(ctx, access, expense);
+  const { manager, missing } = await firstReviewOf(ctx, access, expense);
+  if (missing) {
+    throw new ConvexError(missing);
+  }
   const now = Date.now();
   const submitPatch: RuntimeObject = {
     approvalStatus: "Pending",
@@ -270,6 +220,9 @@ export async function handleDecideExpenseManager(
   const expense = await ctx.db.get("expenseEntries", expenseId);
   if (!expense) {
     throw new ConvexError("Expense not found");
+  }
+  if (!expense.submittedForApprovalAt) {
+    throw new ConvexError("This expense has not been submitted for approval yet");
   }
   if ((expense.managerReviewStatus ?? "Pending") !== "Pending") {
     throw new ConvexError("Manager review is already complete");

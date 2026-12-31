@@ -262,6 +262,7 @@ export function DashboardView({
   has,
   openModal,
   setDateRange,
+  signedIn = true,
   submitToContracting,
   summary,
 }) {
@@ -269,7 +270,7 @@ export function DashboardView({
   const personaId = resolveDashboardPersona(has);
   const rows = resolveHomeRows(personaId, has);
   const blocks = new Set(rows.flat());
-  const data = useHomeData({ blocks, dateRange, personaId, today });
+  const data = useHomeData({ blocks, dateRange, personaId, signedIn, today });
   const reads = { blocks, data, summary };
   // A block that says it could not be loaded is shown too.
   const isShown = (read) => read.data !== undefined || Boolean(read.retry);

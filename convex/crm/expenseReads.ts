@@ -1,6 +1,7 @@
+import { firstReviewOf } from "./expenseApprovers";
 import { hasExpenseApprovalHistory, isNeverSubmittedExpenseDraft } from "./expenseLifecycle";
 import { canManageAllExpenses, canMutateUnlinkedExpense, isExpenseCreator } from "./expensePolicy";
-import { canApproveExpenseAsManager } from "./expenseScope";
+import { canApproveExpenseAsManager, mayDecideExpense } from "./expenseScope";
 import { getVisibleJob } from "./jobCardVisibility";
 import { isExternalTourManagerAccess, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import {
@@ -38,6 +39,12 @@ function readableRejectionReason(access: PortalAccess, expense: Doc<"expenseEntr
   return mayRead ? valueOr(expense.rejectionReason, "") : "";
 }
 
+const EXPENSE_WRITERS = [
+  PERMISSIONS.CREATE_EXPENSES,
+  PERMISSIONS.MANAGE_EXPENSES,
+  PERMISSIONS.MANAGE_ALL_EXPENSES,
+];
+
 function expensePermissions(
   access: PortalAccess,
   expense: Doc<"expenseEntries">,
@@ -55,8 +62,16 @@ function expensePermissions(
     canDelete:
       canMutateUnlinkedExpense(access, expense) &&
       isNeverSubmittedExpenseDraft(expense, hasApprovalHistory),
+    /** What `assertExpenseAccess` asks for a change, on an expense this person may already see. */
+    canEdit:
+      EXPENSE_WRITERS.some((permission) => access.permissions.includes(permission)) &&
+      expense.approvalStatus !== "Approved" &&
+      canMutateUnlinkedExpense(access, expense),
     canSubmit:
       isExpenseCreator(access, expense) &&
+      // An old expense can be approved without ever having been submitted here.
+      expense.approvalStatus !== "Approved" &&
+      expense.reimbursementStatus !== "Reimbursed" &&
       (!expense.submittedForApprovalAt || expense.approvalStatus === "Rejected"),
   };
 }
@@ -175,11 +190,19 @@ export async function presentExpenseListRow(
     hasExpenseApprovalHistory(ctx, expense._id),
   ]);
   const permissions = expensePermissions(access, expense, hasApprovalHistory);
+  // Read only for the claims a person could submit: what they must have settled first.
+  const missing = permissions.canSubmit
+    ? (await firstReviewOf(ctx, access, expense)).missing
+    : null;
+  const canApproveFinance =
+    permissions.canApproveFinance && (await mayDecideExpense(ctx, access, expense));
   return {
     ...presentExpenseFacts(expense, job, proofAttachment),
     amount: expense.amount,
     approvalStatus: expense.approvalStatus === "Needs Info" ? "Pending" : expense.approvalStatus,
     ...permissions,
+    canApproveFinance,
+    canSubmit: permissions.canSubmit && missing === null,
     cardAmount: valueOr(expense.cardAmount, 0),
     cashAmount: valueOr(expense.cashAmount, 0),
     category: expense.category,
@@ -201,6 +224,7 @@ export async function presentExpenseListRow(
     paidBy: expense.paidBy,
     reimbursementStatus: expense.reimbursementStatus,
     rejectionReason: readableRejectionReason(access, expense),
+    submitNeeds: missing,
     submittedForApprovalAt: optionalIso(expense.submittedForApprovalAt),
     tourManagerName: valueOr(expense.tourManagerName, ""),
   };

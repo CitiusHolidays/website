@@ -28,6 +28,8 @@ export interface RecordAction {
   pending?: boolean;
   /** Shown while the command runs, for example "Submitting…". */
   pendingLabel?: string;
+  /** What a screen reader says instead, for a label that is cut short. */
+  spoken?: string;
 }
 
 /** An action that is an address, for example a drafted email: a link, as it is in the row. */
@@ -133,6 +135,7 @@ function RecordMenu({ actions, label }: { actions: RecordMenuAction[]; label: st
           </a>
         ) : (
           <button
+            aria-label={action.spoken}
             className={`${MENU_ITEM_CLASS} disabled:opacity-50 ${action.danger ? "portal-record-menu-danger" : "text-brand-dark"}`}
             disabled={action.pending}
             key={action.id}

@@ -1769,6 +1769,62 @@ describe("two rows of one sheet that share a passport number, one with a space",
     ]);
   });
 
+  test("a refused row that is saved after all is not refused again when the import crashes there", async () => {
+    const f = await setup();
+    const [{ annaRow, request, rows }, access] = await Promise.all([
+      annaConflictFixture(f),
+      portalAccessOf(f),
+    ]);
+    const batchesNow = () =>
+      f.t.run((ctx) => ctx.db.query("passengerImportOperationBatches").collect());
+    const stall = () =>
+      f.t.run(async (ctx) => {
+        const [operation] = await ctx.db.query("passengerImportOperations").collect();
+        await ctx.db.patch("passengerImportOperations", operation._id, {
+          updatedAt: Date.now() - OPERATION_STALL_THRESHOLD_MS - 1,
+        });
+      });
+    const { result } = await commitWithInjectedRow(f, request, preparedBobRow(BOB_WITH_EXPIRY));
+    expect(result).toMatchObject({ created: 0, failed: 1 });
+    expect(await batchesNow()).toMatchObject([{ conflictedRowIds: [annaRow.id] }]);
+    const bob = await bobOf(f);
+    if (!bob) {
+      throw new Error("expected Bob to exist");
+    }
+    // Staff settle the conflict: the number was never Bob's.
+    await f.t.run(async (ctx) => {
+      const passports = await ctx.db.query("passportDetails").collect();
+      await Promise.all(passports.map(({ _id }) => ctx.db.delete("passportDetails", _id)));
+      await ctx.db.delete("travellers", bob._id);
+    });
+
+    await stall();
+    await expect(
+      f.ops.action(
+        async (ctx) =>
+          await commitPassengerImportAction(
+            {
+              ...ctx,
+              runMutation: (reference, ...rest) =>
+                getFunctionAddress(reference).name === "crm/imports:finalizePassengerImportBatch"
+                  ? Promise.reject(new Error("simulated crash after the row"))
+                  : ctx.runMutation(reference, ...rest),
+            },
+            access,
+            request
+          )
+      )
+    ).rejects.toThrow("simulated crash after the row");
+    expect(await travellersOf(f)).toHaveLength(1);
+    expect(await batchesNow()).toMatchObject([{ conflictedRowIds: [] }]);
+
+    expect(await uiPreview(f, rows)).toMatchObject([{ action: "update", id: annaRow.id }]);
+    await stall();
+    const retried = await f.ops.action(api.crm.importActions.commitPassengerImport, request);
+    expect(retried).toMatchObject({ failed: 0, total: 1 });
+    expect(await travellersOf(f)).toHaveLength(1);
+  });
+
   test("a create conflict whose operation batch was not recorded still refuses on retry", async () => {
     const f = await setup();
     const [{ annaRow, request, rows }, access] = await Promise.all([

@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { DEFAULT_CHECKLIST } from "./jobCardConstants";
 import {
+  assertDateExists,
   assertDateRangeOrder,
   canEditContractingRecord,
   canEditOperationsRecord,
@@ -114,6 +115,8 @@ export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTrav
   }
   const travelStartDate = args.travelStartDate ?? job.travelStartDate ?? "";
   const travelEndDate = args.travelEndDate ?? job.travelEndDate ?? "";
+  assertDateExists("Travel start date", args.travelStartDate, job.travelStartDate);
+  assertDateExists("Travel end date", args.travelEndDate, job.travelEndDate);
   assertDateRangeOrder(travelStartDate, travelEndDate, "Travel start date", "Travel end date");
 
   const currentBatchCount = await loadTravelBatchCount(ctx, job);

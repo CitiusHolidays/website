@@ -110,7 +110,7 @@ export function removeProofStep(
   commands: ExpenseCommands
 ): ExpenseStep | null {
   const proof = row.proofAttachment;
-  return proof
+  return proof && row.canEdit
     ? {
         key: "removeProof",
         label: "Remove expense proof",

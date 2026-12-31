@@ -81,6 +81,7 @@ const NOTICES: NoticeKind[] = [
       "Passport validity blocks departure",
       "Ticket blockers before departure",
       "Ticketing assignment",
+      "Travel dates or destination changed",
       "Visa blockers before departure",
     ],
   },
@@ -88,9 +89,11 @@ const NOTICES: NoticeKind[] = [
     entityType: "leave",
     readers: ALL_ROLES,
     titles: [
+      "Leave approved",
       "Leave awaiting final authority approval",
       "Leave awaiting your approval",
       "Leave ready for HR approval",
+      "Leave rejected",
       "Leave request pending",
       "Leave submitted for HR review",
     ],
@@ -166,6 +169,7 @@ const NOTICES: NoticeKind[] = [
     readers: [...CONTRACTING_TEAM_ROLES, ...TICKETING_TEAM_ROLES],
     titles: [
       "Contracting assignment",
+      "Number of travellers changed",
       "Order confirmed on your query",
       "Order lost on your query",
       "Query submitted for proposal work",
@@ -173,6 +177,7 @@ const NOTICES: NoticeKind[] = [
       "Revise proposal",
       "Revise proposal costing",
       "Ticketing assignment",
+      "Travel dates or destination changed",
     ],
   },
   {
@@ -181,6 +186,7 @@ const NOTICES: NoticeKind[] = [
     titles: [
       "Proposal document revised",
       "Proposal document uploaded",
+      "Proposal price changed",
       "Proposal ready for review",
     ],
   },

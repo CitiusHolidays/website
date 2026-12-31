@@ -58,7 +58,12 @@ const PREVIEWS = {
       ? {
           code: `${row.category} expense`,
           hasState: true,
-          reserved: (row.approvalStatus === "Approved" ? menu : both)(canActOnExpenses(has)),
+          reserved: both(
+            canActOnExpenses(has) &&
+              Boolean(
+                row.canEdit || row.canSubmit || row.canApproveManager || row.canApproveFinance
+              )
+          ),
           title: row.particulars?.trim() || `${row.category} expense`,
         }
       : undefined;

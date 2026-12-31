@@ -6,6 +6,7 @@ import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleFinanceMetricSync } from "./financeMetricSync";
 import { hasOutstandingInvoiceBalance } from "./invoiceOutstandingPolicy";
 import {
+  assertDateExists,
   createActivity,
   deleteEntityNotifications,
   PERMISSIONS,
@@ -56,6 +57,7 @@ export async function handleCreateInvoice(
   }
 ) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_FINANCE);
+  assertDateExists("Due Date", args.dueDate);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");

@@ -28,6 +28,7 @@ import { PipelineColumn } from "./PipelineColumn";
 import { PipelineModeSelector } from "./PipelineModeSelector";
 import { PipelineBoardContext, type PipelineBoardData } from "./pipelineBoardContext";
 import { type PipelineCardFacts, pipelineColumnCards } from "./pipelineCards";
+import { PIPELINE_DRAG_INSTRUCTIONS, PIPELINE_DRAG_WORDS } from "./pipelineDragWords";
 import { pipelineKeyboardCoordinates } from "./pipelineKeyboardCoordinates";
 import { boardStages, isOpenColumn, type PipelineMode, pipelineStages } from "./pipelineModel";
 import type { PipelineMoveCommands } from "./pipelineMoveRules";
@@ -266,6 +267,10 @@ export function PipelineView({
     }
     return (
       <DndContext
+        accessibility={{
+          announcements: PIPELINE_DRAG_WORDS,
+          screenReaderInstructions: { draggable: PIPELINE_DRAG_INSTRUCTIONS },
+        }}
         collisionDetection={pipelineCollisionDetection}
         onDragCancel={() => setDraggingId(null)}
         onDragEnd={handleDragEnd}

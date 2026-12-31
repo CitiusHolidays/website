@@ -696,8 +696,9 @@ async function linkTravellerEntitlement(
         : []
     )
   );
-  // A row left by a Traveller deleted since does not count; it is reused for the new one below.
-  if (others.some(Boolean)) {
+  // A row left by a Traveller deleted or cancelled since does not count; it is reused below, so this
+  // account keeps one entry for the trip and stops naming the old Traveller.
+  if (others.some((other) => other && !other.cancellation)) {
     throw new ConvexError(TRIP_INVITE_ERRORS.alreadyOnTrip);
   }
   const [existing] = onTrip;

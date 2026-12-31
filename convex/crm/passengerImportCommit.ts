@@ -528,6 +528,7 @@ async function processClaimedBatch(
     internal.crm.imports.previewPassengerImportRows,
     {
       access,
+      batchId,
       ...propertiesWhen(receiptConflictedRowIds.length > 0, () => ({
         conflictedRowIds: receiptConflictedRowIds,
       })),

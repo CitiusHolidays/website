@@ -6,6 +6,7 @@ import { getPermissionsForRoles } from "@/lib/portal/permissions";
 import { getPortalSubscriptionSummary } from "@/lib/portal/trackedConvexSubscriptions";
 import profiles from "../../../../config/e2e-staff-profiles.json";
 import { budgets } from "../../../../config/release/staff-workspace-performance-budgets.json";
+import { queriesFrom } from "../../../../test-helpers/queriesFrom";
 import { aMoment, until } from "../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -128,15 +129,16 @@ beforeAll(() => {
     useRouter: () => ({ prefetch: noop, push: noop, replace: noop }),
     useSearchParams: () => new URLSearchParams(window.location.search),
   }));
+  const useQuery = (reference, args) =>
+    args === "skip" ? undefined : answer(getFunctionName(reference));
   mock.module("convex/react", () => ({
     useAction: () => noop,
     useConvex: () => convex,
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => noop,
     usePaginatedQuery: (_reference, args) => (args === "skip" ? LOADING : NO_ROWS),
-    useQueries: () => ({}),
-    useQuery: (reference, args) =>
-      args === "skip" ? undefined : answer(getFunctionName(reference)),
+    useQueries: queriesFrom(useQuery),
+    useQuery,
   }));
 });
 

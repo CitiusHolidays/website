@@ -245,11 +245,7 @@ describe("sharing a proposal", () => {
     expect(await sharedWith()).toEqual([second.id]);
   });
 
-  // Pre-existing bug (convex/crm/proposals.ts:242-261): addCollaborator publishes "Proposal access
-  // shared" even when the staff member is already a collaborator. The notification dedupe key
-  // includes Date.now(), so a repeat add after time advances tells the colleague a second time.
-  // Remove `.fails` once addCollaborator stops notifying an existing collaborator.
-  test.fails("adding the same colleague again later does not tell them twice", async () => {
+  test("adding the same colleague again later does not tell them twice", async () => {
     const { bellOf, proposal, staff } = setup();
     const admin = await staff("admin", ["Admin"]);
     const colleague = await staff("colleague", ["Contracting"]);
@@ -263,6 +259,29 @@ describe("sharing a proposal", () => {
     vi.setSystemTime(NOW + 1000);
     await add();
     expect(await bellOf(colleague.id)).toEqual(["Proposal access shared"]);
+  });
+
+  test("sharing a Job Card again with the same colleague does not tell them twice", async () => {
+    const { bellOf, staff, t } = setup();
+    const admin = await staff("admin", ["Admin"]);
+    const colleague = await staff("colleague", ["Operations"]);
+    const jobCardId = await t.run((ctx) =>
+      ctx.db.insert("jobCards", {
+        clientName: "Acme",
+        confirmedPax: 10,
+        createdAt: NOW,
+        createdBy: "someone",
+        jobCode: "JC-1",
+        status: "Open",
+        updatedAt: NOW,
+      })
+    );
+    const add = () =>
+      admin.actor.mutation(api.crm.jobCards.addCollaborator, { jobCardId, staffId: colleague.id });
+    await add();
+    vi.setSystemTime(NOW + 1000);
+    await add();
+    expect(await bellOf(colleague.id)).toEqual(["Job Card access shared"]);
   });
 
   test("someone without a hand in the proposal cannot add or remove collaborators", async () => {

@@ -5,6 +5,7 @@ import { useId } from "react";
 import { PortalTooltip } from "@/components/portal/PortalTooltip";
 import { useActiveLocalReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
 import { Button } from "@/components/ui/application-button";
+import { buildFigureHref } from "@/lib/portal/dashboardLinks";
 import {
   type DueSoonAnswer,
   type DueSoonRow,
@@ -28,6 +29,12 @@ const NOT_READ: DueSoonAnswer = {
   moreExist: false,
   rows: [],
   sources: [],
+};
+/** The lists that hold everything behind "5+", by the kind of work a person is shown here. */
+const WHOLE_LISTS = {
+  departures: { href: buildFigureHref("departures30d"), label: "Departures" },
+  invoices: { href: buildFigureHref("outstanding"), label: "Unpaid invoices" },
+  queries: { href: buildFigureHref("activeQueries"), label: "Open queries" },
 };
 const WHAT = { departure: "Departure", query: "Query" };
 
@@ -172,6 +179,32 @@ function DueSoonRows({
   );
 }
 
+/** The way to the rest, when more is due than the rows here show. */
+function DueSoonWholeLists({
+  answer,
+  onNavigate,
+}: {
+  answer: DueSoonAnswer | undefined;
+  onNavigate?: () => void;
+}) {
+  return answer?.moreExist ? (
+    <div className="flex flex-wrap items-center gap-x-3 px-3 text-xs lg:px-2.5">
+      <span className="text-brand-muted">See all:</span>
+      {answer.sources.map((source) => (
+        <PortalMenuLink
+          className="inline-flex min-h-11 items-center font-medium text-citius-blue underline-offset-2 hover:underline lg:pointer-fine:min-h-8"
+          href={WHOLE_LISTS[source].href}
+          key={source}
+          onClick={onNavigate}
+          waitsForIntent
+        >
+          {WHOLE_LISTS[source].label}
+        </PortalMenuLink>
+      ))}
+    </div>
+  ) : null;
+}
+
 /**
  * The few departures, queries and unpaid invoices that come next, behind one row that stays open or
  * closed as the person left it. The list is read now and then, not live, and only while this is
@@ -211,6 +244,7 @@ export function PortalNavDueSoon({
       {open ? (
         <div id={rowsId}>
           <DueSoonRows answer={answer} onNavigate={onNavigate} roomy={roomy} today={today} />
+          <DueSoonWholeLists answer={answer} onNavigate={onNavigate} />
         </div>
       ) : null}
     </section>

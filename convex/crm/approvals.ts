@@ -63,6 +63,17 @@ async function publicApproval(
   };
 }
 
+/** Without the Approvals page, a person reads only the requests whose expense they may see. */
+async function readableApproval(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  approval: Doc<"approvalRequests">
+) {
+  const row = await publicApproval(ctx, access, approval);
+  const readsAll = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
+  return readsAll || row.entityType !== "expense" || row.expense ? row : null;
+}
+
 async function requireCurrentExpenseApproval(ctx: MutationCtx, approval: Doc<"approvalRequests">) {
   if (approval.entityType !== "expense") {
     return null;
@@ -154,14 +165,9 @@ export const list = query({
       equals: { type: args.type },
     }).paginate(boundedPaginationOptions(args.paginationOpts));
     const rows = await mapInBoundedBatches(page.page, (approval) =>
-      publicApproval(ctx, access, approval)
+      readableApproval(ctx, access, approval)
     );
-    // Without the Approvals page, a person is listed only the requests whose expense they may see.
-    const readsAll = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
-    return {
-      ...page,
-      page: readsAll ? rows : rows.filter((row) => row.entityType !== "expense" || row.expense),
-    };
+    return { ...page, page: rows.filter((row) => row !== null) };
   },
   returns: approvalListPageResultValidator,
 });
@@ -176,7 +182,7 @@ export const getListRow = query({
     ]);
     const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
     const approval = approvalId ? await ctx.db.get("approvalRequests", approvalId) : null;
-    return approval ? await publicApproval(ctx, access, approval) : null;
+    return approval ? await readableApproval(ctx, access, approval) : null;
   },
   returns: approvalListRowResultValidator,
 });

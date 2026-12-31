@@ -36,6 +36,7 @@ let PortalToastProvider;
 beforeAll(async () => {
   mock.module("convex/react", () => ({
     useAction: () => nothing,
+    useConvex: () => ({ query: () => new Promise(() => undefined) }),
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => nothing,
     usePaginatedQuery: () => ({ loadMore: nothing, results: [], status: "Exhausted" }),

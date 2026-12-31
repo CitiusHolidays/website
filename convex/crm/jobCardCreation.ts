@@ -13,6 +13,7 @@ import {
 import { jobCardTourManagerLink } from "./jobCardVisibility";
 import { fiscalYearForDate } from "./leavePolicy";
 import {
+  assertDateExists,
   assertDateRangeOrder,
   canSeeQueryRecord,
   createActivity,
@@ -45,6 +46,8 @@ async function loadJobCardCreationContext(ctx: MutationCtx, args: CreateJobCardA
   if (args.confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");
   }
+  assertDateExists("Travel start date", args.travelStartDate);
+  assertDateExists("Travel end date", args.travelEndDate);
   assertDateRangeOrder(
     args.travelStartDate,
     args.travelEndDate,

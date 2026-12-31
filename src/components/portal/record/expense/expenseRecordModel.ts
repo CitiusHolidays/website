@@ -59,6 +59,9 @@ export function paymentFacts(row: PortalExpenseListRow): RecordFact[] {
 export function approvalFacts(row: PortalExpenseListRow): RecordFact[] {
   return [
     { id: "approval", label: "Approval", value: said(row.approvalStatus, stageText(row)) },
+    ...(row.submitNeeds
+      ? [{ id: "submit-needs", label: "Before you can submit", value: row.submitNeeds, wide: true }]
+      : []),
     ...(row.rejectionReason
       ? [{ id: "reason", label: "Reason", value: row.rejectionReason, wide: true }]
       : []),
@@ -119,16 +122,15 @@ export function expenseActions(
     pending,
     pendingLabel: "Saving…",
   });
-  const edit: RecordAction | null =
-    row.approvalStatus === "Approved"
-      ? null
-      : {
-          id: "edit",
-          label: "Edit expense",
-          onSelect: () => workspace.openModal("expense", expenseFormFields(row)),
-          pending,
-          pendingLabel: "Saving…",
-        };
+  const edit: RecordAction | null = row.canEdit
+    ? {
+        id: "edit",
+        label: "Edit expense",
+        onSelect: () => workspace.openModal("expense", expenseFormFields(row)),
+        pending,
+        pendingLabel: "Saving…",
+      }
+    : null;
   const [decision, ...others] = expenseDecisions(row, workspace).map(action);
   const removeProof = removeProofStep(row, workspace);
   const remove = row.canDelete

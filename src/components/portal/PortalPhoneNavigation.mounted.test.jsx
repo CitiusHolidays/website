@@ -10,6 +10,7 @@ import {
   PORTAL_DUE_SOON_SECTION,
   updatePortalNavPreference,
 } from "@/lib/portal/portalNavPersistence";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 import { aMoment, dialogIsGone, dialogIsIn, until } from "./portalTestWaits";
 
 const DEPARTURE = {
@@ -81,26 +82,28 @@ const convex = {
     return Promise.resolve(dueSoon);
   },
 };
+const useQuery = (query, args) => {
+  if (args === "skip") {
+    return;
+  }
+  if (query === "workState") {
+    return { byHref: {}, viewerKey };
+  }
+  if (query === "boothAccess") {
+    return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
+  }
+  if (query === "notificationBellState") {
+    return { coverage: "complete", notifications: [], unreadCount: 4 };
+  }
+  return navShortcuts;
+};
 mock.module("convex/react", () => ({
   useConvex: () => convex,
   useConvexAuth: () => ({ isAuthenticated: authenticated }),
   useMutation: () => () => Promise.resolve(),
   usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
-  useQuery: (query, args) => {
-    if (args === "skip") {
-      return;
-    }
-    if (query === "workState") {
-      return { byHref: {}, viewerKey };
-    }
-    if (query === "boothAccess") {
-      return { canManage: false, canManageAssignments: false, canParticipateWhenClosed: false };
-    }
-    if (query === "notificationBellState") {
-      return { coverage: "complete", notifications: [], unreadCount: 4 };
-    }
-    return navShortcuts;
-  },
+  useQueries: queriesFrom(useQuery),
+  useQuery,
 }));
 
 mock.module("next/navigation", () => ({
@@ -531,6 +534,11 @@ describe("Due soon", () => {
     );
   });
 
+  const WHOLE_LISTS = {
+    departures: "/portal/job-cards?f_show=departing",
+    invoices: "/portal/finance?f_show=unpaid",
+    queries: "/portal/queries?f_show=active",
+  };
   test.each([
     ["no sources", answer({ rows: [], sources: [] }), null, null],
     ["nothing due", answer({ rows: [] }), "Due soon 0", "Nothing due"],
@@ -571,6 +579,12 @@ describe("Due soon", () => {
     expect(shown.textContent).toContain(opened);
     expect(shown.textContent.includes("Nothing due")).toBe(opened === "Nothing due");
     expect(shown.querySelector("p a")).toBeNull();
+    const rest = [...shown.querySelectorAll("a")].filter((link) =>
+      ["Departures", "Open queries", "Unpaid invoices"].includes(link.textContent)
+    );
+    expect(rest.map((link) => link.getAttribute("href"))).toEqual(
+      result.moreExist ? result.sources.map((source) => WHOLE_LISTS[source]) : []
+    );
   });
 });
 
@@ -603,6 +617,19 @@ describe("Sidebar on a list page", () => {
     ]);
     await act(() => page.querySelector('button[aria-label^="Hide latest"]').click());
     expect(page.children).toHaveLength(1);
+  });
+
+  test("Save view is there for the first view too, and only while filters are on", async () => {
+    wide = true;
+    savedViews = [];
+    filtersActive = true;
+    const filtered = await mountAs("Admin");
+    expect(button(filtered.container, "Save view")).toBeDefined();
+    await filtered.close();
+    filtersActive = false;
+    const plain = await mountAs("Admin");
+    expect(button(plain.container, "Save view")).toBeUndefined();
+    expect(plain.container.querySelector('section[aria-label="Saved views"]')).toBeNull();
   });
 
   test("Save view shows only while filters or a search are on, and the heading keeps its height", async () => {

@@ -56,6 +56,7 @@ export const expenseOutputValidator = v.object({
   canApproveFinance: v.boolean(),
   canApproveManager: v.boolean(),
   canDelete: v.boolean(),
+  canEdit: v.boolean(),
   canSubmit: v.boolean(),
   cardAmount: v.number(),
   cashAmount: v.number(),
@@ -85,6 +86,8 @@ export const expenseOutputValidator = v.object({
     v.literal("Reimbursed")
   ),
   rejectionReason: v.string(),
+  /** Why the claim cannot be submitted yet, for the person who made it. */
+  submitNeeds: v.union(v.string(), v.null()),
   submittedForApprovalAt: v.union(isoDateTimeValidator, v.null()),
   tourManagerName: v.string(),
 });

@@ -30,7 +30,9 @@ import {
   notifyJobCardCreators,
   notifyOrderConfirmedWorkflow,
   notifyQueryAssignmentHeads,
-  notifyQueryOwner,
+  notifyQueryPaxChange,
+  notifyQueryTripChange,
+  publishQueryStatusNotifications,
 } from "./queryNotifications";
 import {
   assertConfirmedQueryIsTerminal,
@@ -42,6 +44,7 @@ import {
   type ContractingProgressCommand,
   type SalesDecisionCommand,
   stageChangeStamps,
+  tripDetailsChange,
 } from "./queryStatusPolicy";
 import {
   assertStillAsSeen,
@@ -163,6 +166,44 @@ function buildQueryUpdatePatch(args: QueryUpdateArgs) {
   return patch;
 }
 
+/** Contracting or Ticketing has begun: the status moved on, or there is a proposal or a cost. */
+async function proposalWorkHasStarted(ctx: MutationCtx, query: Doc<"queries">) {
+  if (query.contractingStatus !== "Query Received") {
+    return true;
+  }
+  if (query.contractingLandCost || query.contractingAirlinesCost || query.contractingVisaCost) {
+    return true;
+  }
+  const [link, proposal] = await Promise.all([
+    ctx.db
+      .query("proposalQueryLinks")
+      .withIndex("by_queryId", (q) => q.eq("queryId", query._id))
+      .first(),
+    ctx.db
+      .query("proposals")
+      .withIndex("by_queryId", (q) => q.eq("queryId", query._id))
+      .first(),
+  ]);
+  return Boolean(link || proposal);
+}
+
+/**
+ * New dates or a new destination on work that has begun are the Sales Decision "Date/Destination
+ * Change Required", also when Sales types them into the Query itself.
+ */
+async function revisionFromEdit(ctx: MutationCtx, current: Doc<"queries">, args: QueryUpdateArgs) {
+  if (finalOrderOutcome(current) || !(await proposalWorkHasStarted(ctx, current))) {
+    return null;
+  }
+  return {
+    destination: args.destination,
+    queryId: args.queryId,
+    salesStatus: "Date/Destination Change Required",
+    travelEndDate: args.travelEndDate,
+    travelStartDate: args.travelStartDate,
+  } satisfies SalesDecisionCommand;
+}
+
 export async function handleQueryUpdate(ctx: MutationCtx, args: QueryUpdateArgs) {
   const access = await requireStaff(ctx, PERMISSIONS.MANAGE_QUERIES);
   const queryId = ctx.db.normalizeId("queries", args.queryId);
@@ -187,6 +228,13 @@ export async function handleQueryUpdate(ctx: MutationCtx, args: QueryUpdateArgs)
   );
 
   const patch = buildQueryUpdatePatch(args);
+  const tripChanged = tripDetailsChange(current, args);
+  const revision = tripChanged ? await revisionFromEdit(ctx, current, args) : null;
+  if (revision) {
+    const now = Date.now();
+    const decision = buildSalesDecisionPatch({ args: revision, now });
+    Object.assign(patch, decision, stageChangeStamps(current, decision, now));
+  }
   if (args.salesOwnerName !== undefined || args.salesOwnerStaffId !== undefined) {
     const salesOwnerStaff = await resolveSalesOwnerSelection(
       ctx,
@@ -209,6 +257,29 @@ export async function handleQueryUpdate(ctx: MutationCtx, args: QueryUpdateArgs)
     entityType: "query",
     message: `${current.queryCode} updated`,
   });
+  if (revision) {
+    await publishQueryStatusNotifications(
+      ctx,
+      buildQueryStatusNotificationPlan({
+        args: revision,
+        current,
+        isNewlyConfirmed: false,
+        wasConfirmed: false,
+      }),
+      queryId
+    );
+  } else if (tripChanged) {
+    await notifyQueryTripChange(ctx, access, current, args);
+  }
+  // A form shows a missing head count as 1, so saving that 1 changes nothing.
+  if (
+    args.paxCount !== undefined &&
+    args.paxCount !== (current.paxCount || 1) &&
+    finalOrderOutcome(current) !== "Order Lost" &&
+    (await proposalWorkHasStarted(ctx, current))
+  ) {
+    await notifyQueryPaxChange(ctx, access, current, args.paxCount);
+  }
   return { id: queryId };
 }
 
@@ -475,34 +546,7 @@ export async function handleApplySalesDecision(
       metadata: { ...patch, confirmedOfferId },
     }),
     ...workflowNotifications,
-    ...notificationPlan.roleNotifications.map((notification) =>
-      publishWorkflowNotification(ctx, {
-        bellTargets: { kind: "roles", roles: notification.roles },
-        content: {
-          body: notification.body,
-          entityId: queryId,
-          entityType: "query",
-          title: notification.title,
-        },
-        emailTargets: {
-          kind: "roles",
-          roles: notification.emailRoles ?? notification.roles,
-        },
-      })
-    ),
-    ...notificationPlan.ownerNotifications.map((notification) =>
-      notifyQueryOwner(
-        ctx,
-        notification.ownerId,
-        {
-          body: notification.body,
-          entityId: queryId,
-          entityType: "query",
-          title: notification.title,
-        },
-        notification.assignmentField
-      )
-    ),
+    publishQueryStatusNotifications(ctx, notificationPlan, queryId),
   ]);
 
   if (receipt && args.commandId) {

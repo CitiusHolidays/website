@@ -5,35 +5,49 @@ import { homeTrendMeasure } from "@/lib/portal/dashboardPersona";
 import { useHomeRead } from "./useHomeRead";
 
 /** Opens only the reads whose blocks this home shows. */
-export function useHomeData({ blocks, dateRange, personaId, today }) {
+export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
   const when = (id, args) => (blocks.has(id) ? args : "skip");
   const lane = blocks.has("costing") ? "contracting" : "sales";
   const showsQueries = blocks.has("needs") || blocks.has("costing");
-  const queries = useHomeRead(api.crm.dashboard.getHomeQueries, showsQueries ? { lane } : "skip");
-  const decisions = useHomeRead(api.crm.dashboard.getHomeDecisions, when("decisions", {}));
+  const queries = useHomeRead(
+    api.crm.dashboard.getHomeQueries,
+    showsQueries ? { lane } : "skip",
+    signedIn
+  );
+  const decisions = useHomeRead(
+    api.crm.dashboard.getHomeDecisions,
+    when("decisions", {}),
+    signedIn
+  );
   const overdue = useHomeRead(
     api.crm.dashboard.getHomeOverdue,
-    when("overdue", { referenceDate: today })
+    when("overdue", { referenceDate: today }),
+    signedIn
   );
   const departures = useHomeRead(
     api.crm.dashboard.getHomeDepartures,
-    when("departures", { referenceDate: today })
+    when("departures", { referenceDate: today }),
+    signedIn
   );
   const leave = useHomeRead(
     api.crm.dashboard.getHomeLeave,
-    blocks.has("leave") || blocks.has("away") ? { referenceDate: today } : "skip"
+    blocks.has("leave") || blocks.has("away") ? { referenceDate: today } : "skip",
+    signedIn
   );
   const trend = useHomeRead(
     api.crm.dashboard.getHomeTrend,
-    when("trend", { measure: homeTrendMeasure(personaId), referenceDate: today })
+    when("trend", { measure: homeTrendMeasure(personaId), referenceDate: today }),
+    signedIn
   );
   const changes = useHomeRead(
     api.crm.dashboard.getPortalDashboardActivity,
-    when("changes", { dateRange })
+    when("changes", { dateRange }),
+    signedIn
   );
   const workload = useHomeRead(
     api.crm.dashboard.getPortalDashboardCapacity,
-    when("workload", { dateRange })
+    when("workload", { dateRange }),
+    signedIn
   );
   return { changes, decisions, departures, leave, overdue, queries, trend, workload };
 }

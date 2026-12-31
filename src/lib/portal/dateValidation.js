@@ -1,8 +1,7 @@
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+import { isCalendarDate } from "@convex/crm/referenceTimePolicy";
 
 export function isIsoDate(value) {
-  const text = String(value ?? "").trim();
-  return ISO_DATE_RE.test(text);
+  return isCalendarDate(String(value ?? "").trim());
 }
 
 /**

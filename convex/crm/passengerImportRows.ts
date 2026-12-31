@@ -122,6 +122,8 @@ async function previewOperationId(
 
 interface OperationProvenance {
   conflictedRowIds: Set<string>;
+  /** The batches that keep their own refused rows, by their batch ID. */
+  conflictsKept: Set<string>;
   introducedPassports: IntroducedPassport[];
   provenanceIncomplete: boolean;
 }
@@ -136,6 +138,7 @@ async function introducedPassportsOf(
   if (!operationId) {
     return {
       conflictedRowIds: new Set(),
+      conflictsKept: new Set(),
       introducedPassports: [],
       provenanceIncomplete: false,
     };
@@ -148,6 +151,7 @@ async function introducedPassportsOf(
   ) {
     return {
       conflictedRowIds: new Set(),
+      conflictsKept: new Set(),
       introducedPassports: [],
       provenanceIncomplete: false,
     };
@@ -158,6 +162,9 @@ async function introducedPassportsOf(
     .collect();
   return {
     conflictedRowIds: new Set(batches.flatMap((batch) => batch.conflictedRowIds ?? [])),
+    conflictsKept: new Set(
+      batches.flatMap((batch) => (batch.conflictedRowIds ? [batch.batchId] : []))
+    ),
     introducedPassports: batches.flatMap((batch) => batch.introducedPassports ?? []),
     provenanceIncomplete:
       operation.provenanceTracked !== true ||
@@ -169,7 +176,9 @@ export async function previewPassengerImportRowsHandler(
   ctx: QueryCtx,
   args: {
     access: PortalAccess;
-    /** Rows refused as create conflicts before their operation batch recorded them. */
+    /** The batch the receipt of `conflictedRowIds` belongs to. */
+    batchId?: string;
+    /** Refused rows of an earlier receipt, for a batch from before the batches kept their own. */
     conflictedRowIds?: string[];
     jobCardId: Id<"jobCards">;
     /** The operation whose introduced passports stay refused for other names. */
@@ -197,9 +206,11 @@ export async function previewPassengerImportRowsHandler(
   }
   const { scope } = await requireWritableJob(ctx, args.access, jobCardId);
   const operationId = await previewOperationId(ctx, args.access, jobCardId, args);
-  const { conflictedRowIds, introducedPassports, provenanceIncomplete } =
+  const { conflictedRowIds, conflictsKept, introducedPassports, provenanceIncomplete } =
     await introducedPassportsOf(ctx, args.access, operationId, jobCardId);
-  const createConflictedRowIds = new Set([...conflictedRowIds, ...(args.conflictedRowIds ?? [])]);
+  // A receipt is only written at the end of a run, so the batch knows better which row is still refused.
+  const fromReceipt = conflictsKept.has(args.batchId ?? "") ? [] : (args.conflictedRowIds ?? []);
+  const createConflictedRowIds = new Set([...conflictedRowIds, ...fromReceipt]);
   const index = await buildGuestIndex(ctx, jobCardId, scope);
   const { guestsWithNumberOnSheet, matches } = await matchSheetRows(index, {
     conflictRowIds: createConflictedRowIds,
@@ -599,6 +610,32 @@ async function recordConflictedRow(
 }
 
 /**
+ * Lets go of a refusal in the transaction that saves its row. Left to the batch result, a crash
+ * before that would make the retry refuse the row for the guest it has just saved itself.
+ */
+async function forgetConflictedRow(
+  ctx: MutationCtx,
+  args: Parameters<typeof recordConflictedRow>[1]
+) {
+  const { access, jobCardId, operationBatch, rowId } = args;
+  const { batch, operation } = await claimedOperationBatch(ctx, {
+    access,
+    jobCardId,
+    operationBatch,
+  });
+  if (!batch.conflictedRowIds?.includes(rowId)) {
+    return;
+  }
+  await patchWithE2eOwnership(
+    ctx,
+    "passengerImportOperationBatches",
+    batch._id,
+    { conflictedRowIds: batch.conflictedRowIds.filter((id) => id !== rowId) },
+    { authUserId: operation.initiatedBy }
+  );
+}
+
+/**
  * Saves one row. When the row changes only some of the guest's saved passport details, nothing is
  * written and the saved payload comes back: the action merges the two and sends the row again with
  * `mergedPassportPayload`. When the row commits for an operation batch, its introduced-passport
@@ -685,6 +722,14 @@ export async function commitPassengerImportRowHandler(
   const [travellerId] = result.committedTravellerIds;
   if (!travellerId) {
     throw new ConvexError("Passenger import row did not commit");
+  }
+  if (args.operationBatch) {
+    await forgetConflictedRow(ctx, {
+      access: args.access,
+      jobCardId,
+      operationBatch: args.operationBatch,
+      rowId: args.row.id,
+    });
   }
   if (
     args.operationBatch &&

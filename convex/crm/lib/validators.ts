@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { isCalendarDate } from "../referenceTimePolicy";
 
 export const MAX_QUERY_NOTES_WORDS = 30;
 const WHITESPACE_PATTERN = /\s+/;
@@ -22,6 +23,25 @@ export function assertMaxWordCount(
   const wordCount = countWords(value);
   if (wordCount > maxWords) {
     throw new ConvexError(`${fieldLabel} must be ${maxWords} words or fewer`);
+  }
+}
+
+const TYPED_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Refuses a day the calendar does not have, such as 31 February, which a clock reads as 3 March. A
+ * record saved with one before still opens and can be changed: the stored day passes as it is.
+ */
+export function assertDateExists(
+  label: string,
+  entered: string | null | undefined,
+  stored?: string | null
+) {
+  const text = entered?.trim() ?? "";
+  if (TYPED_DAY.test(text) && !isCalendarDate(text) && text !== stored?.trim()) {
+    throw new ConvexError(
+      `${label}: ${text.replace(TYPED_DAY, "$3/$2/$1")} is not a real date. Enter another one.`
+    );
   }
 }
 
@@ -53,17 +73,16 @@ export interface PortalDateRange {
   to?: string;
 }
 
-const PORTAL_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-
+/** When a day starts in India, where a period is picked. The server's own clock is on UTC. */
 export function parsePortalDateOnly(value: string | undefined): number | null {
   if (!value?.trim()) {
     return null;
   }
   const text = value.trim();
-  if (!PORTAL_DATE_ONLY_RE.test(text)) {
+  if (!isCalendarDate(text)) {
     return null;
   }
-  return new Date(`${text}T00:00:00`).getTime();
+  return new Date(`${text}T00:00:00+05:30`).getTime();
 }
 
 export function endOfPortalDateOnly(value: string | undefined): number | null {

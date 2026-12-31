@@ -193,6 +193,39 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
     expect(await canSignIn(h, RIGHT, "priyas-own-password")).toBe(true);
   });
 
+  test("invites nobody when the person has left", async () => {
+    const h = await harness();
+    const staffId = await save(h, TYPO);
+    await h.t.run((ctx) => ctx.db.patch("staffUsers", staffId, { active: false }));
+    mailedTo = [];
+
+    await h.admin.mutation(api.crm.staff.upsertStaff, {
+      active: false,
+      email: RIGHT,
+      name: "Priya",
+      roles: ["Sales"],
+      staffId,
+    });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(mailedTo).toEqual([]);
+  });
+
+  test("invites only the right address when it is corrected before the first invitation", async () => {
+    const h = await harness();
+    const person = { active: true, name: "Priya", roles: ["Sales"] };
+    const { id: staffId } = await h.admin.mutation(api.crm.staff.upsertStaff, {
+      ...person,
+      email: TYPO,
+    });
+    await h.admin.mutation(api.crm.staff.upsertStaff, { ...person, email: RIGHT, staffId });
+    await h.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(mailedTo).toEqual([RIGHT]);
+    expect(await account(h, TYPO)).toBeNull();
+    expect(await linkedAccount(h, staffId)).toBe(String((await account(h, RIGHT))?._id));
+  });
+
   test("the setup button works after the correction", async () => {
     const h = await harness();
     const staffId = await save(h, TYPO);

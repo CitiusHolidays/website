@@ -14,7 +14,7 @@ import {
   requireStaff,
 } from "./lib";
 import { mapInBoundedBatches } from "./paginationPolicy";
-import { assertTotalSeatsFit } from "./pnrSeatRules";
+import { assertTotalSeatsAllowed, assertTotalSeatsFit } from "./pnrSeatRules";
 import { assertStillAsSeen, type SeenValues, seenLink, seenNumber, seenText } from "./seenValues";
 import { assertPnrInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
@@ -40,6 +40,7 @@ export async function handleCreatePnr(
     throw new ConvexError("Job Card not found or not assigned to you");
   }
   const { job, scope } = writable;
+  assertTotalSeatsAllowed(args.totalSeats);
   const flightGroupId = await chosenFlight(ctx, scope, jobCardId, { raw: args.flightGroupId });
   const now = Date.now();
   const id = await ctx.db.insert("pnrs", {
@@ -99,9 +100,7 @@ export async function handleUpdatePnr(
   if (args.pnrCode !== undefined && !args.pnrCode.trim()) {
     throw new ConvexError("PNR code is required");
   }
-  if (args.totalSeats !== undefined && args.totalSeats < 0) {
-    throw new ConvexError("Total seats cannot be negative");
-  }
+  assertTotalSeatsAllowed(args.totalSeats);
   assertStillAsSeen(args, {
     airline: seenText("Airline", pnr.airline),
     fareType: seenText("Fare Type", pnr.fareType),

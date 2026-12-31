@@ -6,9 +6,11 @@ import {
   getFilterDateRangeError,
   isInDateRange,
   normalizeDateRange,
+  parseDateOnly,
   parseRowDate,
   resolveDateRange,
 } from "./periodFilter.js";
+import { REAL_DATE_MESSAGE } from "./realDate";
 
 describe("PeriodFilter", () => {
   test("Returns null range when both dates are empty", () => {
@@ -72,5 +74,20 @@ describe("PeriodFilter", () => {
   test("Includes the full end day", () => {
     const endOfDay = new Date("2026-01-15T23:59:59").getTime();
     expect(isInDateRange(endOfDay, { from: "2026-01-15", to: "2026-01-15" })).toBe(true);
+  });
+});
+
+describe("A day the calendar does not have", () => {
+  test("is no date for any reader, and does not become 3 March", () => {
+    expect(parseDateOnly("2026-02-31")).toBeNull();
+    for (const text of ["2026-02-31", "2026-02-31T10:00:00.000Z", "31 February 2026", "<<<<000"]) {
+      expect(parseRowDate(text)).toBeNaN();
+    }
+  });
+
+  test("makes a period unusable and says why, also when it is the only date", () => {
+    expect(getFilterDateRangeError({ from: "2026-02-31", to: null })).toBe(REAL_DATE_MESSAGE);
+    expect(dateRangeQueryArg({ from: null, to: "2026-02-31" })).toBeUndefined();
+    expect(getFilterDateRangeError({ from: "2028-02-29", to: null })).toBeNull();
   });
 });

@@ -68,6 +68,7 @@ let travellerRowMenu;
 beforeAll(async () => {
   mock.module("convex/react", () => ({
     useAction: () => async () => undefined,
+    useConvex: () => ({ query: () => new Promise(() => undefined) }),
     useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
     useMutation: () => async () => undefined,
     usePaginatedQuery: (_reference, args) => {

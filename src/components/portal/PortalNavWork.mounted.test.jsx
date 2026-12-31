@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import { reportPortalDestinationReady } from "@/lib/portal/portalDestinationReady";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citius.test/portal",
@@ -15,11 +16,20 @@ const acknowledge = (args) => {
   return Promise.resolve(null);
 };
 mock.module("next/navigation", () => ({ usePathname: () => pathname }));
+/** As the real one: a failed read is thrown into whatever drew it. */
+const useQuery = () => {
+  if (snapshot instanceof Error) {
+    throw snapshot;
+  }
+  return snapshot;
+};
 mock.module("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true }),
   useMutation: () => acknowledge,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
+  useQueries: queriesFrom(useQuery),
+  useQuery,
 }));
-mock.module("@/lib/portal/trackedConvexSubscriptions", () => ({ useTrackedQuery: () => snapshot }));
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   for (const key of [
@@ -56,7 +66,10 @@ async function mount(initial = state()) {
   document.body.append(node);
   const root = createRoot(node);
   function Child() {
-    controls = usePortalNavWork();
+    const work = usePortalNavWork();
+    useLayoutEffect(() => {
+      controls = work;
+    });
     return <PortalNavWorkIndicator hrefs={["/portal/queries"]} />;
   }
   const render = () =>
@@ -86,6 +99,20 @@ test("sidebar render, hover-equivalent and failed navigation do not acknowledge;
   await act(async () => controls.startVisit("/portal/queries"));
   await act(async () => reportPortalDestinationReady("/portal/queries"));
   expect(calls).toEqual([]); // destination never became the current path
+  await view.close();
+});
+
+test("a count that fails goes away while the page stays, and comes back with the next answer", async () => {
+  const view = await mount();
+  expect(view.node.textContent).toContain("3 work items");
+  snapshot = new Error("Function execution timed out");
+  await view.render();
+  expect(view.node.isConnected).toBe(true);
+  expect(controls.byHref).toEqual({});
+  expect(view.node.textContent).toBe("");
+  snapshot = state();
+  await view.render();
+  expect(view.node.textContent).toContain("3 work items");
   await view.close();
 });
 

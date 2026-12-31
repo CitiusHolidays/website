@@ -9,6 +9,7 @@ import { loadMetricTotals } from "./metricAggregates";
 import type { NotificationEntityType } from "./notificationPaths";
 import type { NotificationWorkKey } from "./notificationWorkAudience";
 import { classifyPassportExpiryUrgency } from "./passportExpiry";
+import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
 import {
   classifyStaleNudgeRunState,
   getNudgeRunRow,
@@ -485,8 +486,8 @@ async function collectTravellerRisks(
   referenceNow: number,
   rules: EffectiveWorkflowRuleMap
 ) {
-  const today = new Date(referenceNow).toISOString().slice(0, 10);
-  const in14Days = new Date(referenceNow + 14 * 24 * HOUR_MS).toISOString().slice(0, 10);
+  const today = indiaCalendarDate(referenceNow);
+  const in14Days = shiftCalendarDate(today, 14);
   const risks = (
     await Promise.all(
       rows.map(async (row) => {
@@ -582,7 +583,7 @@ export async function collectRiskItemsPage(
         : [];
     });
   }
-  const today = new Date(referenceNow).toISOString().slice(0, 10);
+  const today = indiaCalendarDate(referenceNow);
   return rows.flatMap<NudgeRisk>((invoice) =>
     enabledWorkflowRule(effectiveRules, "invoice_overdue_balance") &&
     (invoice.balanceAmount ?? 0) > 0 &&

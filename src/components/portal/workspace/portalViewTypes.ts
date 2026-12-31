@@ -83,6 +83,10 @@ export interface PortalProposalListRow {
   airfarePerPax?: number;
   attachmentCount?: number;
   attachments?: PortalAttachmentSummary[];
+  /** The linked queries this revision can still be sent to Sales for. */
+  /** The server's answer for this person: a proposal that an order rests on has to stay. */
+  canDelete?: boolean;
+  canEdit?: boolean;
   clientName?: string;
   costPrice?: number;
   createdAt?: string;
@@ -102,7 +106,6 @@ export interface PortalProposalListRow {
   pricingEnteredAt?: string | null;
   proposalCode?: string;
   proposalRevision: number;
-  /** The linked queries this revision can still be sent to Sales for. */
   queriesToSend?: Array<{ id: string; queryCode: string }>;
   query?: {
     clientName?: string;
@@ -780,6 +783,7 @@ export interface PortalExpenseListRow {
   canApproveFinance?: boolean;
   canApproveManager?: boolean;
   canDelete?: boolean;
+  canEdit?: boolean;
   canSubmit?: boolean;
   cardAmount?: number;
   cashAmount?: number;
@@ -803,6 +807,8 @@ export interface PortalExpenseListRow {
   reimbursementStatus?: string;
   /** Why it was rejected; empty for older rejections and for everything else. */
   rejectionReason?: string;
+  /** Why it cannot be submitted yet, for the person who made it. */
+  submitNeeds?: string | null;
   submittedForApprovalAt?: string | null;
   tourManagerName?: string;
 }

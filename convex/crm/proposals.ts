@@ -29,6 +29,7 @@ import {
   handleProposalLinkedQueriesPage,
   handleProposalListPage,
   handleProposalsSentForQuery,
+  ordersUsingProposal,
   projectProposalListRow as projectProposalListRowImpl,
 } from "./proposalReads";
 import {
@@ -137,25 +138,13 @@ export const sendToSales = mutation({
   returns: proposalIdResultValidator,
 });
 
-/** A Job Card opens from the proposal its Confirmed Offer names, so that proposal has to stay. */
 async function assertNoOrderUsesProposal(ctx: MutationCtx, proposal: Doc<"proposals">) {
-  const [offers, jobCard] = await Promise.all([
-    ctx.db
-      .query("confirmedOffers")
-      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposal._id))
-      .collect(),
-    ctx.db
-      .query("jobCards")
-      .withIndex("by_proposalId", (q) => q.eq("proposalId", proposal._id))
-      .first(),
-  ]);
-  if (jobCard) {
+  const { jobCode, queryCodes } = await ordersUsingProposal(ctx, proposal._id);
+  if (jobCode) {
     throw new ConvexError(
-      `Cannot delete ${proposal.proposalCode} because Job Card ${jobCard.jobCode} was opened from it.`
+      `Cannot delete ${proposal.proposalCode} because Job Card ${jobCode} was opened from it.`
     );
   }
-  const confirmed = await Promise.all(offers.map((offer) => ctx.db.get("queries", offer.queryId)));
-  const queryCodes = confirmed.flatMap((linked) => (linked ? [linked.queryCode] : []));
   if (queryCodes.length > 0) {
     throw new ConvexError(
       `Cannot delete ${proposal.proposalCode} because it is the Confirmed Offer of ${queryCodes.join(", ")}. The Job Card is opened from it.`
@@ -278,6 +267,10 @@ export const addCollaborator = mutation({
       );
     }
     const collaborators = new Set((proposal.collaboratorStaffIds ?? []).map(String));
+    if (collaborators.has(String(staffId))) {
+      // They have it and were told when it was shared.
+      return { id: proposalId };
+    }
     collaborators.add(String(staffId));
     await Promise.all([
       patchWithE2eOwnership(ctx, "proposals", proposalId, {

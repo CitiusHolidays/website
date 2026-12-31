@@ -12,9 +12,13 @@ export function proposalActions(
   const { proposalRevision, queriesToSend = [] } = row;
   const shared = linkedQueryCount(row) > 1;
   const collaborator = { proposalId, queryCode: row.proposalCode };
+  // The server's answer for this person. It refuses the rest, so it is not offered.
+  const ifEditable = (action: () => void) => (row.canEdit ? action : null);
   return {
-    edit: () => openModal("proposal", { entityId: proposalId, focusedDetailType: "proposal" }),
-    invite: () => openModal("addProposalCollaborator", collaborator),
+    edit: ifEditable(() =>
+      openModal("proposal", { entityId: proposalId, focusedDetailType: "proposal" })
+    ),
+    invite: ifEditable(() => openModal("addProposalCollaborator", collaborator)),
     openFiles: () => openModal("commercialFiles", { entityId: proposalId, entryPoint: "proposal" }),
     /** The next step for each linked query that still waits for this revision. */
     sendsToSales: queriesToSend.map(({ id: queryId, queryCode }) => ({
@@ -25,7 +29,7 @@ export function proposalActions(
       send: () => sendProposalToSales({ proposalId, proposalRevision, queryId }),
     })),
     unshare: row.hasCollaborators
-      ? () => openModal("removeProposalCollaborator", collaborator)
+      ? ifEditable(() => openModal("removeProposalCollaborator", collaborator))
       : null,
   };
 }

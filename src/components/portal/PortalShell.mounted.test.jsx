@@ -9,6 +9,7 @@ import { guardPageLeave } from "@/lib/portal/pageLeave";
 import { getAccessibleNavGroups, getPermissionsForRoles } from "@/lib/portal/permissions";
 import { getPortalNavAreas, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
 import { updatePortalNavPreference } from "@/lib/portal/portalNavPersistence";
+import { queriesFrom } from "../../../test-helpers/queriesFrom";
 import { aMoment, dialogIsGone, dialogIsIn, until } from "./portalTestWaits";
 
 const pushed = [];
@@ -29,6 +30,7 @@ const DEFAULT_BELL_STATE = {
   unreadCount: 1,
 };
 let bellState = DEFAULT_BELL_STATE;
+let failing = false;
 let pathname = "/portal";
 let boothAccess;
 let stopGuarding;
@@ -54,6 +56,21 @@ mock.module("@convex/_generated/api", () => ({
   },
 }));
 
+const useQuery = (query) => {
+  if (query === "workState") {
+    return { byHref: {}, viewerKey: "staff-test" };
+  }
+  if (query === "boothAccess") {
+    return boothAccess;
+  }
+  if (failing) {
+    throw new Error("Function execution timed out");
+  }
+  if (query === "notificationBellState") {
+    return bellState;
+  }
+  return { recentJobCards: [], recentProposals: [], recentQueries: [], recentTickets: [] };
+};
 mock.module("convex/react", () => ({
   useConvex: () => ({ query: () => new Promise(() => undefined) }),
   useConvexAuth: () => ({ isAuthenticated: true }),
@@ -62,18 +79,8 @@ mock.module("convex/react", () => ({
     return Promise.resolve();
   },
   usePaginatedQuery: () => ({ results: [], status: "Exhausted" }),
-  useQuery: (query) => {
-    if (query === "workState") {
-      return { byHref: {}, viewerKey: "staff-test" };
-    }
-    if (query === "boothAccess") {
-      return boothAccess;
-    }
-    if (query === "notificationBellState") {
-      return bellState;
-    }
-    return { recentJobCards: [], recentProposals: [], recentQueries: [], recentTickets: [] };
-  },
+  useQueries: queriesFrom(useQuery),
+  useQuery,
 }));
 
 mock.module("next/navigation", () => ({
@@ -134,6 +141,7 @@ beforeEach(() => {
   pushed.length = 0;
   readCalls.length = 0;
   bellState = DEFAULT_BELL_STATE;
+  failing = false;
   boothAccess = NO_BOOTH;
   pathname = "/portal";
   updatePortalNavPreference("collapsedPanels", new Set());
@@ -568,6 +576,21 @@ describe("PortalShell menu and notification contracts", () => {
     bellState = { ...bellState, coverage: "partial", hasMoreUnread: true, unreadCount: 40 };
     expect(await renderBell()).toBe("Notifications8 of 40+ unread");
     expect(readCalls).toEqual([]);
+  });
+
+  test("When the shell's own reads fail, the page stays and the bell says it could not load", async () => {
+    failing = true;
+    const view = await mountShell(TEN_PAGES);
+    expect(document.body.textContent).toContain("Workspace");
+    const bell = [...document.querySelectorAll("button")].find((button) =>
+      button.getAttribute("aria-label")?.startsWith("Open notifications")
+    );
+    await press(bell);
+    await until(() => document.querySelector('[role="alert"]'));
+    expect(document.querySelector('[role="alert"]').textContent).toBe(
+      "Notifications could not be loaded"
+    );
+    await view.close();
   });
 
   test("The bell offers Clear all while older updates are unread, even if the newest are read", async () => {

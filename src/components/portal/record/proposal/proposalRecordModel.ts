@@ -86,16 +86,20 @@ export function proposalRecordActions(row: PortalProposalListRow, workspace: Rec
   const menu: (RecordAction | null)[] = [
     ...later,
     send ? files : null,
-    { id: "edit", label: "Edit proposal", onSelect: edit },
-    { id: "invite", label: "Invite collaborator", onSelect: invite },
+    edit ? { id: "edit", label: "Edit proposal", onSelect: edit } : null,
+    invite
+      ? { id: "invite", label: "Invite Cont.", onSelect: invite, spoken: "Invite Contracting" }
+      : null,
     unshare ? { id: "unshare", label: "Unshare", onSelect: unshare } : null,
-    deleteRecordAction({
-      args: { proposalId: String(row.id) },
-      deleteItem: workspace.deleteItem,
-      label: "Delete proposal",
-      name: row.proposalCode ?? "",
-      remove: workspace.removeProposal,
-    }),
+    row.canDelete
+      ? deleteRecordAction({
+          args: { proposalId: String(row.id) },
+          deleteItem: workspace.deleteItem,
+          label: "Delete proposal",
+          name: row.proposalCode ?? "",
+          remove: workspace.removeProposal,
+        })
+      : null,
   ];
   return { main: send ?? files, menu: menu.filter((item) => item !== null), openFiles };
 }

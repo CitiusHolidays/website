@@ -42,6 +42,24 @@ describe("CommandPalette", () => {
     expect(saved[0].href).toBe("/portal/job-cards?q=acme");
   });
 
+  test("Calls every kind of recent record by its name on screen", () => {
+    const row = (id) => [{ href: `/portal/x?id=${id}`, id, label: id }];
+    const recent = buildRecentRecordCommands({
+      navShortcuts: {
+        jobCards: row("JC-1"),
+        proposals: row("P-1"),
+        queries: row("Q-1"),
+        tickets: row("T-1"),
+      },
+    });
+    expect(recent.map(({ label, subtitle }) => `${label}: ${subtitle}`)).toEqual([
+      "JC-1: Job Card",
+      "P-1: Proposal",
+      "Q-1: Query",
+      "T-1: Ticket",
+    ]);
+  });
+
   test("FilterCommands includes Recent before Saved views when both exist", () => {
     const commands = filterCommands(
       [

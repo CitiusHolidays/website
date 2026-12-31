@@ -6,6 +6,8 @@
  * sweep, the manual edit and the tests share one definition.
  */
 
+import { indiaCalendarDate } from "./referenceTimePolicy";
+
 export const MINOR_AGE_LIMIT = 18;
 /** Owner decision 2026-11-06: a minor may have up to two guardians (for example both parents). */
 export const MAX_GUARDIANS = 2;
@@ -87,7 +89,7 @@ export function ageOnDate(birthDate: string, referenceDate: string): number | nu
 
 /**
  * The date a Traveller's age is measured on: the Travel in Series start, then the Job Card
- * start, then today (UTC) when the trip has no dates yet.
+ * start, then today in India when the trip has no dates yet.
  */
 export function minorReferenceDate(
   travelBatchStartDate: string | undefined,
@@ -97,7 +99,7 @@ export function minorReferenceDate(
   return (
     normalizeIsoDate(travelBatchStartDate) ??
     normalizeIsoDate(jobStartDate) ??
-    new Date(now).toISOString().slice(0, 10)
+    indiaCalendarDate(now)
   );
 }
 

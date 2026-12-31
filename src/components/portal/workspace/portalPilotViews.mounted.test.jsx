@@ -440,8 +440,7 @@ describe("Mounted portal pilot views", () => {
 
     expect(view.container.textContent).toContain("Contracting SPOC");
     expect(view.container.textContent).toContain("Cora Contracting");
-    // Travel in Series starts hidden; ContractingView.mounted.test.jsx reads it through Columns.
-    expect(view.container.textContent).not.toContain("Batch A then Batch B");
+    expect(view.container.textContent).toContain("Batch A then Batch B");
 
     await view.unmount();
   });

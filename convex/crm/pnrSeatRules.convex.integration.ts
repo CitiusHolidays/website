@@ -489,3 +489,13 @@ describe("sheet imports follow the seat rules", () => {
     ).toEqual([w.theirs.travellerId]);
   });
 });
+
+describe("Total Seats on a new PNR", () => {
+  test("refuses less than none in the words the edit uses, and takes none", async () => {
+    const { addPnr, pnrId, w } = await setup();
+    const refusal = await outcome(w.actor.mutation(ticketing.updatePnr, { pnrId, totalSeats: -1 }));
+    expect(refusal).toContain("Total seats cannot be negative");
+    expect(await outcome(addPnr("BELOW", -1))).toEqual(refusal);
+    expect(await outcome(addPnr("ZERO", 0))).not.toEqual(refusal);
+  });
+});

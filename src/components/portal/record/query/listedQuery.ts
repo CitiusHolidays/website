@@ -1,5 +1,6 @@
 import type { Key } from "react";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { buildContractingSurfaceStatusAction } from "@/lib/portal/contractingQueryActions";
 import { canShowAssignQueryTeamsButton } from "@/lib/portal/permissions";
 import { buildQueryStatusAction } from "@/lib/portal/queryStatusAction";
 import type { RecordWorkspace } from "../recordTypes";
@@ -37,5 +38,8 @@ export function leadsWithAction(row: ListedQuery, { access, has }: RecordWorkspa
   if (has(P.MANAGE_QUERIES)) {
     return !row.submittedToContractingAt || buildQueryStatusAction(row, has) !== null;
   }
-  return canShowAssignQueryTeamsButton(access, row) || has(P.MANAGE_CONTRACTING);
+  return (
+    canShowAssignQueryTeamsButton(access, row) ||
+    buildContractingSurfaceStatusAction(row, has) !== null
+  );
 }

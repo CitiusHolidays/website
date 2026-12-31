@@ -684,6 +684,12 @@ const JOB_CARD: Case[] = [
       }),
   ],
   [
+    "jobCards.updateChecklistTask",
+    editors("Only assigned SPOCs, collaborators, and heads can update this task"),
+    ({ actor, taskId }) =>
+      actor.mutation(api.crm.jobCards.updateChecklistTask, { completed: true, taskId }),
+  ],
+  [
     "jobCards.removeChecklistTask",
     editors("Only assigned SPOCs, collaborators, and heads can remove tasks"),
     ({ actor, taskId }) => actor.mutation(api.crm.jobCards.removeChecklistTask, { taskId }),
@@ -1600,6 +1606,16 @@ describe("Money of the trip names no group", () => {
       expect(await outcome(write(await accounts("wholeTrip")))).toBe("saved");
     }
   );
+
+  test.each([
+    ["oneGroup", false],
+    ["wholeTrip", true],
+  ] as const)("the Finance decision is offered as it is accepted: %s", async (who, offered) => {
+    const { actor, expenseId } = await accounts(who);
+    expect(await actor.query(f.getExpenseListRow, { expenseId })).toMatchObject({
+      canApproveFinance: offered,
+    });
+  });
 
   test("who may manage every expense decides on the trip's, also with one group", async () => {
     for (const [, write] of writes.slice(3)) {

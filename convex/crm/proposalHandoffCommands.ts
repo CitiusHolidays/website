@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { formatMoney } from "../lib/money";
 import { resolveCommandReceipt, storeCommandReceipt } from "./commandReceipts";
 import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
@@ -16,7 +17,6 @@ import {
   requireAnyPermission,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
-import type { BellNotificationTargets } from "./lib/notifications";
 import { linkedQueriesForProposal } from "./proposalRelations";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
 import { stageChangeStamps } from "./queryStatusPolicy";
@@ -167,11 +167,8 @@ async function assertFreshHandoff(
   }
 }
 
-async function publishProposalHandoffNotification(
-  ctx: MutationCtx,
-  proposal: Doc<"proposals">,
-  query: Doc<"queries">
-) {
+/** The Query's Sales owner, if there is exactly one; else nobody. */
+async function salesOwnerOf(ctx: MutationCtx, query: Doc<"queries">) {
   // New queries store the auth ID; older rows can contain the stable staff ID.
   // Resolve both without turning an unresolved owner into a department broadcast.
   const staff = await ctx.db.query("staffUsers").collect();
@@ -181,10 +178,65 @@ async function publishProposalHandoffNotification(
       Boolean(query.salesOwnerId) &&
       (member._id === query.salesOwnerId || member.authUserId === query.salesOwnerId)
   );
-  const salesStaffId = owners.length === 1 ? owners[0]?._id : undefined;
-  const targets: BellNotificationTargets = salesStaffId
-    ? { kind: "staff", staffIds: [salesStaffId] }
-    : { kind: "roles", roles: ["Sales Head"] };
+  return owners.length === 1 ? owners[0]?._id : undefined;
+}
+
+function salesTargets(salesStaffId: Id<"staffUsers"> | undefined) {
+  return salesStaffId
+    ? { kind: "staff" as const, staffIds: [salesStaffId] }
+    : { kind: "roles" as const, roles: ["Sales Head"] };
+}
+
+const priceOf = ({ sellingPrice, taxRate }: Pick<Doc<"proposals">, "sellingPrice" | "taxRate">) =>
+  `${formatMoney(sellingPrice ?? 0, "INR")}${taxRate === undefined ? "" : ` + ${taxRate}% tax`}`;
+
+/** Sales may have quoted the price it was sent, so it hears in the app that the price moved. */
+export async function notifySalesOfNewPrice(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  before: Doc<"proposals">,
+  after: Pick<Doc<"proposals">, "sellingPrice" | "status" | "taxRate">
+) {
+  const [from, to] = [priceOf(before), priceOf(after)];
+  if (from === to) {
+    return;
+  }
+  const links = await ctx.db
+    .query("proposalQueryLinks")
+    .withIndex("by_proposalId", (q) => q.eq("proposalId", before._id))
+    .collect();
+  await Promise.all(
+    links.map(async (link) => {
+      const query = link.handedOffAt ? await ctx.db.get("queries", link.queryId) : null;
+      if (!query || finalOrderOutcome(query) === "Order Lost") {
+        return;
+      }
+      const salesStaffId = await salesOwnerOf(ctx, query);
+      if (salesStaffId && salesStaffId === access.staffId) {
+        return;
+      }
+      const draft = after.status === "Draft" ? " It is a draft until it is sent to you again." : "";
+      await publishWorkflowNotification(ctx, {
+        bellTargets: salesTargets(salesStaffId),
+        content: {
+          body: `${before.proposalCode} for ${query.queryCode} was changed by ${access.name}. Selling price per pax: ${from} → ${to}.${draft}`,
+          entityId: query._id,
+          entityType: "query",
+          title: "Proposal price changed",
+        },
+        emailTargets: { kind: "none" },
+      });
+    })
+  );
+}
+
+async function publishProposalHandoffNotification(
+  ctx: MutationCtx,
+  proposal: Doc<"proposals">,
+  query: Doc<"queries">
+) {
+  const salesStaffId = await salesOwnerOf(ctx, query);
+  const targets = salesTargets(salesStaffId);
   await publishWorkflowNotification(ctx, {
     bellTargets: targets,
     content: {

@@ -19,6 +19,7 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildProposalListSearchText, markListSearchDirty } from "./listSearch";
 import { PROPOSAL_ATTACHMENT_SUMMARY_VERSION } from "./proposalAttachmentSummary";
+import { notifySalesOfNewPrice } from "./proposalHandoffCommands";
 import {
   proposalLinkedQuerySummary,
   refreshProposalLinkProjections,
@@ -344,6 +345,7 @@ export async function handleUpdateProposal(ctx: MutationCtx, args: UpdateProposa
     entityType: "proposal",
     message: `${proposal.proposalCode} updated`,
   });
+  await notifySalesOfNewPrice(ctx, access, proposal, { ...proposal, ...patch });
   await enqueueQueryCommercialProjections(
     ctx,
     [...currentLinkedQueries, ...(nextLinkedQueries ?? [])].map((linkedQuery) => linkedQuery._id)

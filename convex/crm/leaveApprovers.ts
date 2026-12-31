@@ -1,6 +1,7 @@
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
+import { formatDisplayDate } from "../lib/formatDate";
 import type { RuntimeValue } from "../lib/runtimeValues";
 import { hasOwnKey } from "../lib/runtimeValues";
 import {
@@ -325,6 +326,30 @@ export async function notifyLeaveReadyForHr(
       emailTargets: { kind: "roles", roles: ["HR"] },
     });
   }
+}
+
+/** The decision is final: the person whose leave it is hears it in the app. */
+export async function notifyLeaveDecided(
+  ctx: MutationCtx,
+  leave: Doc<"staffLeaveRecords">,
+  status: "Approved" | "Rejected",
+  note: string
+) {
+  const approved = status === "Approved";
+  const from = formatDisplayDate(leave.startDate);
+  const to = formatDisplayDate(leave.endDate);
+  const days = from === to ? `for ${from}` : `from ${from} to ${to}`;
+  const reason = note ? ` ${approved ? "Note" : "Reason"}: ${note}` : "";
+  await publishWorkflowNotification(ctx, {
+    bellTargets: { kind: "staff", staffIds: [leave.staffId] },
+    content: {
+      body: `Your ${leave.leaveType ? `${leave.leaveType} ` : ""}leave ${days} was ${status.toLowerCase()}.${reason}`,
+      entityId: leave._id,
+      entityType: "leave",
+      title: approved ? "Leave approved" : "Leave rejected",
+    },
+    emailTargets: { kind: "none" },
+  });
 }
 
 export function primaryHeadRoleForStaff(staff: { roles?: string[]; department?: string }) {

@@ -13,6 +13,7 @@ import { syncAuthRecords } from "../lib/authSync";
 import { getBootstrapAuthorityExpiry } from "../lib/bootstrapAuthority";
 import {
   type ALL_ROLES,
+  assertDateExists,
   getPortalAccess,
   isExternalTourManagerStaff,
   isStaffRole,
@@ -569,6 +570,8 @@ export const upsertStaff = mutation({
       return { created: false, id: normalizedStaffId };
     }
 
+    assertDateExists("Joining Date", args.joiningDate, existingByEmail?.joiningDate);
+    assertDateExists("Confirmation Date", args.confirmationDate, existingByEmail?.confirmationDate);
     if (existingByEmail) {
       await ctx.db.patch("staffUsers", existingByEmail._id, payload);
       await recordBootstrapProvisioning(
@@ -699,6 +702,7 @@ export const getStaffForOnboarding = internalQuery({
       return null;
     }
     return {
+      active: staff.active,
       authUserId: staff.authUserId,
       email: staff.email,
       name: staff.name,
@@ -737,6 +741,7 @@ export const getStaffPendingPasswordSetup = internalQuery({
       return null;
     }
     return {
+      active: staff.active,
       authUserId: staff.authUserId,
       email: staff.email,
       name: staff.name,

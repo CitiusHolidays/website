@@ -389,13 +389,15 @@ export const getMyJourneySummaries = query({
 });
 
 export const getMyJourneyDetail = query({
-  args: { bookingId: v.id("bookings"), referenceNow: v.number() },
+  // The id comes from the address, so it can be anything: what names no booking is not found.
+  args: { bookingId: v.string(), referenceNow: v.number() },
   handler: async (ctx, args) => {
     const identity = await getIdentity(ctx);
     if (!identity) {
       return null;
     }
-    const booking = await ctx.db.get("bookings", args.bookingId);
+    const bookingId = ctx.db.normalizeId("bookings", args.bookingId);
+    const booking = bookingId ? await ctx.db.get("bookings", bookingId) : null;
     if (!booking) {
       return null;
     }

@@ -314,6 +314,10 @@ describe("Mounted contact intent", () => {
     expect(heading.textContent).toBe("Thank you, your enquiry is with us");
     expect(document.activeElement).toBe(heading);
     expect(container.querySelector("form").hidden).toBe(true);
+    // The site's own colours, not the framework's green.
+    const panel = heading.closest(".rounded-2xl");
+    expect(panel.className).toContain("public-green");
+    expect(panel.outerHTML).not.toContain("emerald");
 
     const another = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Send another enquiry"

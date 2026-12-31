@@ -12,7 +12,11 @@ let PortalCommandPaletteRoot;
 let PortalConfirmProvider;
 let PortalNavigationPalette;
 
-mock.module("next/navigation", () => ({ usePathname: () => "/portal/travel-schedule" }));
+const pushed = [];
+mock.module("next/navigation", () => ({
+  usePathname: () => "/portal/travel-schedule",
+  useRouter: () => ({ push: (href) => pushed.push(href) }),
+}));
 
 // The palette's late code: loaded like on a quiet page, or held back by a test.
 const windows = { ...(await import("@/components/portal/commandWindows")) };
@@ -219,6 +223,49 @@ describe("PortalCommandPalette", () => {
     expect(panel.style.zIndex).toBe("55");
     expect(groupNames(dialog)).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
 
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Opens a result within the app, or in a new tab when asked for one", async () => {
+    const workspace = buildWorkspace();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Harness workspace={workspace} />));
+    container.querySelector("button").focus();
+    const tabs = [];
+    const { open } = dom.window;
+    dom.window.open = (href, target) => tabs.push([href, target]);
+    const pick = async (label, type, init) => {
+      await pressShortcut();
+      await until(paletteReady);
+      const option = [...document.querySelectorAll('[role="option"]')].find((item) =>
+        item.textContent.includes(label)
+      );
+      await act(async () =>
+        option.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }))
+      );
+      await until(() => !palette());
+    };
+    const recent = "/portal/queries?open=query&id=q1";
+
+    pushed.length = 0;
+    await pick("Q-1", "click");
+    expect(pushed).toEqual([recent]);
+    await pick("Q-1", "click", { ctrlKey: true });
+    await pick("Q-1", "auxclick", { button: 1 });
+    expect(pushed).toEqual([recent]);
+    expect(tabs).toEqual([
+      [recent, "_blank"],
+      [recent, "_blank"],
+    ]);
+    // A saved view of another page goes there, and leaves the filters of this one alone.
+    await pick("My jobs", "click");
+    expect(pushed).toEqual([recent, "/portal/job-cards"]);
+    expect(workspace.applySavedView).not.toHaveBeenCalled();
+
+    dom.window.open = open;
     await act(async () => root.unmount());
     container.remove();
   });

@@ -70,6 +70,7 @@ import { resolveImportedGuardianLinksHandler } from "./travellerGuardians";
 export const previewPassengerImportRows = internalQuery({
   args: {
     access: portalAccessArgumentValidator,
+    batchId: v.optional(v.string()),
     conflictedRowIds: v.optional(v.array(v.string())),
     jobCardId: v.id("jobCards"),
     operationId: v.optional(v.id("passengerImportOperations")),

@@ -57,12 +57,23 @@ function commandsFor({ onSaveView, term, workspace }) {
   );
 }
 
-function runCommand({ href, run }) {
-  if (run) {
-    run();
+const isThisPage = (href) =>
+  new URL(href, window.location.href).pathname === window.location.pathname;
+
+/**
+ * Runs a command. An address opens within the app, or beside it in a new tab when the person asked
+ * for one. A saved view of the page on show only sets its filters.
+ */
+function runCommand({ href, run }, { navigate, newTab = false }) {
+  const opens = Boolean(href) && isSafePortalHref(href);
+  if (opens && newTab) {
+    window.open(href, "_blank", "noopener");
+    return;
   }
-  if (href && isSafePortalHref(href)) {
-    leavePageFor(href, () => window.location.assign(href));
+  if (run && !(opens && !isThisPage(href))) {
+    run();
+  } else if (opens) {
+    leavePageFor(href, () => navigate(href));
   }
 }
 

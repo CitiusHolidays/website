@@ -79,7 +79,7 @@ test("Trying again lets the failed query go and sends the server a new one", asy
   });
   let read;
   function Probe() {
-    read = useHomeRead(api.crm.dashboard.getHomeLeave, { referenceDate: "2026-12-21" });
+    read = useHomeRead(api.crm.dashboard.getHomeLeave, { referenceDate: "2026-12-21" }, true);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -127,7 +127,8 @@ test("It fails again, answers, then an update fails: one question for each press
   function Probe({ day }) {
     read = useHomeRead(
       api.crm.dashboard.getHomeLeave,
-      day === "skip" ? day : { referenceDate: day }
+      day === "skip" ? day : { referenceDate: day },
+      true
     );
     return null;
   }

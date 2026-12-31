@@ -103,6 +103,7 @@ export {
   requireStaffSession,
 } from "./lib/staffAccess";
 export {
+  assertDateExists,
   assertDateRangeOrder,
   assertMaxWordCount,
   countWords,

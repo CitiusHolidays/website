@@ -50,6 +50,7 @@ const waiting = {
   approvalStatus: "Pending",
   canApproveFinance: true,
   canDelete: false,
+  canEdit: true,
   cardAmount: 1000,
   cashAmount: 200,
   category: "Meals",
@@ -70,6 +71,7 @@ const draft = {
   amount: 600,
   approvalStatus: "Pending",
   canDelete: true,
+  canEdit: true,
   canSubmit: true,
   category: "Transport",
   expenseDate: "2026-07-15",
@@ -163,7 +165,10 @@ describe("Expenses list", () => {
     ],
     ["Edit", { ...waiting, canApproveFinance: false }],
     ["Edit", { ...waiting, approvalStatus: "Rejected", canApproveFinance: false }],
-    [undefined, { ...waiting, approvalStatus: "Approved", canApproveFinance: false }],
+    [
+      undefined,
+      { ...waiting, approvalStatus: "Approved", canApproveFinance: false, canEdit: false },
+    ],
   ])("the main action by state is %s", async (label, row) => {
     const { table } = await mount({ rows: [row] });
     expect(mainAction(table)).toBe(label);
@@ -211,10 +216,19 @@ describe("Expenses list", () => {
 
   test("an approved expense cannot be edited", async () => {
     const { table } = await mount({
-      rows: [{ ...waiting, approvalStatus: "Approved", canApproveFinance: false }],
+      rows: [{ ...waiting, approvalStatus: "Approved", canApproveFinance: false, canEdit: false }],
     });
     const items = await openMore(table);
     expect(items.some((item) => item.textContent === "Edit")).toBe(false);
+  });
+
+  test("somebody else's expense offers no Edit, and their draft claims no audit record", async () => {
+    const theirs = { ...draft, canDelete: false, canEdit: false, canSubmit: false };
+    const { container } = await mount({ rows: [theirs] });
+    const { textContent } = container.querySelector("[data-row-actions]") ?? { textContent: "" };
+    expect(textContent).not.toContain("Edit");
+    expect(textContent).not.toContain("Retained");
+    expect(container.querySelector('[aria-label^="More actions"]')).toBeNull();
   });
 
   test("view-only staff get no actions", async () => {

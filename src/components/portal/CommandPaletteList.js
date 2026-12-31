@@ -55,7 +55,12 @@ function CommandPaletteItem({ command, id, onPick, onRun, scrolledTo, selected, 
       className="group relative w-full cursor-default rounded-lg px-2 py-1.5 text-left text-brand-dark outline-none hover:bg-brand-light/70 data-[selected=true]:bg-citius-blue/8"
       data-selected={selected}
       id={id}
-      onClick={() => onRun(command)}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          onRun(command, true);
+        }
+      }}
+      onClick={(event) => onRun(command, event.metaKey || event.ctrlKey || event.shiftKey)}
       onPointerMove={selected ? undefined : () => onPick(command)}
       ref={itemRef}
       role="option"

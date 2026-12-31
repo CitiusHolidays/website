@@ -11,6 +11,7 @@ import { PortalConfirmProvider } from "@/components/portal/PortalConfirmDialog";
 import { PortalContentPanel } from "@/components/portal/PortalContentPanel";
 import { PortalLoadingAnnouncement } from "@/components/portal/PortalLoadingAnnouncement";
 import { PortalNavWorkProvider } from "@/components/portal/PortalNavWork";
+import { PortalSignInLost } from "@/components/portal/PortalSignInLost";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
 import { PortalTooltipGroup } from "@/components/portal/PortalTooltip";
 import type { PortalNavShortcuts } from "@/components/portal/portalChromeState";
@@ -37,14 +38,19 @@ import {
   markPortalNavigationRouteReady,
 } from "@/lib/portal/navigationPerformance";
 import { recordHrefFor } from "@/lib/portal/notificationPaths";
+import { optionalRead, useOptionalRead } from "@/lib/portal/optionalConvexRead";
 import { leavePageFor } from "@/lib/portal/pageLeave";
 import { getAccessibleNavGroups } from "@/lib/portal/permissions";
 import { type PortalNavGroup, usesPlainSidebar } from "@/lib/portal/portalNavAreas";
 import { mayHaveDueSoon } from "@/lib/portal/portalNavDueSoon";
 import { type PortalSidebarForm, rememberPortalSidebar } from "@/lib/portal/portalNavPersistence";
 import { getCompactRoleLabel, getMobileQuickNavigation } from "@/lib/portal/portalNavPresentation";
-import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
+
+// What the shell reads for itself. The page inside it stays when one of these fails.
+const BOOTH_ACCESS = optionalRead(api.eventPhotoBooth.getMyAccess, {});
+const BELL = optionalRead(api.crm.activity.notificationBellState, { limit: 8 });
+const NAV_SHORTCUTS = optionalRead(api.crm.navShortcuts.list, {});
 
 const ignoreAsyncError = (): void => undefined;
 
@@ -108,17 +114,14 @@ export default function PortalShell({
   const moreRef = useRef<HTMLButtonElement>(null);
   const desktop = useDesktopFrame();
   const { isAuthenticated } = useConvexAuth();
-  const portalQueriesEnabled = isAuthenticated && access.allowed;
-  const eventPhotoBooth = useQuery(
-    api.eventPhotoBooth.getMyAccess,
-    portalQueriesEnabled ? {} : "skip"
-  );
-  const notificationBellState = useQuery(
-    api.crm.activity.notificationBellState,
-    portalQueriesEnabled ? { limit: 8 } : "skip"
+  const portalQueriesEnabled = Boolean(isAuthenticated && access.allowed);
+  const { data: eventPhotoBooth } = useOptionalRead(BOOTH_ACCESS, portalQueriesEnabled);
+  const { data: notificationBellState, failed: bellFailed } = useOptionalRead(
+    BELL,
+    portalQueriesEnabled
   );
   // SAFETY: the Convex query validator and PortalNavShortcuts mirror the same nav-shortcut response contract.
-  const navShortcuts = useQuery(api.crm.navShortcuts.list, portalQueriesEnabled ? {} : "skip") as
+  const navShortcuts = useOptionalRead(NAV_SHORTCUTS, portalQueriesEnabled).data as
     | PortalNavShortcuts
     | undefined;
   const markNotificationRead = useMutation(api.crm.activity.markNotificationRead);
@@ -129,7 +132,7 @@ export default function PortalShell({
   const page = pathname ?? "";
   useDueSoonOccasions(page);
   const menuOpen = menuPage === page && !desktop;
-  const showsDueSoon = Boolean(portalQueriesEnabled) && mayHaveDueSoon(access);
+  const showsDueSoon = portalQueriesEnabled && mayHaveDueSoon(access);
   const account = portalAccount(access, user);
   const notificationSummary = notificationBellSummary(notificationBellState);
 
@@ -170,8 +173,9 @@ export default function PortalShell({
     open: openMenu === menu,
   });
   const bell = {
+    failed: bellFailed,
     hrefOf: notificationHref,
-    loading: notificationBellState === undefined,
+    loading: notificationBellState === undefined && !bellFailed,
     onActivate: handleNotificationClick,
     shouldReduceMotion,
     summary: notificationSummary,
@@ -243,7 +247,10 @@ export default function PortalShell({
                     triggerRef={moreRef}
                     unreadCount={notificationSummary.unreadCount}
                   />
-                  <PortalContentPanel>{children}</PortalContentPanel>
+                  <PortalContentPanel>
+                    <PortalSignInLost />
+                    {children}
+                  </PortalContentPanel>
                   <PortalBottomBar
                     items={barItems}
                     menuOpen={menuOpen}

@@ -100,6 +100,11 @@ stored values. Its place is kept in `dataMigrationRegistry` under `crm-stored-to
 never starts one. While totals are deleted, changed records wait in `crmMetricDirty`. When to use
 which is in [`RELEASE.md`](../RELEASE.md#when-a-stored-total-is-wrong).
 
+Totals are kept by the calendar day in India. Until 31 December 2026 they were kept by the UTC day, so
+a record made between 00:00 and 05:30 counted for the day before. The release that changed this needs
+one `crm/metricAggregates:reconcileAll` with `{ "force": true }`: it takes each such record out of the
+old day and month and adds it to the right ones. Running it again changes nothing.
+
 Before release, run `bun run test -- convex/crons.test.ts` for the exact local twenty-five-job registry and
 IST boundary contract. Local serialization does not prove installation. After an authorized
 deployment, confirm the names, internal targets, arguments, and schedules in that deployment's

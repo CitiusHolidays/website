@@ -182,6 +182,9 @@ describe("Contracting list", () => {
       "Waiting",
       "Pax",
       "Contracting SPOC",
+      "Travel in Series",
+      "Job Card",
+      "Reference itinerary",
       "Action",
     ]);
     expect(view.container.querySelectorAll("table")).toHaveLength(1);
@@ -211,14 +214,7 @@ describe("Contracting list", () => {
 
   test("Every other fact stays behind Columns", async () => {
     const view = await mount();
-    for (const label of [
-      "Travel in Series",
-      "Progress",
-      "Notes",
-      "Proposal Cost",
-      "Approx. Margin",
-      "Sales SPOC",
-    ]) {
+    for (const label of ["Progress", "Notes", "Proposal Cost", "Approx. Margin", "Sales SPOC"]) {
       // biome-ignore lint/performance/noAwaitInLoops: each click acts on the menu the last one left open.
       await showColumn(view, label);
     }

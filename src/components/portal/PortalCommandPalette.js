@@ -1,6 +1,7 @@
 "use client";
 
 import { Search, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { commandPalette, searchIntent } from "@/components/portal/commandWindows";
 import { usePortalChrome } from "@/components/portal/portalChromeState";
@@ -38,6 +39,7 @@ function CommandsNotLoaded({ help: { label, message, onPress } }) {
  */
 function CommandSearch({ late, onClose, onSaveView, workspace }) {
   const { code: results, outdated, status } = late;
+  const router = useRouter();
   const inputRef = useRef(null);
   const listId = useId();
   const [term, setTerm] = useState("");
@@ -54,9 +56,9 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const run = (command) => {
+  const run = (command, newTab = false) => {
     onClose();
-    results.runCommand(command);
+    results.runCommand(command, { navigate: (href) => router.push(href), newTab });
   };
   const runEntered = useEffectEvent(() => {
     if (enteredEarlyRef.current && active) {
@@ -83,7 +85,7 @@ function CommandSearch({ late, onClose, onSaveView, workspace }) {
     if (event.key === "Enter") {
       event.preventDefault();
       if (active) {
-        run(active);
+        run(active, event.metaKey || event.ctrlKey);
       } else if (status === "waiting" && term.trim()) {
         enteredEarlyRef.current = true;
       }

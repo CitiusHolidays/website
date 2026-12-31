@@ -60,6 +60,7 @@ const PLACEMENT = {
 } as const;
 
 export function PortalNotificationsMenu({
+  failed,
   hrefOf,
   loading,
   onActivate,
@@ -69,6 +70,8 @@ export function PortalNotificationsMenu({
   shouldReduceMotion,
   summary,
 }: {
+  /** The read of the newest notifications failed, which is not the same as having none. */
+  failed: boolean;
   hrefOf: (item: NotificationItem) => string | null;
   loading: boolean;
   onActivate: (item: NotificationItem) => void;
@@ -130,7 +133,12 @@ export function PortalNotificationsMenu({
           </span>
         ) : null}
       </div>
-      {NotificationInbox ? (
+      {failed ? (
+        <p className="px-5 py-10 text-center text-brand-dark text-sm" role="alert">
+          Notifications could not be loaded
+        </p>
+      ) : null}
+      {NotificationInbox && !failed ? (
         <NotificationInbox
           compact
           hrefOf={hrefOf}
@@ -139,7 +147,8 @@ export function PortalNotificationsMenu({
           onActivate={onActivate}
           unreadCount={unreadCount}
         />
-      ) : (
+      ) : null}
+      {NotificationInbox || failed ? null : (
         <NotificationListWait failed={status === "failed"} outdated={outdated} />
       )}
       <div className="border-brand-border border-t px-4 py-3">

@@ -1,3 +1,4 @@
+import { approvedLeave } from "@/lib/portal/leavePolicy";
 import type { LeaveViewProps } from "../portalViewTypes";
 import { type LeaveListRow, leaveDateRange } from "./leaveViewModel";
 
@@ -17,6 +18,7 @@ export function leaveFormFields(row: LeaveListRow) {
   return {
     _linkedRecordId: row.staffId,
     _linkedRecordLabel: row.staffName,
+    ...approvedLeave(row),
     endDate: row.endDate,
     entityId: String(row.id),
     leaveType: row.leaveType || "Casual",

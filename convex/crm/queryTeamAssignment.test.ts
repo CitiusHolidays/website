@@ -77,6 +77,7 @@ function makeAssignmentCtx(initialTables: Tables) {
         let rows = tables[tableName] ?? [];
         return {
           collect: async () => [...rows],
+          take: async (limit: number) => rows.slice(0, limit),
           withIndex(_indexName: string, callback: (q: TestIndexQuery) => TestIndexQuery) {
             const filters: Array<{ field: string; value: RuntimeValue }> = [];
             const q: TestIndexQuery = {

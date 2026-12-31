@@ -352,7 +352,13 @@ function keepEnterFromSaving(event) {
   }
 }
 
-function matchCount(count, find) {
+function matchCount(count, find, finder) {
+  if (finder?.waiting) {
+    return "Searching…";
+  }
+  if (finder?.failed) {
+    return "The search did not work. Showing only what this page has loaded.";
+  }
   if (count === 0) {
     return `Nothing here matches “${find}”.`;
   }
@@ -377,15 +383,19 @@ function MultiSelectOptions({ disabled, onChange, options, selected }) {
 
 /**
  * A list too long to show whole. It opens short and grows with the form, so the form keeps one
- * scroll area. What is chosen, or was ticked or cleared here, stays in view.
+ * scroll area. What is chosen, or was ticked or cleared here, stays in view. With a `finder` the
+ * words typed also go to the server, and what it found counts as a match whatever its label says.
  */
-function LongMultiSelectOptions({ disabled, label, onChange, options, selected }) {
+function LongMultiSelectOptions({ disabled, finder, label, onChange, options, selected }) {
   const [find, setFind] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [touched, setTouched] = useState(() => new Set(selected));
   const wanted = find.trim().toLowerCase();
   const matches = wanted
-    ? options.filter((option) => String(option.label).toLowerCase().includes(wanted))
+    ? options.filter(
+        (option) =>
+          finder?.found.has(option.value) || String(option.label).toLowerCase().includes(wanted)
+      )
     : options;
   const shown = showAll
     ? matches
@@ -398,7 +408,10 @@ function LongMultiSelectOptions({ disabled, label, onChange, options, selected }
     setTouched(new Set([...touched, ...selected, ...next]));
     onChange(next);
   };
-  const handleFind = (event) => setFind(event.target.value);
+  const handleFind = (event) => {
+    setFind(event.target.value);
+    finder?.onFind(event.target.value);
+  };
   const toggleAll = () => setShowAll(!showAll);
   return (
     <>
@@ -430,8 +443,13 @@ function LongMultiSelectOptions({ disabled, label, onChange, options, selected }
           </button>
         ) : null}
       </div>
-      <p className={matches.length === 0 ? HELP_CLASS : "sr-only"} role="status">
-        {wanted ? matchCount(matches.length, find.trim()) : ""}
+      <p
+        className={
+          matches.length === 0 || finder?.waiting || finder?.failed ? HELP_CLASS : "sr-only"
+        }
+        role="status"
+      >
+        {wanted ? matchCount(matches.length, find.trim(), finder) : ""}
       </p>
       <MultiSelectOptions
         disabled={disabled}
@@ -446,6 +464,7 @@ function LongMultiSelectOptions({ disabled, label, onChange, options, selected }
 function MultiSelect({
   disabled = false,
   fieldKey = "",
+  finder,
   formField = "",
   help,
   label,
@@ -461,7 +480,7 @@ function MultiSelect({
   );
   const changeValue = useFormFieldChange(onChange, formField);
   const Options =
-    normalized.length > LONG_LIST_LENGTH ? LongMultiSelectOptions : MultiSelectOptions;
+    finder || normalized.length > LONG_LIST_LENGTH ? LongMultiSelectOptions : MultiSelectOptions;
   return (
     <fieldset
       aria-describedby={describedBy}
@@ -480,6 +499,7 @@ function MultiSelect({
       ) : null}
       <Options
         disabled={disabled}
+        finder={finder}
         label={label}
         onChange={changeValue}
         options={normalized}

@@ -259,24 +259,36 @@ function formatRevisionWindow(start?: string, end?: string) {
   return `${startLabel} – ${endLabel}`;
 }
 
-export function assertRevisionHasActualChange(
-  current: {
-    destination?: string;
-    travelEndDate?: string;
-    travelStartDate?: string;
-  },
-  args: QueryStatusArgs
-) {
+interface TripDetails {
+  destination?: string;
+  travelEndDate?: string;
+  travelStartDate?: string;
+}
+
+/** The destination and dates after an edit. A field the edit leaves out stays as it is. */
+function tripDetailsAfter(current: TripDetails, edit: TripDetails) {
+  return {
+    destination: (edit.destination ?? current.destination)?.trim() ?? "",
+    travelEndDate: edit.travelEndDate ?? current.travelEndDate ?? "",
+    travelStartDate: edit.travelStartDate ?? current.travelStartDate ?? "",
+  };
+}
+
+export function tripDetailsChange(current: TripDetails, edit: TripDetails) {
+  const before = tripDetailsAfter(current, {});
+  const after = tripDetailsAfter(current, edit);
+  return (
+    before.destination !== after.destination ||
+    before.travelStartDate !== after.travelStartDate ||
+    before.travelEndDate !== after.travelEndDate
+  );
+}
+
+export function assertRevisionHasActualChange(current: TripDetails, args: QueryStatusArgs) {
   if (args.salesStatus !== "Date/Destination Change Required") {
     return;
   }
-  const nextDestination = args.destination?.trim() ?? current.destination?.trim() ?? "";
-  const nextStart = args.travelStartDate ?? current.travelStartDate ?? "";
-  const nextEnd = args.travelEndDate ?? current.travelEndDate ?? "";
-  const destinationChanged = nextDestination !== (current.destination?.trim() ?? "");
-  const startChanged = nextStart !== (current.travelStartDate ?? "");
-  const endChanged = nextEnd !== (current.travelEndDate ?? "");
-  if (!(destinationChanged || startChanged || endChanged)) {
+  if (!tripDetailsChange(current, args)) {
     throw new ConvexError(
       "Change at least one destination or travel date before submitting revision."
     );
@@ -347,15 +359,16 @@ interface PlannedOwnerNotification {
   title: string;
 }
 
-export function buildRevisionNotificationBody(current: CurrentQueryStatus, args: QueryStatusArgs) {
-  const oldDestination = current.destination?.trim() || "Not set";
-  const newDestination = (args.destination ?? current.destination)?.trim() || "Not set";
+/** The old and the new destination and dates, for a notice. */
+export function describeTripDetailsChange(current: TripDetails, edit: TripDetails) {
+  const next = tripDetailsAfter(current, edit);
   const oldDates = formatRevisionWindow(current.travelStartDate, current.travelEndDate);
-  const newDates = formatRevisionWindow(
-    args.travelStartDate ?? current.travelStartDate,
-    args.travelEndDate ?? current.travelEndDate
-  );
-  return `${current.queryCode} needs a revised proposal. Destination: ${oldDestination} → ${newDestination}. Travel dates: ${oldDates} → ${newDates}.`;
+  const newDates = formatRevisionWindow(next.travelStartDate, next.travelEndDate);
+  return `Destination: ${current.destination?.trim() || "Not set"} → ${next.destination || "Not set"}. Travel dates: ${oldDates} → ${newDates}.`;
+}
+
+export function buildRevisionNotificationBody(current: CurrentQueryStatus, args: QueryStatusArgs) {
+  return `${current.queryCode} needs a revised proposal. ${describeTripDetailsChange(current, args)}`;
 }
 
 export function buildQueryStatusNotificationPlan({

@@ -25,6 +25,8 @@ import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
 import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
+import { notifyJobCardTripChange } from "./queryNotifications";
+import { tripDetailsChange } from "./queryStatusPolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
 
@@ -109,6 +111,9 @@ export async function handleJobCardUpdate(
     entityType: "jobCard",
     message: `${job.jobCode} updated`,
   });
+  if (tripDetailsChange(job, args)) {
+    await notifyJobCardTripChange(ctx, access, job, args);
+  }
   return { id };
 }
 
@@ -197,6 +202,10 @@ export async function handleAddCollaborator(
   }
   await assertWholeJobCard(ctx, access, job, linkedQuery);
   const collaborators = new Set((job.collaboratorStaffIds ?? []).map(String));
+  if (collaborators.has(String(staffId))) {
+    // They have it and were told when it was shared.
+    return { id: jobCardId };
+  }
   collaborators.add(String(staffId));
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {

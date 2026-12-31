@@ -80,6 +80,16 @@ mixed or decision-incompatible fields before any write or notification. `Order C
 `Order Lost` are terminal. A confirmed Query clears lost-reason fields, and a lost Query cannot have
 a Confirmed Offer.
 
+New travel dates or a new destination typed into the Query itself count as Date/Destination Change
+Required once Contracting or Ticketing has begun: the contracting status has left Query Received, a
+cost is saved or a proposal is linked. The status, the notices and the people told are those of the
+Sales Decision. Before that, and on a confirmed or lost Query, no status changes and the people
+assigned to the Query are told: Contracting SPOC, Ticketing SPOC unless ticketing is not required,
+and Job Card creator. New dates or a new destination on a Job Card tell its Contracting, Ticketing
+and Operations SPOCs. Whoever typed the change is not told, and saving the same values tells nobody.
+A new head count on a query that has been priced tells its Contracting and Ticketing SPOCs, in the app
+only.
+
 Approx. margin stays empty until Order Confirmed and is entered manually by Sales. It must not be auto-calculated from budget or contracting costs.
 
 Contracting owner labels in portal UI read Contracting SPOC. The database fields remain `contractingOwnerId` and `contractingOwnerName`.
@@ -103,7 +113,7 @@ Head/director assignment can assign or reassign contracting and ticketing:
 
 Assignable contracting staff include `Contracting`, `Contracting Head`, and `Contracting Cement`. Assignable ticketing staff include `Ticketing` and `Head of Ticketing`.
 
-Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. If ticketing is assigned or ticketing scope is not `Not required`, Head of Ticketing is included in head notifications.
+Assignments patch the query, mirror owner fields onto linked job cards, create assignment activity, notify assigned staff, and notify relevant heads. Query-intake handoffs also copy active Directors and Admin as Management. This is an intake audience, not a blanket CC for later or private workflows. Unless the ticketing scope is `Not required`, Head of Ticketing is included in head notifications, also while the scope is still blank; the notice then says that it is not set, and setting it later does not ask for a Ticketing SPOC a second time.
 
 A new Contracting SPOC starts the query over at Query Received while the work is still in progress. A query that is With Sales, Order Confirmed or Order Lost keeps its status. A query that is confirmed or lost cannot be submitted to Contracting: the button is not shown, and the server refuses.
 
@@ -117,7 +127,7 @@ Email and bell delivery intentionally differ for query-team assignment:
 
 ## Proposals and sales handoff
 
-Contracting sends costing to Sales through Send to Sales. The query shows as With Sales, Sales receives an in-app notification, and Sales uses Sales Decision for confirm, revision, or lost.
+Contracting sends costing to Sales through Send to Sales. The query shows as With Sales, Sales receives an in-app notification, and Sales uses Sales Decision for confirm, revision, or lost. If the price of a proposal Sales has received changes, the Sales owner is told in the app only.
 
 Send to Sales targets exactly one `{ proposalId, queryId, proposalRevision }` pair. It stores an
 immutable handoff snapshot before the command receipt. Sales can confirm only the current revision
@@ -445,7 +455,7 @@ Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSum
 
 The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far".
 
-Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar once a view exists and while filters or a search are on, and **Save current view** is always in the palette.
+Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar while filters or a search are on, also before the first view exists, and **Save current view** is always in the palette.
 
 In a list whose [records have a kind](#the-record-drawer), a row opens its record in the drawer. A Job Card and a Destination page open on a page of their own. A row that needs someone has a mark that says why. A phone shows cards instead of rows.
 

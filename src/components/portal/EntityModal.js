@@ -4,6 +4,7 @@ import { EntityModalShell } from "@/components/portal/entityModal/EntityModalShe
 import { getEntityModalTitle } from "@/components/portal/entityModal/entityModalTitles";
 import { useEntityModalEdits } from "@/components/portal/entityModal/useEntityModalEdits";
 import { useEntityModalLinking } from "@/components/portal/entityModal/useEntityModalLinking";
+import { useLinkedQuerySearch } from "@/components/portal/entityModal/useLinkedQuerySearch";
 import { CONTRACTING_TEAM_ROLES, TICKETING_TEAM_ROLES } from "@/lib/portal/constants";
 import {
   linkedPnrOptions,
@@ -109,6 +110,7 @@ export function EntityModal({
   const leaveImpact =
     modal === "leave_create" && form.startDate && form.endDate
       ? calculateLeaveRequestImpact({
+          approved: form._approvedLeave,
           balances: leaveBalanceMap,
           employmentStatus: selectedLeaveStaff.employmentStatus || "Confirmed",
           endDate: form.endDate,
@@ -118,6 +120,12 @@ export function EntityModal({
         })
       : null;
 
+  const linkedSearch = useLinkedQuerySearch();
+  const listed = new Set(queries.map((query) => query.id));
+  const linkableQueries =
+    modal === "proposal"
+      ? [...queries, ...linkedSearch.rows.filter((query) => !listed.has(query.id))]
+      : queries;
   const linking = useEntityModalLinking({
     form,
     jobCards,
@@ -125,7 +133,7 @@ export function EntityModal({
     patchForm,
     pnrs,
     proposals,
-    queries,
+    queries: linkableQueries,
     team,
     travellers,
     travellersWithoutVisa,
@@ -161,7 +169,8 @@ export function EntityModal({
     pendingProposalFiles,
     pendingQueryFiles,
     proposals,
-    queries,
+    queries: linkableQueries,
+    queryFinder: linkedSearch.finder,
     removeFinalizedPdf,
     removeProposalAttachment,
     removeQueryAttachment,
