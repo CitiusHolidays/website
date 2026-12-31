@@ -2,11 +2,12 @@ import { UserRound } from "lucide-react";
 import PublicContactCta from "@/components/ui/PublicContactCta";
 import PublicPhotoHero from "@/components/ui/PublicPhotoHero";
 import { MICE_PROPOSAL_CONTACT_HREF } from "@/lib/public/contactIntent";
-import AlpineScene from "./AlpineScene";
+import DubaiScene from "./DubaiScene";
 
 /**
- * The MICE hero shows the thing a client gets back. A painted alpine valley (generated, so it claims no
- * real trip) fills the screen; a sample proposal sits low in the centre with the headline under it.
+ * The MICE hero shows the thing a client gets back. Dubai at night across the water (a generated
+ * painting, so it claims no real trip) fills the screen; a sample proposal for Dubai sits low in the
+ * centre with the headline under it.
  * The card borrows the customer app's trip plan: title and meta, then one numbered stop per day
  * joined by a hairline. Pricing follows the CRM (land, airfare and visa per person). The figures are
  * illustrative.
@@ -58,7 +59,7 @@ function PlanTimeline() {
 
 function ProposalCard() {
   return (
-    <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/75 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_80%,transparent)]">
+    <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/86 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_90%,transparent)]">
       <figcaption className="sr-only">The kind of proposal we send back.</figcaption>
       <div className="flex items-center justify-between gap-3">
         <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">Dubai</p>
@@ -111,9 +112,9 @@ export default function MiceHero() {
           Request a proposal
         </PublicContactCta>
       }
-      image={{ alt: "", src: "/images/mice/alpine-valley.webp" }}
+      image={{ alt: "", src: "/images/mice/dubai-waterfront.webp" }}
       muted="We'll send back the plan."
-      scene={<AlpineScene />}
+      scene={<DubaiScene />}
       title="Tell us the trip."
       titleId="mice-title"
     >
