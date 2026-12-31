@@ -61,6 +61,9 @@ describe("Mounted Sacred Bharat Journey Planner handoff", () => {
       "Journey details prepared"
     );
     // The page promises that a passport is not sent.
+    expect(container.textContent.replaceAll(/\s+/g, " ")).toContain(
+      "We send it the place you pick, and the trail if you came from one, not your passport."
+    );
     expect(requests).toMatchObject([{ focusTempleId: "kailash-mansarovar", visitedTempleIds: [] }]);
     const handoffButton = [...container.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("Plan this route with Citius")

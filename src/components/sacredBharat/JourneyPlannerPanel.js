@@ -227,7 +227,8 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
       <h3>A first idea of the route</h3>
       <p className="mt-1 mb-4 text-public-muted text-sm">
         An AI writes a day by day outline with the season and the nearest airport. It can be wrong,
-        so check it with us before you book. We send it the place you pick, not your passport.
+        so check it with us before you book. We send it the place you pick, and the trail if you
+        came from one, not your passport.
       </p>
 
       <div className="mb-4 flex flex-wrap gap-2">
