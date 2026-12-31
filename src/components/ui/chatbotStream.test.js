@@ -35,7 +35,6 @@ describe("Asking the Concierge", () => {
     expect(bodies).toEqual([
       {
         messages: [{ id: "q", parts: [{ text: "Goa?", type: "text" }], role: "user" }],
-        requestsLeft: 3,
         turnstileToken: "token-1",
       },
     ]);

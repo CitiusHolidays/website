@@ -1,23 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonObject } from "@/lib/jsonValue";
-import { type AnswerRequest, streamAnswer } from "./answerClient";
+import { streamAnswer } from "./answerClient";
 import { PretendClock } from "./pretendClock";
-import { MODEL_REQUESTS_PER_QUESTION } from "./requestAllowance";
 import { SecurityTokens } from "./securityTokens";
 import { type ClientAiMessage, clientAiText } from "./uiMessageStream";
+import type { Wait } from "./wait";
 
 /**
- * Hundreds of made-up answers over a bad line. Every word of the true answer is different, so a word
- * that is said twice, lost or changed on the screen shows at once: what is drawn must always be the
- * beginning of the true answer.
+ * Hundreds of made-up visits over a bad line, with answers shaped as real ones are. What is drawn
+ * must always be the beginning of the true answer, so a word that is said twice, dropped or changed
+ * shows at once, also where the answer itself repeats a word.
  */
 const RUNS = 600;
-const TRUTH = Array.from({ length: 70 }, (_, index) => {
-  const word = `${"abcdefgh"[index % 8]}${"xyz".repeat(index % 4)}${index}`;
-  return index % 12 === 11 ? `${word}.\n\n-` : word;
-}).join(" ");
-const WORD_STARTS = [...TRUTH.matchAll(/(?:^|(?<=\s))\S/g)].map(({ index }) => index);
 const LONGEST_RUN_MS = 10 * 60_000;
+const LOOK_EVERY_MS = 10_000;
+const ANSWERS = [
+  "### Kailash Mansarovar\n\nKailash Mansarovar is best visited from June to September. **Fitness certificate:** needed. **Insurance:** needed.\n\n- **Clothing**: warm layers, warm layers for the night\n- **Group**: 25 people, 25 people at least\n\nThe Citius team confirms the dates.",
+  "ऊंचाई पर धीरे धीरे चलना चाहिए। अलग अलग मौसम में अलग अलग कपड़े चाहिए।\n\n- **लद्दाख**: मई से सितंबर तक\n- **केरल**: सितंबर से मार्च तक\n\nक्षत्रिय, स्त्री, श्रद्धा। हर हर महादेव।",
+  "Day 1\n1. Arrive in Kathmandu. Rest.\n2. Drive to the border.\n10. Fly home.\n\nThey promise \"calm\" \"Comfort\" comes first. I know that that matters; very, very much.",
+  "Goa is warm. 🏖️ Goa is warm.\nKerala is calm 👨‍👩‍👧‍👦 for families 👍🏽, and **Kerala** **Kerala** is green! *Really* ***green***.\n\n---\n\nA_word_with_marks * a star, `code`, 5 * 3 = 15.",
+  `${"x".repeat(90)} ${"旅行は五月から九月が一番です。".repeat(6)} ends here.`,
+  "Yes.",
+  " \n\n  Consider **Ladakh**\n\n**Kerala** is also calm.  \n\n",
+] as const;
 
 /** The same numbers for the same seed, so a failure can be run again. */
 function dice(seed: number) {
@@ -41,42 +46,59 @@ function dice(seed: number) {
 
 const ENDINGS = ["finish", "finish", "abort", "close", "break", "silence", "error"] as const;
 const encoder = new TextEncoder();
-const event = (value: JsonObject) => encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
+const SPACES = /\s+/u;
+const never = new AbortController().signal;
 
-function badLine(seed: number) {
+function visit(seed: number) {
   const { chance, upTo } = dice(seed);
+  const truth = ANSWERS[seed % ANSWERS.length] ?? "";
   const clock = new PretendClock();
   const visitor = new AbortController();
   const seen: ClientAiMessage[] = [];
-  let modelRequests = 0;
-  let requests = 0;
-  let widgetIsWorking = 0;
+  const sentTokens: string[] = [];
 
-  // The window: closed for a while in some runs, which takes the security check away.
+  // The visitor may read for up to ten minutes first. The computer may sleep, and the window may be
+  // closed for a while, which takes the security check away.
+  const asksAt = chance(50) ? upTo(5000) : upTo(600_000);
+  const sleepsFor = chance(15) ? upTo(3_600_000) : 0;
+  const sinceAsked = () => clock.time - asksAt - sleepsFor;
   const closesAt = chance(30) ? upTo(6000) : Number.POSITIVE_INFINITY;
   const opensAt = closesAt + upTo(30_000);
-  const isOpen = () => clock.time < closesAt || clock.time >= opensAt;
-  const checkAgain = () => {
-    widgetIsWorking += 1;
-    clock.wait(upTo(chance(20) ? 20_000 : 1500), new AbortController().signal).then(() => {
-      widgetIsWorking -= 1;
+  const isOpen = () => sinceAsked() < closesAt || sinceAsked() >= opensAt;
+  // What goes on beside the answer: the check at work, and the looks at how old its token is.
+  let beside = 0;
+  const waitBeside: Wait = async (ms, signal) => {
+    if (signal.aborted) {
+      return await clock.wait(ms, signal);
+    }
+    let isOver = false;
+    const over = () => {
+      beside -= isOver ? 0 : 1;
+      isOver = true;
+    };
+    beside += 1;
+    signal.addEventListener("abort", over);
+    await clock.wait(ms, signal);
+    over();
+  };
+  const isSlowCheck = chance(15);
+  const makeToken = () => {
+    waitBeside(upTo(isSlowCheck ? 20_000 : 1500), never).then(() => {
       if (isOpen()) {
-        tokens.put("token");
+        tokens.put(String(clock.time));
       }
     });
   };
-  const tokens = new SecurityTokens(checkAgain, clock.now, clock.wait);
-  if (chance(80)) {
-    tokens.put("token");
-  } else {
-    checkAgain();
-  }
+  const tokens = new SecurityTokens(makeToken, clock.now, (ms, signal) =>
+    ms === LOOK_EVERY_MS ? waitBeside(ms, signal) : clock.wait(ms, signal)
+  );
+  makeToken();
 
   // The tab: hidden for a while in some runs, and a hidden tab gets no frames.
   const hiddenFrom = chance(20) ? upTo(5000) : Number.POSITIVE_INFINITY;
   const hiddenUntil = chance(50) ? Number.POSITIVE_INFINITY : hiddenFrom + upTo(8000);
-  const isHidden = () => clock.time >= hiddenFrom && clock.time < hiddenUntil;
-  const lessMotion = chance(15);
+  const isHidden = () => sinceAsked() >= hiddenFrom && sinceAsked() < hiddenUntil;
+  const lessMotion = chance(30);
   const frames = new Map<number, AbortController>();
   const requestFrame = (callback: () => void) => {
     const id = frames.size + 1;
@@ -85,7 +107,7 @@ function badLine(seed: number) {
     const draw = () => {
       if (isHidden()) {
         if (hiddenUntil < Number.POSITIVE_INFINITY) {
-          clock.wait(hiddenUntil - clock.time, frame.signal).then(draw);
+          clock.wait(hiddenUntil - sinceAsked(), frame.signal).then(draw);
         }
         return;
       }
@@ -95,16 +117,10 @@ function badLine(seed: number) {
     return id;
   };
 
-  const answer = (soFar: string, count: number, signal: AbortSignal) => {
-    const ending = ENDINGS[upTo(ENDINGS.length - 1)];
-    const goesOnAt = soFar.length;
-    const starts = WORD_STARTS.filter((start) => start < goesOnAt);
-    // Says nothing again, or its last few words, or starts over.
-    const again = chance(40) ? 0 : upTo(chance(20) ? starts.length : 6);
-    const from = again > 0 ? (starts.at(-again) ?? 0) : goesOnAt;
-    const until = ending === "finish" ? TRUTH.length : from + upTo(TRUTH.length - from);
-    const largest = 1 + upTo(60);
-    return new ReadableStream<Uint8Array>({
+  const ending = ENDINGS[upTo(ENDINGS.length - 1)] ?? "finish";
+  const until = ending === "finish" ? truth.length : upTo(truth.length);
+  const answer = (signal: AbortSignal) =>
+    new ReadableStream<Uint8Array>({
       async start(controller) {
         signal.addEventListener("abort", () => {
           try {
@@ -113,23 +129,29 @@ function badLine(seed: number) {
             // Already closed.
           }
         });
+        // The network cuts the bytes anywhere, also inside a letter.
+        const send = (value: JsonObject) => {
+          const bytes = encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
+          const at = upTo(bytes.length);
+          controller.enqueue(bytes.slice(0, at));
+          controller.enqueue(bytes.slice(at));
+        };
         const pause = async (most: number) => await clock.wait(upTo(most), signal);
         await pause(2500);
-        if (chance(10)) {
-          controller.error(new TypeError("cut before the first word"));
-          return;
+        if (chance(20)) {
+          send({ data: { text: "Taking longer" }, type: "data-status" });
+          await pause(12_000);
         }
-        controller.enqueue(event({ data: { count }, type: "data-requests" }));
-        for (let at = from; at < until; ) {
+        const largest = 1 + upTo(60);
+        for (let at = 0; at < until; ) {
           const size = 1 + upTo(largest - 1);
-          const delta = TRUTH.slice(at, Math.min(at + size, until));
-          controller.enqueue(event({ delta, type: "text-delta" }));
+          send({ delta: truth.slice(at, Math.min(at + size, until)), type: "text-delta" });
           at += size;
           // biome-ignore lint/performance/noAwaitInLoops: Words come one after another.
-          await pause(chance(5) ? 3500 : 250);
+          await pause(chance(3) ? 12_000 : 250);
         }
         if (ending === "finish" || ending === "abort" || ending === "error") {
-          controller.enqueue(event({ errorText: "Broken.", type: ending }));
+          send({ errorText: "Broken.", type: ending });
         }
         if (ending === "break") {
           controller.error(new TypeError("network error"));
@@ -138,19 +160,18 @@ function badLine(seed: number) {
         }
       },
     });
-  };
 
-  const request = async ({ requestsLeft, signal, soFar }: AnswerRequest) => {
-    if (!(await tokens.take(visitor.signal))) {
+  const request = async (signal: AbortSignal) => {
+    const token = await tokens.take(visitor.signal);
+    if (!token) {
       throw new Error("no token");
     }
     signal.throwIfAborted();
-    requests += 1;
-    expect(requestsLeft).toBeGreaterThan(0);
-    expect(TRUTH).toStartWith(soFar);
-    const count = 1 + upTo(requestsLeft - 1);
-    modelRequests += count;
-    if (chance(6)) {
+    // Cloudflare refuses a token after five minutes, and one that it has seen before.
+    expect(clock.time - Number(token)).toBeLessThan(300_000);
+    expect(sentTokens).not.toContain(token);
+    sentTokens.push(token);
+    if (chance(4)) {
       throw new TypeError("network error");
     }
     if (chance(4)) {
@@ -158,41 +179,49 @@ function badLine(seed: number) {
         signal.addEventListener("abort", () => reject(signal.reason));
       });
     }
-    return chance(5)
-      ? new Response(null, { status: 503 })
-      : new Response(answer(soFar, count, signal));
+    return chance(4) ? new Response(null, { status: 503 }) : new Response(answer(signal));
   };
 
-  const stopsAt = chance(35) ? upTo(12_000) : Number.POSITIVE_INFINITY;
-  const result = streamAnswer({
-    canContinue: true,
-    failureText: "It did not work.",
-    id: "answer",
-    knock: async (signal) => {
-      await clock.wait(chance(20) ? 60_000 : upTo(400), signal);
-      return chance(60);
-    },
-    onMessage: (message) => seen.push(message),
-    request,
-    responseErrorText: () => "Not now.",
-    screen: {
-      cancelFrame: (id) => frames.get(id)?.abort(),
-      isHidden,
-      now: clock.now,
-      requestFrame,
-      wait: clock.wait,
-      wantsLessMotion: () => lessMotion,
-    },
-    signal: visitor.signal,
-  });
+  const arrive = async () => {
+    await clock.advance(asksAt);
+    // Asleep, nothing runs, but the clock on the wall goes on.
+    clock.time += sleepsFor;
+    if (opensAt < Number.POSITIVE_INFINITY) {
+      waitBeside(opensAt, never).then(makeToken);
+    }
+  };
+  const ask = () =>
+    streamAnswer({
+      failureText: "It did not work.",
+      id: "answer",
+      onMessage: (message) => seen.push(message),
+      request,
+      responseErrorText: () => "Not now.",
+      screen: {
+        cancelFrame: (id) => frames.get(id)?.abort(),
+        isHidden,
+        now: clock.now,
+        requestFrame,
+        wait: clock.wait,
+        wantsLessMotion: () => lessMotion,
+      },
+      signal: visitor.signal,
+    });
   return {
+    arrive,
+    ask,
     clock,
-    counts: () => ({ modelRequests, requests, seen: seen.length }),
-    result,
+    counts: () => ({ requests: sentTokens.length, seen: seen.length }),
+    ending,
+    /** With the check working and the window open, a question must always go out. */
+    mustGoOut: !isSlowCheck && closesAt === Number.POSITIVE_INFINITY,
+    received: truth.slice(0, until),
     seen,
-    stopsAt,
+    stopsAfter: chance(35) ? upTo(12_000) : Number.POSITIVE_INFINITY,
+    truth,
     visitor,
-    waits: () => clock.waiting - widgetIsWorking,
+    /** What still waits for this answer. */
+    waits: () => clock.waiting - beside,
   };
 }
 
@@ -204,16 +233,19 @@ const EMPTY: ClientAiMessage = {
 };
 
 async function play(seed: number) {
-  const run = badLine(seed);
+  const run = visit(seed);
+  await run.arrive();
+  const startedAt = run.clock.time;
+  const passed = () => run.clock.time - startedAt;
   let last: ClientAiMessage | undefined;
-  run.result.then((message) => {
+  run.ask().then((message) => {
     last = message;
   });
   let wasStopped = false;
-  while (!last && run.clock.time < LONGEST_RUN_MS) {
-    const stopsNow = run.stopsAt < run.clock.time + 500;
+  while (!last && passed() < LONGEST_RUN_MS) {
+    const stopsNow = run.stopsAfter < passed() + 500;
     // biome-ignore lint/performance/noAwaitInLoops: Time passes in steps.
-    await run.clock.advance(stopsNow ? Math.max(0, run.stopsAt - run.clock.time) : 500);
+    await run.clock.advance(stopsNow ? Math.max(0, run.stopsAfter - passed()) : 500);
     if (stopsNow && !last) {
       wasStopped = true;
       const before = run.counts();
@@ -231,40 +263,56 @@ async function play(seed: number) {
   return { last, run, wasStopped };
 }
 
+type Played = Awaited<ReturnType<typeof play>>;
+
+/** Every picture on the way, and the last one, against the true answer. */
+function check({ last, run, wasStopped }: Played): ClientAiMessage {
+  if (!last) {
+    throw new Error("It never ended");
+  }
+  let shown = "";
+  for (const [index, message] of run.seen.entries()) {
+    const text = clientAiText(message);
+    expect(text).toStartWith(shown);
+    expect(run.truth).toStartWith(text);
+    expect(message.terminalState === "generating").toBe(index < run.seen.length - 1);
+    shown = text;
+  }
+  expect(last).toEqual(run.seen.at(-1) ?? EMPTY);
+  expect(last.terminalState === "cancelled").toBe(wasStopped);
+  if (last.terminalState === "complete") {
+    expect(shown).toBe(run.truth);
+  }
+  if (last.terminalState === "interrupted") {
+    if (run.ending !== "break") {
+      // Nothing that arrived is dropped, but for half a word and the marks before it.
+      expect(run.received.slice(shown.length).trim().split(SPACES).length).toBeLessThan(4);
+    }
+    // It ends between two words. Japanese has no spaces to end at.
+    const around = run.truth.slice(shown.length - 1, shown.length + 1);
+    expect(around.length < 2 || SPACES.test(around) || run.truth.includes("旅行")).toBe(true);
+  }
+  // One question is one request, and it goes out unless the check itself does not come.
+  const { requests } = run.counts();
+  expect(requests).toBeLessThanOrEqual(1);
+  expect(requests === 1 || wasStopped || !run.mustGoOut).toBe(true);
+  return last;
+}
+
 describe("An answer over a bad line", () => {
-  test("always ends, never shows a word twice, and never costs more than one question may", async () => {
+  test("always ends, is never drawn wrong, and is asked for once", async () => {
     const ends = new Map<string, number>();
-    let wentOn = 0;
     for (let seed = 0; seed < RUNS; seed += 1) {
       try {
         // biome-ignore lint/performance/noAwaitInLoops: Each run has its own clock.
-        const { last, run, wasStopped } = await play(seed);
-        if (!last) {
-          throw new Error("It never ended");
-        }
-        let shown = "";
-        for (const [index, message] of run.seen.entries()) {
-          const text = clientAiText(message);
-          expect(text).toStartWith(shown);
-          expect(TRUTH).toStartWith(text);
-          expect(message.terminalState === "generating").toBe(index < run.seen.length - 1);
-          shown = text;
-        }
-        expect(last).toEqual(run.seen.at(-1) ?? EMPTY);
-        expect(last.terminalState === "cancelled").toBe(wasStopped);
-        if (last.terminalState === "complete") {
-          expect(shown).toBe(TRUTH);
-        }
-        const { modelRequests, requests } = run.counts();
-        expect(modelRequests).toBeLessThanOrEqual(MODEL_REQUESTS_PER_QUESTION);
-        wentOn += requests > 1 && last.terminalState === "complete" ? 1 : 0;
-        ends.set(last.terminalState, (ends.get(last.terminalState) ?? 0) + 1);
+        const { terminalState } = check(await play(seed));
+        ends.set(terminalState, (ends.get(terminalState) ?? 0) + 1);
       } catch (cause) {
         throw new Error(`Seed ${seed}`, { cause });
       }
     }
-    // The runs are worth something only if they get everywhere.
+    // The runs are worth something only if they get everywhere, and often.
     expect([...ends.keys()].sort()).toEqual(["cancelled", "complete", "failed", "interrupted"]);
-    expect(wentOn).toBeGreaterThan(20);
+    expect(Math.min(...ends.values())).toBeGreaterThan(RUNS / 20);
   }, 60_000);
 });

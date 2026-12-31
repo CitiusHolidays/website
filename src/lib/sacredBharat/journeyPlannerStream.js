@@ -16,7 +16,7 @@ export async function streamJourneyPlannerResponse({ onMessage, signal, ...quest
     failureText: formatJourneyPlannerResponseError(),
     id: `journey-planner-${crypto.randomUUID()}`,
     onMessage,
-    request: ({ signal: requestSignal }) =>
+    request: (requestSignal) =>
       fetch("/api/sacred-bharat/journey-planner", {
         body: JSON.stringify(question),
         headers: { "Content-Type": "application/json" },

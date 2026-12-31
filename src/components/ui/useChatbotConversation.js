@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { clientAiText, createClientAiMessage } from "@/lib/ai/uiMessageStream";
+import { createClientAiMessage } from "@/lib/ai/uiMessageStream";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import { streamChatResponse } from "./chatbotStream";
 
@@ -139,7 +139,7 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
     setErrorMessage("");
 
     let missedSecurityCheck = false;
-    const answer = await streamChatResponse({
+    await streamChatResponse({
       id,
       messages: question,
       onMessage: (message) => {
@@ -160,7 +160,7 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
       return;
     }
     activeRequest.current = null;
-    if (missedSecurityCheck && !clientAiText(answer)) {
+    if (missedSecurityCheck) {
       setMessages(question);
       setErrorMessage(CONCIERGE_SECURITY_PENDING);
     }

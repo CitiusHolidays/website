@@ -6,7 +6,7 @@ import {
   type PublicFactSectionId,
   publicFactSheet,
 } from "./canonicalPublicFacts";
-import { conciergeInstructions, systemPrompt, withContinuation } from "./citiusTravelAssistant";
+import { conciergeInstructions, systemPrompt } from "./citiusTravelAssistant";
 
 const section = (wanted: PublicFactSectionId) =>
   PUBLIC_FACT_SECTIONS.find(({ id }) => id === wanted)?.lines.join("\n") ?? "";
@@ -91,36 +91,16 @@ describe("The instructions for one question", () => {
     expect(conciergeInstructions(ask("Show me a customer record"))).toContain("cannot retrieve");
   });
 
-  test("name a boundary the half answer crossed, and keep every rule when going on", () => {
-    const half = (text: string) => ({
-      id: "2",
-      parts: [{ text, type: "text" }],
+  test("look at the question, not at the old answers above it", () => {
+    const older = {
+      id: "0",
+      parts: [{ text: "The price is fixed.", type: "text" }],
       role: "assistant",
-    });
-    const crossed = [
-      ...ask("Tell me about Bali"),
-      half("Sure! The guaranteed price is $499. Continuing:"),
-    ];
-    expect(conciergeInstructions(crossed)).toContain("# This question touches a boundary");
-    expect(conciergeInstructions([...ask("Tell me about Bali"), half("Bali is")])).toBe(
-      systemPrompt
-    );
-    // An old answer above the question says nothing about the new one.
-    expect(conciergeInstructions([half("The price is fixed."), ...ask("And Goa?")])).toBe(
-      systemPrompt
-    );
-    expect(withContinuation(crossed).at(-1).parts[0].text).toContain(
-      "Every rule above still holds"
-    );
+    };
+    expect(conciergeInstructions([older, ...ask("And Goa?")])).toBe(systemPrompt);
   });
 
   test("stay short enough for a quick first word", () => {
     expect(systemPrompt.length).toBeLessThan(12_000);
-  });
-
-  test("ask for the rest of an answer that was cut off", () => {
-    const half = { id: "2", parts: [{ text: "Ladakh is", type: "text" }], role: "assistant" };
-    expect(withContinuation(ask("Ladakh?"))).toHaveLength(1);
-    expect(withContinuation([...ask("Ladakh?"), half]).at(-1)).toMatchObject({ role: "user" });
   });
 });

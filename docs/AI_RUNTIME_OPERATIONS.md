@@ -77,11 +77,17 @@ product, privacy, source-freshness, deletion, index, target, and benchmark autho
    per frame. `answerPace.ts` holds every rule for how fast words appear. The provider sends words
    in bursts; the pace spreads a burst over the wait for the next one and never delays the end by
    more than about a tenth of a second.
-4. If a Concierge answer is cut off, the browser waits up to 30 seconds until the site can be reached
-   (`/favicon.ico`, which costs nothing) and then asks for the rest. That is a new question to every
-   check above. Words the model says again are held back (`answerJoin.ts`). A Journey Planner answer
-   does not go on; its words stay, with a way to try again.
+4. One question is one request. If an answer is cut off, its whole words stay, the window says
+   "Connection interrupted", and Retry asks the question again from the start. The browser never asks
+   again by itself. A line that says nothing for 15 seconds between words, or 25 before them, counts
+   as cut off; the server gives up on a silent model before that (12 seconds, `gapTimeoutMs`). The
+   Journey Planner does the same. `/api/chat` takes only conversations that end in a visitor's
+   question and refuses others with a 400.
 5. The chat is saved in the tab when an answer ends or the page is left, not while words appear.
+6. Cloudflare refuses a security token after 5 minutes. `src/lib/ai/securityTokens.ts` asks for a new
+   one after 4, and keeps the old one until it comes. A token older than 4 minutes 40 seconds, for
+   example after the computer slept, is thrown away and a new one is asked for at once; the question
+   waits for it, usually about a second.
 
 Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
 `supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:
@@ -89,17 +95,13 @@ after a deploy, press Stop during a long answer and check that the telemetry row
 
 ## What one question may cost
 
-One question costs at most **3 model requests** in our own browser code, going on after a lost
-connection included. The rule is in `src/lib/ai/requestAllowance.ts`.
+One question costs at most **3 model requests**. The rule is `maxModelRequests` in
+`src/lib/ai/runtimePolicy.ts`, and only the server applies it. Nothing in a request can change it.
 
-- The server never asks more than 3 models for one request, whatever the browser says.
-- The server **cannot know** that a request goes on with an earlier question. The browser keeps the
-  count and sends what is left. The server says how many models it asked just before the first word.
-  A request that is lost before that may have cost all it was given, so the browser counts it as all
-  and does not ask again by itself. The visitor sees why, with a way to try again.
-- A changed browser can lie about what is left. It then gets what a new question gets: 3 per request,
-  within the same limit of 20 requests in 10 minutes and with a new security token each time. A copy
-  of a request that the network sends twice is refused, because its token is already used.
+- Regenerate and Retry are new questions, so each may cost up to 3 again.
+- One visitor (one address) can ask 20 questions in 10 minutes, so 60 model requests at the very most,
+  and needs a new security token for each. A copy of a request that the network sends twice is
+  refused, because its token is already used.
 
 ## Free models and the daily allowance
 

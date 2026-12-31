@@ -1,5 +1,5 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "@/lib/jsonValue";
-import { isRuntimeNumber, isRuntimeString } from "../runtimeValues";
+import { isRuntimeString } from "../runtimeValues";
 
 export type ClientAiTerminalState =
   | "generating"
@@ -46,8 +46,6 @@ export function clientAiText(message: ClientAiMessage): string {
 export type AnswerEnd = { kind: "complete" } | { kind: "failed"; text: string } | { kind: "lost" };
 
 interface AnswerEvents {
-  /** How many models were asked for this answer, said just before its first word. */
-  onRequests: (count: number) => void;
   onStatus: (text: string) => void;
   onText: (delta: string) => void;
 }
@@ -74,11 +72,6 @@ function readEvent(event: JsonObject, events: AnswerEvents): AnswerEnd | null {
     case "text-delta":
       if (isRuntimeString(event.delta)) {
         events.onText(event.delta);
-      }
-      return null;
-    case "data-requests":
-      if (isJsonObject(event.data) && isRuntimeNumber(event.data.count)) {
-        events.onRequests(event.data.count);
       }
       return null;
     case "data-status":

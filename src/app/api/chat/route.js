@@ -1,9 +1,8 @@
 import { executeAiProviderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
 import { convertToModelMessages } from "ai";
-import { conciergeInstructions, withContinuation } from "@/lib/ai/citiusTravelAssistant";
+import { conciergeInstructions } from "@/lib/ai/citiusTravelAssistant";
 import { askFreeModel } from "@/lib/ai/freeModel";
 import { createAiProviderResponse, createSiteAnswerResponse } from "@/lib/ai/providerStream";
-import { modelRequestsAllowed } from "@/lib/ai/requestAllowance";
 import { AI_RUNTIME_POLICIES } from "@/lib/ai/runtimePolicy";
 import { consumeSharedAiRateLimit, recordAiTelemetry } from "@/lib/ai/runtimeService";
 import { allowanceUsedUpAnswer, answerFromSite } from "@/lib/ai/siteAnswers";
@@ -44,7 +43,7 @@ function normalizeChatMessage(msg) {
   };
 }
 
-/** The conversation as sent, cut to size, or null when it is not one. */
+/** The conversation as sent, cut to size, or null when it does not end in a visitor's question. */
 function readConversation(messages) {
   if (!Array.isArray(messages) || messages.length > MAX_CHAT_MESSAGES) {
     return null;
@@ -54,9 +53,9 @@ function readConversation(messages) {
     return normalized.parts.length > 0 ? [normalized] : [];
   });
   const latest = uiMessages.at(-1);
-  const siteAnswer =
-    latest?.role === "user" ? answerFromSite(latest.parts.map(({ text }) => text).join(" ")) : null;
-  return { siteAnswer, uiMessages };
+  return latest?.role === "user"
+    ? { siteAnswer: answerFromSite(latest.parts.map(({ text }) => text).join(" ")), uiMessages }
+    : null;
 }
 
 const STREAM_ERROR = "Citius Concierge could not complete that response. Please try again.";
@@ -192,7 +191,7 @@ export async function handleChatRequest(
       {
         capability: "concierge",
         maxOutputTokens: CHAT_POLICY.maxOutputTokens,
-        messages: await convertToModelMessages(withContinuation(uiMessages)),
+        messages: await convertToModelMessages(uiMessages),
         models: CHAT_POLICY.models,
         system: conciergeInstructions(uiMessages),
         totalTimeoutMs: CHAT_POLICY.totalTimeoutMs,
@@ -208,7 +207,6 @@ export async function handleChatRequest(
         return createAiProviderResponse({
           allowanceUsedUpAnswer: allowanceUsedUpAnswer("Ask Citius to contact me"),
           feature: "concierge",
-          maxRequests: modelRequestsAllowed(body.value.requestsLeft),
           onError: () => STREAM_ERROR,
           onTelemetry: recordAiTelemetry,
           policy: CHAT_POLICY,

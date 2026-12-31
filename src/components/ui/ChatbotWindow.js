@@ -99,12 +99,11 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
-  // Taking a token asks the widget for the next one, so a question never waits for the check.
+  // Drawing the widget again makes a new token, so a question never waits for the check.
   const [securityTokens] = useState(
     () => new SecurityTokens(() => setTurnstileGeneration((current) => current + 1))
   );
   const keepSecurityToken = (token) => securityTokens.put(token);
-  const clearSecurityToken = () => securityTokens.clear();
   const {
     answerAgain,
     messages,
@@ -135,8 +134,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
     answerAgain();
   };
 
-  // An answer under way carries on, so it is there when the window is opened again. The security
-  // token stays too: the answer needs it if the line drops, and the check is gone with the window.
+  // An answer under way carries on, so it is there when the window is opened again.
   const handleOpenChange = (nextOpen) => {
     if (!nextOpen) {
       onClose();
@@ -218,8 +216,6 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
               <TurnstileWidget
                 appearance="interaction-only"
                 key={turnstileGeneration}
-                onError={clearSecurityToken}
-                onExpire={clearSecurityToken}
                 onVerify={keepSecurityToken}
                 siteKey={TURNSTILE_SITE_KEY}
               />

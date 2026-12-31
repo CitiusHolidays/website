@@ -19,7 +19,6 @@ async function read(stream: ReadableStream<Uint8Array>) {
   let text = "";
   const statuses: string[] = [];
   const end = await readAnswerStream(stream, {
-    onRequests: () => undefined,
     onStatus: (status) => statuses.push(status),
     onText: (delta) => {
       text += delta;

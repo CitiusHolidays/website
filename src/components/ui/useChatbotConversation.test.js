@@ -51,23 +51,6 @@ describe("What a question sends to the server", () => {
       role: index % 2 === 0 ? "user" : "assistant",
       terminalState: "complete",
     }));
-  test("Keeps the half answer when asking for the rest of it", () => {
-    const half = { id: "half", parts: [{ text: "Goa is", type: "text" }], role: "assistant" };
-    const sent = messagesToSend([...conversation(21), half]);
-    expect(sent.length).toBeLessThanOrEqual(20);
-    expect(sent[0].role).toBe("user");
-    expect(sent.at(-1).id).toBe("half");
-  });
-
-  test("Keeps the end of a very long half answer, where the rest goes on", () => {
-    const long = "a".repeat(4000) + "b".repeat(400);
-    const half = { id: "half", parts: [{ text: long, type: "text" }], role: "assistant" };
-    const [, sent] = messagesToSend([...conversation(1), half]);
-    expect(sent.parts[0].text).toBe(long.slice(-4000));
-    const [, older] = messagesToSend([...conversation(1), half, ...conversation(1)]);
-    expect(older.parts[0].text).toBe(long.slice(0, 4000));
-  });
-
   const sentIds = (messages) => messagesToSend(messages).map(({ id }) => id);
 
   test("sends a short conversation whole, as plain text", () => {
@@ -83,6 +66,12 @@ describe("What a question sends to the server", () => {
     expect(sent[0]).toMatchObject({ id: "message-2", role: "user" });
     expect(sent.at(-1).id).toBe("message-20");
     expect(sentIds(conversation(61)).at(-1)).toBe("message-60");
+  });
+
+  test("cuts one very long message, and always ends with the question", () => {
+    const sent = messagesToSend(conversation(3, "a".repeat(5000)));
+    expect(sent.map(({ parts }) => parts[0].text.length)).toEqual([4000, 4000, 4000]);
+    expect(sent.at(-1).role).toBe("user");
   });
 
   test("fits long answers in any script into the 64 KB the server reads", () => {

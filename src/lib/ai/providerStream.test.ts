@@ -16,6 +16,7 @@ const SECOND = "second:free";
 const THIRD = "third:free";
 const POLICY: AiRuntimePolicy = {
   gapTimeoutMs: 8000,
+  maxModelRequests: 3,
   maxOutputTokens: 100,
   models: [FIRST, SECOND, THIRD],
   secondModelAfterMs: 1800,
@@ -53,13 +54,11 @@ function scenario(
   replies: Record<string, Reply>,
   {
     availability,
-    maxRequests,
     policy = POLICY,
     hasLeft = false,
     telemetryFails = false,
   }: {
     availability?: ModelAvailability;
-    maxRequests?: number;
     policy?: AiRuntimePolicy;
     hasLeft?: boolean;
     telemetryFails?: boolean;
@@ -78,7 +77,6 @@ function scenario(
     allowanceUsedUpAnswer: "Please call the team.",
     availability: availability ?? new ModelAvailability(clock.now),
     feature: "concierge",
-    maxRequests,
     now: clock.now,
     onError: () => "Concierge unavailable.",
     onTelemetry: (event) => {
@@ -243,7 +241,7 @@ describe("Asking the models", () => {
     expect(run.text()).toBe("Here");
   });
 
-  test("never asks more models than the request may, however they fail", async () => {
+  test("never asks more models than one question may, however they fail", async () => {
     const FOUR = { ...POLICY, models: [FIRST, SECOND, THIRD, "fourth:free"] };
     const replies: Reply[] = [
       { error: new Error("down") },
@@ -251,34 +249,22 @@ describe("Asking the models", () => {
       { hang: true },
       { text: [" "] },
     ];
-    for (const maxRequests of [undefined, 1, 2]) {
+    for (const maxModelRequests of [3, 1, 2]) {
       for (const reply of replies) {
         const run = scenario(
           { [FIRST]: reply, "fourth:free": { text: ["No"] }, [SECOND]: reply, [THIRD]: reply },
-          { maxRequests, policy: FOUR }
+          { policy: { ...FOUR, maxModelRequests } }
         );
         // biome-ignore lint/performance/noAwaitInLoops: Each case has its own clock.
         await run.clock.advance(45_000);
         await run.done;
-        expect(run.asked).toHaveLength(maxRequests ?? 3);
+        expect(run.asked).toHaveLength(maxModelRequests);
         expect(run.chunks.at(-1)).toMatchObject({ type: "error" });
       }
     }
   });
 
-  test("says how many were asked before the first word, so the browser can count", async () => {
-    const run = scenario({
-      [FIRST]: { error: new Error("down") },
-      [SECOND]: { text: ["Here"] },
-    });
-    await run.clock.advance(0);
-    await run.done;
-    const counted = run.chunks.findIndex(({ type }) => type === "data-requests");
-    expect(run.chunks[counted]).toMatchObject({ data: { count: 2 } });
-    expect(counted).toBeLessThan(run.chunks.findIndex(({ type }) => type === "text-delta"));
-  });
-
-  test("a model that breaks in the middle leaves its words, and the rest is for another", async () => {
+  test("a model that breaks in the middle leaves its words, and rests", async () => {
     const availability = new ModelAvailability(() => 0);
     const run = scenario(
       { [FIRST]: { error: new Error("broken"), text: ["Half"] } },
@@ -364,7 +350,7 @@ describe("Asking the models", () => {
     const run = scenario({ [FIRST]: { hang: true, text: ["Partial answer"] } }, { availability });
     await run.clock.advance(8000);
     await run.done;
-    // The browser asks for the rest, and must not get the same stuck model.
+    // Asked again, the question must not go to the same stuck model.
     expect(availability.ready(POLICY.models)).toEqual([SECOND, THIRD]);
     expect(run.text()).toBe("Partial answer");
     expect(run.chunks.at(-1)).toEqual({ reason: "timeout", type: "abort" });

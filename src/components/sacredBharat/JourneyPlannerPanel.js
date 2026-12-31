@@ -226,7 +226,6 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     []
   );
 
-  const clearSecurityToken = () => securityTokens.clear();
   const keepSecurityToken = (token) => securityTokens.put(token);
 
   if (suggestions.length === 0) {
@@ -282,8 +281,6 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
         <TurnstileWidget
           appearance="interaction-only"
           key={turnstileGeneration}
-          onError={clearSecurityToken}
-          onExpire={clearSecurityToken}
           onVerify={keepSecurityToken}
           siteKey={TURNSTILE_SITE_KEY}
         />

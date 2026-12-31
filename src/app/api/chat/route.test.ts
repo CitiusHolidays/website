@@ -119,7 +119,7 @@ describe("Protected Concierge route", () => {
     expect(response.headers.get("retry-after")).toBe("42");
   });
 
-  test("refuses a body or a conversation that is too long", async () => {
+  test("refuses what is too long, and what does not end in a visitor's question", async () => {
     mutableEnv.NODE_ENV = "test";
     mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
     Reflect.deleteProperty(mutableEnv, "NEXT_PUBLIC_TURNSTILE_SITE_KEY");
@@ -151,6 +151,13 @@ describe("Protected Concierge route", () => {
     expect(
       (await send(JSON.stringify({ messages: Array.from({ length: 21 }, () => turn) }))).status
     ).toBe(400);
+
+    const half = { id: "2", parts: [{ text: "Goa is", type: "text" }], role: "assistant" };
+    const blank = { id: "3", parts: [{ text: " ", type: "text" }], role: "user" };
+    for (const messages of [[], [half], [turn, half], [turn, half, blank]]) {
+      // biome-ignore lint/performance/noAwaitInLoops: One conversation after another.
+      expect((await send(JSON.stringify({ messages }))).status).toBe(400);
+    }
   });
 
   test("a pause refuses before the visitor's limit or a model, though the bot token is used up", async () => {
@@ -186,7 +193,7 @@ describe("Protected Concierge route", () => {
     expect(tokens).toEqual(["spent-token"]);
   });
 
-  test("asks at most three models, or fewer when the browser says so", async () => {
+  test("asks at most three models, whatever the browser says", async () => {
     mutableEnv.NODE_ENV = "test";
     mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
     const originalFetch = globalThis.fetch;
@@ -199,15 +206,11 @@ describe("Protected Concierge route", () => {
       { preconnect: originalFetch.preconnect }
     );
     try {
-      for (const [requestsLeft, asked] of [
-        [undefined, 3],
-        [50, 3],
-        [1, 1],
-      ]) {
+      for (const said of [{}, { maxModelRequests: 50, requestsLeft: 50 }, { requestsLeft: 1 }]) {
         modelRequests = 0;
         const sent = request();
         // biome-ignore lint/performance/noAwaitInLoops: One question after another.
-        const body = { ...(await sent.json()), requestsLeft };
+        const body = { ...(await sent.json()), ...said };
         const response = await handleChatRequest(
           new Request(sent.url, {
             body: JSON.stringify(body),
@@ -227,7 +230,7 @@ describe("Protected Concierge route", () => {
           }
         );
         expect(await response.text()).toContain('"type":"error"');
-        expect(modelRequests).toBe(Number(asked));
+        expect(modelRequests).toBe(3);
       }
     } finally {
       globalThis.fetch = originalFetch;

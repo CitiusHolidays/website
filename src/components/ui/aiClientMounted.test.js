@@ -366,7 +366,7 @@ describe("Mounted AI clients", () => {
     await act(async () => mounted.root.unmount());
   });
 
-  test("A missed bot check gives the question back, but never takes words away", async () => {
+  test("A missed bot check gives the question back, and a cut answer keeps its words", async () => {
     let requests = 0;
     let tokens = [];
     globalThis.fetch = (url) => {
@@ -374,9 +374,7 @@ describe("Mounted AI clients", () => {
         return Promise.resolve(new Response(null));
       }
       requests += 1;
-      const half =
-        'data: {"type":"data-requests","data":{"count":1}}\n\n' +
-        'data: {"type":"text-delta","delta":"Half of an answer "}\n\n';
+      const half = 'data: {"type":"text-delta","delta":"Half of an answer th"}\n\n';
       return Promise.resolve(new Response(half));
     };
     const options = {

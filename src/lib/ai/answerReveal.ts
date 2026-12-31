@@ -53,17 +53,16 @@ export class AnswerReveal {
     }
   }
 
-  /** The text up to its last whole word, where an answer can go on. Half a word is never drawn. */
-  keepWholeWords(): string {
-    const whole = drawableEnd(this.received, this.received.length, false);
-    this.received = this.received.slice(0, Math.max(whole, this.drawn.length));
-    this.pace = { ...this.pace, shown: Math.min(this.pace.shown, this.received.length) };
-    return this.received;
-  }
-
-  /** Resolves once the last word is drawn, or once it is stopped. */
-  async finish(): Promise<void> {
+  /**
+   * Resolves once the last word is drawn, or once it is stopped. Of an answer that was cut off, half
+   * a word at the end is left out.
+   */
+  async finish(isWhole: boolean): Promise<void> {
     const { signal } = this.ended;
+    if (!isWhole) {
+      const whole = drawableEnd(this.received, this.received.length, false);
+      this.received = this.received.slice(0, Math.max(whole, this.drawn.length));
+    }
     if (this.drawn === this.received || signal.aborted) {
       return;
     }

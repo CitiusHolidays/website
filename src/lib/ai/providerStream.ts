@@ -13,7 +13,6 @@ import {
   ModelAvailability,
   ModelSilentError,
 } from "./modelAvailability";
-import { MODEL_REQUESTS_PER_QUESTION } from "./requestAllowance";
 import type { AiFeature, AiRuntimePolicy } from "./runtimePolicy";
 import { type Wait, waitOnTheClock } from "./wait";
 
@@ -48,8 +47,6 @@ interface ProviderStreamOptions {
   allowanceUsedUpAnswer: string;
   availability?: ModelAvailability;
   feature: AiFeature;
-  /** How many models this request may ask. */
-  maxRequests?: number;
   now?: () => number;
   onError?: (cause: unknown) => string;
   onTelemetry?: (event: ProviderStreamTelemetry) => JsonValue | Promise<JsonValue>;
@@ -149,8 +146,6 @@ class ModelAttempt {
 }
 
 interface StartedAnswer {
-  /** How many models were asked to get here. */
-  asked: number;
   attempt: ModelAttempt;
   opening: string;
 }
@@ -162,7 +157,6 @@ type RaceEvent =
 
 interface RaceOptions {
   availability: ModelAvailability;
-  maxRequests: number;
   now: () => number;
   onSlow: () => void;
   policy: AiRuntimePolicy;
@@ -209,8 +203,8 @@ function restTheSilent(
  * others are stopped.
  */
 async function firstToAnswer(options: RaceOptions): Promise<StartedAnswer> {
-  const { availability, maxRequests, now, onSlow, policy, signal, startModel, wait } = options;
-  const queue = availability.ready(policy.models).slice(0, maxRequests);
+  const { availability, now, onSlow, policy, signal, startModel, wait } = options;
+  const queue = availability.ready(policy.models).slice(0, policy.maxModelRequests);
   const running = new Map<ModelAttempt, Promise<RaceEvent>>();
   const lateAlarms = new Map<ModelAttempt, Promise<RaceEvent>>();
   const over = new AbortController();
@@ -247,7 +241,7 @@ async function firstToAnswer(options: RaceOptions): Promise<StartedAnswer> {
       if (event.kind === "started") {
         restTheSilent(running.keys(), event.attempt, availability);
         running.delete(event.attempt);
-        return { asked, attempt: event.attempt, opening: event.opening };
+        return { attempt: event.attempt, opening: event.opening };
       }
       running.delete(event.attempt);
       event.attempt.stop();
@@ -280,10 +274,9 @@ function writeWholeAnswer(writer: Writer, text: string): void {
 
 async function passOn(
   writer: Writer,
-  { asked, attempt, opening }: StartedAnswer,
+  { attempt, opening }: StartedAnswer,
   gapTimeoutMs: number
 ): Promise<void> {
-  writer.write({ data: { count: asked }, transient: true, type: "data-requests" });
   writer.write({ id: TEXT_ID, type: "text-start" });
   let text: string | null = opening;
   while (text !== null) {
@@ -305,7 +298,6 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
     allowanceUsedUpAnswer,
     availability = sharedAvailability,
     feature,
-    maxRequests = MODEL_REQUESTS_PER_QUESTION,
     now = Date.now,
     onError = () => DEFAULT_STREAM_ERROR,
     onTelemetry,
@@ -330,7 +322,6 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
       const run = async (): Promise<Outcome> => {
         answer = await firstToAnswer({
           availability,
-          maxRequests,
           now,
           onSlow: () =>
             writer.write({
@@ -365,8 +356,8 @@ export function createAiProviderUiStream(options: ProviderStreamOptions) {
           return { finishReason: ALLOWANCE_USED_UP_REASON, model, terminalState: "failed" };
         }
         if (route.signal.aborted || answer) {
-          // The browser keeps the words and may ask for the rest, which should come from a model
-          // that is still talking.
+          // The browser keeps the words. Asked again, the question should go to a model that is
+          // still talking.
           if (answer) {
             availability.learnFrom(answer.attempt.model, new ModelSilentError());
           }

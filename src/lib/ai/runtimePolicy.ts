@@ -20,8 +20,16 @@ export type AiFeature = "concierge" | "journeyPlanner";
 
 /** Every server-side timing rule for an AI answer. The browser's are in `answerPace.ts`. */
 export interface AiRuntimePolicy {
-  /** A model that has started and then says nothing for this long has stopped. */
+  /**
+   * A model that has started and then says nothing for this long has stopped. No other takes over, so
+   * it gets time to start talking again.
+   */
   gapTimeoutMs: number;
+  /**
+   * How many models one question may ask, whatever happens. The account has few free requests a day.
+   * It is a rule of the server; nothing in a request can change it.
+   */
+  maxModelRequests: number;
   maxOutputTokens: number;
   models: readonly string[];
   /** A model still silent after this gets company: the next one is asked as well, and so on. */
@@ -32,6 +40,8 @@ export interface AiRuntimePolicy {
 }
 
 const COMMON_POLICY = {
+  gapTimeoutMs: 12_000,
+  maxModelRequests: 3,
   models: AI_MODELS,
   secondModelAfterMs: 1800,
   silenceTimeoutMs: 12_000,
@@ -39,10 +49,8 @@ const COMMON_POLICY = {
 } as const;
 
 export const AI_RUNTIME_POLICIES = {
-  // The browser asks for the rest of a Concierge answer, so a stopped model is soon given up.
-  concierge: { ...COMMON_POLICY, gapTimeoutMs: 4000, maxOutputTokens: 800 },
-  // A plan cannot go on after a loss, so its model gets time to start talking again.
-  journeyPlanner: { ...COMMON_POLICY, gapTimeoutMs: 12_000, maxOutputTokens: 900 },
+  concierge: { ...COMMON_POLICY, maxOutputTokens: 800 },
+  journeyPlanner: { ...COMMON_POLICY, maxOutputTokens: 900 },
 } as const satisfies Record<AiFeature, AiRuntimePolicy>;
 
 export function assertRuntimePolicy(policy: AiRuntimePolicy): void {

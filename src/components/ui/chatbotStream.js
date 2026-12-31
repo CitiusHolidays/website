@@ -12,17 +12,14 @@ const MAX_SENT_BYTES = 56 * 1024;
 
 /**
  * The latest part of the conversation, cut to what the server takes. It opens with a question, and
- * the newest question always goes. Of a half answer at the end, the end counts: it goes on there.
+ * the newest question always goes.
  */
 export function messagesToSend(messages) {
-  const half = messages.at(-1)?.role === "assistant" ? messages.at(-1) : null;
-  const cut = (message, text) =>
-    message === half ? text.slice(-MAX_SENT_PART_CHARS) : text.slice(0, MAX_SENT_PART_CHARS);
   const sent = messages.slice(-MAX_SENT_MESSAGES).map((message) => ({
     id: message.id,
     parts: (message.parts ?? []).flatMap((part) =>
       part?.type === "text" && isRuntimeString(part.text)
-        ? [{ text: cut(message, part.text), type: "text" }]
+        ? [{ text: part.text.slice(0, MAX_SENT_PART_CHARS), type: "text" }]
         : []
     ),
     role: message.role,
@@ -34,35 +31,26 @@ export function messagesToSend(messages) {
   return sent;
 }
 
-/** The half answer goes with the question again, so the model can carry on from it. */
-function withHalfAnswer(messages, id, soFar) {
-  return soFar
-    ? [...messages, { id, parts: [{ text: soFar, type: "text" }], role: "assistant" }]
-    : messages;
-}
-
 /**
  * @param {object} options
  * @param {string} options.id The id the answer keeps.
  * @param {Array} options.messages The conversation, ending with the question.
  * @param {(message: import("@/lib/ai/uiMessageStream").ClientAiMessage) => void} options.onMessage
  * @param {AbortSignal} options.signal
- * @param {() => Promise<string>} options.takeSecurityToken Each request uses one up. It rejects
- *   when a request cannot go out without one.
+ * @param {() => Promise<string>} options.takeSecurityToken The request uses it up. It rejects
+ *   when the request cannot go out without one.
  */
 export async function streamChatResponse({ id, messages, onMessage, signal, takeSecurityToken }) {
   return await streamAnswer({
-    canContinue: true,
     failureText: CONCIERGE_REQUEST_FAILURE,
     id,
     onMessage,
-    request: async ({ requestsLeft, signal: requestSignal, soFar }) => {
+    request: async (requestSignal) => {
       const turnstileToken = await takeSecurityToken();
       requestSignal.throwIfAborted();
       return await fetch("/api/chat", {
         body: JSON.stringify({
-          messages: messagesToSend(withHalfAnswer(messages, id, soFar)),
-          requestsLeft,
+          messages: messagesToSend(messages),
           ...propertiesWhen(turnstileToken, () => ({ turnstileToken })),
         }),
         headers: { "Content-Type": "application/json" },

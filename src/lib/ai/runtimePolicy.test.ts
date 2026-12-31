@@ -11,10 +11,13 @@ describe("AI runtime policy", () => {
     expect(AI_MODELS.every((model) => model.endsWith(":free"))).toBe(true);
   });
 
-  test("gives a model that pauses more time where the answer cannot go on after a loss", () => {
-    expect(AI_RUNTIME_POLICIES.concierge.gapTimeoutMs).toBe(4000);
-    expect(AI_RUNTIME_POLICIES.journeyPlanner.gapTimeoutMs).toBe(12_000);
-  });
+  test.each(Object.values(AI_RUNTIME_POLICIES))(
+    "lets one question cost three model requests, and a model pause for 12 s",
+    (rules) => {
+      expect(rules.maxModelRequests).toBe(3);
+      expect(rules.gapTimeoutMs).toBe(12_000);
+    }
+  );
 
   test.each([
     ["Paid AI", { models: ["a:free", "b"] }],
