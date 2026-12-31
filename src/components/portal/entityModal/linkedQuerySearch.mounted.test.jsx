@@ -140,7 +140,39 @@ test("reads on past queries this person may not see, but not without end", async
   await find("vindhya");
   expect(asked).toHaveLength(5);
   expect(asked[1][1].paginationOpts.cursor).toBe("next");
-  expect(status()).toContain("Nothing here matches");
+  // It stopped before the last one, so it does not say that there is none.
+  expect(status()).toContain("Not every match");
+  answer = before;
+  await close();
+});
+
+const decided = (id) => ({ ...query(id, "Vindhya Old"), salesStatus: "Order Confirmed" });
+const page = (rows, isDone) =>
+  Promise.resolve({ continueCursor: isDone ? "" : "next", isDone, page: rows });
+
+test("decided queries take no place, so an open one behind them is found and stands first", async () => {
+  const before = answer;
+  const old = Array.from({ length: 12 }, (_, index) => decided(`q-1${10 + index}`));
+  answer = ({ paginationOpts: { cursor } }) => (cursor ? page([OLD], true) : page(old, false));
+  const close = await open(<Dialog queries={[]} />);
+  await find("vindhya");
+  expect(asked).toHaveLength(2);
+  expect(document.querySelectorAll('[role="checkbox"]')[0].getAttribute("aria-label")).toBe(
+    "Q-001 - Vindhya Electricals"
+  );
+  expect(status()).toContain("13 matches");
+  answer = before;
+  await close();
+});
+
+test("when it stops before the last match it says so", async () => {
+  const before = answer;
+  const some = Array.from({ length: 9 }, (_, index) => query(`q-2${10 + index}`, "Vindhya"));
+  answer = () => page(some, false);
+  const close = await open(<Dialog queries={[]} />);
+  await find("vindhya");
+  expect(asked).toHaveLength(1);
+  expect(status()).toContain("Not every match");
   answer = before;
   await close();
 });

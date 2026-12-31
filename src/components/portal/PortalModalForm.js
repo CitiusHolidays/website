@@ -359,6 +359,9 @@ function matchCount(count, find, finder) {
   if (finder?.failed) {
     return "The search did not work. Showing only what this page has loaded.";
   }
+  if (finder?.more) {
+    return `Not every match for “${find}” is shown. Type more of the code or name.`;
+  }
   if (count === 0) {
     return `Nothing here matches “${find}”.`;
   }
@@ -445,7 +448,9 @@ function LongMultiSelectOptions({ disabled, finder, label, onChange, options, se
       </div>
       <p
         className={
-          matches.length === 0 || finder?.waiting || finder?.failed ? HELP_CLASS : "sr-only"
+          matches.length === 0 || finder?.waiting || finder?.failed || finder?.more
+            ? HELP_CLASS
+            : "sr-only"
         }
         role="status"
       >
