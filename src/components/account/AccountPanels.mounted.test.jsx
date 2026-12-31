@@ -1,33 +1,14 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot } from "../../../test-helpers/accountPage";
 import { AccountProfilePanel } from "./AccountProfilePanel";
 import { AccountSettingsPanel } from "./AccountSettingsPanel";
 import { Toggle } from "./AccountUi";
-
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
-
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Node = dom.window.Node;
-  globalThis.Event = dom.window.Event;
-  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
-  dom.window.HTMLElement.prototype.attachEvent = () => undefined;
-  dom.window.HTMLElement.prototype.detachEvent = () => undefined;
-});
 
 afterEach(() => {
   document.body.replaceChildren();
   mock.restore();
 });
-
-afterAll(() => dom.window.close());
 
 async function mount(element) {
   const container = document.createElement("div");

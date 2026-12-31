@@ -1,23 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot } from "../../../test-helpers/accountPage";
 import { TripReminder, useTripReminders } from "./TripReminder";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
-beforeAll(() => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  for (const name of ["Element", "Event", "HTMLElement", "HTMLInputElement", "Node"]) {
-    globalThis[name] = dom.window[name];
-  }
-  globalThis.getComputedStyle = dom.window.getComputedStyle;
-});
 afterEach(() => document.body.replaceChildren());
-afterAll(() => dom.window.close());
 
 const NOW = Date.parse("2026-12-31T08:00:00Z");
 const TRIPS = [
@@ -51,7 +37,7 @@ async function open(start, answers = [], lastDay = "2099-01-05") {
   const type = (name, value) =>
     act(() => {
       const input = container.querySelector(`[name="${name}"]`);
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
         input,
         value
       );

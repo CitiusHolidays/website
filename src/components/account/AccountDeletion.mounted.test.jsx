@@ -1,40 +1,16 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act } from "react";
+import { createRoot } from "../../../test-helpers/accountPage";
+import { AccountDeletionSection } from "./AccountDeletionSection";
+import { AccountSettingsPanel } from "./AccountSettingsPanel";
 
-// React DOM decides which input events to listen for when it loads, so it must load after the
-// DOM globals exist.
-let createRoot;
-let AccountDeletionSection;
-let AccountSettingsPanel;
-
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/account",
-});
 const originalFetch = globalThis.fetch;
-
-beforeAll(async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  globalThis.window = dom.window;
-  globalThis.document = dom.window.document;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Node = dom.window.Node;
-  globalThis.Event = dom.window.Event;
-  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
-  dom.window.HTMLElement.prototype.attachEvent = () => undefined;
-  dom.window.HTMLElement.prototype.detachEvent = () => undefined;
-  ({ createRoot } = await import("react-dom/client"));
-  ({ AccountDeletionSection } = await import("./AccountDeletionSection"));
-  ({ AccountSettingsPanel } = await import("./AccountSettingsPanel"));
-});
 
 afterEach(() => {
   document.body.replaceChildren();
   globalThis.fetch = originalFetch;
   mock.restore();
 });
-
-afterAll(() => dom.window.close());
 
 async function mount(element) {
   const container = document.createElement("div");
@@ -57,11 +33,11 @@ function json(body, status = 200) {
 }
 
 function type(input, value) {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
     input,
     value
   );
-  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
 function button(container, name) {
