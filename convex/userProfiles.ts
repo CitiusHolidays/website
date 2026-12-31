@@ -122,9 +122,10 @@ export const getMyProfile = query({
   returns: nullablePublicUserProfileValidator,
 });
 
+/** Saves what the person changed. A detail that is not sent stays as it is saved now. */
 export const updateMyProfile = mutation({
   args: {
-    name: v.string(),
+    name: v.optional(v.string()),
     phoneNumber: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -142,15 +143,13 @@ export const updateMyProfile = mutation({
         name: identity.name ?? undefined,
       });
       const created = await getProfileByAuthUserId(ctx, authUserId);
-      const naming = typedNamePatch(
-        created ?? { name: identity.name ?? "Traveler" },
-        args.name,
-        updatedAt
-      );
+      const shown = created ?? { name: identity.name ?? "Traveler" };
+      const naming = typedNamePatch(shown, args.name ?? shown.name, updatedAt);
+      const phoneNumber = args.phoneNumber ?? created?.phoneNumber ?? "";
       if (created) {
         await ctx.db.patch("userProfiles", created._id, {
           ...naming,
-          phoneNumber: args.phoneNumber ?? "",
+          phoneNumber,
           updatedAt,
         });
       }
@@ -162,19 +161,20 @@ export const updateMyProfile = mutation({
         image: getIdentityImage(identity) || null,
         name: naming.name,
         phoneMessagesEnded: false,
-        phoneNumber: args.phoneNumber ?? "",
+        phoneNumber,
         updatedAt: new Date(updatedAt).toISOString(),
       };
     }
 
+    const phoneNumber = args.phoneNumber ?? current.phoneNumber ?? "";
     const phoneMessagesEnded = await endAgreementOnOldNumber(ctx, {
       from: current.phoneNumber ?? "",
-      to: args.phoneNumber ?? "",
+      to: phoneNumber,
     });
-    const naming = typedNamePatch(current, args.name, updatedAt);
+    const naming = typedNamePatch(current, args.name ?? current.name, updatedAt);
     await ctx.db.patch("userProfiles", current._id, {
       ...naming,
-      phoneNumber: args.phoneNumber ?? "",
+      phoneNumber,
       updatedAt,
     });
     await refreshExistingSacredBharatLeaderboardSummaries(
@@ -191,7 +191,7 @@ export const updateMyProfile = mutation({
       image: current.image ?? null,
       name: naming.name,
       phoneMessagesEnded,
-      phoneNumber: args.phoneNumber ?? "",
+      phoneNumber,
       updatedAt: new Date(updatedAt).toISOString(),
     };
   },

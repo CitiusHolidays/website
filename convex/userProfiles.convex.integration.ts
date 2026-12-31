@@ -142,6 +142,38 @@ describe("the name on a customer's profile", () => {
     expect(await name()).toBe("Asha Kulkarni");
   });
 
+  // Found by review: a tab opened earlier saves one detail and still holds the old other one.
+  test("a save of one detail leaves the other as it was saved last", async () => {
+    const { asha, name, openPage, rows, type } = account();
+    const save = (details: { name?: string; phoneNumber?: string }) =>
+      asha().mutation(api.userProfiles.updateMyProfile, details);
+    await openPage();
+    await type("Asha Kulkarni");
+    const [typed] = await rows();
+    later();
+    expect(await save({ phoneNumber: "+919999900002" })).toMatchObject({
+      name: "Asha Kulkarni",
+      phoneNumber: "+919999900002",
+    });
+    expect(await rows()).toMatchObject([{ nameTypedAt: typed?.nameTypedAt }]);
+    expect(await save({ name: "Asha Rao" })).toMatchObject({
+      name: "Asha Rao",
+      phoneNumber: "+919999900002",
+    });
+    expect(await save({ phoneNumber: "" })).toMatchObject({ name: "Asha Rao", phoneNumber: "" });
+    await openPage();
+    expect(await name()).toBe("Asha Rao");
+  });
+
+  test("a phone number saved before the first page load does not count as typing a name", async () => {
+    const { asha, name, openPage, renameLogin } = account();
+    await asha().mutation(api.userProfiles.updateMyProfile, { phoneNumber: "+919999900002" });
+    expect(await name()).toBe("asha k");
+    renameLogin("Asha K. Rao");
+    await openPage();
+    expect(await name()).toBe("Asha K. Rao");
+  });
+
   // Found by review: such a profile came from an old import, and nobody typed its name.
   test.each([false, true])(
     "a profile without a login gives up its name and keeps the rest (known before: %s)",
