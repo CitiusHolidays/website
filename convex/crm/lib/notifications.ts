@@ -781,6 +781,29 @@ export async function notifyStaffMember(
   });
 }
 
+/** A bell for each of these people and no email. Whoever made the change is left out. */
+export async function notifyStaffInApp(
+  ctx: MutationCtx,
+  access: { staffId?: Id<"staffUsers"> },
+  staffIds: readonly (string | null | undefined)[],
+  content: NotificationInput
+) {
+  const told = new Set(
+    staffIds.flatMap((raw) => {
+      const staffId = raw ? ctx.db.normalizeId("staffUsers", raw) : null;
+      return staffId && staffId !== access.staffId ? [staffId] : [];
+    })
+  );
+  if (told.size === 0) {
+    return;
+  }
+  await publishWorkflowNotification(ctx, {
+    bellTargets: { kind: "staff", staffIds: [...told] },
+    content,
+    emailTargets: { kind: "none" },
+  });
+}
+
 export interface NotificationEntityIdentity {
   entityId: string;
   entityType: string;

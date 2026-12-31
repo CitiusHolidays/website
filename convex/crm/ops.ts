@@ -54,6 +54,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
+import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
 
 async function getValidatedTravelBatch(
@@ -728,6 +729,7 @@ export async function createTourManagerForTest(
     { authUserId: access.authUserId }
   );
   if (jobCardId) {
+    const before = await ctx.db.get("jobCards", jobCardId);
     await patchWithE2eOwnership(
       ctx,
       "jobCards",
@@ -737,6 +739,7 @@ export async function createTourManagerForTest(
     );
     await syncJobCardTourManagerVisibility(ctx, jobCardId, { authUserId: access.authUserId });
     await scheduleCrmMetricSync(ctx, "jobCards", String(jobCardId));
+    await notifyJobCardTourManagerChange(ctx, access, [before]);
   }
   await notifyTourManagerCreated(ctx, {
     access,
@@ -1128,7 +1131,13 @@ export async function updateTourManagerForTest(
   });
 
   const active = (patch.status ?? tourManager.status) === "Assigned";
+  const jobsBefore = await Promise.all(
+    [...new Set([tourManager.jobCardId, jobCardId])].map((job) =>
+      job ? ctx.db.get("jobCards", job) : null
+    )
+  );
   await syncTourManagerJobLinks(ctx, id, tourManager, { active, jobCardId, name }, now, access);
+  await notifyJobCardTourManagerChange(ctx, access, jobsBefore);
   await notifyTourManagerUpdated(ctx, {
     access,
     args,
@@ -1186,9 +1195,11 @@ async function deleteTourManagerRecord(
     throw new ConvexError("FORBIDDEN");
   }
   if (tourManager.jobCardId) {
+    const before = await ctx.db.get("jobCards", tourManager.jobCardId);
     await releaseJobTourManagerLink(ctx, tourManager.jobCardId, id, Date.now(), {
       authUserId: access.authUserId,
     });
+    await notifyJobCardTourManagerChange(ctx, access, [before]);
   }
   await Promise.all([
     createActivity(ctx, access, {

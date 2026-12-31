@@ -88,7 +88,11 @@ assigned to the Query are told: Contracting SPOC, Ticketing SPOC unless ticketin
 and Job Card creator. New dates or a new destination on a Job Card tell its Contracting, Ticketing
 and Operations SPOCs. Whoever typed the change is not told, and saving the same values tells nobody.
 A new head count on a query that has been priced tells its Contracting and Ticketing SPOCs, in the app
-only.
+only. New dates on begun work, and a lost order, reach each person once, by the first part they hold.
+In the app only: the Head of Ticketing hears of new dates while the scope is blank, Operations hears of
+new dates on a confirmed query, and the SPOCs hear of new dates on Travel in Series and of another Tour
+Manager on the Job Card. A confirmation with other dates or another destination says so to everybody it
+tells.
 
 Approx. margin stays empty until Order Confirmed and is entered manually by Sales. It must not be auto-calculated from budget or contracting costs.
 

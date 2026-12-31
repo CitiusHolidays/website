@@ -81,6 +81,7 @@ const NOTICES: NoticeKind[] = [
       "Passport validity blocks departure",
       "Ticket blockers before departure",
       "Ticketing assignment",
+      "Tour Manager changed",
       "Travel dates or destination changed",
       "Visa blockers before departure",
     ],
@@ -162,6 +163,7 @@ const NOTICES: NoticeKind[] = [
       "Sales revision — contracting oversight",
       "Sales revision — operations oversight",
       "Sales revision — ticketing oversight",
+      "Travel dates or destination changed",
     ],
   },
   {

@@ -107,11 +107,11 @@ async function setup() {
 }
 
 const REVISION_AUDIENCE = [
-  "Contracting Head",
-  "Head of Ticketing",
-  "Operations Head",
   "contracting",
+  "contractingHead",
+  "operationsHead",
   "ticketing",
+  "ticketingHead",
 ];
 
 test("new dates typed into a query that is being priced act as the Sales decision", async () => {
@@ -225,7 +225,13 @@ test.each(["Order Confirmed", "Order Lost"] as const)(
       salesStatus: status,
       ...NEW_DATES,
     });
-    expect((await told(queryId)).who).toEqual(["accounts", "contracting", "ticketing"]);
+    expect((await told(queryId)).who).toEqual([
+      "accounts",
+      "contracting",
+      // The trip still happens, and there is no Job Card yet.
+      ...(status === "Order Confirmed" ? ["operationsHead"] : []),
+      "ticketing",
+    ]);
   }
 );
 

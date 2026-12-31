@@ -11,10 +11,12 @@ import {
   canSeeJobCardRecord,
   createActivity,
   editorPatch,
+  notifyStaffInApp,
   PERMISSIONS,
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
+import { describeTripDetailsChange, tripDetailsChange } from "./queryStatusPolicy";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -240,5 +242,22 @@ export async function handleUpdateTravelBatch(
     entityType: "jobCard",
     message: `${batch.batchReference} updated`,
   });
+  if (tripDetailsChange(batch, args)) {
+    await notifyStaffInApp(
+      ctx,
+      access,
+      [
+        batch.contractingOwnerId || job.contractingOwnerId,
+        batch.ticketingOwnerId || job.ticketingOwnerId,
+        batch.operationsOwnerId || job.operationsOwnerId,
+      ],
+      {
+        body: `${batch.batchReference} of ${job.jobCode} was changed by ${access.name}. ${describeTripDetailsChange(batch, args)}`,
+        entityId: job._id,
+        entityType: "jobCard",
+        title: "Travel dates or destination changed",
+      }
+    );
+  }
   return { id: travelBatchId };
 }

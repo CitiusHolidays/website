@@ -17,8 +17,8 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 import { refreshProposalLinkProjections } from "./proposalLinkProjection";
-import { SCOPE_NOT_SET, ticketingWasAskedAtIntake } from "./queryNotifications";
-import { stageChangeStamps } from "./queryStatusPolicy";
+import { ticketingWasAskedAtIntake } from "./queryNotifications";
+import { SCOPE_NOT_SET, stageChangeStamps } from "./queryStatusPolicy";
 import { TICKETING_SCOPES, type TicketingScope } from "./queryValidators";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 

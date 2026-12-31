@@ -347,6 +347,7 @@ interface CurrentQueryStatus {
 
 interface PlannedRoleNotification {
   body: string;
+  /** Whose email alerts it follows, when not those of `roles`. Empty for a bell only. */
   emailRoles?: string[];
   roles: string[];
   title: string;
@@ -358,6 +359,8 @@ interface PlannedOwnerNotification {
   ownerId: string;
   title: string;
 }
+
+export const SCOPE_NOT_SET = "Ticketing Scope is not set.";
 
 /** The old and the new destination and dates, for a notice. */
 export function describeTripDetailsChange(current: TripDetails, edit: TripDetails) {
@@ -408,6 +411,13 @@ export function buildQueryStatusNotificationPlan({
       });
       roleNotifications.push({
         body: revisionBody,
+        roles: ["Head of Ticketing"],
+        title: "Sales revision — ticketing oversight",
+      });
+    } else if (!current.ticketingScope?.trim()) {
+      roleNotifications.push({
+        body: `${revisionBody} ${SCOPE_NOT_SET}`,
+        emailRoles: [],
         roles: ["Head of Ticketing"],
         title: "Sales revision — ticketing oversight",
       });

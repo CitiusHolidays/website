@@ -87,7 +87,7 @@ describe("Every notice leads each of its readers to its record, or shows no arro
 
 const TEST_FILE = /\.(?:test|integration)\.ts$/;
 const WRITES_NOTICES =
-  /publishWork(?:flow)?Notification\(|notifyQueryOwner\(|notifyExpenseSubmitter\(|NudgeRisk|PlannedRoleNotification/;
+  /publishWork(?:flow)?Notification\(|notifyStaffInApp\(|notifyQueryOwner\(|notifyExpenseSubmitter\(|NudgeRisk|PlannedRoleNotification/;
 const TITLE_LINE = /\b\w*[tT]itle(?::|\s=)\s*(.+(?:\n\s+[?:].+)*)/g;
 const WORDS = /["`]([A-Z][^"`]+)["`]/g;
 const NOTICE_SOURCES = [".", "lib"];
