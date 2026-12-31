@@ -46,7 +46,7 @@ export function useHomeData({ blocks, dateRange, personaId, signedIn, today }) {
   );
   const workload = useHomeRead(
     api.crm.dashboard.getPortalDashboardCapacity,
-    when("workload", { dateRange }),
+    blocks.has("workload") || blocks.has("team") ? { dateRange } : "skip",
     signedIn
   );
   return { changes, decisions, departures, leave, overdue, queries, trend, workload };

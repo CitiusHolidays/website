@@ -30,6 +30,8 @@ export const PENDING_VISA_STATUSES = [
   "Documents Pending",
   "Awaiting",
 ] as const satisfies Doc<"visaRecords">["status"][];
+/** A traveller needs nothing more for their visa. The stored readiness total counts these. */
+export const READY_VISA_STATUSES = ["Approved", "Not Required"] as const;
 export const TICKET_ATTENTION_STATUSES = [
   "Name Change Required",
   "Reissue Required",
@@ -102,7 +104,14 @@ interface TicketFacts {
   ticketStatus?: string;
 }
 interface TravellerFacts {
+  foodPreference?: string | null;
+  fullName?: string | null;
   hotelAllocation?: string | null;
+  passportStatus?: string | null;
+  /** Read from the Job Card on the server; a list row was already asked for by it. */
+  tourManagerAssigned?: boolean;
+  travelHub?: string | null;
+  visaStatus?: string | null;
 }
 interface VisaFacts {
   status?: string;
@@ -179,9 +188,26 @@ export const LIST_SETS = {
     },
   },
   travellers: {
+    detailsMissing: {
+      holds: ({ foodPreference, fullName, travelHub }: TravellerFacts) =>
+        !(fullName && travelHub && foodPreference),
+      label: "Details missing",
+    },
+    visaNotReady: {
+      holds: ({ visaStatus }: TravellerFacts) => !isOneOf(visaStatus, READY_VISA_STATUSES),
+      label: "Visa not ready",
+    },
     withoutHotel: {
       holds: ({ hotelAllocation }: TravellerFacts) => !hotelAllocation,
       label: "Without a hotel",
+    },
+    withoutPassport: {
+      holds: ({ passportStatus }: TravellerFacts) => passportStatus !== "Received",
+      label: "Without a passport",
+    },
+    withoutTourManager: {
+      holds: ({ tourManagerAssigned }: TravellerFacts) => !tourManagerAssigned,
+      label: "Without a tour manager",
     },
   },
   visaRecords: {
@@ -260,8 +286,28 @@ export const FIGURES = {
     table: "tickets",
     view: "tickets",
   },
+  travellersDetailsMissing: {
+    filters: { show: "detailsMissing" },
+    table: "travellers",
+    view: "travellers",
+  },
+  travellersVisaNotReady: {
+    filters: { show: "visaNotReady" },
+    table: "travellers",
+    view: "travellers",
+  },
   travellersWithoutHotel: {
     filters: { show: "withoutHotel" },
+    table: "travellers",
+    view: "travellers",
+  },
+  travellersWithoutPassport: {
+    filters: { show: "withoutPassport" },
+    table: "travellers",
+    view: "travellers",
+  },
+  travellersWithoutTourManager: {
+    filters: { show: "withoutTourManager" },
     table: "travellers",
     view: "travellers",
   },

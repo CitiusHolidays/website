@@ -155,7 +155,11 @@ export function travellerListArguments(context: ListRequest) {
         ? matchingOption(context.listFilters.roomType, ROOM_TYPES)
         : undefined,
     search: isTravellerView ? context.normalizedSearch || undefined : undefined,
-    show: shownSet(context, ["travellers"], ["withoutHotel"]),
+    show: shownSet(
+      context,
+      ["travellers"],
+      ["detailsMissing", "visaNotReady", "withoutHotel", "withoutPassport", "withoutTourManager"]
+    ),
     ticketStatus:
       context.view === "travellers" ? context.listFilters.ticketStatus || undefined : undefined,
     visaStatus:

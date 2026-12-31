@@ -15,7 +15,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   buildHomeMetrics,
   buildQueueRows,
+  buildReadinessRows,
   buildSplitTabs,
+  buildTicketAttentionRows,
+  buildWorkflowRows,
 } from "@/components/portal/dashboard/homeModel";
 import { buildPortalWorkspaceRows } from "@/components/portal/workspace/portalWorkspaceRows";
 import {
@@ -356,6 +359,20 @@ async function splitFigures({ actor }: Person, { blocks, dateRange, summary }: H
   );
 }
 
+/** What is missing for the travellers, the tickets that wait, and where each department stands. */
+function directorFigures(home: Home) {
+  const rows = [
+    home.blocks.has("readiness")
+      ? buildReadinessRows(home).flatMap((row) =>
+          row.missing === null ? [] : [{ ...row, value: row.missing }]
+        )
+      : [],
+    home.blocks.has("tickets") ? buildTicketAttentionRows(home) : [],
+    home.blocks.has("workflow") ? buildWorkflowRows(home) : [],
+  ].flat();
+  return linked(rows.map(({ href, label, value }) => ({ count: value ?? 0, href, name: label })));
+}
+
 /** The sections that name how many wait, with "See all" beside the number. */
 async function sectionFigures({ actor }: Person, { blocks }: Home) {
   const when = async (block: string, figures: () => Promise<LinkedFigure[]>) =>
@@ -418,6 +435,7 @@ async function linkedFigures(person: Person, dateRange: Dates, invoices: number)
   return [
     ...(await totalFigures(person, home, invoices)),
     ...queueFigures(home),
+    ...directorFigures(home),
     ...(await sectionFigures(person, home)),
     ...(await splitFigures(person, home)),
     ...(await ticketFigures(person, home)),
@@ -491,11 +509,17 @@ const BY_HAND = {
   "Departures in 30 days": 24,
   "Open job cards": 48,
   Outstanding: 12,
+  // Of the five travellers of each of the four trips.
+  Passports: 16,
   "Proposal with Contracting": 36,
   "Rooming Follow-ups": 12,
+  Rooms: 12,
   "Ticket Dashboard FIT tickets": 28,
   "Tickets with a refund pending or cancelled": 24,
+  "Tour manager": 20,
+  "Traveller details": 12,
   "Visa Follow-ups": 32,
+  Visas: 12,
 };
 
 test("an administrator's numbers are the ones counted by hand, and their lists hold those records", async () => {

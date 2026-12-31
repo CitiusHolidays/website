@@ -15,7 +15,11 @@ const HOMES = [
   ["Contracting", "contracting", ["costing", "counts", "pipeline", "attention"]],
   ["Operations", "operations", ["departures", "queues", "attention", "counts"]],
   ["Ticketing", "ticketing", ["departures", "queues", "attention"]],
-  ["Finance", "finance", ["overdue", "decisions", "counts", "trend", "attention", "queues"]],
+  [
+    "Finance",
+    "finance",
+    ["overdue", "decisions", "counts", "trend", "attention", "queues", "departures"],
+  ],
   ["HR", "hr", ["leave", "decisions", "away"]],
   [
     "Directors",
@@ -28,6 +32,10 @@ const HOMES = [
       "departures",
       "attention",
       "queues",
+      "readiness",
+      "tickets",
+      "workflow",
+      "team",
       "changes",
       "workload",
     ],
@@ -46,7 +54,14 @@ describe("Staff home personas", () => {
   test("Accounts gets the money but not the approvals it may not read", () => {
     const home = homeFor("Accounts");
     expect(home.id).toBe("finance");
-    expect(home.rows.flat()).toEqual(["overdue", "counts", "trend", "attention", "queues"]);
+    expect(home.rows.flat()).toEqual([
+      "overdue",
+      "counts",
+      "trend",
+      "attention",
+      "queues",
+      "departures",
+    ]);
   });
 
   test("A Tour Manager, who reads no queries, gets departures instead of empty sales blocks", () => {
@@ -57,7 +72,7 @@ describe("Staff home personas", () => {
 
   test("A pair keeps the block a person may read when the other one is hidden", () => {
     const rows = resolveHomeRows("director", hasFrom([P.VIEW_TEAM]));
-    expect(rows).toEqual([["counts"], ["attention", "queues"], ["workload"]]);
+    expect(rows).toEqual([["counts"], ["attention", "queues"], ["workflow", "team"], ["workload"]]);
   });
 
   test("Only finance follows the money", () => {

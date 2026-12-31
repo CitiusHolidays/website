@@ -14,7 +14,7 @@ import {
 } from "./dashboardHomeReads";
 import { GROUP_TABLES, type OwnGroups } from "./dashboardOwnRows";
 import { loadDashboardSummarySnapshot } from "./dashboardSummaryRows";
-import { type FigureId, isCounted, TICKET_SET_STATUSES } from "./figureLists";
+import { type FigureId, isCounted, LIST_SETS, TICKET_SET_STATUSES } from "./figureLists";
 import {
   CEMENT_QUERY_TYPES,
   canSeeAllPortalRecords,
@@ -1170,8 +1170,9 @@ export const getPortalSummary = convexQuery({
     const jobAggregateById = new Map(jobAggregateEntries);
     const queriesById = new Map(queries.map((queryRow) => [String(queryRow._id), queryRow]));
     const ticketsIssued = countRows("ticketsIssued", tickets);
-    const visaApproved = visas.filter((visa) =>
-      ["Approved", "Not Required"].includes(visa.status)
+    // Travellers, as in the stored total: a traveller can have several visa records, or none.
+    const visaApproved = travellers.filter(
+      (traveller) => !LIST_SETS.travellers.visaNotReady.holds(traveller)
     ).length;
     const roomingDone = travellers.filter((traveller) => traveller.hotelAllocation).length;
     const guestDataDone = travellers.filter(

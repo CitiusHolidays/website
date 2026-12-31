@@ -157,20 +157,26 @@ function approvalRows(): NewRow<"approvalRequests">[] {
 /** No hotel is stored as an empty name, or not at all. */
 function travellerRows(jobCardIds: Id<"jobCards">[]): NewRow<"travellers">[] {
   return numbered(
-    each(jobCardIds, ["Hotel One", "Hotel One", "", undefined, undefined]),
-    ([jobCardId, hotelAllocation]) => ({
+    each(jobCardIds, [
+      { hotelAllocation: "Hotel One", passportStatus: "Received", travelHub: "Delhi" },
+      { hotelAllocation: "Hotel One", visaStatus: "Approved" as const },
+      { hotelAllocation: "", passportStatus: "Pending", travelHub: "" },
+      { passportStatus: "received", travelHub: "Mumbai", visaStatus: "Not Required" as const },
+      {},
+    ]),
+    ([jobCardId, differs]) => ({
       callingStatus: "Pending" as const,
       createdBy: "auth-someone",
       foodPreference: "Veg" as const,
       fullName: "Asha",
       guestType: "Client" as const,
-      hotelAllocation,
       jobCardId,
       paymentType: "Company Paid" as const,
       roomType: "Twin" as const,
       ticketStatus: "Pending Issue" as const,
       visaRequired: true,
       visaStatus: "Not Started" as const,
+      ...differs,
     })
   );
 }

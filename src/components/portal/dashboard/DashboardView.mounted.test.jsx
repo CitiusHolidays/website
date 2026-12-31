@@ -374,7 +374,7 @@ describe("Staff home order and reads", () => {
     expect(opened()).toEqual(["getHomeQueries", "getHomeTrend"]);
   });
 
-  test("Finance starts with overdue balances, then decisions, and opens three reads", async () => {
+  test("Finance starts with overdue balances, then decisions, and opens four reads", async () => {
     answerWith({ ...FULL, getHomeTrend: INVOICE_TREND });
     const container = await mountHome("Finance");
     expect(headings(container).slice(0, 4)).toEqual([
@@ -383,7 +383,12 @@ describe("Staff home order and reads", () => {
       "Totals",
       "Received against outstanding, last six months",
     ]);
-    expect(opened()).toEqual(["getHomeDecisions", "getHomeOverdue", "getHomeTrend"]);
+    expect(opened()).toEqual([
+      "getHomeDecisions",
+      "getHomeDepartures",
+      "getHomeOverdue",
+      "getHomeTrend",
+    ]);
     expect(container.textContent).toContain("INR 2,50,000");
     expect(
       container.querySelector('a[href="/portal/finance?open=invoice&id=invoice-1"]')?.textContent
@@ -1193,7 +1198,11 @@ const FAILURES = [
   ["getHomeDecisions", "Directors", ["Decisions could not be loaded."]],
   ["getHomeDepartures", "Directors", ["Departures could not be loaded."]],
   ["getPortalDashboardActivity", "Directors", ["Recent changes could not be loaded."]],
-  ["getPortalDashboardCapacity", "Directors", ["Team workload could not be loaded."]],
+  [
+    "getPortalDashboardCapacity",
+    "Directors",
+    ["Your team could not be loaded.", "Team workload could not be loaded."],
+  ],
   ["getHomeOverdue", "Finance", ["Overdue balances could not be loaded."]],
   [
     "getHomeLeave",

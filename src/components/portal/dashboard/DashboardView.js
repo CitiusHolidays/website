@@ -14,6 +14,7 @@ import { HomeAway, HomeLeave } from "./HomeLeave";
 import { HomeAttention, HomeChanges, HomeQueues, HomeWorkload } from "./HomeLists";
 import { HomeNeeds } from "./HomeNeeds";
 import { HomeOverdue } from "./HomeOverdue";
+import { HomeReadiness, HomeTeam } from "./HomeReadiness";
 import { HomeBlockFailed, HomeBlockSkeleton } from "./HomeSection";
 import { HomeSplit } from "./HomeSplit";
 import { HomeTrend } from "./HomeTrend";
@@ -23,8 +24,11 @@ import {
   buildPipelineParts,
   buildPipelineTotal,
   buildQueueRows,
+  buildReadinessRows,
   buildSplitTabs,
+  buildTicketAttentionRows,
   buildTicketTotal,
+  buildWorkflowRows,
   hasAllAttentionItems,
 } from "./homeModel";
 import { useHomeData } from "./useHomeData";
@@ -47,8 +51,12 @@ const BLOCK_LOADING = {
   overdue: { height: 266, label: "overdue balances", phoneHeight: 384 },
   pipeline: { height: 242, label: "pipeline", phoneHeight: 302 },
   queues: { height: 210, label: "follow-up queues", phoneHeight: 210 },
+  readiness: { height: 384, label: "operations readiness", phoneHeight: 384 },
   split: { height: 294, label: "query totals", phoneHeight: 342 },
+  team: { height: 320, label: "your team", phoneHeight: 420 },
+  tickets: { height: 177, label: "ticket attention", phoneHeight: 177 },
   trend: { height: 281, label: "trend", phoneHeight: 281 },
+  workflow: { height: 266, label: "department workflow", phoneHeight: 266 },
   workload: { height: 408, label: "team workload", phoneHeight: 428 },
 };
 
@@ -77,8 +85,12 @@ const BLOCK_DATA = {
   overdue: ({ data }) => data.overdue,
   pipeline: ({ summary }) => summary,
   queues: ({ summary }) => summary,
+  readiness: ({ summary }) => summary,
   split: ({ blocks, data, summary }) => (blocks.has("needs") ? data.queries : summary),
+  team: ({ data }) => data.workload,
+  tickets: ({ summary }) => summary,
   trend: ({ data }) => data.trend,
+  workflow: ({ summary }) => summary,
   workload: ({ data }) => data.workload,
 };
 
@@ -167,6 +179,10 @@ const BLOCK_VIEWS = {
       rows={buildQueueRows({ blocks, dateRange, has, summary })}
     />
   ),
+  readiness: ({ dateRange, has, summary }) => {
+    const rows = buildReadinessRows({ dateRange, has, summary });
+    return <HomeReadiness note={totalsNote(summary, dateRange, rows)} rows={rows} />;
+  },
   split: ({ blocks, data, dateRange, summary }) => {
     const own = blocks.has("needs");
     return (
@@ -185,7 +201,27 @@ const BLOCK_VIEWS = {
       />
     );
   },
+  team: ({ data }) => <HomeTeam people={data.workload.myTeam} />,
+  tickets: ({ dateRange, summary }) => (
+    <HomeQueues
+      empty="No ticket needs attention."
+      note={totalsNote(summary, dateRange, [buildTicketTotal(summary)])}
+      rows={buildTicketAttentionRows({ dateRange, summary })}
+      title="Ticket attention"
+    />
+  ),
   trend: ({ data, today }) => (data.trend ? <HomeTrend data={data.trend} today={today} /> : null),
+  workflow: ({ dateRange, has, summary }) => {
+    const rows = buildWorkflowRows({ dateRange, has, summary });
+    return (
+      <HomeQueues
+        empty="No department has open work."
+        note={totalsNote(summary, dateRange, rows)}
+        rows={rows}
+        title="Department workflow"
+      />
+    );
+  },
   workload: ({ data }) => (
     <HomeWorkload fromNewest={data.workload.fromNewest} rows={data.workload.capacity} />
   ),
@@ -251,7 +287,16 @@ function HomeRow({ home, ids }) {
   );
 }
 
-const PERIOD_BLOCKS = ["counts", "queues", "pipeline", "changes", "workload"];
+const PERIOD_BLOCKS = [
+  "counts",
+  "queues",
+  "pipeline",
+  "readiness",
+  "tickets",
+  "workflow",
+  "changes",
+  "workload",
+];
 
 export function DashboardView({
   access,

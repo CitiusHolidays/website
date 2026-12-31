@@ -8,13 +8,15 @@ The portal home (`/portal`) is one set of parts in a different order for each ki
 | Contracting | queries waiting for costing, totals, pipeline, follow-ups, changes |
 | Operations | departures, queues and follow-ups, totals, changes |
 | Ticketing | departures, queues and follow-ups, changes |
-| Finance | overdue balances, decisions, totals, received against outstanding, follow-ups |
+| Finance | overdue balances, decisions, totals, received against outstanding, follow-ups, departures |
 | HR | leave requests, decisions, who is away |
-| Director/Admin | decisions, totals, trend and pipeline, departures, follow-ups and queues, changes and workload |
+| Director/Admin | decisions, totals, trend and pipeline, departures, follow-ups and queues, operations readiness and ticket attention, department workflow and my team, changes and workload |
 
 `useHomeData.js` opens only the reads whose blocks are shown. The bounded reads are in `convex/crm/dashboardHomeReads.ts`. Each queue shows three rows or cards with its true count beside the heading, and "See all" opens the full list. Departures also open in place ("Show 2 more"): the server sends the next six, and when more leave the section says "6 of 9 shown". Every "See all" beside a count opens the counted records only: "Away this week" counts people, and its list shows their leave. Follow-ups come from several lists, so their "See all" opens the rest in place, and their count has a plus sign when the summary sent as many as it can (eight follow-ups or five assignments). A decision appears on the home only for someone who can take it on its own page, through the same command and confirmation. Approve is a button in the row; the other choices are in the row's menu, and the window they open names the request.
 
 An approval's row names its Job Card, or "Office", by the rule of the Approvals page (`presentApprovalJobCard`): a person who gets "No access" there gets no number here. The number is a link only for a person who may open Job Cards. The request number is in the drawer and in the names of the buttons.
+
+The Director home has four blocks from before the December 2026 redesign, below what needs a person. **Operations readiness** says how many travellers miss details, a passport, a visa, a room or a tour manager, and how much money came in; each row opens the travellers it counts (`READINESS_FIGURES` in `homeModel.js` is the one place for those addresses). **Ticket attention** takes the ticket counts out of the follow-up queues, and groups that leave soon stay in the departures. **Department workflow** has one number for each department. **My team** names up to six people who share a role with the reader. Lost queries by type are a tab of **Pipeline and queries**.
 
 A card of a group that leaves soon gives the day, the client, the Job Card number, the first place and the pax, then only what is still missing: visas, rooms, tickets, travellers or a tour manager. When nothing is missing it has one green line. A count that was cut keeps its plus sign.
 

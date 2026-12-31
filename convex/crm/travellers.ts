@@ -671,7 +671,15 @@ export const listPage = query({
     passportStatus: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     search: v.optional(v.string()),
-    show: v.optional(v.literal("withoutHotel")),
+    show: v.optional(
+      v.union(
+        v.literal("detailsMissing"),
+        v.literal("visaNotReady"),
+        v.literal("withoutHotel"),
+        v.literal("withoutPassport"),
+        v.literal("withoutTourManager")
+      )
+    ),
     surface: appSurfaceValidator,
     ticketStatus: v.optional(v.string()),
     visaStatus: v.optional(v.string()),
@@ -731,7 +739,7 @@ export const listPage = query({
         },
       });
     const sourcePage = await paginateRanges(
-      args.show && !(search || normalizedJobCardId)
+      args.show === "withoutHotel" && !(search || normalizedJobCardId)
         ? // No hotel is stored as an empty one, or not at all.
           [undefined, ""].map((hotelAllocation) =>
             narrow(
@@ -780,7 +788,8 @@ export const listPage = query({
     const visibleRows = sourcePage.page.flatMap((traveller) => {
       const job = jobById.get(String(traveller.jobCardId));
       const jobAccess = accessByJobId.get(String(traveller.jobCardId));
-      if (set && !set.holds(traveller, "")) {
+      const tourManagerAssigned = Boolean(job?.tourManagerName || job?.tourManagerId);
+      if (set && !set.holds({ ...traveller, tourManagerAssigned }, "")) {
         return [];
       }
       if (!(job && jobAccess && travellerInGroupScope(jobAccess.scope, traveller))) {
