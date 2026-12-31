@@ -366,7 +366,9 @@ export async function importedValuesAfter(
   before: Doc<"travellers"> | null,
   after: Doc<"travellers">,
   context: RowContext,
-  held: ReadonlySet<string>
+  held: ReadonlySet<string>,
+  /** The guest's record as the code of before would have it. */
+  rememberedBefore: Record<string, string> = {}
 ) {
   const written = FIELDS.filter(
     ([field, { said }]) => !held.has(field) && (!before || said(row, context) !== "")
@@ -374,13 +376,19 @@ export async function importedValuesAfter(
     const value = field === "visaNotes" ? said(row, context) : saved(after, context);
     return [field, value] as const;
   });
-  return await keyedImportedValues({
-    ...before?.importedValues,
+  const news = {
     ...Object.fromEntries(
       written.flatMap(([field, value]) => (value ? [[field, fingerprint(value)]] : []))
     ),
     ...propertiesWhen(!held.has(NAME), () => ({ [NAME]: fingerprint(nameText(after)) })),
-  });
+  };
+  return {
+    importedValues: await keyedImportedValues({
+      ...before?.importedValues,
+      ...news,
+    }),
+    importedValuesBefore: { ...rememberedBefore, ...news },
+  };
 }
 
 /** The record of a guest whose every value the last upload wrote. */

@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { isPlainValue } from "../lib/keyedHashFormat";
 import { keyedHashOf } from "../lib/passportPayloadCrypto";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { keepFirst } from "./personalHashKept";
 
 /**
  * Finding what was saved before numbers and import keys were keyed (`keyedHash`), until
@@ -22,6 +23,8 @@ export const earlierRowValuesValidator = v.object({
   passportNumberDashedHash: v.optional(v.string()),
   passportNumberHash: v.optional(v.string()),
   passportNumberSpacedHash: v.optional(v.string()),
+  /** The key a guest was saved with, where another one finds them now. */
+  savedImportKey: v.optional(v.string()),
 });
 type EarlierRowValues = Infer<typeof earlierRowValuesValidator>;
 
@@ -30,6 +33,17 @@ const known = (values: (string | undefined)[]) => values.flatMap((value) => (val
 /** Every key a sheet's guest may be saved under on the Job Card, the one saved now first. */
 export const importKeysOf = (row: { earlier?: EarlierRowValues; importKey?: string }) =>
   known([row.importKey, row.earlier?.importKey]);
+
+/** What the code of before would have saved for this row: the key, and the hash of the number. */
+export const keyOfBefore = (row: { earlier?: EarlierRowValues; importKey: string }) =>
+  row.earlier?.savedImportKey ?? row.earlier?.importKey ?? row.importKey;
+export const numberHashOfBefore = (row: {
+  earlier?: EarlierRowValues;
+  passportNumberHash?: string;
+}) =>
+  row.earlier?.passportNumberDashedHash ??
+  row.earlier?.passportNumberHash ??
+  row.passportNumberHash;
 
 /** Every hash a row's passport number may be stored under, the one stored now first. */
 export const passportHashesOf = (row: {
@@ -112,13 +126,19 @@ export async function adoptEarlierImport(
   if (hasOtherRows) {
     return null;
   }
-  await patchWithE2eOwnership(
-    ctx,
-    "passengerImportOperations",
-    operation._id,
-    { sourceDigest },
-    { authUserId: operation.initiatedBy }
-  );
+  await Promise.all([
+    patchWithE2eOwnership(
+      ctx,
+      "passengerImportOperations",
+      operation._id,
+      { sourceDigest },
+      { authUserId: operation.initiatedBy }
+    ),
+    keepFirst(ctx, "imports", operation._id, {
+      after: { sourceDigest },
+      before: { sourceDigest: operation.sourceDigest },
+    }),
+  ]);
   return operation;
 }
 
@@ -152,31 +172,28 @@ export async function adoptEarlierBatch(
       )
   );
   await Promise.all(
-    receipts.flatMap((receipt) =>
-      receipt
-        ? [
-            patchWithE2eOwnership(
-              ctx,
-              "crmImportBatches",
-              receipt._id,
-              {
-                batchId: renamed(receipt.batchId),
-                errors: receipt.errors.map((error) => ({ ...error, id: renamed(error.id) })),
-              },
-              actor
-            ),
-          ]
-        : []
-    )
+    receipts.map(async (receipt) => {
+      if (receipt) {
+        const { batchId: idBefore, errors } = receipt;
+        const after = {
+          batchId: renamed(idBefore),
+          errors: errors.map((error) => ({ ...error, id: renamed(error.id) })),
+        };
+        await patchWithE2eOwnership(ctx, "crmImportBatches", receipt._id, after, actor);
+        await keepFirst(ctx, "receipts", receipt._id, {
+          after,
+          before: { batchId: idBefore, errors },
+        });
+      }
+    })
   );
   const introducedPassports =
     batch.introducedPassports && (await currentIntroductions(batch.introducedPassports));
-  await patchWithE2eOwnership(
-    ctx,
-    "passengerImportOperationBatches",
-    batch._id,
-    { batchId, introducedPassports },
-    actor
-  );
+  const after = { batchId, introducedPassports };
+  await patchWithE2eOwnership(ctx, "passengerImportOperationBatches", batch._id, after, actor);
+  await keepFirst(ctx, "batches", batch._id, {
+    after,
+    before: { batchId: batch.batchId, introducedPassports: batch.introducedPassports },
+  });
   return { ...batch, batchId, introducedPassports };
 }

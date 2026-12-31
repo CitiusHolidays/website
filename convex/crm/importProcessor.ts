@@ -6,7 +6,7 @@ import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
-import { importKeysOf, passportHashesOf } from "./earlierImportValues";
+import { importKeysOf, keyOfBefore, passportHashesOf } from "./earlierImportValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
@@ -38,11 +38,13 @@ import {
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
+  keepNumberBefore,
   type PassportWritePlan,
   passportDetailsOf,
   planPassportWrite,
   readPassportPayload,
 } from "./passportDetailsWrite";
+import { keepOldValue, oldValue } from "./personalHashKept";
 import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
 import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
@@ -1485,14 +1487,16 @@ async function saveImportedPassport(
     };
     if (existing) {
       await patchWithE2eOwnership(ctx, "passportDetails", existing._id, record, actor);
-    } else {
-      await insertWithE2eOwnership(
+    }
+    const passportId =
+      existing?._id ??
+      (await insertWithE2eOwnership(
         ctx,
         "passportDetails",
         { ...record, createdAt: now, createdBy: access.authUserId ?? "unknown", travellerId },
         actor
-      );
-    }
+      ));
+    await keepNumberBefore(ctx, passportId, existing, plan.details);
   } else if (
     existing &&
     plan.kind === "keep" &&
@@ -1508,6 +1512,7 @@ async function saveImportedPassport(
       { importedAt, lastFour, passportNumberHash },
       actor
     );
+    await keepNumberBefore(ctx, existing._id, existing, plan.details);
   }
   await patchWithE2eOwnership(
     ctx,
@@ -1566,9 +1571,32 @@ async function rowForGuest(
     match,
     row: settled?.row ?? sheetRow,
     travelBatch,
-    valuesAfter: (after: Doc<"travellers">) =>
-      importedValuesAfter(sheetRow, guest, after, context, settled?.held ?? new Set()),
+    valuesAfter: async (after: Doc<"travellers">) => {
+      const kept = guest && (await oldValue(ctx, "importedValues", guest._id));
+      const remembered = kept?.before.importedValues ?? guest?.importedValues;
+      const held = settled?.held ?? new Set<string>();
+      return await importedValuesAfter(sheetRow, guest, after, context, held, remembered);
+    },
   };
+}
+
+/** Keeps the key and the fingerprints as the code of before would have saved them. */
+async function keepGuestBefore(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  row: InternalPassengerImportRow,
+  { importedValues, importedValuesBefore }: Awaited<ReturnType<typeof importedValuesAfter>>
+) {
+  await Promise.all([
+    keepOldValue(ctx, "guests", travellerId, {
+      after: { importKey: row.importKey },
+      before: { importKey: keyOfBefore(row) },
+    }),
+    keepOldValue(ctx, "importedValues", travellerId, {
+      after: { importedValues },
+      before: { importedValues: importedValuesBefore },
+    }),
+  ]);
 }
 
 async function saveImportedTraveller(
@@ -1621,9 +1649,10 @@ async function saveImportedTraveller(
   if (match) {
     // SAFETY: the patch holds traveller fields under the names of the schema.
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
+    const values = await valuesAfter(after);
     const patch = {
       ...travellerPatch,
-      importedValues: await valuesAfter(after),
+      importedValues: values.importedValues,
       ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
         authUserId: access.authUserId,
       })),
@@ -1637,19 +1666,22 @@ async function saveImportedTraveller(
       authUserId: access.authUserId,
     });
     travellerId = match._id;
+    await keepGuestBefore(ctx, travellerId, row, values);
   } else {
     const newGuest = travellerCreateDefaults(row, job, access, now, travelBatchId, travelBatch);
+    // SAFETY: what is compared later is only what a new guest is saved with.
+    const values = await valuesAfter(newGuest as Doc<"travellers">);
     travellerId = await insertWithE2eOwnership(
       ctx,
       "travellers",
       {
         ...newGuest,
-        // SAFETY: what is compared later is only what a new guest is saved with.
-        importedValues: await valuesAfter(newGuest as Doc<"travellers">),
+        importedValues: values.importedValues,
         ...propertiesWhen(consent.next, () => ({ parentalConsent: consent.next })),
       },
       { authUserId: access.authUserId }
     );
+    await keepGuestBefore(ctx, travellerId, row, values);
   }
   await logParentalConsentChange(
     ctx,

@@ -255,6 +255,7 @@ import type * as crm_paymentReviewProblems from "../crm/paymentReviewProblems.js
 import type * as crm_paymentReviewWalk from "../crm/paymentReviewWalk.js";
 import type * as crm_peopleWorkflowReturnContracts from "../crm/peopleWorkflowReturnContracts.js";
 import type * as crm_personalHashRebuild from "../crm/personalHashRebuild.js";
+import type * as crm_personalHashWayBack from "../crm/personalHashWayBack.js";
 import type * as crm_pnrCleanup from "../crm/pnrCleanup.js";
 import type * as crm_pnrCommands from "../crm/pnrCommands.js";
 import type * as crm_pnrReads from "../crm/pnrReads.js";
@@ -747,6 +748,7 @@ declare const fullApi: ApiFromModules<{
   "crm/paymentReviewWalk": typeof crm_paymentReviewWalk;
   "crm/peopleWorkflowReturnContracts": typeof crm_peopleWorkflowReturnContracts;
   "crm/personalHashRebuild": typeof crm_personalHashRebuild;
+  "crm/personalHashWayBack": typeof crm_personalHashWayBack;
   "crm/pnrCleanup": typeof crm_pnrCleanup;
   "crm/pnrCommands": typeof crm_pnrCommands;
   "crm/pnrReads": typeof crm_pnrReads;

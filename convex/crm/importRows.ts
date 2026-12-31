@@ -140,12 +140,27 @@ const savedImportKey = (row: { fullName: string; importKey: string }) => ({
   importKeyIsName: isNameOnlyKey(row),
 });
 
-function sheetPassportNumber(passportNumber: string, importKey?: string) {
+/** The words that the import window of before took for no number, and left out of the key. */
+const LEFT_OUT_BEFORE =
+  /^(?:tb[acd]$|(?:applied|pending|awaited|not available|under renewal|in process)\b)/i;
+/**
+ * The key that a guest with a text such as "TO FOLLOW" for a number was saved with before, for the way
+ * back. An older window sends it; the one of today sends the key of somebody without a number.
+ */
+function keySavedBefore(passportNumber: string, sheetKey: string) {
+  const text = textInNumberKey(sheetKey) ?? passportNumber;
+  return !text || comparedPassportNumber(text) || LEFT_OUT_BEFORE.test(text)
+    ? undefined
+    : `passport:${text.toUpperCase()}`;
+}
+
+function sheetPassportNumber(passportNumber: string, importKey?: string, sheetKey = "") {
   const { lastFour: passportLastFour, passportNumberHash } = passportNumberFacts(passportNumber);
   const spaced = passportNumber.toUpperCase();
   const compared = comparedPassportNumber(passportNumber);
   const dashed = passportNumberWithDashes(passportNumber);
   const isSpaced = compared !== "" && spaced !== compared;
+  const savedBefore = keySavedBefore(passportNumber, sheetKey);
   const earlier = {
     ...propertiesWhen(importKey, () => ({ importKey })),
     ...propertiesWhen(compared && dashed !== compared, () => ({
@@ -153,6 +168,7 @@ function sheetPassportNumber(passportNumber: string, importKey?: string) {
     })),
     ...propertiesWhen(compared, () => ({ passportNumberHash: plainHash(compared) })),
     ...propertiesWhen(isSpaced, () => ({ passportNumberSpacedHash: plainHash(spaced) })),
+    ...propertiesWhen(savedBefore, () => ({ savedImportKey: savedBefore })),
   };
   return {
     earlier,
@@ -223,7 +239,7 @@ export function preparePassengerRows(
         ? keyedHash(JSON.stringify(normalizedPassport))
         : undefined,
       passportExpiryDate: normalizePassportExpiryDate(knownPassportText(passport?.expiryDate)),
-      ...sheetPassportNumber(passportNumber, importKey),
+      ...sheetPassportNumber(passportNumber, importKey, row.importKey),
       passportStatus:
         isNoNumber && row.passportStatus === "Received" ? undefined : row.passportStatus,
       // SAFETY: roomType is selected from the canonical room-type aliases immediately above.

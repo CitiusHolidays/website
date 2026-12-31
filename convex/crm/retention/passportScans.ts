@@ -18,6 +18,7 @@ import {
 import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
 import { forgetScannedDetails } from "../passportScanRowDetails";
+import { forgetKeptOf } from "../personalHashKept";
 
 /**
  * Passport scans (director decision, 7 Nov 2026) are deleted 90 days after the trip ends: the scan
@@ -48,6 +49,7 @@ async function deletePassport(
   // The rendered preview of the scan is a copy and goes with it.
   await invalidateDocumentPreviewSource(ctx, "passport", String(passport.travellerId));
   await ctx.db.delete("passportDetails", passport._id);
+  await forgetKeptOf(ctx, [passport._id]);
   await forgetScannedDetails(ctx, { guestLeaves: false, passports: [passport], traveller });
   await deleteStorageWhenUnreferenced(ctx, passport.storageId);
   await ctx.db.patch("travellers", passport.travellerId, {

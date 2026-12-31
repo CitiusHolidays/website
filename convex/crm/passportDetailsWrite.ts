@@ -1,7 +1,12 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { decryptPassportPayloadJson, hashPassportNumber } from "../lib/passportPayloadCrypto";
+import { isPlainValue } from "../lib/keyedHashFormat";
+import {
+  decryptPassportPayloadJson,
+  hashPassportNumber,
+  plainTextHash,
+} from "../lib/passportPayloadCrypto";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
@@ -22,10 +27,12 @@ import {
   passportFieldNames,
   passportFieldWords,
   passportLastFour,
+  passportNumberWithDashes,
 } from "./lib/passportFields";
 import { sameTravellerName } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import { normalizePassportExpiryDate } from "./passportExpiry";
+import { keepOldValue, oldValue } from "./personalHashKept";
 
 /**
  * The writes to a traveller's `passportDetails` and the copies of them on the traveller row. A
@@ -47,6 +54,46 @@ export async function passportDetailsOf(
 export async function readPassportPayload(ciphertext: string) {
   const payload = await decryptPassportPayloadJson(ciphertext);
   return payload && knownPassportFields(payload);
+}
+
+/** The hash and the last four as they were made before: of any text, dashes and all. */
+export async function numberFactsBefore(number: string) {
+  const dashed = passportNumberWithDashes(number);
+  return { lastFour: dashed.slice(-4), passportNumberHash: await plainTextHash(dashed) };
+}
+
+/**
+ * Keeps what the code of before would have stored beside the number of these details. Every write of
+ * `passportNumberHash` and `lastFour` calls it, with the record as it was.
+ */
+export async function keepNumberBefore(
+  ctx: MutationCtx,
+  passportId: Id<"passportDetails">,
+  existing: Doc<"passportDetails"> | null,
+  { encryptedPayload, lastFour, passportNumberHash }: StoredPassportDetails
+) {
+  const [fields, saved, kept] = await Promise.all([
+    readPassportPayload(encryptedPayload),
+    existing ? readPassportPayload(existing.encryptedPayload) : null,
+    oldValue(ctx, "passports", passportId),
+  ]);
+  if (!fields) {
+    return;
+  }
+  const { number } = fields;
+  const isSameNumber = existing !== null && saved !== null && saved.number === number;
+  const isPlain = existing?.passportNumberHash && isPlainValue(existing.passportNumberHash);
+  // The first stored value survives as long as the number does.
+  const stillTrue =
+    kept?.before ??
+    (isPlain && existing
+      ? { lastFour: existing.lastFour, passportNumberHash: existing.passportNumberHash }
+      : undefined);
+  const made = number ? await numberFactsBefore(number) : {};
+  await keepOldValue(ctx, "passports", passportId, {
+    after: { lastFour, passportNumberHash },
+    before: (isSameNumber ? stillTrue : undefined) ?? made,
+  });
 }
 
 /** The hash of the number a stored payload holds, however the number was hashed beside it. */
@@ -296,14 +343,16 @@ export async function savePassportDetails(
   };
   if (existing) {
     await patchWithE2eOwnership(ctx, "passportDetails", existing._id, row);
-  } else {
-    await insertWithE2eOwnership(ctx, "passportDetails", {
+  }
+  const passportId =
+    existing?._id ??
+    (await insertWithE2eOwnership(ctx, "passportDetails", {
       ...row,
       createdAt: now,
       createdBy,
       travellerId,
-    });
-  }
+    }));
+  await keepNumberBefore(ctx, passportId, existing, details);
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),
     passportCheckStatus: check.checkStatus ?? "pending",

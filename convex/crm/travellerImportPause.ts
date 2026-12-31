@@ -96,23 +96,28 @@ export async function runTravellerImport<Result>(
   }
 }
 
-/** Where a rebuild that stopped goes on. */
-export async function rebuildPlace(ctx: MutationCtx) {
-  return (await marksOf(ctx, "rebuild").first())?.next ?? null;
+/** Where a rebuild, or a way back, that stopped goes on. The two never go on from each other. */
+export async function rebuildPlace(ctx: MutationCtx, isWayBack = false) {
+  const mark = await marksOf(ctx, "rebuild").first();
+  return mark?.next && Boolean(mark.isWayBack) === isWayBack ? mark.next : null;
 }
 
 /** Refuses imports from here on, and says how many still run. */
-export async function pauseTravellerImports(ctx: MutationCtx, next: RebuildPlace) {
+export async function pauseTravellerImports(
+  ctx: MutationCtx,
+  next: RebuildPlace | undefined,
+  { isWayBack = false, milliseconds = REBUILD_MARK_MS } = {}
+) {
   const now = Date.now();
   const [mark, imports] = await Promise.all([
     marksOf(ctx, "rebuild").first(),
     marksOf(ctx, "import").collect(),
   ]);
-  const until = now + REBUILD_MARK_MS;
+  const until = now + milliseconds;
   await Promise.all([
     mark
-      ? ctx.db.patch("travellerImportMarks", mark._id, { next, until })
-      : ctx.db.insert("travellerImportMarks", { kind: "rebuild", next, until }),
+      ? ctx.db.patch("travellerImportMarks", mark._id, { isWayBack, next, until })
+      : ctx.db.insert("travellerImportMarks", { isWayBack, kind: "rebuild", next, until }),
     ...imports
       .filter((running) => running.until <= now)
       .map(({ _id }) => ctx.db.delete("travellerImportMarks", _id)),

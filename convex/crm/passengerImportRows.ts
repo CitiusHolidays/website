@@ -7,6 +7,7 @@ import {
   currentIntroductions,
   currentNumberHash,
   importKeysOf,
+  numberHashOfBefore,
   passportHashesOf,
 } from "./earlierImportValues";
 import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
@@ -44,6 +45,7 @@ import {
 import { type IntroducedPassport, mergeIntroducedPassports } from "./passengerImportOperations";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
 import { passportDetailsOf, payloadNumberHash } from "./passportDetailsWrite";
+import { keepOldValue, oldValue } from "./personalHashKept";
 import {
   requireWritableJob,
   type TravellerGroupScope,
@@ -685,6 +687,7 @@ async function recordIntroducedPassport(
     jobCardId: Id<"jobCards">;
     operationBatch: PassengerImportOperationBatch;
     passportNumberHash: string;
+    passportNumberHashBefore?: string;
     travellerId: Id<"travellers">;
   }
 ) {
@@ -704,6 +707,21 @@ async function recordIntroducedPassport(
     { introducedPassports },
     { authUserId: operation.initiatedBy }
   );
+  const saved = batch.introducedPassports ?? [];
+  if (introducedPassports.length > saved.length) {
+    const kept = await oldValue(ctx, "batches", batch._id);
+    const added = {
+      passportNumberHash: args.passportNumberHashBefore ?? passportNumberHash,
+      travellerId,
+    };
+    await keepOldValue(ctx, "batches", batch._id, {
+      after: { batchId: batch.batchId, introducedPassports },
+      before: {
+        batchId: kept?.before.batchId ?? batch.batchId,
+        introducedPassports: [...(kept?.before.introducedPassports ?? saved), added],
+      },
+    });
+  }
   if (batch.introducedPassports === undefined) {
     await patchWithE2eOwnership(
       ctx,
@@ -899,6 +917,7 @@ export async function commitPassengerImportRowHandler(
       jobCardId,
       operationBatch: args.operationBatch,
       passportNumberHash: args.row.passportNumberHash,
+      passportNumberHashBefore: numberHashOfBefore(args.row),
       travellerId,
     });
   }

@@ -13,8 +13,13 @@ import {
 } from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
-import { decryptPassportDetails, keyedHash, passportNumberFacts } from "../lib/encryption";
-import { hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
+import {
+  decryptPassportDetails,
+  encryptPassportFields,
+  keyedHash,
+  passportNumberFacts,
+} from "../lib/encryption";
+import { decryptText, hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
 import { preparePassengerRows, rowsAsBefore } from "./importRows";
 import { fingerprint } from "./importSavedValues";
 import { earlierImportBatchId, SAME_NAME_GUESTS_MESSAGE } from "./importWorkerPolicy";
@@ -338,6 +343,11 @@ describe("rebuilding the plain hashes", () => {
         });
       }
     });
+    // The code of before kept nothing.
+    await f.t.run(async (ctx) => {
+      const kept = await ctx.db.query("personalHashKept").collect();
+      await Promise.all(kept.map(({ _id }) => ctx.db.delete("personalHashKept", _id)));
+    });
     return { checkValue, f };
   }
   const plainLeft = <Stored>(state: Stored, oldCheckValue: string) => {
@@ -547,6 +557,409 @@ describe("rebuilding the plain hashes", () => {
       await rebuildAll(f);
       expect(plainLeft(await everything(f), checkValue)).toEqual([]);
     }
+  });
+
+  type Back = FunctionReturnType<typeof internal.crm.personalHashWayBack.goBack>;
+  /** Goes back one row a page, until it is done or for so many calls. */
+  async function goBack(f: Harness, calls = 200) {
+    let page: Back | null = null;
+    for (let pages = 0; page?.next !== null && pages < calls; pages += 1) {
+      page = await f.t.mutation(internal.crm.personalHashWayBack.goBack, {
+        limit: 1,
+        secret: SECRET,
+      });
+    }
+    return { isDone: page?.next === null };
+  }
+  const goBackAll = (f: Harness) =>
+    f.t.action(internal.crm.personalHashWayBack.goBackAll, { secret: SECRET });
+  const keptRows = (f: Harness) => f.t.run((ctx) => ctx.db.query("personalHashKept").collect());
+  const NOTHING_BACK = {
+    batches: 0,
+    guests: 0,
+    importedValues: 0,
+    imports: 0,
+    kept: 0,
+    passports: 0,
+    receipts: 0,
+  };
+
+  /** An old import, and guests whose old values cannot be worked out again from what they are now. */
+  async function savedBefore() {
+    const { checkValue, f } = await importedBefore({ hasFailedRow: true });
+    const add = (guest: typeof BOB, importKey: string) =>
+      f.t.run(async (ctx) => {
+        const { number, ...names } = guest;
+        const [template] = await ctx.db.query("travellers").collect();
+        if (!template) {
+          throw new Error("expected a guest");
+        }
+        const { _creationTime, _id, ...rest } = template;
+        const travellerId = await ctx.db.insert("travellers", { ...rest, ...names, importKey });
+        await ctx.db.insert("passportDetails", {
+          createdAt: 1,
+          createdBy: "synthetic-ops",
+          encryptedPayload: encryptPassportFields({ number }),
+          lastFour: number.slice(-4),
+          passportNumberHash: plainHash(number),
+          status: "Received",
+          travellerId,
+          updatedAt: 1,
+        });
+        return travellerId;
+      });
+    const ids = {
+      dashed: await add({ ...ANNA, number: "Y-7654321" }, "passport:Y-7654321"),
+      // Renamed since: nothing on the guest says this key any more.
+      renamed: await add(BOB, "somebody-else|1980-01-01"),
+      tba: await add({ ...BOB, fullName: "NO NUMBER", number: "TBA" }, "passport:TBA"),
+    };
+    return { checkValue, f, ids };
+  }
+
+  test("Goes back to exactly what was, wherever the rebuild and the way back stopped", async () => {
+    let isDone = false;
+    for (let calls = 0; !isDone; calls += 3) {
+      const { f } = await savedBefore();
+      const before = await everything(f);
+      ({ isDone } = await rebuildAll(f, calls));
+      await goBack(f, calls);
+      expect(await goBackAll(f)).toMatchObject({
+        isDone: true,
+        left: { wouldChange: NOTHING_BACK },
+        notes: { importsNotKnownBefore: 0, valuesLeftOut: 0, valuesNotMadeAnew: 0 },
+      });
+      expect(await everything(f)).toStrictEqual(before);
+      expect(await keptRows(f)).toEqual([]);
+      expect(await goBackAll(f)).toMatchObject({ changed: 0, isDone: true });
+      expect(await everything(f)).toStrictEqual(before);
+    }
+  });
+
+  test("The rebuild runs again after the way back, also after half of it", async () => {
+    const { f } = await savedBefore();
+    const before = await everything(f);
+    await rebuildAll(f);
+    const rebuilt = await everything(f);
+    expect(await goBack(f, 9)).toEqual({ isDone: false });
+    expect(await everything(f)).not.toEqual(rebuilt);
+    await rebuildAll(f);
+    expect(await everything(f)).toStrictEqual(rebuilt);
+    await goBackAll(f);
+    expect(await everything(f)).toStrictEqual(before);
+    await rebuildAll(f);
+    expect(await everything(f)).toStrictEqual(rebuilt);
+    // The rebuild ends the pause of the way back, so sheets are taken again.
+    expect(await send(f)).toMatchObject({ failed: 0 });
+  });
+
+  test("What is kept gives nothing away, and the dry run only counts", async () => {
+    const { checkValue, f } = await savedBefore();
+    await rebuildAll(f);
+    const [rebuilt, kept] = await Promise.all([everything(f), keptRows(f)]);
+    expect(kept.length).toBeGreaterThan(10);
+    expect(plainLeft(kept, checkValue)).toEqual([]);
+    expect(JSON.stringify(kept)).not.toMatch(/passport:|TBA|7654321|k1:/);
+    const dryRun = await f.t.action(internal.crm.personalHashWayBack.goBackDryRun, {
+      secret: SECRET,
+    });
+    expect(dryRun).toEqual({
+      notes: { importsNotKnownBefore: 0, valuesLeftOut: 0, valuesNotMadeAnew: 0 },
+      wouldChange: {
+        batches: 1,
+        guests: 7,
+        importedValues: 7,
+        imports: 1,
+        kept: 0,
+        passports: 5,
+        receipts: 1,
+      },
+    });
+    expect(await everything(f)).toStrictEqual(rebuilt);
+    expect(await keptRows(f)).toEqual(kept);
+  });
+
+  test("Refuses imports while it runs and until the old code is there", async () => {
+    const { f } = await savedBefore();
+    await rebuildAll(f);
+    await goBack(f, 2);
+    await expect(send(f)).rejects.toThrow();
+    await goBackAll(f);
+    await expect(send(f)).rejects.toThrow();
+  });
+
+  test("Keeps what staff did since the rebuild, with values the old code can find", async () => {
+    const { f, ids } = await savedBefore();
+    const [meera, zoya, om, tara] = await travellersOf(f);
+    if (!(meera && zoya && om && tara)) {
+      throw new Error("expected the guests of the sheet");
+    }
+    await rebuildAll(f);
+    const { id: byHand } = await f.ops.mutation(api.crm.travellers.create, {
+      foodPreference: "Veg",
+      fullName: "HAND MADE",
+      guestType: "Employee",
+      jobCardId: f.jobCardId,
+      paymentType: "Company Paid",
+      roomType: "Twin",
+      visaRequired: false,
+    });
+    const added = { ...sheetRow("SHEET", "NEW", "K-9998887"), importKey: "passport:K-9998887" };
+    await Promise.all([
+      commitRows(f, [added]),
+      f.ops.mutation(api.crm.travellers.update, {
+        fullName: "RAO MEERA DEVI",
+        travellerId: meera._id,
+      }),
+      f.ops.mutation(api.crm.travellers.update, { roomType: "Single", travellerId: om._id }),
+      f.ops.mutation(api.crm.travellers.remove, { travellerId: ids.renamed }),
+      savePassport(f, zoya._id, "N4445556"),
+      savePassport(f, ids.tba, "M7778889"),
+      savePassport(f, byHand, "L1231231"),
+    ]);
+    const asSaved = await everything(f);
+
+    // The import made since keeps its id; the guests hold no keyed value any more.
+    expect(await goBackAll(f)).toMatchObject({
+      isDone: true,
+      left: { wouldChange: NOTHING_BACK },
+      notes: { importsNotKnownBefore: 3, valuesNotMadeAnew: 0 },
+    });
+    const after = await everything(f);
+    // The old import knows a guest whom staff removed by the number in the record of their import.
+    expect(after.batches.slice(-1)).toMatchObject([
+      { introducedPassports: [{ passportNumberHash: plainHash("K-9998887") }] },
+    ]);
+    const theirs = ({ passports, travellers }: typeof after) => ({
+      passports: passports.map(
+        ({ lastFour: _four, passportNumberHash: _hash, ...passport }) => passport
+      ),
+      travellers: travellers.map(({ importKey: _key, importedValues: _values, ...row }) => row),
+    });
+    expect(theirs(after)).toStrictEqual(theirs(asSaved));
+    const hashOf = (travellerId: string) =>
+      after.passports.find((passport) => passport.travellerId === travellerId)?.passportNumberHash;
+    const newGuest = after.travellers.find(({ surname }) => surname === "SHEET");
+    expect(newGuest?.importKey).toBe("passport:K-9998887");
+    expect(
+      [meera._id, zoya._id, ids.tba, ids.dashed, byHand, newGuest?._id ?? ""].map(hashOf)
+    ).toEqual(
+      ["Q1112223", "N4445556", "M7778889", "Y-7654321", "L1231231", "K-9998887"].map(plainHash)
+    );
+    expect(after.travellers.find(({ _id }) => _id === meera._id)?.importKey).toBe(
+      SHEET[0]?.importKey
+    );
+    expect(JSON.stringify([after.passports, after.travellers])).not.toContain("k1:");
+    expect(await keptRows(f)).toEqual([]);
+  });
+
+  /** What the old code finds a guest and the values of the last upload by. */
+  const foundBy = async (f: Harness) => {
+    const { passports, travellers } = await everything(f);
+    return travellers.map(({ _id, importedValues, importKey }) => {
+      const passport = passports.find(({ travellerId }) => travellerId === _id);
+      return {
+        hash: passport?.passportNumberHash,
+        importedValues,
+        importKey,
+        lastFour: passport?.lastFour,
+      };
+    });
+  };
+  const savePassport = async (f: Harness, travellerId: string, number: string) =>
+    await f.ops.action(api.crm.passportActions.encryptAndStorePassport, {
+      fileName: "synthetic.png",
+      mimeType: "image/png",
+      number,
+      tempStorageId: await f.t.run((ctx) =>
+        ctx.storage.store(new Blob([number], { type: "image/png" }))
+      ),
+      travellerId,
+    });
+  const importTravellers = (f: Harness, rows: typeof SHEET) =>
+    f.ops.action(api.crm.importActions.commitPassengerImport, {
+      jobCardId: f.jobCardId,
+      rows: rows.map((row) => ({ ...row, importKind: "traveller" as const })),
+    });
+
+  describe.each([true, false])("saves of the new code, and then a rebuild: %s", (hasRebuild) => {
+    test("A sheet that finds renamed and edited guests keeps their first values", async () => {
+      const { f } = await savedBefore();
+      const [, , om, tara] = await travellersOf(f);
+      if (!(om && tara)) {
+        throw new Error("expected the guests without a number");
+      }
+      await f.t.run(async (ctx) => {
+        await ctx.db.patch("travellers", om._id, { fullName: "SOMEBODY RENAMED" });
+        await ctx.db.patch("travellers", tara._id, { foodPreference: "Jain" });
+      });
+      const before = await foundBy(f);
+      // Twice, for the second save finds keyed values only.
+      expect(await importTravellers(f, SHEET)).toMatchObject({ created: 0, failed: 0, updated: 4 });
+      expect(await importTravellers(f, [...SHEET].reverse())).toMatchObject({ created: 0 });
+      expect(await foundBy(f)).not.toEqual(before);
+      if (hasRebuild) {
+        await rebuildAll(f);
+      }
+      expect(await goBackAll(f)).toMatchObject({
+        left: { wouldChange: NOTHING_BACK },
+        notes: { valuesLeftOut: 0, valuesNotMadeAnew: 0 },
+      });
+      expect(await foundBy(f)).toStrictEqual(before);
+      expect(await keptRows(f)).toEqual([]);
+    });
+
+    test("A passport that staff save gets the hash the old code would have saved", async () => {
+      const { f, ids } = await savedBefore();
+      const before = await foundBy(f);
+      // The number once more with a new scan, another number, and a text in the place of one.
+      await savePassport(f, ids.dashed, "Y-7654321");
+      await savePassport(f, ids.tba, "TBA");
+      await savePassport(f, ids.renamed, "N-4445556");
+      await savePassport(f, ids.renamed, "N-4445557");
+      if (hasRebuild) {
+        await rebuildAll(f);
+      }
+      expect((await goBackAll(f)).notes).toMatchObject({ valuesNotMadeAnew: 0 });
+      const at = (await travellersOf(f)).findIndex(({ _id }) => _id === ids.renamed);
+      const expected = before.map((guest, index) =>
+        index === at ? { ...guest, hash: plainHash("N-4445557"), lastFour: "5557" } : guest
+      );
+      expect(await foundBy(f)).toStrictEqual(expected);
+    });
+
+    test("Guests a sheet adds get their old keys, whatever staff change after", async () => {
+      const { f } = await savedBefore();
+      if (hasRebuild) {
+        await rebuildAll(f);
+      }
+      const known = (await travellersOf(f)).length;
+      const added = [
+        { ...sheetRow("NOOR", "ALI"), id: "Passport:20", importKey: "noor-ali|1991-02-03" },
+        { ...sheetRow("BASU", "LILA", "K9998887"), id: "Passport:21" },
+        { ...sheetRow("SETH", "RIA", "TO FOLLOW"), id: "Passport:22" },
+        { ...sheetRow("PAUL", "UMA", "Applied"), id: "Passport:23" },
+        { ...sheetRow("JAIN", "ISHA", "TBA"), id: "Passport:24" },
+        // As the window of today sends such a row.
+        { ...sheetRow("LAL", "OMAR", "to follow"), id: "Passport:25", importKey: "lal-omar" },
+      ].map((row, index) => ({
+        ...row,
+        importKey: row.importKey || `passport:${row.passport.number.toUpperCase()}`,
+        sourceRowNumber: index + 20,
+      }));
+      expect(await commitRows(f, added)).toMatchObject({ created: 6, failed: 0 });
+      const guests = (await travellersOf(f)).slice(known);
+      await f.t.run(async (ctx) => {
+        await Promise.all(
+          guests.map(({ _id }, index) =>
+            ctx.db.patch("travellers", _id, { contactNo: "9000000009", fullName: `NEW ${index}` })
+          )
+        );
+      });
+      // Staff remove one of them, and the record of the import still has the number.
+      await f.ops.mutation(api.crm.travellers.remove, { travellerId: guests[1]?._id ?? "" });
+      expect(await goBackAll(f)).toMatchObject({
+        left: { wouldChange: NOTHING_BACK },
+        notes: { valuesLeftOut: 0, valuesNotMadeAnew: 0 },
+      });
+      const { batches, travellers } = await everything(f);
+      expect(travellers.slice(known).map(({ importKey }) => importKey)).toEqual([
+        "noor-ali|1991-02-03",
+        "passport:TO FOLLOW",
+        // The window of before took these two words for no number.
+        "paul-uma",
+        "jain-isha",
+        "passport:TO FOLLOW",
+      ]);
+      expect(batches.slice(-1)).toMatchObject([
+        {
+          introducedPassports: [
+            { passportNumberHash: plainHash("K9998887"), travellerId: guests[1]?._id },
+          ],
+        },
+      ]);
+      expect(JSON.stringify(travellers)).not.toContain("k1:");
+    });
+  });
+
+  test("After the old values are deleted, neither a sheet nor staff keep any more", async () => {
+    const { f, ids } = await savedBefore();
+    await rebuildAll(f);
+    await f.t.action(internal.crm.personalHashWayBack.forgetOldValues, { secret: SECRET });
+    await savePassport(f, ids.tba, "N4445556");
+    const added = { ...sheetRow("NOOR", "ALI", "K9998887"), importKey: "passport:K9998887" };
+    expect(await commitRows(f, [added])).toMatchObject({ created: 1, failed: 0 });
+    expect(await importTravellers(f, SHEET)).toMatchObject({ created: 0, failed: 0 });
+    expect(await keptRows(f)).toEqual([]);
+  });
+
+  /** The ways staff can take a guest off a Job Card. */
+  const REMOVALS = {
+    alone: (f: Harness, travellerId: string) =>
+      f.ops.mutation(api.crm.travellers.remove, { travellerId }),
+    "with others": (f: Harness, travellerId: string) =>
+      f.ops.mutation(api.crm.travellers.removeMany, { travellerIds: [travellerId] }),
+    "with the Job Card": (f: Harness) =>
+      f.ops.mutation(api.crm.jobCards.remove, { jobCardId: f.jobCardId }),
+  };
+  test.each(["alone", "with others", "with the Job Card"] as const)(
+    "Of a guest removed %s only the old hash in the import's record stays, and the way back uses it",
+    async (how) => {
+      vi.useFakeTimers();
+      try {
+        const { f } = await savedBefore();
+        const [batch] = (await everything(f)).batches;
+        await rebuildAll(f);
+        const [meera] = await travellersOf(f);
+        if (!meera) {
+          throw new Error("expected a guest");
+        }
+        const keptOfMeera = async () => {
+          const rows = await keptRows(f);
+          const opened = await Promise.all(
+            rows.map(async ({ sealed, stage }) => ({ stage, text: await decryptText(sealed) }))
+          );
+          return opened
+            .filter(({ text }) => /Q1112223/.test(text) || text.includes(plainHash("Q1112223")))
+            .map(({ stage }) => stage)
+            .sort();
+        };
+        expect(await keptOfMeera()).toEqual(["batches", "guests", "passports"]);
+        await f.t.run(async (ctx) => {
+          const [staff] = await ctx.db.query("staffUsers").collect();
+          if (staff) {
+            await ctx.db.patch("staffUsers", staff._id, { roles: ["Admin"] });
+          }
+        });
+        await REMOVALS[how](f, meera._id);
+        await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+        expect(await keptOfMeera()).toEqual(["batches"]);
+        expect((await keptRows(f)).filter(({ rowId }) => rowId === meera._id)).toEqual([]);
+        await goBackAll(f);
+        expect(await keptRows(f)).toEqual([]);
+        const [after] = (await everything(f)).batches;
+        expect(after).toStrictEqual(batch);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  test("Is over once the old values are deleted, and only then", async () => {
+    const { f } = await savedBefore();
+    await rebuildAll(f);
+    const [rebuilt, kept] = await Promise.all([everything(f), keptRows(f)]);
+    const forget = (secret: string) =>
+      f.t.action(internal.crm.personalHashWayBack.forgetOldValues, { secret });
+    await expect(forget("wrong")).rejects.toThrow("Invalid migration secret");
+    expect(await keptRows(f)).toEqual(kept);
+    expect(await forget(SECRET)).toEqual({ deleted: kept.length });
+    expect(await keptRows(f)).toEqual([]);
+    await expect(goBackAll(f)).rejects.toThrow("no way back");
+    expect(await everything(f)).toStrictEqual(rebuilt);
+    await expect(
+      f.t.action(internal.crm.personalHashWayBack.goBackAll, { secret: "wrong" })
+    ).rejects.toThrow("Invalid migration secret");
   });
 
   test("Two guests with one key are nobody's: staff are asked, and nothing throws", async () => {

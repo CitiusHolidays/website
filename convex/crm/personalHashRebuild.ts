@@ -1,5 +1,5 @@
 import { makeFunctionReference } from "convex/server";
-import { ConvexError, type Infer, v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { ActionCtx, MutationCtx, QueryCtx } from "../_generated/server";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
@@ -21,6 +21,8 @@ import {
   passportNumberWithDashes,
 } from "./lib/passportFields";
 import { passportDetailsOf, payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
+import { keepOldValue } from "./personalHashKept";
+import { runPages } from "./personalHashRun";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
 import {
   pauseTravellerImports,
@@ -169,12 +171,17 @@ async function planPassports(ctx: QueryCtx, options: PageOptions) {
     )
     .paginate(options);
   const numbers = await Promise.all(
-    page.page.map(async (details) => ({ ...(await rebuiltNumber(ctx, details)), _id: details._id }))
+    page.page.map(async (details) => {
+      const { _id, lastFour, passportNumberHash } = details;
+      const { outcome, patch } = await rebuiltNumber(ctx, details);
+      return { _id, before: { lastFour, passportNumberHash }, outcome, patch };
+    })
   );
   return {
     ...planOf(
       page,
-      numbers.map(({ _id, patch }) => async (write) => {
+      numbers.map(({ _id, before, patch }) => async (write) => {
+        await keepOldValue(write, "passports", _id, { after: { ...before, ...patch }, before });
         await write.db.patch("passportDetails", _id, patch);
       })
     ),
@@ -215,12 +222,24 @@ async function planReceipts(ctx: QueryCtx, options: PageOptions): Promise<PagePl
     ...planOf(
       page,
       earlier.map(({ _id, batchId, errors }) => async (write) => {
-        await write.db.patch("crmImportBatches", _id, {
+        const after = {
           batchId: await keyedImportId(batchId),
           errors: await Promise.all(
             errors.map(async (error) => ({ ...error, id: await keyedErrorId(error.id) }))
           ),
+        };
+        await keepOldValue(write, "receipts", _id, {
+          after,
+          before: {
+            batchId,
+            // An id that is a guest's own key has the number in it and could not go with the guest, so
+            // it stays keyed. Nothing looks such a row up by its id.
+            errors: errors.map((error, at) =>
+              A_GUESTS_KEY.test(error.id) ? (after.errors[at] ?? error) : error
+            ),
+          },
         });
+        await write.db.patch("crmImportBatches", _id, after);
       })
     ),
     toRead: page.page
@@ -239,9 +258,12 @@ async function planImportedValues(ctx: QueryCtx, options: PageOptions) {
       importedValues && Object.values(importedValues).some(isPlainValue)
         ? [
             async (write: MutationCtx) => {
-              await write.db.patch("travellers", _id, {
-                importedValues: await keyedImportedValues(importedValues),
+              const after = { importedValues: await keyedImportedValues(importedValues) };
+              await keepOldValue(write, "importedValues", _id, {
+                after,
+                before: { importedValues },
               });
+              await write.db.patch("travellers", _id, after);
             },
           ]
         : []
@@ -260,11 +282,14 @@ async function planBatches(ctx: QueryCtx, options: PageOptions) {
   const plan = planOf(
     page,
     earlier.map(({ _id, batchId, introducedPassports }) => async (write) => {
-      await write.db.patch("passengerImportOperationBatches", _id, {
+      const after = {
         batchId: await keyedImportId(batchId),
         introducedPassports:
           introducedPassports && (await currentIntroductions(introducedPassports)),
-      });
+      };
+      const before = { batchId, introducedPassports };
+      await keepOldValue(write, "batches", _id, { after, before });
+      await write.db.patch("passengerImportOperationBatches", _id, after);
     })
   );
   return { ...plan, unknownIds: page.page.filter(isUnknownId).length };
@@ -277,9 +302,9 @@ async function planImports(ctx: QueryCtx, options: PageOptions) {
   return planOf(
     page,
     plain.map(({ _id, sourceDigest }) => async (write) => {
-      await write.db.patch("passengerImportOperations", _id, {
-        sourceDigest: await keyedHashOf(sourceDigest),
-      });
+      const after = { sourceDigest: await keyedHashOf(sourceDigest) };
+      await keepOldValue(write, "imports", _id, { after, before: { sourceDigest } });
+      await write.db.patch("passengerImportOperations", _id, after);
     })
   );
 }
@@ -316,21 +341,30 @@ async function planGuests(ctx: QueryCtx, options: PageOptions) {
   const guests = await Promise.all(
     page.page.flatMap((guest) =>
       guest.importKey && isPlainValue(guest.importKey)
-        ? [rebuiltKey(ctx, guest, guest.importKey).then((key) => ({ ...key, _id: guest._id }))]
+        ? [
+            rebuiltKey(ctx, guest, guest.importKey).then((key) => ({
+              ...key,
+              _id: guest._id,
+              before: { importKey: guest.importKey },
+            })),
+          ]
         : []
     )
   );
   return {
     ...planOf(
       page,
-      guests.map(({ _id, importKey }) => async (write) => {
-        await write.db.patch("travellers", _id, { importKey: await keyedTextHash(importKey) });
+      guests.map(({ _id, before, importKey }) => async (write) => {
+        const after = { importKey: await keyedTextHash(importKey) };
+        await keepOldValue(write, "guests", _id, { after, before });
+        await write.db.patch("travellers", _id, after);
       })
     ),
     notes: { keysNotMatching: guests.filter((guest) => "isNotMatching" in guest).length },
   };
 }
 
+const NOTHING: PagePlan = { isDone: true, nextCursor: "", writes: [] };
 const START: RebuildPlace = { cursor: null, stage: "passports" };
 interface StagePlan {
   following: RebuildStage | null;
@@ -343,6 +377,8 @@ const STAGES = {
   guests: { following: "importedValues", most: 100, plan: planGuests },
   importedValues: { following: null, most: 25, plan: planImportedValues },
   imports: { following: "guests", most: 100, plan: planImports },
+  // Nothing of the rebuild is kept in a stage of its own; the way back has this one.
+  kept: { following: null, most: 1, plan: () => Promise.resolve(NOTHING) },
   passports: { following: "receipts", most: 100, plan: planPassports },
   receipts: { following: "batches", most: 20, plan: planReceipts },
 } satisfies Record<RebuildStage, StagePlan>;
@@ -466,7 +502,9 @@ async function countPlain(ctx: ActionCtx, { limit, secret }: PageArgs) {
       limit,
       secret,
     });
-    wouldChange[stage] += page.wouldChange;
+    if (stage !== "kept") {
+      wouldChange[stage] += page.wouldChange;
+    }
     messagesToRead += page.toRead;
     notes = addNotes(notes, page.notes);
     unknownIds += page.unknownIds;
@@ -493,25 +531,6 @@ const rebuildRef = makeFunctionReference<
   { limit?: number; secret: string },
   RebuildStep
 >("crm/personalHashRebuild:rebuild");
-const MOST_TRIES = 5;
-const WAIT_MS = 1000;
-/** An action may take ten minutes. What is left after eight is for the next run. */
-const LONGEST_RUN_MS = 8 * 60_000;
-const wait = () => new Promise<void>((resolve) => setTimeout(resolve, WAIT_MS));
-
-/** One page, again when it met another save. What it says no to itself it says no to every time. */
-async function rebuildStep(ctx: ActionCtx, args: PageArgs, tries = 1): Promise<RebuildStep> {
-  try {
-    return await ctx.runMutation(rebuildRef, args);
-  } catch (error) {
-    if (error instanceof ConvexError || tries >= MOST_TRIES) {
-      throw error;
-    }
-    await wait();
-    return await rebuildStep(ctx, args, tries + 1);
-  }
-}
-
 /**
  * The whole rebuild in one command, with the dry run after it. It goes on where an earlier run
  * stopped, waits for an import that still runs, and says counts only. It is done when `isDone` is
@@ -520,31 +539,12 @@ async function rebuildStep(ctx: ActionCtx, args: PageArgs, tries = 1): Promise<R
 export const rebuildAll = internalAction({
   args: manualArgs,
   handler: async (ctx, args) => {
-    const startedAt = Date.now();
-    let changed = 0;
-    let notes = NO_NOTES;
-    let secondsWaited = 0;
-    let isDone = false;
-    while (!isDone && Date.now() - startedAt < LONGEST_RUN_MS) {
-      // biome-ignore lint/performance/noAwaitInLoops: each page goes on where the last one stopped.
-      const step = await rebuildStep(ctx, args);
-      changed += step.changed;
-      notes = addNotes(notes, step.notes);
-      isDone = step.next === null;
-      if (step.importsRunning > 0) {
-        secondsWaited += WAIT_MS / 1000;
-        await wait();
-      }
-    }
-    const secondsImportsRefused = Math.ceil((Date.now() - startedAt) / 1000);
-    return {
-      changed,
-      isDone,
-      left: await countPlain(ctx, args),
-      notes,
-      secondsImportsRefused,
-      secondsWaited,
-    };
+    const { seconds: secondsImportsRefused, ...run } = await runPages(
+      () => ctx.runMutation(rebuildRef, args),
+      addNotes,
+      NO_NOTES
+    );
+    return { ...run, left: await countPlain(ctx, args), secondsImportsRefused };
   },
   returns: v.object({
     changed: v.number(),
