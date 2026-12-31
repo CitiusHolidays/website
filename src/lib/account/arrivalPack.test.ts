@@ -36,14 +36,15 @@ describe("Days of an Arrival Pack from the office's plan", () => {
     ]);
     const pack = packOf(content);
     expect(pack?.days).toEqual([
-      { day: "Day 1", details: ["9 February 2027"], text: "", title: "Dal Lake" },
+      { date: "9 February 2027", day: "Day 1", details: [], text: "", title: "Dal Lake" },
       {
+        date: "10 February 2027",
         day: "Day 2",
         details: [],
         text: "09:00 Mughal gardens. 14:30 Old city.",
-        title: "10 February 2027",
+        title: "",
       },
-      { day: "Day 4", details: ["12 February 2027"], text: "", title: "Fly home" },
+      { date: "12 February 2027", day: "Day 4", details: [], text: "", title: "Fly home" },
     ]);
     const file = pack ? renderArrivalPack(pack, NOW) : "";
     expect(file).toContain("9 February 2027");
@@ -65,9 +66,12 @@ describe("Days of an Arrival Pack from the office's plan", () => {
     expect(headings(content)).toEqual(expected);
   });
 
-  test("Keeps a note in brackets, and the lines under a day", () => {
-    expect(packOf("Day 1 (9 Feb): Srinagar\nBring a coat.")?.days).toEqual([
-      { day: "Day 1", details: ["9 Feb"], text: "Bring a coat.", title: "Srinagar" },
+  test("Keeps a date or a note in brackets apart, and the lines under a day", () => {
+    expect(
+      packOf("Day 1 (9 Feb): Srinagar\nBring a coat.\nDay 2 (free morning): Fort")?.days
+    ).toEqual([
+      { date: "9 Feb", day: "Day 1", details: [], text: "Bring a coat.", title: "Srinagar" },
+      { date: "", day: "Day 2", details: ["free morning"], text: "", title: "Fort" },
     ]);
   });
 });
@@ -100,14 +104,24 @@ describe("The Arrival Pack file", () => {
 
   test("Gives each stop with a time its own line, and other words theirs", () => {
     expect(fileOf("Day 1: 09:00 Old city. 14:30 - 16:00 Fort.\nCarry water.")).toContain(
-      '<p class="stop"><b>09:00</b><span>Old city.</span></p><p class="stop"><b>14:30 - 16:00</b><span>Fort.</span></p><p>Carry water.</p>'
+      '<ul class="stops"><li><b>09:00</b><span>Old city.</span></li><li><b>14:30 - 16:00</b><span>Fort.</span></li></ul><p>Carry water.</p>'
+    );
+  });
+
+  test("Puts every day's date in one place, under the day, with a title or only times", () => {
+    const file = fileOf("Day 1 (2027-02-09): Lake\nDay 2 (2027-02-10): 09:00 Fort. 11:00 Tea.");
+    expect(file).toContain(
+      '<p class="pill">Day 1</p><p class="quiet">9 February 2027</p></div><div class="what"><h3>Lake</h3>'
+    );
+    expect(file).toContain(
+      '<h3 class="pill">Day 2</h3><p class="quiet">10 February 2027</p></div><div class="what"><ul class="stops">'
     );
   });
 
   test("Keeps a plan written as one text whole", () => {
     const file = fileOf("We meet at 9.\n\nThen lunch.");
     expect(file).toContain('<div class="card plan-text">We meet at 9.\n\nThen lunch.</div>');
-    expect(file).not.toContain('<ol class="days');
+    expect(file).not.toContain('<ol class="rows');
   });
 
   test("Shows all of thirty days, and no heading for hotels or flights there are none of", () => {

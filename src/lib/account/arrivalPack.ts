@@ -16,6 +16,8 @@ export interface ArrivalPack {
   travellers: number | null;
 }
 export interface PackDay {
+  /** The date as the office wrote it beside the day, or "". */
+  date: string;
   day: string;
   details: string[];
   text: string;
@@ -69,6 +71,8 @@ const NEXT_DAY =
   /([.;!?])\s+(?=days?\s*\d{1,3}(?:\s*(?:[-–&]|and|to)\s*\d{1,3})?\s*(?:[([]|[:\-–—)]))/gi;
 /** Stops with times, or several of them, are what happens that day and not its name. */
 const SAYS_MORE = /^\d{1,2}[:.]\d{2}|[.!?]\s+\S/;
+/** What fits under the day as its date: "14 February 2027", "9 Feb". Longer notes are details. */
+const SHORT_DATE = /^(?=.*\d).{1,24}$/;
 const LAST_FULL_STOP = /\.$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}/;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -93,6 +97,19 @@ function dateRange(start: string, end: string) {
   return from && to && from !== to ? `${from} to ${to}` : from || to;
 }
 
+function dayFrom([, day = "", bracketed = "", rest = ""]: RegExpExecArray): PackDay {
+  const note = longDate(bracketed) || bracketed.trim();
+  const date = SHORT_DATE.test(note) ? note : "";
+  const saysMore = SAYS_MORE.test(rest);
+  return {
+    date,
+    day,
+    details: note && !date ? [note] : [],
+    text: saysMore ? rest : "",
+    title: saysMore ? "" : rest.replace(LAST_FULL_STOP, ""),
+  };
+}
+
 /** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
 function daysFromText(content: string): PackDay[] {
   const days: PackDay[] = [];
@@ -100,14 +117,7 @@ function daysFromText(content: string): PackDay[] {
     const heading = DAY_HEADING.exec(line);
     const current = days.at(-1);
     if (heading) {
-      const [, day = "", bracketed = "", rest = ""] = heading;
-      const when = longDate(bracketed) || bracketed.trim();
-      const details = when ? [when] : [];
-      days.push(
-        SAYS_MORE.test(rest)
-          ? { day, details: [], text: rest, title: when }
-          : { day, details, text: "", title: rest.replace(LAST_FULL_STOP, "") }
-      );
+      days.push(dayFrom(heading));
     } else if (current) {
       current.text = `${current.text}\n${line}`.trim();
     } else if (line.trim()) {
@@ -141,6 +151,7 @@ export function packForBooking({ booking, category, trip }: BookedTrip): Arrival
   return {
     dates: dateRange(trip.startDate, trip.endDate),
     days: trip.itinerary.map((entry) => ({
+      date: "",
       day: entry.day,
       details: [entry.location, entry.accommodation, entry.meals].filter(Boolean),
       text: entry.desc,
