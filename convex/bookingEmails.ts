@@ -6,6 +6,7 @@ import {
   isCustomerBookingJob,
 } from "./crm/notificationEmailOutbox";
 import type { BookingEmailContent, BookingEmailKind } from "./lib/bookingEmailContent";
+import { bookingPaymentId } from "./lib/bookingProviderIds";
 
 /**
  * Customer booking emails ride the durable notification outbox: one job per
@@ -28,7 +29,7 @@ export function bookingEmailEventId(kind: BookingEmailKind, booking: Doc<"bookin
   // A booking has one invoice, whichever payment stands behind it.
   return kind === "booking_invoice_ready"
     ? `${kind}/${booking._id}`
-    : `${kind}/${booking._id}/${booking.razorpayPaymentId}`;
+    : `${kind}/${booking._id}/${bookingPaymentId(booking)}`;
 }
 
 /**
@@ -175,7 +176,7 @@ export const getBookingEmailContent = internalQuery({
         amountMinor: booking.totalAmount,
         currency: booking.currency,
         endDate: trip?.endDate ?? "",
-        paymentReference: booking.razorpayPaymentId,
+        paymentReference: bookingPaymentId(booking),
         reference: booking._id,
         startDate: trip?.startDate ?? "",
         travellers: booking.travelers,

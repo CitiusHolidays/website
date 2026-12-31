@@ -996,6 +996,8 @@ describe("booking and invoice retention (8 years)", () => {
           createdAt,
           currency: "INR",
           notes: "Synthetic booking note",
+          providerOrderId: `order_${userId}`,
+          providerPaymentId: `pay_${userId}`,
           razorpayOrderId: `order_${userId}`,
           razorpayPaymentId: `pay_${userId}`,
           razorpaySignature: "synthetic-signature",
@@ -1087,7 +1089,11 @@ describe("booking and invoice retention (8 years)", () => {
       paymentEvents: (await ctx.db.query("bookingPaymentEvents").collect()).length,
       recent: await ctx.db.get("bookings", f.bookings.recent),
     }));
+    // The payment record, under both of its names until the old one is dropped.
     expect(state.old).toMatchObject({
+      providerOrderId: "order_synthetic-user-old",
+      providerPaymentId: "pay_synthetic-user-old",
+      razorpayOrderId: "order_synthetic-user-old",
       razorpayPaymentId: "pay_synthetic-user-old",
       status: "confirmed",
       totalAmount: 2000,

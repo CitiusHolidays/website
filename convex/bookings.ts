@@ -21,6 +21,14 @@ import {
   settleBooking,
 } from "./lib/bookingPaymentHold";
 import {
+  bookingOrderId,
+  bookingPaymentId,
+  findBookingByOrderId,
+  findBookingByPaymentId,
+  orderIdFields,
+  paymentIdFields,
+} from "./lib/bookingProviderIds";
+import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
   findBookingEntitlement,
@@ -106,9 +114,8 @@ const toApiBooking = (booking: Doc<"bookings">) => ({
   currency: booking.currency,
   id: booking._id,
   notes: booking.notes ?? null,
-  razorpayOrderId: booking.razorpayOrderId,
-  razorpayPaymentId: booking.razorpayPaymentId,
-  razorpaySignature: booking.razorpaySignature ?? null,
+  providerOrderId: bookingOrderId(booking),
+  providerPaymentId: bookingPaymentId(booking),
   status: booking.status,
   totalAmount: booking.totalAmount,
   travelerDetails: booking.travelerDetails ?? null,
@@ -214,22 +221,6 @@ const ensureValidCheckoutArgs = (travelers: number, currency: string) => {
   }
 };
 
-const getBookingByOrderId = async (ctx: QueryCtx | MutationCtx, orderId: string) => {
-  const rows = await ctx.db
-    .query("bookings")
-    .withIndex("by_razorpayOrderId", (q) => q.eq("razorpayOrderId", orderId))
-    .take(1);
-  return rows[0] ?? null;
-};
-
-const getBookingByPaymentId = async (ctx: QueryCtx | MutationCtx, paymentId: string) => {
-  const rows = await ctx.db
-    .query("bookings")
-    .withIndex("by_razorpayPaymentId", (q) => q.eq("razorpayPaymentId", paymentId))
-    .take(1);
-  return rows[0] ?? null;
-};
-
 export const prepareCheckout = query({
   args: {
     currency: v.string(),
@@ -292,7 +283,7 @@ export const createPendingBooking = mutation({
     ensureValidCheckoutArgs(args.travelers, args.currency);
     // One booking per provider order. A second booking would let two customers, or one customer
     // twice, be confirmed by a single payment, so a repeat is refused rather than merged.
-    if (await getBookingByOrderId(ctx, args.orderId)) {
+    if (await findBookingByOrderId(ctx, args.orderId)) {
       throw new ConvexError("Payment order already has a booking");
     }
 
@@ -317,8 +308,8 @@ export const createPendingBooking = mutation({
       currency: args.currency,
       notes: args.notes ?? "",
       paymentProvider: "cashfree",
-      razorpayOrderId: args.orderId,
-      razorpayPaymentId: "",
+      ...orderIdFields(args.orderId),
+      ...paymentIdFields(""),
       status: "pending",
       totalAmount,
       travelerDetails: args.travelerDetails ?? null,
@@ -436,7 +427,7 @@ export const getMyPaymentOrder = query({
   args: { orderId: v.string() },
   handler: async (ctx, args) => {
     const identity = await getIdentity(ctx);
-    const booking = identity ? await getBookingByOrderId(ctx, args.orderId) : null;
+    const booking = identity ? await findBookingByOrderId(ctx, args.orderId) : null;
     if (!(identity && booking)) {
       return null;
     }
@@ -483,11 +474,11 @@ type BookingTransitionArgs = ConfirmationArgs | FailureArgs | RefundArgs;
  * one it heard of, so ask the order first and the event log last.
  */
 async function findRefundBooking(ctx: MutationCtx, args: RefundArgs) {
-  const byOrder = args.orderId ? await getBookingByOrderId(ctx, args.orderId) : null;
+  const byOrder = args.orderId ? await findBookingByOrderId(ctx, args.orderId) : null;
   if (byOrder) {
     return byOrder;
   }
-  const byPayment = await getBookingByPaymentId(ctx, args.paymentId);
+  const byPayment = await findBookingByPaymentId(ctx, args.paymentId);
   if (byPayment) {
     return byPayment;
   }
@@ -595,7 +586,7 @@ async function replayOutcome(
   if (event.paymentId === undefined) {
     return event.outcome;
   }
-  if (isPaidBooking(booking) && booking.razorpayPaymentId === event.paymentId) {
+  if (isPaidBooking(booking) && bookingPaymentId(booking) === event.paymentId) {
     return "ignored";
   }
   const own = await paymentEventsFor(ctx, event.paymentId);
@@ -650,7 +641,7 @@ async function captureOutcome(
   events: Doc<"bookingPaymentEvents">[],
   timestamp: number
 ): Promise<EventOutcome> {
-  if (isPaidBooking(booking) && booking.razorpayPaymentId === args.paymentId) {
+  if (isPaidBooking(booking) && bookingPaymentId(booking) === args.paymentId) {
     return "ignored";
   }
   const own = events.filter((event) => event.paymentId === args.paymentId);
@@ -700,7 +691,9 @@ function caseToAdd(
 
 /** Whether the stored booking already says all of this, so a repeat leaves it untouched. */
 function alreadyHolds(stored: Doc<"bookings">, patch: Partial<Doc<"bookings">>) {
-  return JSON.stringify({ ...stored, ...patch }) === JSON.stringify(stored);
+  // A payment id that is only missing under its new name is no news: the backfill adds it.
+  const known = { ...stored, ...paymentIdFields(bookingPaymentId(stored)) };
+  return JSON.stringify({ ...known, ...patch }) === JSON.stringify(known);
 }
 
 /**
@@ -716,8 +709,8 @@ async function applyNewEvent(
   // Bookings imported from the old site carry no payment id; the first payment or refund heard of
   // on their order is taken as theirs.
   const booking =
-    isPaidBooking(stored) && stored.razorpayPaymentId === "" && args.transition !== "failed"
-      ? { ...stored, razorpayPaymentId: args.paymentId }
+    isPaidBooking(stored) && bookingPaymentId(stored) === "" && args.transition !== "failed"
+      ? { ...stored, ...paymentIdFields(args.paymentId) }
       : stored;
   const events = await bookingEvents(ctx, booking, args.paymentId);
   const capture =
@@ -728,7 +721,7 @@ async function applyNewEvent(
     capture === "accepted" && args.paymentId
       ? {
           confirmedAt: timestamp,
-          razorpayPaymentId: args.paymentId,
+          ...paymentIdFields(args.paymentId),
           status: "confirmed" as const,
           ...(booking.inventoryDebitedAt === undefined && {
             inventoryDebitedAt: timestamp,
@@ -810,7 +803,7 @@ async function applyBookingPaymentTransition(ctx: MutationCtx, args: BookingTran
   const booking =
     args.transition === "refunded"
       ? await findRefundBooking(ctx, args)
-      : await getBookingByOrderId(ctx, args.orderId);
+      : await findBookingByOrderId(ctx, args.orderId);
   if (!booking) {
     if (args.transition === "refunded") {
       await recordRefundWithoutBooking(ctx, args);
