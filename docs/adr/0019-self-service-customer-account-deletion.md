@@ -49,7 +49,7 @@ transaction, so it either completes or changes nothing.
   renamed "Archived group" and detached; other members keep their own memberships. Joined groups
   get a recounted member total.
 - What is kept to message their phone: the number, its agreements and stops. Sent.dm is asked to
-  remove its contact too ([phone messages](../CUSTOMER_PHONE_MESSAGES.md)).
+  remove its contact too, and the number waits in a removal row until it has, a week at most ([phone messages](../CUSTOMER_PHONE_MESSAGES.md)).
 - Customer app parental consents the account recorded (owner decision, 7 Nov 2026; ADR 0020).
 
 **Kept, detached and anonymised:**

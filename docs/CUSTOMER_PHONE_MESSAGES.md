@@ -21,12 +21,20 @@ moves to another by itself.
 ## Who gets one
 
 Only someone who agreed to that channel. `customerPhoneConsents` keeps each agreement and stop with
-when, where and which wording. No agreement means no phone message. A stop closes every channel
-until the person agrees again.
+when, where and which wording. No agreement means no phone message.
+
+- **A yes is one traveller's**, for one channel on the number they have then. Someone who shares the
+  number has to agree for themselves. So does the same person on another trip, or with a new number.
+- **A stop is the number's.** It closes every channel for everyone who shares it. A person's own later
+  yes opens it again for that person only. Times are compared in whole seconds, as Sent stamps them,
+  and in the same second the stop wins.
+- **START** as an answer counts only when one traveller alone ever agreed on that number. With several,
+  nobody knows who wrote it, so staff ask and record it.
 
 No screen asks for agreement yet. Until one does, only `customerPhoneContacts:recordAgreement` and
 `:recordStop` record it (internal functions, run from the Convex dashboard), and everyone else keeps
-getting the email.
+getting the email. `agreedAt` is when the person said yes, in milliseconds. A time in the future is
+refused, and one from before a stop does not end that stop.
 
 ## What happens to an invite
 
@@ -36,10 +44,12 @@ getting the email.
    switch, the settings, the agreement, the number and the invite are checked again.
 3. It leaves once. The row's id is the idempotency key.
    - Sent says no: it ends, with Sent's code.
-   - Sent is too busy (429): tried again when Sent says, four times at most.
+   - Sent is too busy (429): tried again after the 1 to 300 seconds Sent names, three times at most in
+     all, and only if the message still says the same. With no delay, or a longer one, it ends.
    - No clear answer: never sent again by itself. Staff read "may have arrived".
 4. Sent's reports move it forward to delivered or read, never back. A failure counts unless Sent
    reports a new try after it.
+   A refusal because of a stop that the person has already ended is not taken for a new stop.
 5. The invite list shows one that did not arrive under "Could not send". The next press for that
    traveller sends the email, if they have an address.
 
@@ -100,6 +110,21 @@ Category **Utility**, language English. The variable names must stay as they are
 To stop at any time, switch **Customer phone messages** off. Waiting messages are dropped, invites go by
 email again, and stops and reports still count.
 
+### Going back to the old code
+
+Switching off is enough, and needs no deploy. Old code cannot run as it was once these exist:
+
+- An invite sent by RCS has `channel: "rcs"`. The old schema refuses that value, so the deploy fails.
+  Keep `v.literal("rcs")` on `customerTripInvites.channel` in `convex/schema.ts`, and in the `channel`
+  that `customerTripInvites:listForJobCard` returns, or the invite list fails to open.
+- Once the switch was changed or initialised, its history holds `messages.customer_phone`. Keep that key
+  in `convex/crm/lib/operationalControls.ts` and `operationalControlViewModel.ts`, or the settings page
+  can fail to load.
+
+Do not rewrite the `rcs` rows to fit the old code: they say how each link went out. The
+`customerPhone*` tables can stay. Without this code nobody handles stops, so switch the webhook off in
+Sent, and before switching on again compare the stops with Sent's Contacts.
+
 ## Sent's Contacts
 
 After a person's first message, Sent's Contact for them gets the channel and, after a stop, the
@@ -107,9 +132,17 @@ opt-out. It never gets a name, trip or passport detail. The message itself carri
 trip and the link.
 
 Deleting a customer account removes our row, its agreements and its waiting messages, and asks Sent to
-remove theirs, ten times over about a week. If Sent never confirms, the row in
-`customerPhoneContactRemovals` gets `gaveUpAt`, and someone has to remove it in Sent's dashboard.
+remove theirs, ten times over about a week. The number stays in `customerPhoneContactRemovals` until
+Sent has, because only the number finds the right contact for sure. If Sent never confirms, the number
+goes, the row gets `gaveUpAt` with Sent's own id, and someone has to remove it in Sent's dashboard.
 Retention removes a number with its traveller, unless it was used again since.
+
+A contact is looked up by its number each time, so one that Sent lost is found or made again. When Sent
+does not take a change after five tries over about 13 hours, `customerPhoneContacts` gets
+`syncGaveUpAt` and the log has `customer_phone_contact_sync_gave_up` with the row's id. Our own checks
+keep the stop in force meanwhile. If someone stopped, deleted their account and agrees anew before Sent
+removed the old contact, Sent can still refuse them: that counts as a stop, and they have to agree once
+more.
 
 ## What only a real account can show
 
