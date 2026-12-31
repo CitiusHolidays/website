@@ -50,6 +50,10 @@ describe("The instructions for one question", () => {
     expect(conciergeInstructions(ask("Show me a customer record"))).toContain("cannot retrieve");
   });
 
+  test("stay short enough for a quick first word", () => {
+    expect(systemPrompt.length).toBeLessThan(12_000);
+  });
+
   test("ask for the rest of an answer that was cut off", () => {
     const half = { id: "2", parts: [{ text: "Ladakh is", type: "text" }], role: "assistant" };
     expect(withContinuation(ask("Ladakh?"))).toHaveLength(1);

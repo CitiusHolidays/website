@@ -119,6 +119,38 @@ describe("Protected Concierge route", () => {
     expect(response.headers.get("retry-after")).toBe("42");
   });
 
+  test("refuses a body or a conversation that is too long", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    Reflect.deleteProperty(mutableEnv, "NEXT_PUBLIC_TURNSTILE_SITE_KEY");
+    Reflect.deleteProperty(mutableEnv, "TURNSTILE_SECRET_KEY");
+    const turn = { id: "1", parts: [{ text: "Goa", type: "text" }], role: "user" };
+    const send = (body: string) =>
+      handleChatRequest(
+        new Request("http://localhost/api/chat", {
+          body,
+          headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+          method: "POST",
+        }),
+        {
+          consumeRateLimit: () =>
+            Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 }),
+          resolveControl: () =>
+            Promise.resolve({
+              blockedBy: [],
+              enabled: true,
+              key: "ai.concierge",
+              reason: "standard",
+            }),
+        }
+      );
+
+    expect((await send(JSON.stringify({ messages: [], note: "x".repeat(70_000) }))).status).toBe(
+      413
+    );
+    expect((await send(JSON.stringify({ messages: new Array(21).fill(turn) }))).status).toBe(400);
+  });
+
   test("returns a clear paused state before spending bot or AI capacity", async () => {
     mutableEnv.NODE_ENV = "test";
     mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
