@@ -343,7 +343,6 @@ export async function handleDecideExpenseFinance(
   if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
     throw new ConvexError("Manager approval is required before Finance approval");
   }
-  await assertExpenseAccess(ctx, access, expense);
   await assertMayDecideExpense(ctx, access, expense);
   const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, expenseId, expense);
   const rejectionReason = expenseRejectionReason(args.status, args.decisionNote);
@@ -423,7 +422,6 @@ export async function handleUpdateExpenseStatus(
   if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
     throw new ConvexError("Manager approval is required before Finance approval");
   }
-  await assertExpenseAccess(ctx, access, expense);
   await assertMayDecideExpense(ctx, access, expense);
   const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, id, expense);
   assertValidExpenseLifecycle(args.approvalStatus, args.reimbursementStatus);

@@ -48,14 +48,17 @@ export async function assertExpenseAccess(
 }
 
 /**
- * Finance decides on an expense for the trip that pays it. A trip expense names no group, so who has
- * only one group of the trip does not decide, unless every expense is theirs to manage.
+ * Every Finance decision on an expense passes here, whichever page or function it comes from. Nobody
+ * decides on an expense they may not see. Finance decides for the trip that pays it: a trip expense
+ * names no group, so who has only one group of the trip does not decide, unless every expense is
+ * theirs to manage.
  */
 export async function assertMayDecideExpense(
   ctx: MutationCtx,
   access: PortalAccess,
-  expense: Pick<Doc<"expenseEntries">, "jobCardId">
+  expense: Pick<Doc<"expenseEntries">, "createdBy" | "jobCardId" | "managerApproverStaffId">
 ) {
+  await assertExpenseAccess(ctx, access, expense);
   if (canManageAllExpenses(access) || !expense.jobCardId) {
     return;
   }
