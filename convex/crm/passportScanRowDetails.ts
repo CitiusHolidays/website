@@ -1,7 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
-import { payloadNumberHash } from "./passportDetailsWrite";
+import { currentNumberHash } from "./earlierImportValues";
+import { payloadNumberHash, readPassportPayload } from "./passportDetailsWrite";
 
 /**
  * What a Passport Name Scan's rows still hold of a guest's passport (ADR 0022). A row keeps the
@@ -93,12 +94,15 @@ export async function forgetScannedDetails(
   if (rows.length === 0) {
     return;
   }
-  const opened = await Promise.all(
-    passports.map(({ encryptedPayload }) => payloadNumberHash(encryptedPayload))
-  );
-  // An older stored hash can have been made from the number with its spaces, so it only adds.
-  const numbers = new Set([...opened, ...passports.map((passport) => passport.passportNumberHash)]);
-  const allNumbersKnown = !opened.includes(undefined);
+  const [payloads, opened, stored] = await Promise.all([
+    Promise.all(passports.map(({ encryptedPayload }) => readPassportPayload(encryptedPayload))),
+    Promise.all(passports.map(({ encryptedPayload }) => payloadNumberHash(encryptedPayload))),
+    // An older stored hash can have been made from the number with its spaces, so it only adds.
+    Promise.all(passports.map(({ passportNumberHash }) => currentNumberHash(passportNumberHash))),
+  ]);
+  const numbers = new Set([...opened, ...stored]);
+  // "TBA" is read, and is not the number of the row: the row is kept, as for any other number.
+  const allNumbersKnown = payloads.every((payload) => payload?.number);
   const theirs = rows.filter(({ numberHash, travellerId, wasApplied }) => {
     const hasTheNumber = !wasApplied && numberHash !== undefined && numbers.has(numberHash);
     if (hasTheNumber || travellerId !== traveller._id) {

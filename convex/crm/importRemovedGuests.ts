@@ -1,7 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { currentIntroductions, passportHashesOf } from "./earlierImportValues";
 import type { InternalPassengerImportRow } from "./importRows";
-import { passportHashesOf } from "./importWorkerPolicy";
 
 /**
  * A sheet does not bring back a guest whom staff deleted. The import's own receipts name the guest it
@@ -24,13 +24,9 @@ async function guestsGivenNumbers(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
     )
   );
   const guests = new Map<string, Set<Id<"travellers">>>();
-  for (const { introducedPassports } of batches.flat()) {
-    for (const { passportNumberHash, travellerId } of introducedPassports ?? []) {
-      guests.set(
-        passportNumberHash,
-        (guests.get(passportNumberHash) ?? new Set()).add(travellerId)
-      );
-    }
+  const introduced = batches.flat().flatMap(({ introducedPassports = [] }) => introducedPassports);
+  for (const { passportNumberHash, travellerId } of await currentIntroductions(introduced)) {
+    guests.set(passportNumberHash, (guests.get(passportNumberHash) ?? new Set()).add(travellerId));
   }
   return guests;
 }

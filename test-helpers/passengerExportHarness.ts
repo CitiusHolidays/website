@@ -12,7 +12,7 @@ import {
   continuePassengerExportAction,
   type PassengerExportWorkerArgs,
 } from "../convex/crm/passengerExportWorker";
-import { encryptPassportFields, hash } from "../convex/lib/encryption";
+import { encryptPassportFields, keyedHash as hash } from "../convex/lib/encryption";
 import schema from "../convex/schema";
 import { modules } from "../convex/test.setup";
 import type { PassengerExportKind } from "../src/lib/portal/passengerExportContract";

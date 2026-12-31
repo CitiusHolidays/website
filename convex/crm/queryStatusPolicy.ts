@@ -362,16 +362,27 @@ interface PlannedOwnerNotification {
 
 export const SCOPE_NOT_SET = "Ticketing Scope is not set.";
 
-/** The old and the new destination and dates, for a notice. */
+/** What an edit changes of the destination and dates, old and new, for a notice. */
 export function describeTripDetailsChange(current: TripDetails, edit: TripDetails) {
+  const before = tripDetailsAfter(current, {});
   const next = tripDetailsAfter(current, edit);
-  const oldDates = formatRevisionWindow(current.travelStartDate, current.travelEndDate);
+  const oldDates = formatRevisionWindow(before.travelStartDate, before.travelEndDate);
   const newDates = formatRevisionWindow(next.travelStartDate, next.travelEndDate);
-  return `Destination: ${current.destination?.trim() || "Not set"} → ${next.destination || "Not set"}. Travel dates: ${oldDates} → ${newDates}.`;
+  const hasOtherDates =
+    before.travelStartDate !== next.travelStartDate || before.travelEndDate !== next.travelEndDate;
+  // A trip of one day reads the same with and without its last day.
+  const dates = oldDates === newDates ? newDates : `${oldDates} → ${newDates}`;
+  return [
+    before.destination !== next.destination &&
+      `Destination: ${before.destination || "Not set"} → ${next.destination || "Not set"}.`,
+    hasOtherDates && `Travel dates: ${dates}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function buildRevisionNotificationBody(current: CurrentQueryStatus, args: QueryStatusArgs) {
-  return `${current.queryCode} needs a revised proposal. ${describeTripDetailsChange(current, args)}`;
+  return `${current.queryCode} needs a revised proposal. ${describeTripDetailsChange(current, args)}`.trim();
 }
 
 export function buildQueryStatusNotificationPlan({

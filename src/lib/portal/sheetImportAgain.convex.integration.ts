@@ -204,7 +204,7 @@ describe("Two staff and one sheet at the same moment", () => {
   test("a detail that differs is still a conflict", async () => {
     const f = await setup();
     const sheet = (phone: string) =>
-      rowsOfSheet("traveller", HEADINGS, row("RAO", "MEERA", "12-Aug-1990", phone, "Z1"));
+      rowsOfSheet("traveller", HEADINGS, row("RAO", "MEERA", "12-Aug-1990", phone, "Z1112223"));
     const [access, [request]] = await Promise.all([
       opsAccess(f),
       passengerImportCommitRequests(f.jobCardId, sheet("9000000001")),
@@ -472,7 +472,9 @@ describe("A guest whose save was cut off", () => {
     const headings = ["SURNAME", "GIVEN NAME", "Passport Number", "Travel Batch"];
     const sheet = ["RAO", "MEERA", "P1", "B01"];
     const refused = await importSheet(f, "rooming", headings, sheet);
-    expect(refused.messages).toEqual(["Travel Batch not found for B01"]);
+    expect(refused.messages).toEqual([
+      "Travel Batch not found for B01. Add it to the Job Card or correct the sheet, then import again.",
+    ]);
     await f.t.run((ctx) =>
       ctx.db.insert("travelBatches", {
         batchCode: "B01",

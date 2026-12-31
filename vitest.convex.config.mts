@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 
 // Convex runs in UTC, and a period starts at midnight there. The test workers take this over.
 process.env.TZ = "UTC";
+// Every deployment has a key, and saving a guest needs it. This one is made up, for tests alone.
+process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 

@@ -8,6 +8,7 @@ import {
   isLegacyAccountDeletionIntent,
   resolveContactDestination,
   resolveContactIntent,
+  resolveTripPlace,
 } from "@/lib/public/contactIntent";
 import ContactPageClient from "./page.client";
 
@@ -27,6 +28,14 @@ export const generateMetadata = () => ({
 
 const GENERAL_ENQUIRY = getContactIntentPrefill(null, "");
 
+/** The place an address may fill in. From Home only the places shown there count. */
+function destinationFor(contactIntent, value) {
+  if (contactIntent === "trip-like-this") {
+    return resolveTripPlace(value);
+  }
+  return contactIntent === "event-photo-booth" ? resolveContactDestination(value) : "";
+}
+
 async function ContactFormForIntent({ searchParams }) {
   const query = await searchParams;
   if (isLegacyAccountDeletionIntent(query?.intent)) {
@@ -34,11 +43,11 @@ async function ContactFormForIntent({ searchParams }) {
   }
   const contactIntent = resolveContactIntent(query?.intent);
 
-  const destination =
-    contactIntent === "event-photo-booth" ? resolveContactDestination(query?.destination) : "";
+  const destination = destinationFor(contactIntent, query?.destination);
   return (
     <ModernContactForm
       initialValues={getContactIntentPrefill(contactIntent, destination)}
+      intent={contactIntent}
       key={`${contactIntent ?? "general"}:${destination}`}
     />
   );

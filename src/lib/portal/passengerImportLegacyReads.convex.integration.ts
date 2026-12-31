@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { encryptPassportFields, hash } from "../../../convex/lib/encryption";
+import { encryptPassportFields, keyedHash as hash } from "../../../convex/lib/encryption";
 import {
   commitRows,
   type Guest,

@@ -11,6 +11,7 @@ import {
   flushDeferredNotificationCleanup,
   type NotificationEntityIdentity,
 } from "./lib";
+import { forgetKeptOf } from "./personalHashKept";
 
 const JOB_CARD_CASCADE_PAGE_SIZE = 32;
 
@@ -404,6 +405,7 @@ export const continueJobCardCascade = internalMutation({
         // SAFETY: this stage only loads travellers rows.
         const travellerIds = rows.map((row) => row._id as Id<"travellers">);
         await forgetConsentTurns(ctx, jobCardId, travellerIds);
+        await forgetKeptOf(ctx, travellerIds);
         await ctx.scheduler.runAfter(0, internal.crm.jobCardDeletion.continueTravellerWorkerQueue, {
           operationId: args.operationId,
         });

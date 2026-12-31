@@ -59,6 +59,7 @@ export async function previewImportRows(
       /** The batch whose own record says which of its rows are still refused. */
       batchId?: string;
       conflictedRowIds?: string[];
+      earlierSourceDigests?: string[];
       operationId?: Id<"passengerImportOperations">;
       rows: InternalPassengerImportRow[];
       sourceDigest?: string;

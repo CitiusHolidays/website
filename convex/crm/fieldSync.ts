@@ -408,7 +408,7 @@ export const recordAnnouncement = mutation({
  * Office readers: Operations access plus office scope on the Job Card. A Tour Manager-only
  * grant does not read other people's field records here; the phone keeps its own copy.
  */
-async function loadOfficeReadableJobCard(ctx: QueryCtx, rawJobCardId: string) {
+export async function loadOfficeReadableJobCard(ctx: QueryCtx, rawJobCardId: string) {
   const access = await requireStaffSession(ctx);
   if (
     !(
@@ -559,6 +559,8 @@ const announcementRowValidator = v.object({
   authorName: v.string(),
   batchLabel: v.string(),
   body: v.string(),
+  /** Sent from the CRM to travellers chosen by name, not to the whole trip or one group. */
+  chosen: v.optional(v.boolean()),
   /** Sent by Operations from the CRM: nobody on the trip marks who has seen it. */
   fromOffice: v.optional(v.boolean()),
   id: v.id("fieldAnnouncements"),
@@ -592,6 +594,7 @@ export const listAnnouncements = query({
         authorName: row.authorName,
         batchLabel: row.travelBatchId ? (labels.get(String(row.travelBatchId)) ?? "") : "",
         body: row.body,
+        chosen: row.source === "office" && row.audience !== "trip" && !row.travelBatchId,
         fromOffice: row.source === "office",
         id: row._id,
         recipientCount: row.recipientTravellerIds.length,

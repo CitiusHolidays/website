@@ -6,6 +6,7 @@ import {
   buildQueryStatusPatch,
   type QueryStatusArgs,
 } from "./queries";
+import { describeTripDetailsChange } from "./queryStatusPolicy";
 
 const baseCurrent = {
   contractingOwnerId: "staff_contracting",
@@ -110,11 +111,11 @@ describe("Query status transitions", () => {
   });
 
   test("Plans revision notifications for assigned SPOCs only", () => {
-    const revisionBody =
-      "Q-0001 needs a revised proposal. Destination: Not set → Not set. Travel dates: Not set → Not set.";
+    const revisionBody = "Q-0001 needs a revised proposal. Destination: Not set → Baku.";
     expect(
       buildQueryStatusNotificationPlan({
         args: {
+          destination: "Baku",
           queryId: "queries_1",
           salesStatus: "Date/Destination Change Required",
         },
@@ -169,4 +170,34 @@ test("lost-query notices reach the assigned SPOC and head without waking unused 
   });
   expect(plan.ownerNotifications.map((notice) => notice.ownerId)).toEqual(["staff_contracting"]);
   expect(plan.roleNotifications.map((notice) => notice.roles)).toEqual([["Contracting Head"]]);
+});
+
+describe("describeTripDetailsChange", () => {
+  const trip = { destination: "Baku", travelEndDate: "2027-03-15", travelStartDate: "2027-03-10" };
+  test.each([
+    [
+      { travelStartDate: "2027-03-11" },
+      "Travel dates: 10/03/2027 – 15/03/2027 → 11/03/2027 – 15/03/2027.",
+    ],
+    [
+      { travelEndDate: "2027-03-16" },
+      "Travel dates: 10/03/2027 – 15/03/2027 → 10/03/2027 – 16/03/2027.",
+    ],
+    [{ destination: "Tbilisi" }, "Destination: Baku → Tbilisi."],
+    [{ destination: "" }, "Destination: Baku → Not set."],
+    [{ ...trip, destination: " Baku " }, ""],
+    [
+      { destination: "Tbilisi", travelEndDate: "", travelStartDate: "" },
+      "Destination: Baku → Tbilisi. Travel dates: 10/03/2027 – 15/03/2027 → Not set.",
+    ],
+  ])("Names only what %j changes", (edit, text) => {
+    expect(describeTripDetailsChange(trip, edit)).toBe(text);
+  });
+
+  test("Says the dates of a one-day trip that gets its last day", () => {
+    const day = { destination: "Baku", travelStartDate: "2027-03-10" };
+    expect(describeTripDetailsChange(day, { travelEndDate: "2027-03-10" })).toBe(
+      "Travel dates: 10/03/2027."
+    );
+  });
 });

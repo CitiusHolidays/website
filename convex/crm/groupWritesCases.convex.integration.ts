@@ -374,7 +374,7 @@ describe("receipts of an import", () => {
       // A value the last upload wrote follows the sheet: that shows whether the row is read again.
       const guest = await ctx.db.get("travellers", w.mine.travellerId);
       if (guest) {
-        await ctx.db.patch("travellers", guest._id, { importedValues: everyValueOf(guest) });
+        await ctx.db.patch("travellers", guest._id, { importedValues: await everyValueOf(guest) });
       }
       const operation = await ctx.db.query("passengerImportOperations").first();
       if (operation) {
@@ -395,7 +395,11 @@ describe("receipts of an import", () => {
     const { completed, rowResults } = await importSheet(w, rows);
     expect(completed).toBe(true);
     expect(rowResults).toMatchObject([
-      { disposition: "failed", id: "id-Lost", message: "Travel Batch not found for Nowhere" },
+      {
+        disposition: "failed",
+        id: "id-Lost",
+        message: expect.stringContaining("Travel Batch not found for Nowhere."),
+      },
     ]);
   });
 });

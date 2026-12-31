@@ -6,9 +6,11 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { mergePassportPayloads } from "../lib/encryption";
+import { keyedHash, keyedHashOfPlain, mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { type EarlierImport, passportHashesOf } from "./earlierImportValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
+import { CHANGED_SINCE_CHECK_MESSAGE, ChangedSinceCheck } from "./importLateUpload";
 import { previewImportRows } from "./importPreview";
 import { summarizeRoomTypesFromRows } from "./importProcessor";
 import {
@@ -21,14 +23,15 @@ import {
   type PublicSheetMate,
   prepareOtherRows,
   preparePassengerRows,
+  rowsAsBefore,
 } from "./importRows";
 import type { RowChoice } from "./importSavedValues";
 import {
   classifyImportError,
+  earlierImportBatchId,
   IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
   isLeftOut,
-  passportHashesOf,
   publicImportErrorMessage,
   reopenFailedRows,
   resumeImportBatch,
@@ -71,6 +74,7 @@ const beginPassengerImportOperationRef = makeFunctionReference<
   {
     access: PortalAccess;
     batchTotal: number;
+    earlier: EarlierImport;
     importKinds: string[];
     jobCardId: Id<"jobCards">;
     sourceDigest: string;
@@ -100,7 +104,11 @@ interface PassengerImportOperationManifest {
   uploadId?: string;
 }
 
+type RowCheck = NonNullable<InternalPassengerImportRow["check"]>;
+
 export interface PassengerImportCommitArgs {
+  /** What the check showed for each row of this request. */
+  check?: { id: string; rows: RowCheck[] };
   /** What the person uploading chose, by row id. */
   choices?: Record<string, RowChoice>;
   /** Tickets every row of the sheet makes on each brand-new PNR, so all its batches agree. */
@@ -194,7 +202,7 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
   }
 }
 
-function assertPreparedRowIdentities(rows: InternalPassengerImportRow[]) {
+function assertRowIdentities(rows: PublicPassengerImportRow[]) {
   const rowIds = new Set<string>();
   const importKeys = new Set<string>();
   const sourcePositions = new Set<string>();
@@ -233,7 +241,7 @@ export function preparePassengerImportCommit(args: PassengerImportCommitArgs) {
   const kinds = operationKinds(args.rows);
   assertOperationManifest(args, kinds);
   const preparedRows = preparePassengerRows(args.rows);
-  assertPreparedRowIdentities(preparedRows);
+  assertRowIdentities(args.rows);
   return { kinds, preparedRows };
 }
 
@@ -348,15 +356,16 @@ function recordFailedRow(
   row: InternalPassengerImportRow,
   cause: unknown
 ) {
-  const kind = classifyImportError(cause);
-  const message = publicImportErrorMessage(cause);
+  const isLate = cause instanceof ChangedSinceCheck;
+  const kind = isLate ? "terminal" : classifyImportError(cause);
+  const message = isLate ? cause.message : publicImportErrorMessage(cause);
   const rowId = `${batchId}:row:${rowIndex}`;
   result.failed += 1;
   if (kind === "terminal") {
     result.processed += 1;
     result.remaining -= 1;
   }
-  result.errors.push({ id: rowId, kind, message });
+  result.errors.push({ id: rowId, kind, message: isLate ? CHANGED_SINCE_CHECK_MESSAGE : message });
   result.rowResults = (result.rowResults ?? []).concat(failedRowResult(row, message));
 }
 
@@ -384,6 +393,9 @@ async function commitRow(
     );
     if ("conflictMessage" in result) {
       throw new ConvexError(result.conflictMessage);
+    }
+    if (result.changedSinceCheck !== undefined) {
+      throw new ChangedSinceCheck(result.changedSinceCheck);
     }
     if (result.mergePassportWith === undefined) {
       return result;
@@ -492,6 +504,7 @@ async function processClaimedBatch(
   operationId: Id<"passengerImportOperations">,
   batchIndex: number,
   batchId: string,
+  earlierBatchIds: string[],
   batch: InternalPassengerImportRow[],
   otherRowsOfSheet: OtherRowsOfSheet,
   initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>,
@@ -503,6 +516,7 @@ async function processClaimedBatch(
       {
         batchId,
         batchIndex,
+        earlierBatchIds,
         operationId,
         rowCount: batch.length,
       }
@@ -669,6 +683,35 @@ async function logCompletedImport(
   }
 }
 
+/** A sheet's digest as it is stored now, and as an import of before may still have it. */
+export const sheetDigests = (digest: string) => ({
+  earlierSourceDigests: [digest, keyedHashOfPlain(digest)],
+  sourceDigest: keyedHash(digest),
+});
+
+/** What the same sheet's import of before may be stored under, rebuilt since or not. */
+function earlierImportOf(
+  args: PassengerImportCommitArgs,
+  preparedRows: InternalPassengerImportRow[],
+  firstBatchIndex: number
+): EarlierImport {
+  const before = chunkRows(rowsAsBefore(args.rows, preparedRows), IMPORT_BATCH_SIZE);
+  const batches = before.map((rows, index) => {
+    const batchIndex = firstBatchIndex + index;
+    const { checkValue, place } = earlierImportBatchId(args.jobCardId, batchIndex, rows);
+    return {
+      batchIds: [`${place}${checkValue}`, `${place}${keyedHashOfPlain(checkValue)}`],
+      batchIndex,
+    };
+  });
+  const digest =
+    args.operation?.sourceDigest ??
+    createHash("sha256")
+      .update(`${args.jobCardId}:${batches.map(({ batchIds: [plain] }) => plain).join(":")}`)
+      .digest("hex");
+  return { batches, sourceDigests: sheetDigests(digest).earlierSourceDigests };
+}
+
 export async function commitPassengerImportAction(
   ctx: ActionCtx,
   access: PortalAccess,
@@ -686,15 +729,19 @@ export async function commitPassengerImportAction(
     : createHash("sha256")
         .update(`${args.jobCardId}:${batchIds.join(":")}`)
         .digest("hex");
+  const earlier = earlierImportOf(args, preparedRows, firstBatchIndex);
   const operationId = await ctx.runMutation(beginPassengerImportOperationRef, {
     access,
     batchTotal: manifest ? manifest.batchTotal : batches.length,
+    earlier,
     importKinds: kinds,
     jobCardId: args.jobCardId,
-    sourceDigest,
+    sourceDigest: keyedHash(sourceDigest),
     total: manifest ? manifest.total : preparedRows.length,
   });
   const batchResults: ImportBatchResult[] = [];
+  const { check } = args;
+  const shown = new Map(check?.rows.map((row) => [row.id, { ...row, id: check.id }]));
   const otherRowsOfSheet = prepareOtherRows(args);
   const initialPnrSeats = args.initialPnrSeats ?? newPnrSeatsForRows(preparedRows);
   for (const [index, batch] of batches.entries()) {
@@ -708,10 +755,11 @@ export async function commitPassengerImportAction(
       operationId,
       batchIndex,
       batchId,
-      // The choices are no part of the sheet, so its batch keeps its name whatever they are.
+      earlier.batches[index]?.batchIds ?? [],
+      // Neither is a part of the sheet, so its batch keeps its name whatever they are.
       batch.map((row) => {
         const choice = args.choices?.[row.id];
-        return choice ? { ...row, choice } : row;
+        return { ...row, check: shown.get(row.id), choice };
       }),
       otherRowsOfSheet,
       initialPnrSeats,

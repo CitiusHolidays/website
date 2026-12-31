@@ -15,6 +15,7 @@ import type { PassengerImportMutationResult } from "@/lib/portal/importResultMes
 import { buildPassengerImportResultMessage } from "@/lib/portal/importResultMessages";
 import type {
   PassengerImportBatchProgress,
+  PassengerImportCheck,
   PassengerImportChoice,
   PassengerImportChoices,
 } from "@/lib/portal/passengerImportClient";
@@ -57,6 +58,7 @@ export interface PassengerImportModalProps {
   close: () => void;
   commitPassengerImport: (
     args: {
+      check?: PassengerImportCheck<Id<"travellers">>;
       choices: PassengerImportChoices;
       jobCardId: Id<"jobCards">;
       rows: ReturnType<typeof toPassengerImportInput>[];
@@ -97,6 +99,7 @@ export interface PassengerImportModalProps {
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof toPassengerImportInput>[];
   }) => Promise<{
+    check?: PassengerImportCheck<Id<"travellers">>;
     groupsNotFound?: SheetGroup[];
     groupsOnJobCard?: JobCardGroup[];
     roomSummary?: Record<string, number>;
@@ -385,6 +388,7 @@ function usePassengerImportModal({
       const importRows = rows.map(toPassengerImportInput);
       const result = await commitPassengerImport(
         {
+          check: preview?.check,
           choices: choicesOf(previewRows, addAgain, takeSheet),
           // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
           jobCardId: jobCardId as Id<"jobCards">,
@@ -549,27 +553,16 @@ function readyStatus({
   createCount,
   errors,
   leftOutCount,
-  preview,
   refusedCount,
-  rows,
   skipped,
   updateCount,
 }: Pick<
   PassengerImportView,
-  | "createCount"
-  | "errors"
-  | "leftOutCount"
-  | "preview"
-  | "refusedCount"
-  | "rows"
-  | "skipped"
-  | "updateCount"
+  "createCount" | "errors" | "leftOutCount" | "refusedCount" | "skipped" | "updateCount"
 >) {
   const notUploaded = skipped.length + errors.length + refusedCount + leftOutCount;
   return [
-    preview
-      ? `${createCount} to add, ${updateCount} to update`
-      : `${rows.length} to add or update; the check against the Job Card failed`,
+    `${createCount} to add, ${updateCount} to update`,
     notUploaded > 0 ? `${notUploaded} not uploaded` : "",
   ]
     .filter(Boolean)
@@ -578,7 +571,7 @@ function readyStatus({
 
 /** What is still needed before the upload, or what the upload will do. */
 function passengerImportStatus(view: PassengerImportView) {
-  const { emptyLabel, fileName, isParsing, isPreviewing, jobCardId, parsed, rows } = view;
+  const { emptyLabel, fileName, isParsing, isPreviewing, jobCardId, parsed, preview, rows } = view;
   if (isParsing) {
     return "Reading the file…";
   }
@@ -593,7 +586,12 @@ function passengerImportStatus(view: PassengerImportView) {
   if (!jobCardId) {
     return "Choose a Job Card to see what will change.";
   }
-  return isPreviewing ? "Checking the travellers on this Job Card…" : readyStatus(view);
+  if (isPreviewing) {
+    return "Checking the travellers on this Job Card…";
+  }
+  return preview
+    ? readyStatus(view)
+    : "The check against the Job Card failed. Choose the file again to repeat it.";
 }
 
 function RecentImportOperation({
@@ -826,7 +824,9 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
   const statusId = useId();
   const reading = view.parsed?.reading;
   const hasRows = rows.length + view.errors.length + view.skipped.length > 0;
-  const commitBlocked = !jobCardId || rows.length === 0 || isPreviewing || isSaving;
+  // Without a check, nobody has seen what the upload would change.
+  const commitBlocked =
+    !(jobCardId && view.preview) || rows.length === 0 || isPreviewing || isSaving;
 
   return (
     <ImportModalShell

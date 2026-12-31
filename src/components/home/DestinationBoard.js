@@ -3,26 +3,18 @@ import Image from "next/image";
 import Link from "next/link";
 import PublicContactCta from "@/components/ui/PublicContactCta";
 import { PUBLIC_FRAME, PUBLIC_SECTION_TITLE } from "@/components/ui/publicFrame";
-import { PUBLIC_SERVICES } from "@/data/publicServices";
 import { cn } from "@/lib/utils";
 import { HOME_ABROAD, HOME_INDIA } from "./homeDestinations";
 import sections from "./sections.module.css";
 
-// No destination has its own page yet, so each place opens the Trips group on the Services page,
-// at the path the matching travel service already declares.
-const tripsHref = (serviceId) =>
-  `${PUBLIC_SERVICES.find((service) => service.id === serviceId)?.path ?? "/services"}#services-group-trips`;
-
 const REGIONS = [
   {
     destinations: HOME_ABROAD,
-    href: tripsHref("international-travel"),
     id: "abroad",
     label: "Abroad",
   },
   {
     destinations: HOME_INDIA,
-    href: tripsHref("domestic-travel"),
     id: "india",
     label: "In India",
   },
@@ -65,7 +57,7 @@ function PlacePicker({ region }) {
   );
 }
 
-function PlaceFeature({ destination, href }) {
+function PlaceFeature({ destination }) {
   return (
     <article
       className={cn(sections.feature, "absolute inset-0 isolate flex items-end")}
@@ -88,7 +80,7 @@ function PlaceFeature({ destination, href }) {
         </p>
         <Link
           className="group/plan inline-flex min-h-11 items-center gap-3 rounded-full bg-white py-1.5 pr-1.5 pl-5 font-semibold text-public-night text-sm outline-offset-3 transition-colors duration-200 ease-out fine-hover:hover:bg-public-orange focus-visible:outline-3 focus-visible:outline-public-orange"
-          href={href}
+          href={destination.href}
         >
           Plan a trip like this
           <span
@@ -153,7 +145,7 @@ export default function DestinationBoard() {
             <PlacePicker region={region} />
             <div className="relative order-1 aspect-[4/5] overflow-hidden rounded-[var(--radius-public-media)] bg-public-night shadow-[0_30px_60px_-36px_color-mix(in_oklch,var(--color-public-night)_75%,transparent)] sm:aspect-[16/11] lg:order-none lg:aspect-auto lg:h-[min(46rem,82vh)] lg:min-h-[34rem] lg:[grid-area:stage]">
               {region.destinations.map((destination) => (
-                <PlaceFeature destination={destination} href={region.href} key={destination.name} />
+                <PlaceFeature destination={destination} key={destination.name} />
               ))}
             </div>
           </div>

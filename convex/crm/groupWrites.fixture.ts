@@ -102,7 +102,7 @@ export const addTraveller = (
     // As an upload saved them, and nobody touched them since.
     const saved = await ctx.db.get("travellers", id);
     if (saved) {
-      await ctx.db.patch("travellers", id, { importedValues: everyValueOf(saved) });
+      await ctx.db.patch("travellers", id, { importedValues: await everyValueOf(saved) });
     }
     return id;
   });

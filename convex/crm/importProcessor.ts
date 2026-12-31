@@ -6,19 +6,35 @@ import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { propertiesWhen } from "../lib/runtimeValues";
+import {
+  currentNumberHash,
+  importKeysOf,
+  keyOfBefore,
+  passportHashesOf,
+} from "./earlierImportValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
+import {
+  addedMessage,
+  ChangedSinceCheck,
+  goneMessage,
+  otherPersonMessage,
+  passportChangedMessage,
+} from "./importLateUpload";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   fingerprint,
+  hasOtherName,
   importedValuesAfter,
+  isRenamedSince,
   keptMessage,
   type RowContext,
   settleRow,
+  shownBefore,
+  shownOf,
   type ValueDifference,
 } from "./importSavedValues";
 import {
   classifyImportError,
-  passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
@@ -38,11 +54,13 @@ import {
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
+  keepNumberBefore,
   type PassportWritePlan,
   passportDetailsOf,
   planPassportWrite,
   readPassportPayload,
 } from "./passportDetailsWrite";
+import { keepOldValue, oldValue } from "./personalHashKept";
 import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
 import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
@@ -102,7 +120,7 @@ export interface TravellerMatchIndex {
 /** What told a row's guest apart: the passport number, the import key, or only the name. */
 export type TravellerMatchBasis = "importKey" | "name" | "passport";
 
-interface TravellerMatchRow {
+interface TravellerMatchRow extends Pick<InternalPassengerImportRow, "earlier"> {
   fullName: string;
   importKey?: string;
   passportNumberHash?: string;
@@ -136,8 +154,15 @@ const NOT_KEY_TEXT = /[^a-z0-9]+/g;
 const keyText = (value: string) => value.toLowerCase().replace(NOT_KEY_TEXT, "");
 
 /** Whether a row's import key says no more than its name: no number, birth date or contact. */
-export const isNameOnlyKey = ({ fullName, importKey }: { fullName: string; importKey: string }) =>
-  keyText(importKey) === keyText(fullName);
+export const isNameOnlyKey = ({
+  fullName,
+  importKey,
+  importKeyIsName = keyText(importKey) === keyText(fullName),
+}: {
+  fullName: string;
+  importKey: string;
+  importKeyIsName?: boolean;
+}) => importKeyIsName;
 
 /**
  * Whether a row without a passport number means this guest by surname and given names, in either
@@ -164,8 +189,8 @@ export function findTravellerMatchInIndex(
       return byPassport;
     }
   }
-  if (row.importKey) {
-    const byImportKey = index.byImportKey.get(row.importKey);
+  for (const importKey of importKeysOf(row)) {
+    const byImportKey = index.byImportKey.get(importKey);
     if (byImportKey) {
       return byImportKey;
     }
@@ -314,7 +339,7 @@ export async function previewUpdate(
   // The import refuses a row whose Travel Batch is not there; the preview shows the rest of it.
   const travelBatch = await rowTravelBatch(ctx, job._id, row).catch(() => null);
   const context = await rowContextOf(ctx, row, guest, job, travelBatch);
-  const settled = settleRow(row, guest, context, row.choice);
+  const settled = await settleRow(row, guest, context, row.choice);
   const plan = await planImportedPassport(settled.row, passport);
   const ofPassport = passportDifference(row, passport, plan);
   const { changedSince, follows, stays, taken } = settled.differences;
@@ -322,6 +347,7 @@ export async function previewUpdate(
   const patch = travellerPatchForImport(settled.row, guest, job, Date.now(), given?._id, given);
   return {
     changes: follows,
+    check: { ...shownOf(row, guest, context), [PASSPORT]: passportSeen(passport) },
     differences: [...stays, ...changedSince, ...(ofPassport ? [ofPassport] : [])],
     isNews: settled.isNews || (plan !== null && plan.kind !== "keep" && plan.kind !== "unreadable"),
     message: [
@@ -345,6 +371,8 @@ export async function previewUpdate(
   };
 }
 
+const OTHER_GROUP_MESSAGE = "Travel Batch must belong to the selected Job Card";
+
 export async function resolveImportTravelBatchId(
   ctx: QueryCtx,
   jobCardId: Id<"jobCards">,
@@ -354,11 +382,11 @@ export async function resolveImportTravelBatchId(
   if (rawId) {
     const travelBatchId = ctx.db.normalizeId("travelBatches", rawId);
     if (!travelBatchId) {
-      throw new Error("Invalid Travel Batch id");
+      throw new ConvexError(OTHER_GROUP_MESSAGE);
     }
     const batch = await ctx.db.get("travelBatches", travelBatchId);
     if (!batch || String(batch.jobCardId) !== String(jobCardId)) {
-      throw new Error("Travel Batch must belong to the selected Job Card");
+      throw new ConvexError(OTHER_GROUP_MESSAGE);
     }
     return travelBatchId;
   }
@@ -369,7 +397,9 @@ export async function resolveImportTravelBatchId(
   }
   const match = await travelBatchNamed(ctx, jobCardId, reference);
   if (!match) {
-    throw new Error(`Travel Batch not found for ${reference}`);
+    throw new ConvexError(
+      `Travel Batch not found for ${reference}. Add it to the Job Card or correct the sheet, then import again.`
+    );
   }
   return match._id;
 }
@@ -1478,14 +1508,16 @@ async function saveImportedPassport(
     };
     if (existing) {
       await patchWithE2eOwnership(ctx, "passportDetails", existing._id, record, actor);
-    } else {
-      await insertWithE2eOwnership(
+    }
+    const passportId =
+      existing?._id ??
+      (await insertWithE2eOwnership(
         ctx,
         "passportDetails",
         { ...record, createdAt: now, createdBy: access.authUserId ?? "unknown", travellerId },
         actor
-      );
-    }
+      ));
+    await keepNumberBefore(ctx, passportId, existing, plan.details);
   } else if (
     existing &&
     plan.kind === "keep" &&
@@ -1501,6 +1533,7 @@ async function saveImportedPassport(
       { importedAt, lastFour, passportNumberHash },
       actor
     );
+    await keepNumberBefore(ctx, existing._id, existing, plan.details);
   }
   await patchWithE2eOwnership(
     ctx,
@@ -1547,8 +1580,13 @@ async function rowForGuest(
   const sheetBatch = await rowTravelBatch(ctx, job._id, sheetRow);
   // SAFETY: the index of a save holds the stored traveller row itself.
   const guest = match as Doc<"travellers"> | null;
-  const context = await rowContextOf(ctx, sheetRow, guest, job, sheetBatch);
-  const settled = guest && settleRow(sheetRow, guest, context, sheetRow.choice);
+  const [context, shown] = await Promise.all([
+    rowContextOf(ctx, sheetRow, guest, job, sheetBatch),
+    shownBefore(sheetRow, guest),
+  ]);
+  // Of another guest than the one who was shown, nothing was shown.
+  const seen = shown && (shown.travellerId === guest?._id ? (shown.seen ?? {}) : {});
+  const settled = guest && (await settleRow(sheetRow, guest, context, sheetRow.choice, seen));
   const travelBatch = settled?.keepsBatch ? null : sheetBatch;
   if (!match || travelBatch) {
     assertRowInGroup(scope, { travelBatchId: travelBatch?._id });
@@ -1558,10 +1596,83 @@ async function rowForGuest(
     keptNote: guest && settled ? keptMessage(guest, settled.differences) : "",
     match,
     row: settled?.row ?? sheetRow,
+    settled,
+    shown,
     travelBatch,
-    valuesAfter: (after: Doc<"travellers">) =>
-      importedValuesAfter(sheetRow, guest, after, context, settled?.held ?? new Set()),
+    valuesAfter: async (after: Doc<"travellers">) => {
+      const kept = guest && (await oldValue(ctx, "importedValues", guest._id));
+      const { check: _check, ...remembered } =
+        kept?.before.importedValues ?? guest?.importedValues ?? {};
+      const held = settled?.held ?? new Set<string>();
+      return await importedValuesAfter(sheetRow, guest, after, context, held, remembered);
+    },
   };
+}
+
+/** Keeps the key and the fingerprints as the code of before would have saved them. */
+async function keepGuestBefore(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  row: InternalPassengerImportRow,
+  { importedValues, importedValuesBefore }: Awaited<ReturnType<typeof importedValuesAfter>>
+) {
+  await Promise.all([
+    keepOldValue(ctx, "guests", travellerId, {
+      after: { importKey: row.importKey },
+      before: { importKey: keyOfBefore(row) },
+    }),
+    keepOldValue(ctx, "importedValues", travellerId, {
+      after: { importedValues },
+      before: { importedValues: importedValuesBefore },
+    }),
+  ]);
+}
+
+/**
+ * Refuses a row whose guest is not who the check showed: gone, added, renamed or given a passport
+ * since. A guest who has all of the row already is no such case, whoever saved them.
+ */
+async function assertAsShown(
+  ctx: MutationCtx,
+  {
+    jobCardId,
+    guest,
+    passport,
+    settled,
+    sheetRow,
+    shown,
+  }: {
+    guest: Doc<"travellers"> | null;
+    jobCardId: Id<"jobCards">;
+    passport: ImportedPassport | null;
+    settled: Awaited<ReturnType<typeof settleRow>> | null;
+    sheetRow: InternalPassengerImportRow;
+    shown: InternalPassengerImportRow["check"];
+  }
+) {
+  if (!shown) {
+    return;
+  }
+  if (!(guest && settled)) {
+    if (shown.travellerId) {
+      throw new ChangedSinceCheck(await goneMessage(ctx, sheetRow, shown.travellerId, jobCardId));
+    }
+    return;
+  }
+  const isShownGuest = shown.travellerId === guest._id;
+  const writesPassport = passport !== null && !["keep", "unreadable"].includes(passport.plan.kind);
+  if (hasOtherName(sheetRow, guest) && !(isShownGuest && !isRenamedSince(shown.seen, guest))) {
+    const held = passport?.existing?.passportNumberHash;
+    const hasNumber =
+      held !== undefined && (await currentNumberHash(held)) === sheetRow.passportNumberHash;
+    throw new ChangedSinceCheck(otherPersonMessage(sheetRow, guest, hasNumber));
+  }
+  if (!isShownGuest && (writesPassport || settled.differences.changedSince.length > 0)) {
+    throw new ChangedSinceCheck(addedMessage(guest));
+  }
+  if (writesPassport && shown.seen?.[PASSPORT] !== passportSeen(passport.existing)) {
+    throw new ChangedSinceCheck(passportChangedMessage(guest));
+  }
 }
 
 async function saveImportedTraveller(
@@ -1588,12 +1699,13 @@ async function saveImportedTraveller(
     scope: TravellerGroupScope;
   }
 ): Promise<ImportedTravellerOutcome> {
-  const { guest, keptNote, match, row, travelBatch, valuesAfter } = await rowForGuest(ctx, {
-    job,
-    matchIndex,
-    scope,
-    sheetRow,
-  });
+  const { guest, keptNote, match, row, settled, shown, travelBatch, valuesAfter } =
+    await rowForGuest(ctx, {
+      job,
+      matchIndex,
+      scope,
+      sheetRow,
+    });
   const importKind = row.importKind ?? "passenger";
   const travelBatchId = travelBatch?._id;
   const travellerPatch = travellerPatchForImport(row, match, job, now, travelBatchId, travelBatch);
@@ -1607,6 +1719,7 @@ async function saveImportedTraveller(
     row,
     mergedPassportPayload
   );
+  await assertAsShown(ctx, { guest, jobCardId, passport, settled, sheetRow, shown });
   if (passport?.plan.kind === "needsMerge") {
     throw new PassportMergeNeeded(passport.plan.storedPayload);
   }
@@ -1614,9 +1727,10 @@ async function saveImportedTraveller(
   if (match) {
     // SAFETY: the patch holds traveller fields under the names of the schema.
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
+    const values = await valuesAfter(after);
     const patch = {
       ...travellerPatch,
-      importedValues: valuesAfter(after),
+      importedValues: values.importedValues,
       ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
         authUserId: access.authUserId,
       })),
@@ -1630,19 +1744,22 @@ async function saveImportedTraveller(
       authUserId: access.authUserId,
     });
     travellerId = match._id;
+    await keepGuestBefore(ctx, travellerId, row, values);
   } else {
     const newGuest = travellerCreateDefaults(row, job, access, now, travelBatchId, travelBatch);
+    // SAFETY: what is compared later is only what a new guest is saved with.
+    const values = await valuesAfter(newGuest as Doc<"travellers">);
     travellerId = await insertWithE2eOwnership(
       ctx,
       "travellers",
       {
         ...newGuest,
-        // SAFETY: what is compared later is only what a new guest is saved with.
-        importedValues: valuesAfter(newGuest as Doc<"travellers">),
+        importedValues: values.importedValues,
         ...propertiesWhen(consent.next, () => ({ parentalConsent: consent.next })),
       },
       { authUserId: access.authUserId }
     );
+    await keepGuestBefore(ctx, travellerId, row, values);
   }
   await logParentalConsentChange(
     ctx,

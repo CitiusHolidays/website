@@ -31,6 +31,8 @@ const importPreviewRowFields = {
   action: v.union(v.literal("create"), v.literal("refuse"), v.literal("update")),
   /** Values of the last upload that nobody touched since: the row brings new ones. */
   changes: v.optional(v.array(valueDifferenceValidator)),
+  /** A fingerprint of each saved value the row can write; the upload brings them back. */
+  check: v.optional(v.record(v.string(), v.string())),
   /** Saved values the sheet has others for: they stay unless the sheet's are chosen. */
   differences: v.optional(v.array(valueDifferenceValidator)),
   id: v.string(),

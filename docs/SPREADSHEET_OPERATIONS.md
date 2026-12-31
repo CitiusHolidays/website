@@ -79,7 +79,10 @@ what they return (`reading`) and hands back what staff choose (`reread`).
   elsewhere in a sheet with a visa or another document the window asks. An email that several guests
   share is saved for none of them. Hidden rows are read and named.
 - **Left out.** The window lists unused columns with a sample, and cells it does not understand, such
-  as an unknown gender or visa word, with their row or count. "NA" or "Applied" is no passport number.
+  as an unknown gender or visa word, with their row or count. A text such as
+  "TBA" or "Applied 12/12/2026" is no passport number (`canBePassportNumber`): it is saved as written,
+  matches nobody and makes no key, so two people with "TBA" are two people. A later sheet replaces it
+  with the real number, and never the other way round. "NA" and a dash there are a blank cell.
 - **Words.** Meal words are read in one place (`normalizeFoodPreference`): "NV" is Non-Veg, and a word
   nobody knows is left out and named, never saved as Veg. Visa words outside the CRM's own are the
   lines of `VISA_WORDS`.
@@ -150,7 +153,7 @@ preview and the save both ask it:
 - A value that changed between the preview and the upload is kept and named, whatever was chosen. A
   request without a choice keeps every saved value.
 
-`importedValues` on the guest holds a fingerprint of each value the last upload wrote, and `importedAt`
+`importedValues` on the guest holds a keyed fingerprint of each value the last upload wrote, and `importedAt`
 on the passport details their `updatedAt`. Guests saved before December 2026 have neither, so for them
 every difference stays and is shown. An email address that is saved never changes from a sheet, because
 the guest signs in to the app with it.
@@ -164,6 +167,27 @@ names those groups with their number of guests. Nobody makes a group for the per
 Card numbers its groups itself (B01, B02), so once staff have made them the same sheet is uploaded again
 and the person says in the window which group each name is. A sheet that says B01 needs no answer. In the other sheets an unknown Travel Batch still
 fails its row.
+
+### Work saved between the check and the upload
+
+The preview gives each row a fingerprint of the saved values that the row can write (`check`), and
+the upload brings them back. The server compares them in the transaction that saves the row
+(`convex/crm/importLateUpload.ts`):
+
+| Since the check, the guest was | The row |
+| --- | --- |
+| saved under another name, or the passport number for somebody else | refused, naming who has it now |
+| added, with details the row would change | refused |
+| given other passport details that the row would write | refused |
+| deleted, or moved to another Job Card | refused |
+| given another phone, room, group or other value, or had one emptied | saved, but that value stays |
+| marked not travelling | saved, and the guest stays so |
+
+The report and its download say what happened, the other rows go on, and the stored receipt names
+nobody. Nothing is refused when the guest already has all of the row, when the same window uploads
+again, or when an upload meets its own earlier rows: the guest remembers the check behind the last
+upload. Without a finished check there is no upload. A website from before December 2026 sends no
+fingerprints, so its late upload still overwrites.
 
 ### Guests whom staff removed
 
