@@ -1,0 +1,39 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { Glob } from "bun";
+
+/**
+ * A moment written as a day by `toISOString()` gives the UTC day, which until 05:30 in India is
+ * yesterday. `indiaCalendarDate` gives the day staff and customers are in.
+ */
+const DAY_OF_A_MOMENT =
+  /new Date\(((?:[^()]|\([^()]*\))*)\)\s*\.toISOString\(\)\s*\.(?:slice\(0, 10\)|split\("T"\))/g;
+/** No argument is now; the others are names of moments. */
+const MOMENT = /^\s*$|\bnow\b|Now\b|At\b|Date\.now\(\)|[Tt]imestamp/;
+const MOVED_TO_INDIA = /IST_OFFSET_MS|INDIA_OFFSET_MS/;
+const NOT_THE_APP = /\.test\.|\.integration\.|\.fixture\.|\/_generated\//;
+
+function utcDays(source: string) {
+  return [...source.matchAll(DAY_OF_A_MOMENT)].flatMap(([words, from = "", ..._rest]) =>
+    MOMENT.test(from) && !MOVED_TO_INDIA.test(from) ? [words] : []
+  );
+}
+
+test("the check knows a UTC day from an India day and from plain date arithmetic", () => {
+  expect(utcDays("new Date().toISOString().slice(0, 10)")).toHaveLength(1);
+  expect(utcDays("new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10)")).toHaveLength(1);
+  expect(utcDays("new Date(report.submittedAt).toISOString().slice(0, 10)")).toHaveLength(1);
+  expect(utcDays("new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10)")).toEqual([]);
+  expect(utcDays("new Date(Date.parse(day) + DAY).toISOString().slice(0, 10)")).toEqual([]);
+});
+
+test("no day is read off a moment in UTC", async () => {
+  const found: string[] = [];
+  for await (const path of new Glob("{convex,src}/**/*.{ts,tsx,js,jsx}").scan(".")) {
+    if (!NOT_THE_APP.test(path)) {
+      const days = utcDays(readFileSync(path, "utf8"));
+      found.push(...days.map((words) => `${path}: ${words}`));
+    }
+  }
+  expect(found).toEqual([]);
+});

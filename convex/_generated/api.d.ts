@@ -146,6 +146,7 @@ import type * as crm_leavePolicy from "../crm/leavePolicy.js";
 import type * as crm_lib from "../crm/lib.js";
 import type * as crm_lib_activity from "../crm/lib/activity.js";
 import type * as crm_lib_bulkOps from "../crm/lib/bulkOps.js";
+import type * as crm_lib_changeMarks from "../crm/lib/changeMarks.js";
 import type * as crm_lib_codes from "../crm/lib/codes.js";
 import type * as crm_lib_controlsKeptTogether from "../crm/lib/controlsKeptTogether.js";
 import type * as crm_lib_documentPreviewImageSafety from "../crm/lib/documentPreviewImageSafety.js";
@@ -711,6 +712,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib": typeof crm_lib;
   "crm/lib/activity": typeof crm_lib_activity;
   "crm/lib/bulkOps": typeof crm_lib_bulkOps;
+  "crm/lib/changeMarks": typeof crm_lib_changeMarks;
   "crm/lib/codes": typeof crm_lib_codes;
   "crm/lib/controlsKeptTogether": typeof crm_lib_controlsKeptTogether;
   "crm/lib/documentPreviewImageSafety": typeof crm_lib_documentPreviewImageSafety;
