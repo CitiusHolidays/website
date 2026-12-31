@@ -13,12 +13,23 @@ export const customerPhoneTables = {
     /** What was agreed to. A stop covers every channel; this is where it arrived. */
     channel: v.string(),
     contactId: v.id("customerPhoneContacts"),
+    /** With `travellerId`, on an agreement only: a number can be shared, a yes cannot. */
+    jobCardId: v.optional(v.id("jobCards")),
     /** Where the person said it, for example "traveller_form". */
     place: v.string(),
     recordedByStaffId: v.optional(v.id("staffUsers")),
+    travellerId: v.optional(v.id("travellers")),
     /** Which wording they were shown, by its version. */
     wording: v.string(),
-  }).index("by_contactId", ["contactId"]),
+  })
+    .index("by_contactId", ["contactId"])
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_travellerId_and_contactId_and_channel_and_at", [
+      "travellerId",
+      "contactId",
+      "channel",
+      "at",
+    ]),
 
   /** Contacts of deleted accounts that Sent still has to remove. */
   customerPhoneContactRemovals: defineTable({
@@ -26,8 +37,9 @@ export const customerPhoneTables = {
     createdAt: v.number(),
     /** Set when Sent never confirmed: someone must remove it in Sent's dashboard. */
     gaveUpAt: v.optional(v.number()),
-    /** Only while Sent's own id is not known yet. */
+    /** Kept until Sent has removed it, or we gave up: only the number finds the contact for sure. */
     phone: v.optional(v.string()),
+    /** The one found last, for whoever has to remove it by hand. */
     sentContactId: v.optional(v.string()),
   }),
   /**
@@ -35,8 +47,8 @@ export const customerPhoneTables = {
    * Sent keeps the same as its Contact.
    */
   customerPhoneContacts: defineTable({
-    /** When they last agreed to each channel. `customerPhoneConsents` has the whole story. */
-    agreedAt: v.object({ rcs: v.optional(v.number()), whatsapp: v.optional(v.number()) }),
+    /** The latest agreement of anyone on this number. It only decides what Sent is told. */
+    agreedAt: v.optional(v.number()),
     channel: phoneChannelValidator,
     createdAt: v.number(),
     /** Since then Sent may hold a contact for this number. */
@@ -45,9 +57,10 @@ export const customerPhoneTables = {
     phone: v.string(),
     /** The stop (`stoppedAt`) whose end Sent was told about. */
     resumeToldFor: v.optional(v.number()),
-    sentContactId: v.optional(v.string()),
-    /** The latest request to stop. Only an agreement after it opens a channel again. */
+    /** The latest request to stop, for everyone on this number. Only a later agreement ends it. */
     stoppedAt: v.optional(v.number()),
+    /** Sent never took the latest change, after every retry. Cleared once it does. */
+    syncGaveUpAt: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_phone", ["phone"]),
 
@@ -74,11 +87,17 @@ export const customerPhoneTables = {
     inviteId: v.id("customerTripInvites"),
     jobCardId: v.id("jobCards"),
     leaseExpiresAt: v.optional(v.number()),
+    /** When the latest attempt left. */
+    leftAt: v.optional(v.number()),
     nextAttemptAt: v.number(),
     providerMessageId: v.optional(v.string()),
+    /** A digest of the first request. A retry must be the same to the letter. */
+    requestDigest: v.optional(v.string()),
     retriedAt: v.optional(v.number()),
     status: phoneMessageStatusValidator,
     statusAt: v.optional(v.number()),
+    /** When it left, Sent had not been told yet that this number's last stop was over. */
+    stopNotLifted: v.optional(v.boolean()),
     template: v.literal("trip_invite"),
     travellerId: v.id("travellers"),
     updatedAt: v.number(),

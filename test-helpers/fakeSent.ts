@@ -18,6 +18,8 @@ interface FakeMessage {
   channel: string;
   id: string;
   key: string;
+  /** Sent held a stop when it took this, so it will not deliver it. */
+  optedOut: boolean;
   parameters: Record<string, string>;
   sandbox: boolean;
   template: Record<string, string>;
@@ -62,6 +64,8 @@ interface ShownContact {
   opt_out: boolean;
 }
 
+/** Sent stamps whole seconds. */
+const stamp = (at: number) => `${new Date(at).toISOString().slice(0, 19)}Z`;
 const meta = { request_id: "req_test", timestamp: "2026-12-01T06:00:00Z", version: "v3" };
 const success = (data: SuccessData, status = 200) =>
   Response.json({ data, meta, success: true }, { status });
@@ -72,6 +76,7 @@ const refusal = (status: number, code: string, headers?: Record<string, string>)
   );
 
 export function fakeSent() {
+  let contactsMade = 0;
   const answers: SentAnswer[] = [];
   const contacts = new Map<string, FakeContact>();
   /** Every message request that reached Sent, also the refused ones. */
@@ -84,7 +89,8 @@ export function fakeSent() {
     if (known) {
       return known;
     }
-    const one = { id: uuid(2, contacts.size + 1), optOut: false, phone };
+    contactsMade += 1;
+    const one = { id: uuid(2, contactsMade), optOut: false, phone };
     contacts.set(one.id, one);
     return one;
   };
@@ -114,6 +120,7 @@ export function fakeSent() {
         channel,
         id: uuid(1, messages.length + 1),
         key,
+        optedOut: [...contacts.values()].some((entry) => entry.phone === to && entry.optOut),
         parameters,
         sandbox: body.sandbox === true,
         template,
@@ -225,9 +232,9 @@ export const sentMessageEvent = (
     message_status: status,
     outbound_number: "+919999900001",
     reason_code: reason,
-    updated_at: new Date(at).toISOString(),
+    updated_at: stamp(at),
   },
-  timestamp: new Date(at).toISOString(),
+  timestamp: stamp(at),
 });
 
 export const sentContactEvent = (
@@ -245,5 +252,5 @@ export const sentContactEvent = (
     opt_out: kind === "opt_out",
     source: "INBOUND_KEYWORD",
   },
-  timestamp: new Date(at).toISOString(),
+  timestamp: stamp(at),
 });

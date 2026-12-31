@@ -6,8 +6,9 @@ import type { PhoneChannel } from "./phoneCountries";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 
 /**
- * Who may be messaged on their phone. No agreement on record means no message, and a stop closes
- * every channel until the person agrees again.
+ * Who may be messaged on their phone. No agreement on record means no message. An agreement is one
+ * Traveller's, for one channel and one number. A stop is the number's: it closes every channel for
+ * everyone who shares it, until a person agrees again.
  */
 
 type Ctx = QueryCtx | MutationCtx;
@@ -35,27 +36,64 @@ export async function phoneContact(ctx: Ctx, phone: string) {
     .unique();
 }
 
-/** Why this person gets no message on this channel, or null when they may. */
+const SECOND_MS = 1000;
+
+/** Sent stamps whole seconds, so times are compared in those. In the same second the stop wins. */
+function stopWins(stoppedAt: number, agreedAt: number) {
+  return Math.floor(stoppedAt / SECOND_MS) >= Math.floor(agreedAt / SECOND_MS);
+}
+
+/**
+ * Why a person gets no message on this number, or null when they may. `agreedAt` is that person's own
+ * latest yes to the channel; the stop is everyone's who shares the number.
+ */
 export function phoneConsentFailure(
-  { agreedAt, stoppedAt }: Pick<Contact, "agreedAt" | "stoppedAt">,
-  channel: PhoneChannel
+  { stoppedAt }: Pick<Contact, "stoppedAt">,
+  agreedAt: number | undefined
 ) {
-  const agreed = agreedAt[channel];
-  if (stoppedAt !== undefined && stoppedAt >= (agreed ?? 0)) {
+  if (stoppedAt !== undefined && (agreedAt === undefined || stopWins(stoppedAt, agreedAt))) {
     return "stopped" as const;
   }
-  return agreed === undefined ? ("no_agreement" as const) : null;
+  return agreedAt === undefined ? ("no_agreement" as const) : null;
+}
+
+/** When this Traveller last agreed to this channel on this number. */
+export async function travellerAgreedAt(
+  ctx: Ctx,
+  travellerId: Id<"travellers">,
+  contactId: Id<"customerPhoneContacts">,
+  channel: PhoneChannel
+) {
+  const latest = await ctx.db
+    .query("customerPhoneConsents")
+    .withIndex("by_travellerId_and_contactId_and_channel_and_at", (q) =>
+      q.eq("travellerId", travellerId).eq("contactId", contactId).eq("channel", channel)
+    )
+    .order("desc")
+    .first();
+  return latest?.at;
 }
 
 /** What Sent should hold: true stops, false starts again, undefined leaves it alone. */
-export function optOutForSent(contact: Contact) {
-  if (contact.stoppedAt === undefined) {
+export function optOutForSent({ agreedAt, resumeToldFor, stoppedAt }: Contact) {
+  if (stoppedAt === undefined) {
     return;
   }
-  if (phoneConsentFailure(contact, "rcs") && phoneConsentFailure(contact, "whatsapp")) {
+  if (agreedAt === undefined || stopWins(stoppedAt, agreedAt)) {
     return true;
   }
-  return contact.resumeToldFor === contact.stoppedAt ? undefined : false;
+  return resumeToldFor === stoppedAt ? undefined : false;
+}
+
+/**
+ * Whether Sent refusing a message says nothing new: when it left, Sent had not heard yet that our last
+ * stop was over (`stopNotLifted`), or a stop we know of came after.
+ */
+export function refusedForKnownStop(
+  { stoppedAt }: Contact,
+  { leftAt = 0, stopNotLifted }: Pick<Doc<"customerPhoneMessages">, "leftAt" | "stopNotLifted">
+) {
+  return stopNotLifted === true || (stoppedAt !== undefined && stopWins(stoppedAt, leftAt));
 }
 
 async function openContact(ctx: MutationCtx, phone: string, channel: PhoneChannel, now: number) {
@@ -64,7 +102,6 @@ async function openContact(ctx: MutationCtx, phone: string, channel: PhoneChanne
     return existing;
   }
   const id = await ctx.db.insert("customerPhoneContacts", {
-    agreedAt: {},
     channel,
     createdAt: now,
     phone,
@@ -84,18 +121,16 @@ export async function scheduleContactSync(ctx: MutationCtx, contact: Contact) {
   }
 }
 
-export interface PhoneConsentInput {
-  /** When they said it. A time still to come counts as now. */
+interface PhoneConsentInput {
+  /** When they said it. */
   at: number;
-  channel: string;
-  /** With its country code, however it was typed. */
-  phone: string;
+  /** Where they said it, for example "traveller_form". */
   place: string;
   recordedByStaffId?: Id<"staffUsers">;
   wording: string;
 }
 
-function reachablePhone(raw: string) {
+function reachableNumber(raw: string) {
   const reading = readPhoneNumber(raw);
   if (reading.kind !== "international") {
     throw new ConvexError("PHONE_COUNTRY_CODE_MISSING");
@@ -103,42 +138,69 @@ function reachablePhone(raw: string) {
   return reading.number;
 }
 
-/** Records that this person agreed to messages on this channel. */
+/** Records that this Traveller agreed to messages on this channel, on the number they have now. */
 export async function recordPhoneAgreement(
   ctx: MutationCtx,
-  { channel, phone: raw, ...given }: PhoneConsentInput & { channel: PhoneChannel }
+  traveller: Pick<Doc<"travellers">, "_id" | "contactNo" | "jobCardId">,
+  { channel, ...given }: PhoneConsentInput & { channel: PhoneChannel }
 ) {
   const now = Date.now();
-  const at = Math.min(given.at, now);
-  const contact = await openContact(ctx, reachablePhone(raw), channel, now);
-  if ((contact.agreedAt[channel] ?? 0) >= at) {
-    return contact._id;
+  const { at } = given;
+  if (!(at <= now)) {
+    throw new ConvexError("PHONE_AGREEMENT_IN_FUTURE");
+  }
+  const contact = await openContact(ctx, reachableNumber(traveller.contactNo ?? ""), channel, now);
+  if ((await travellerAgreedAt(ctx, traveller._id, contact._id, channel)) === at) {
+    return;
   }
   await ctx.db.insert("customerPhoneConsents", {
     ...given,
     action: "agreed",
-    at,
     channel,
     contactId: contact._id,
+    jobCardId: traveller.jobCardId,
+    travellerId: traveller._id,
   });
-  await ctx.db.patch("customerPhoneContacts", contact._id, {
-    agreedAt: { ...contact.agreedAt, [channel]: at },
-    updatedAt: now,
-  });
-  if (contact.stoppedAt !== undefined && at > contact.stoppedAt) {
+  const agreedAt = Math.max(contact.agreedAt ?? 0, at);
+  await ctx.db.patch("customerPhoneContacts", contact._id, { agreedAt, updatedAt: now });
+  if (optOutForSent({ ...contact, agreedAt }) === false) {
     await scheduleContactSync(ctx, contact);
   }
-  return contact._id;
 }
 
-/** Records that this person wants no more messages, on any channel. It holds for a new number too. */
+/**
+ * Someone answered START. A number does not say who, so it counts only when one Traveller alone ever
+ * agreed on it; with several, staff ask and record it.
+ */
+export async function renewAgreementByPhone(
+  ctx: MutationCtx,
+  { phone, ...given }: PhoneConsentInput & { channel: PhoneChannel; phone: string }
+) {
+  const contact = await phoneContact(ctx, reachableNumber(phone));
+  if (!contact) {
+    return;
+  }
+  const said = await ctx.db
+    .query("customerPhoneConsents")
+    .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+    .take(MAX_ROWS);
+  const [travellerId, another] = new Set(said.flatMap((row) => row.travellerId ?? []));
+  const traveller = travellerId && !another ? await ctx.db.get("travellers", travellerId) : null;
+  const reading = readPhoneNumber(traveller?.contactNo ?? "");
+  if (traveller && reading.kind === "international" && reading.number === contact.phone) {
+    // Sent's clock may be a little ahead of ours.
+    await recordPhoneAgreement(ctx, traveller, { ...given, at: Math.min(given.at, Date.now()) });
+  }
+}
+
+/** Records that this number gets no more messages, on any channel, also when it is new to us. */
 export async function recordPhoneStop(
   ctx: MutationCtx,
-  { channel, phone: raw, ...given }: PhoneConsentInput
+  { channel, phone: raw, ...given }: PhoneConsentInput & { channel: string; phone: string }
 ) {
   const now = Date.now();
   const at = Math.min(given.at, now);
-  const phone = reachablePhone(raw);
+  const phone = reachableNumber(raw);
   const route = phoneRoute(phone);
   const contact = await openContact(
     ctx,
@@ -162,14 +224,11 @@ export async function recordPhoneStop(
 }
 
 /** Asks Sent to remove a contact, and keeps asking until it has. */
-export async function scheduleSentRemoval(
-  ctx: MutationCtx,
-  known: Pick<Doc<"customerPhoneContactRemovals">, "phone" | "sentContactId">
-) {
+export async function scheduleSentRemoval(ctx: MutationCtx, phone: string) {
   const removalId = await ctx.db.insert("customerPhoneContactRemovals", {
-    ...known,
     attempts: 0,
     createdAt: Date.now(),
+    phone,
   });
   await ctx.scheduler.runAfter(REMOVAL_DELAY_MS, removeRef, { removalId });
 }
@@ -205,11 +264,8 @@ export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
     ),
   ]);
   await ctx.db.delete("customerPhoneContacts", contact._id);
-  if (contact.sentContactId || contact.firstMessagedAt !== undefined) {
-    await scheduleSentRemoval(
-      ctx,
-      contact.sentContactId ? { sentContactId: contact.sentContactId } : { phone: contact.phone }
-    );
+  if (contact.firstMessagedAt !== undefined) {
+    await scheduleSentRemoval(ctx, contact.phone);
   }
 }
 
@@ -227,13 +283,23 @@ export async function forgetPhones(ctx: MutationCtx, phones: readonly (string | 
   );
 }
 
-/** For a Traveller past retention: their number goes too, unless it was used again since `cutoff`. */
+/**
+ * For a Traveller past retention: what they agreed to goes, and their number too unless it was used
+ * again since `cutoff`.
+ */
 export async function forgetUnusedPhone(
   ctx: MutationCtx,
-  phone: string | undefined,
+  traveller: Pick<Doc<"travellers">, "_id" | "contactNo">,
   cutoff: number
 ) {
-  const reading = readPhoneNumber(phone ?? "");
+  const agreements = await ctx.db
+    .query("customerPhoneConsents")
+    .withIndex("by_travellerId_and_contactId_and_channel_and_at", (q) =>
+      q.eq("travellerId", traveller._id)
+    )
+    .take(MAX_ROWS);
+  await Promise.all(agreements.map((row) => ctx.db.delete("customerPhoneConsents", row._id)));
+  const reading = readPhoneNumber(traveller.contactNo ?? "");
   const contact = reading.kind === "international" ? await phoneContact(ctx, reading.number) : null;
   if (contact && contact.updatedAt < cutoff) {
     await forgetPhoneContact(ctx, contact);

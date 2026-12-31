@@ -41,7 +41,7 @@ import type { TripInviteEmailContent } from "./lib/tripInviteEmail";
  */
 
 /** Far more than one trip has, and the newest come first. */
-const PHONE_MESSAGES_READ = 5000;
+const PHONE_ROWS_READ = 5000;
 
 const choiceArgs = {
   jobCardId: v.string(),
@@ -79,6 +79,12 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
 
 type PhoneMessage = Doc<"customerPhoneMessages">;
 
+const agreementKey = (
+  travellerId: Id<"travellers">,
+  contactId: Id<"customerPhoneContacts">,
+  channel: string
+) => [travellerId, contactId, channel].join(" ");
+
 /**
  * The phone this traveller's invite goes to, or null for email. After a phone message that did not
  * arrive (`last`), the next press sends the email instead, for whoever has an address.
@@ -86,9 +92,12 @@ type PhoneMessage = Doc<"customerPhoneMessages">;
 async function phoneForInvite(
   ctx: QueryCtx | MutationCtx,
   traveller: Doc<"travellers">,
-  last: PhoneMessage | undefined
+  last: PhoneMessage | undefined,
+  agreements: ReadonlyMap<string, number>
 ) {
-  const reach = await reachablePhone(ctx, traveller.contactNo);
+  const reach = await reachablePhone(ctx, traveller.contactNo, (contactId, channel) =>
+    agreements.get(agreementKey(traveller._id, contactId, channel))
+  );
   if (reach.failure !== null) {
     return null;
   }
@@ -109,7 +118,7 @@ async function checkByEmail(ctx: QueryCtx | MutationCtx, traveller: Doc<"travell
 }
 
 /**
- * The same while phone messages are on. App access and earlier messages are read once for the trip:
+ * The same while phone messages are on. App access, agreements and earlier messages are read once:
  * a trip can have 2,000 travellers, and each one's number already takes a lookup of its own.
  */
 async function checkWithPhones(
@@ -117,14 +126,26 @@ async function checkWithPhones(
   jobCardId: Id<"jobCards">,
   travellers: Doc<"travellers">[]
 ) {
-  const [inApp, messages] = await Promise.all([
+  const [inApp, messages, consents] = await Promise.all([
     travellersInApp(ctx, jobCardId),
     ctx.db
       .query("customerPhoneMessages")
       .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
       .order("desc")
-      .take(PHONE_MESSAGES_READ),
+      .take(PHONE_ROWS_READ),
+    ctx.db
+      .query("customerPhoneConsents")
+      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+      .order("desc")
+      .take(PHONE_ROWS_READ),
   ]);
+  const agreements = new Map<string, number>();
+  for (const { at, channel, contactId, travellerId } of consents) {
+    if (travellerId) {
+      const key = agreementKey(travellerId, contactId, channel);
+      agreements.set(key, Math.max(agreements.get(key) ?? 0, at));
+    }
+  }
   const lastTo = new Map<Id<"travellers">, PhoneMessage>();
   for (const message of messages) {
     if (!lastTo.has(message.travellerId)) {
@@ -136,7 +157,7 @@ async function checkWithPhones(
       const reason = inviteSkipReason(traveller, inApp.has(traveller._id));
       const phone =
         reason === null || EMAIL_PROBLEMS.has(reason)
-          ? await phoneForInvite(ctx, traveller, lastTo.get(traveller._id))
+          ? await phoneForInvite(ctx, traveller, lastTo.get(traveller._id), agreements)
           : null;
       return { phone, reason: phone ? null : reason, traveller };
     })

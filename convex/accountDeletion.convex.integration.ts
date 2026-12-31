@@ -725,7 +725,7 @@ describe("self-service account deletion", () => {
     await t.run(async (ctx) => {
       for (const phone of phones) {
         const contactId = await ctx.db.insert("customerPhoneContacts", {
-          agreedAt: { whatsapp: now },
+          agreedAt: now,
           channel: "whatsapp",
           createdAt: now,
           firstMessagedAt: now,
@@ -758,11 +758,12 @@ describe("self-service account deletion", () => {
     vi.advanceTimersByTime(MINUTE + 1000);
     await t.finishInProgressScheduledFunctions();
     expect(sent.contacts.size).toBe(2);
-    // Sent did not answer once: its own id is enough for the next try, so the number goes.
+    // Sent did not answer once. Only the number finds the contact for sure, so it is kept till then.
+    const [{ phone: waiting }] = (await kept()).removals;
     expect((await kept()).removals).toMatchObject([
       { attempts: 1, sentContactId: expect.any(String) },
     ]);
-    expect((await kept()).removals[0]).not.toHaveProperty("phone");
+    expect(phones.slice(0, 2)).toContain(waiting);
     vi.advanceTimersByTime(5 * MINUTE + 1000);
     await t.finishInProgressScheduledFunctions();
     expect([...sent.contacts.values()].map(({ phone }) => phone)).toEqual(["+910000000009"]);

@@ -11,9 +11,14 @@ import {
   sentMessageEvent,
   sentWebhookRequest,
 } from "../test-helpers/fakeSent";
+import {
+  commitRows,
+  installImportEncryptionKey,
+  sheetRow,
+} from "../test-helpers/passengerImportHarness";
 import { forRandomCases } from "../test-helpers/randomCases";
 import { api, internal } from "./_generated/api";
-import type { Id, TableNames } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { actor, addTraveller, NOW, harness as plainHarness, seed } from "./crm/appTrip.fixture";
 import { forgetPhones } from "./lib/customerPhoneConsent";
 import { reachablePhone } from "./lib/customerPhoneOutbox";
@@ -27,6 +32,7 @@ import schema from "./schema";
 const dispatch = makeFunctionReference<"action", { messageId: Id<"customerPhoneMessages"> }, null>(
   "customerPhoneMessageActions:dispatch"
 );
+installImportEncryptionKey();
 const PHONE = "+919999900001";
 const DAY_MS = 86_400_000;
 type Harness = ReturnType<typeof plainHarness>;
@@ -40,6 +46,10 @@ const SETTINGS = {
 };
 
 let sent: FakeSent;
+/** Set by a test to have Sent's contact calls fail. */
+let contactsDown = false;
+/** Sees each message request before Sent answers it. */
+let onRequest: (request: { first_name: string; to: string }) => void = () => undefined;
 let emails: { text: string; to: string[] }[];
 
 beforeEach(() => {
@@ -61,10 +71,19 @@ afterEach(() => {
 function connect() {
   sent = fakeSent();
   emails = [];
+  contactsDown = false;
+  onRequest = () => undefined;
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url === "https://api.resend.com/emails") {
       emails.push(JSON.parse(String(init.body)));
       return Response.json({ id: `resend-${emails.length}` });
+    }
+    if (contactsDown && url.includes("/contacts")) {
+      return Response.json({ success: false }, { status: 500 });
+    }
+    if (url.endsWith("/messages")) {
+      const body = JSON.parse(String(init.body));
+      onRequest({ first_name: body.template.parameters.first_name, to: body.to[0] });
     }
     const reply = await sent.answer(url, init);
     if (!reply) {
@@ -142,15 +161,18 @@ async function trip({
     contactNo: phone,
     email,
     fullName: "Meera Nair",
+    givenName: "Meera",
+    surname: "Nair",
   });
   if (switchedOn) {
     await switchPhones(t, "enabled");
   }
-  const agree = (on = channel) =>
+  const agree = (on = channel, { at = Date.now(), who = meera } = {}) =>
     t.mutation(internal.customerPhoneContacts.recordAgreement, {
+      agreedAt: at,
       channel: on,
-      phone,
       place: "traveller_form",
+      travellerId: who,
       wording: "2026-12-30",
     });
   if (agreed) {
@@ -159,12 +181,12 @@ async function trip({
     vi.setSystemTime(Date.now() + 1000);
   }
   const ops = actor(t, "ops-head");
-  const press = (clientSendId: string, count = 1) =>
+  const press = (clientSendId: string, who = meera) =>
     ops.mutation(api.customerTripInviteEmails.send, {
       clientSendId,
-      expectedRecipientCount: count,
+      expectedRecipientCount: 1,
       jobCardId,
-      travellerIds: [meera],
+      travellerIds: [who],
     });
   const row = async () => {
     const list = await ops.query(api.customerTripInvites.listForJobCard, {
@@ -182,7 +204,16 @@ async function trip({
     });
   const webhook = async (event: SentTestEvent, id: string = crypto.randomUUID()) =>
     (await t.fetch("/sent/webhook", await sentWebhookRequest(event, { id }))).status;
-  return { ...seeded, agree, meera, ops, press, row, stop, stored, t, webhook };
+  let sheets = 0;
+  /** A passenger sheet with this number for one traveller. An identical sheet would be a repeat. */
+  const bringSheet = async (contactNo: string, givenName = "Meera") => {
+    sheets += 1;
+    const { updated } = await commitRows({ ids: [], jobCardId, ops, t }, [
+      { ...sheetRow("Nair", givenName), contactNo, sourceRowNumber: sheets + 1 },
+    ]);
+    expect(updated).toBe(1);
+  };
+  return { ...seeded, agree, bringSheet, meera, ops, press, row, stop, stored, t, webhook };
 }
 
 describe("where an invite goes", () => {
@@ -237,7 +268,7 @@ describe("where an invite goes", () => {
     ["no country code", "99999 00001", "country_code_missing"],
   ])("%s gets no phone message, only the email", async (_where, phone, failure) => {
     const { press, t } = await trip({ agreed: false, phone });
-    expect(await t.run((ctx) => reachablePhone(ctx, phone))).toEqual({ failure });
+    expect(await t.run((ctx) => reachablePhone(ctx, phone, () => NOW))).toEqual({ failure });
     expect(await press("s1")).toEqual({ channel: "email", recipientCount: 1 });
     await pass(t, 5000);
     expect(sent.requests).toHaveLength(0);
@@ -281,13 +312,28 @@ test("a trip of 2,000 who all agreed can be asked about, and 200 invited at one 
       const rows: Id<"travellers">[] = [];
       for (let index = from; index < from + 199; index += 1) {
         const contactNo = numberOf(index);
-        rows.push(await ctx.db.insert("travellers", { ...details, contactNo, email: "" }));
-        await ctx.db.insert("customerPhoneContacts", {
-          agreedAt: { whatsapp: NOW },
+        const travellerId = await ctx.db.insert("travellers", {
+          ...details,
+          contactNo,
+          email: "",
+        });
+        rows.push(travellerId);
+        const contactId = await ctx.db.insert("customerPhoneContacts", {
+          agreedAt: NOW,
           channel: "whatsapp",
           createdAt: NOW,
           phone: contactNo,
           updatedAt: NOW,
+        });
+        await ctx.db.insert("customerPhoneConsents", {
+          action: "agreed",
+          at: NOW,
+          channel: "whatsapp",
+          contactId,
+          jobCardId,
+          place: "traveller_form",
+          travellerId,
+          wording: "synthetic",
         });
       }
       return rows;
@@ -416,7 +462,7 @@ describe("once and only once", () => {
     expect(await row()).toMatchObject({ delivery: { failure: "not_accepted", status: "failed" } });
   });
 
-  test("too busy: tried again when Sent said, with the same key, four times at most", async () => {
+  test("too busy: tried again when Sent said, with the same words, three times at most", async () => {
     const { press, stored, t } = await trip();
     const busy: SentAnswer = { code: "BUSINESS_002", retryAfter: 30, status: 429 };
     sent.answers.push(busy);
@@ -430,11 +476,41 @@ describe("once and only once", () => {
 
     connect();
     const always = await trip();
-    sent.answers.push(busy, busy, busy, busy, busy);
+    sent.answers.push(busy, busy, busy, busy);
     await always.press("s1");
     await pass(always.t, 600_000);
-    expect(sent.requests).toHaveLength(4);
+    expect(sent.requests).toHaveLength(3);
     expect(await always.stored()).toMatchObject([{ status: "refused" }]);
+  });
+
+  test.each([
+    ["no delay", undefined],
+    ["a delay over five minutes", 900],
+  ])(
+    "too busy with %s: Sent's guide says not to retry, and staff see it",
+    async (_why, retryAfter) => {
+      const { press, row, t } = await trip();
+      sent.answers.push({ code: "BUSINESS_002", retryAfter, status: 429 });
+      await press("s1");
+      await pass(t, 1_000_000);
+      expect(sent.requests).toHaveLength(1);
+      expect(await row()).toMatchObject({
+        delivery: { failure: "not_accepted", status: "failed" },
+      });
+    }
+  );
+
+  test("a retry that would say something else is not sent under the same key", async () => {
+    const { meera, press, stored, t } = await trip();
+    sent.answers.push({ code: "BUSINESS_002", retryAfter: 30, status: 429 });
+    await press("s1");
+    await pass(t);
+    await t.run((ctx) => ctx.db.patch("travellers", meera, { fullName: "Mira Nair" }));
+    await pass(t, 60_000);
+    expect(sent.requests).toHaveLength(1);
+    expect(await stored()).toMatchObject([
+      { failureCode: "changed_before_retry", status: "skipped" },
+    ]);
   });
 
   test("one nobody could try for a day is dropped", async () => {
@@ -481,6 +557,18 @@ describe("when it does not arrive", () => {
     expect(await row()).toMatchObject({ delivery: { failure: null, status: "sent" } });
     await webhook(sentMessageEvent(id, "DELIVERED", at + 2000));
     expect(await row()).toMatchObject({ delivery: { failure: null, status: "sent" } });
+  });
+
+  test("a sheet that changes the number ends the link too, and one that keeps it does not", async () => {
+    const { bringSheet, press, row, t } = await trip();
+    await press("s1");
+    await pass(t);
+    await bringSheet("+91 99999-00001");
+    expect(await row()).toMatchObject({ invite: { status: "pending" } });
+    await bringSheet("");
+    expect(await row()).toMatchObject({ invite: { status: "pending" } });
+    await bringSheet("+91 99999 00002");
+    expect(await row()).toMatchObject({ invite: { status: "revoked" } });
   });
 
   test("a changed number ends the link sent to the old one", async () => {
@@ -586,14 +674,58 @@ describe("agreeing and stopping", () => {
         wording: "2026-12-30",
       },
     ]);
-    await expect(
-      t.mutation(internal.customerPhoneContacts.recordAgreement, {
-        channel: "whatsapp",
-        phone: "99999 00001",
-        place: "traveller_form",
-        wording: "2026-12-30",
-      })
-    ).rejects.toThrow("PHONE_COUNTRY_CODE_MISSING");
+    const bare = await trip({ agreed: false, phone: "99999 00001" });
+    await expect(bare.agree()).rejects.toThrow("PHONE_COUNTRY_CODE_MISSING");
+  });
+
+  test("a yes counts from when it was given, and never from the future", async () => {
+    const { agree, press, stop } = await trip({ agreed: false });
+    await expect(agree("whatsapp", { at: Date.now() + 60_000 })).rejects.toThrow(
+      "PHONE_AGREEMENT_IN_FUTURE"
+    );
+    vi.setSystemTime(Date.now() + 60_000);
+    await stop();
+    vi.setSystemTime(Date.now() + 60_000);
+    // Written down only now, but given before the stop.
+    await agree("whatsapp", { at: Date.now() - 90_000 });
+    expect(await press("s1")).toMatchObject({ channel: "email" });
+    await agree();
+    expect(await press("s2")).toMatchObject({ channel: "phone" });
+  });
+
+  test("a stop in the same second as a yes wins, as Sent stamps whole seconds", async () => {
+    const { agree, press, webhook } = await trip({ agreed: false });
+    vi.setSystemTime(NOW + 60_700);
+    await agree();
+    vi.setSystemTime(NOW + 60_900);
+    await webhook(sentContactEvent("opt_out", PHONE, Date.now()));
+    expect(await press("s1")).toMatchObject({ channel: "email" });
+  });
+
+  test("on a shared number each person says yes for themselves, and a stop is for all", async () => {
+    const { agree, jobCardId, press, t, webhook } = await trip();
+    const ravi = await addTraveller(t, jobCardId, {
+      contactNo: PHONE,
+      email: "ravi@day-plans.test",
+      fullName: "Ravi Nair",
+    });
+    expect(await press("s1", ravi)).toMatchObject({ channel: "email" });
+    await agree("whatsapp", { who: ravi });
+    vi.setSystemTime(Date.now() + 1000);
+    expect(await press("s2", ravi)).toMatchObject({ channel: "phone" });
+    await webhook(sentContactEvent("opt_out", PHONE, Date.now()));
+    await pass(t);
+    expect(sent.requests).toHaveLength(0);
+    expect(await press("s3")).toMatchObject({ channel: "email" });
+
+    // START does not say which of the two it is.
+    await webhook(sentContactEvent("opt_in", PHONE, Date.now()));
+    expect(await press("s4")).toMatchObject({ channel: "email" });
+    await agree("whatsapp", { who: ravi });
+    // With no address, the invite that was stopped is not followed by an email.
+    await t.run((ctx) => ctx.db.patch("travellers", ravi, { email: "" }));
+    expect(await press("s5")).toMatchObject({ channel: "email" });
+    expect(await press("s6", ravi)).toMatchObject({ channel: "phone" });
   });
 
   test("a stop between queueing and sending: nothing is sent", async () => {
@@ -642,6 +774,33 @@ describe("agreeing and stopping", () => {
     expect(sent.messages).toHaveLength(1);
   });
 
+  test("a refusal for the stop they already ended is not a new stop", async () => {
+    const { agree, press, stop, t, webhook } = await trip({ email: "" });
+    await press("s1");
+    await pass(t);
+    await stop();
+    await pass(t);
+    contactsDown = true;
+    await agree();
+    vi.setSystemTime(Date.now() + 1000);
+    await press("s2");
+    await pass(t);
+    const [, refused] = sent.messages;
+    expect(refused.optedOut).toBe(true);
+    const report = (at: number) =>
+      webhook(sentMessageEvent(refused.id, "FILTERED", at, "BUSINESS_004"));
+    const stops = async () => (await consents(t)).filter(({ action }) => action === "stopped");
+    // Before Sent hears of the new yes, and once more after.
+    await report(Date.now());
+    contactsDown = false;
+    await pass(t, 90_000);
+    await report(Date.now());
+    expect(await stops()).toHaveLength(1);
+    await press("s3");
+    await pass(t);
+    expect(sent.messages[2]).toMatchObject({ optedOut: false });
+  });
+
   test("a stop only Sent knew of is kept here too", async () => {
     const { press, t, webhook } = await trip();
     await press("s1");
@@ -664,6 +823,42 @@ describe("Sent's contacts", () => {
     expect([...sent.contacts.values()]).toEqual([
       { channel: "whatsapp", id: expect.any(String), optOut: false, phone: PHONE },
     ]);
+  });
+
+  test("Sent lost the contact: it is found by number, and a later stop reaches it", async () => {
+    const { press, stop, t } = await trip({ email: "" });
+    await press("s1");
+    await pass(t);
+    sent.contacts.clear();
+    await press("s2");
+    await pass(t);
+    await stop();
+    await pass(t);
+    expect([...sent.contacts.values()]).toMatchObject([{ optOut: true, phone: PHONE }]);
+  });
+
+  test("a change Sent never takes leaves a trace, without the number", async () => {
+    const lines = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { press, stop, t } = await trip();
+    await press("s1");
+    await pass(t);
+    contactsDown = true;
+    await stop();
+    const contact = () => t.run((ctx) => ctx.db.query("customerPhoneContacts").first());
+    for (const minutes of [0, 1, 10, 60, 720]) {
+      expect(await contact()).not.toHaveProperty("syncGaveUpAt");
+      vi.advanceTimersByTime(minutes * 60_000 + 1000);
+      await t.finishInProgressScheduledFunctions();
+    }
+    expect(await contact()).toMatchObject({ syncGaveUpAt: expect.any(Number) });
+    expect(lines.mock.calls).toEqual([
+      ["customer_phone_contact_sync_gave_up", { contactId: (await contact())?._id }],
+    ]);
+    contactsDown = false;
+    vi.setSystemTime(Date.now() + 1000);
+    await stop();
+    await pass(t);
+    expect(await contact()).not.toHaveProperty("syncGaveUpAt");
   });
 
   test("our records keep no number, name or link outside the contact row", async () => {
@@ -692,19 +887,108 @@ describe("Sent's contacts", () => {
   });
 });
 
+const OTHER_PHONE = "+919999900002";
+const ORDER = ["accepted", "sent", "failed", "delivered", "read"];
+const second = (at: number) => Math.floor(at / 1000);
+
+/**
+ * What the rules say, kept apart from the code: who said yes on which number, and when each number
+ * stopped. Whole seconds, and in the same one the stop wins.
+ */
+function rules() {
+  const yes = new Map<string, number>();
+  const stops = new Map<string, number>();
+  const phoneOf = new Map([
+    ["Meera", PHONE],
+    ["Ravi", PHONE],
+  ]);
+  const saidOn = (phone: string) => [...yes.keys()].filter((key) => key.endsWith(phone));
+  const agree = (name: string, at: number) => {
+    const key = `${name} ${phoneOf.get(name)}`;
+    yes.set(key, Math.max(yes.get(key) ?? 0, second(at)));
+  };
+  return {
+    agree,
+    forget: (phone: string) => {
+      stops.delete(phone);
+      for (const key of saidOn(phone)) {
+        yes.delete(key);
+      }
+    },
+    mayGet: (name: string, phone: string) =>
+      phoneOf.get(name) === phone && (yes.get(`${name} ${phone}`) ?? 0) > (stops.get(phone) ?? 0),
+    phoneOf,
+    start: (phone: string, at: number) => {
+      const [key, another] = saidOn(phone);
+      const name = key?.split(" ")[0] ?? "";
+      if (key && !another && phoneOf.get(name) === phone) {
+        agree(name, at);
+      }
+    },
+    stop: (phone: string, at: number) => {
+      stops.set(phone, Math.max(stops.get(phone) ?? 0, second(at)));
+    },
+    stops,
+  };
+}
+
+/** Whoever was messaged on this number is stopped at Sent as well. */
+async function expectStoppedAtSent(t: Harness) {
+  const known = await t.run((ctx) =>
+    ctx.db
+      .query("customerPhoneContacts")
+      .withIndex("by_phone", (q) => q.eq("phone", PHONE))
+      .unique()
+  );
+  if (known?.firstMessagedAt !== undefined) {
+    const atSent = [...sent.contacts.values()].filter(({ phone }) => phone === PHONE);
+    expect(atSent).toMatchObject([{ optOut: true }]);
+  }
+}
+
+/** How a message ended, in the words the test asks for below. */
+function endsOf({ failureCode, status }: Doc<"customerPhoneMessages">) {
+  if (failureCode === "BUSINESS_004") {
+    return [status, "refused for an old stop"];
+  }
+  if (status === "delivered" || status === "read") {
+    return ["arrived"];
+  }
+  return [status === "skipped" ? (failureCode ?? "") : status];
+}
+
 test("whatever order things happen in: one send each, none after a stop, never backwards", async () => {
-  const ORDER = ["accepted", "sent", "failed", "delivered", "read"];
   const seen = new Set<string>();
-  await forRandomCases(30, async ({ chance, int, note, pick }) => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  await forRandomCases(40, async ({ chance, int, note, pick }) => {
+    // The work a case left waiting must not reach the next one's Sent.
+    vi.clearAllTimers();
     connect();
     vi.setSystemTime(NOW);
-    const { agree, press, stop, stored, t, webhook } = await trip({ email: "" });
-    let stopped = false;
-    let deleted = false;
+    const { agree, bringSheet, jobCardId, meera, press, stored, t, webhook } = await trip({
+      agreed: false,
+      email: "",
+    });
+    const ravi = await addTraveller(t, jobCardId, {
+      contactNo: PHONE,
+      email: "",
+      fullName: "Ravi Nair",
+      givenName: "Ravi",
+      surname: "Nair",
+    });
+    const idOf = { Meera: meera, Ravi: ravi };
+    const say = rules();
     let presses = 0;
-    let allowed = 0;
+    const forgottenStops = new Set<string>();
+    const wrong: string[] = [];
+    onRequest = ({ first_name: name, to }) => {
+      if (!say.mayGet(name, to)) {
+        wrong.push(`${name} was messaged against the rules`);
+      }
+    };
     const furthest = new Map<string, number>();
     const look = async () => {
+      expect(wrong).toEqual([]);
       for (const { _id, status } of await stored()) {
         const rank = ORDER.indexOf(status);
         expect(rank).toBeGreaterThanOrEqual(furthest.get(_id) ?? -1);
@@ -713,100 +997,166 @@ test("whatever order things happen in: one send each, none after a stop, never b
       // Each message has its own key, and Sent took each key at most once.
       const keys = sent.messages.map(({ key }) => key);
       expect(new Set(keys).size).toBe(keys.length);
-      if (stopped || deleted) {
-        expect(sent.requests.length).toBe(allowed);
+      // Every stop here was really said: a refusal for an old one never became a new one.
+      const contacts = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
+      for (const { phone, stoppedAt } of contacts) {
+        if (forgottenStops.has(phone) && second(stoppedAt ?? 0) > (say.stops.get(phone) ?? 0)) {
+          // We forgot the stop with the number, but Sent had not: to us its refusal is news.
+          say.stop(phone, stoppedAt ?? 0);
+        }
+        expect([phone, second(stoppedAt ?? 0)]).toEqual([phone, say.stops.get(phone) ?? 0]);
       }
     };
-    for (let step = int(8, 20); step > 0; step -= 1) {
-      const what = pick([
+    const work = async () => {
+      await Promise.all(
+        (await stored()).flatMap(({ _id: messageId }) => [
+          t.action(dispatch, { messageId }),
+          t.action(dispatch, { messageId }),
+        ])
+      );
+    };
+    const answer = () =>
+      pick<SentAnswer>([
+        "ok",
+        "ok",
+        "ok",
+        "ok",
+        "lost",
+        "unreadable",
+        { code: "BUSINESS_002", retryAfter: 1, status: 429 },
+        { code: "BUSINESS_012", status: 400 },
+      ]);
+    const report = async () => {
+      if (sent.messages.length === 0) {
+        return;
+      }
+      const { id, optedOut } = pick(sent.messages);
+      const at = Date.now() - int(0, 3) * 1000;
+      const event = optedOut
+        ? sentMessageEvent(id, "FILTERED", at, "BUSINESS_004")
+        : sentMessageEvent(
+            id,
+            pick(["QUEUED", "SENT", "DELIVERED", "READ", "FAILED", "FAILED"] as const),
+            at
+          );
+      expect(await webhook(event)).toBe(204);
+      if (chance(2)) {
+        await webhook(event);
+      }
+    };
+    type Name = keyof typeof idOf;
+    const steps = {
+      agree: async (name: Name) => {
+        const at = Date.now() - (chance(4) ? int(1, 5) * 1000 : 0);
+        await agree("whatsapp", { at, who: idOf[name] });
+        say.agree(name, at);
+      },
+      contactsFail: () => {
+        contactsDown = !contactsDown;
+        return Promise.resolve();
+      },
+      forget: async (_name: Name, phone: string) => {
+        if ([...sent.contacts.values()].some((one) => one.phone === phone && one.optOut)) {
+          forgottenStops.add(phone);
+        }
+        say.forget(phone);
+        await t.run((ctx) => forgetPhones(ctx, [phone]));
+      },
+      press: async (name: Name) => {
+        sent.answers.push(answer());
+        presses += 1;
+        // Without an email address, nobody is left to invite while they may not be messaged.
+        await press(`s${presses}`, idOf[name]).catch(() => note("refused"));
+      },
+      report,
+      sentForgets: () => {
+        sent.contacts.clear();
+        return Promise.resolve();
+      },
+      sheet: async (name: Name) => {
+        const next = pick([PHONE, OTHER_PHONE]);
+        say.phoneOf.set(name, next);
+        await bringSheet(next, name);
+      },
+      start: async (_name: Name, phone: string) => {
+        say.start(phone, Date.now());
+        await webhook(sentContactEvent("opt_in", phone, Date.now()));
+      },
+      stop: async (_name: Name, phone: string) => {
+        say.stop(phone, Date.now());
+        await webhook(sentContactEvent("opt_out", phone, Date.now()));
+      },
+      wait: () => pass(t, int(1, 90) * 1000),
+      work,
+    };
+    // The usual ones come up more often.
+    const usual = ["agree", "agree", "press", "press", "press", "report", "report"] as const;
+    const step = async (what: keyof typeof steps, name: Name) => {
+      note(`${what} ${name}`);
+      // On quarter seconds, so that a yes and a stop often share a whole one.
+      vi.setSystemTime((Math.floor(Date.now() / 250) + pick([1, 1, 4, 9])) * 250);
+      await steps[what](name, say.phoneOf.get(name) ?? PHONE);
+      await look();
+    };
+    if (chance(3)) {
+      // Chance alone hardly ever gets here: they came back, and Sent has not heard of it.
+      for (const what of [
+        "agree",
         "press",
+        "wait",
+        "stop",
+        "wait",
+        "contactsFail",
+        "agree",
         "press",
-        "work",
         "wait",
         "report",
         "report",
-        "stop",
-        "agree",
-        "agree",
-        "forget",
-      ] as const);
-      note(what);
-      vi.setSystemTime(Date.now() + 1000);
-      switch (what) {
-        case "press":
-          presses += 1;
-          sent.answers.push(
-            pick<SentAnswer>([
-              "ok",
-              "ok",
-              "ok",
-              "ok",
-              "lost",
-              "unreadable",
-              { code: "BUSINESS_002", retryAfter: 1, status: 429 },
-              { code: "BUSINESS_012", status: 400 },
-            ])
-          );
-          // Without an email address, nobody is left to invite once they stopped.
-          await press(`s${presses}`).catch(() => note("refused"));
-          break;
-        case "work":
-          await Promise.all(
-            (await stored()).flatMap(({ _id: messageId }) => [
-              t.action(dispatch, { messageId }),
-              t.action(dispatch, { messageId }),
-            ])
-          );
-          break;
-        case "report": {
-          const message = sent.messages[int(0, Math.max(0, sent.messages.length - 1))];
-          if (message) {
-            const status = pick([
-              "QUEUED",
-              "SENT",
-              "DELIVERED",
-              "READ",
-              "FAILED",
-              "FAILED",
-            ] as const);
-            const event = sentMessageEvent(message.id, status, Date.now() - int(0, 3) * 1000);
-            expect(await webhook(event)).toBe(204);
-            if (chance(2)) {
-              await webhook(event);
-            }
-          }
-          break;
-        }
-        case "stop":
-          await stop();
-          stopped = true;
-          allowed = sent.requests.length;
-          break;
-        case "agree":
-          await agree();
-          stopped = false;
-          deleted = false;
-          break;
-        case "forget":
-          await t.run(async (ctx) => {
-            await forgetPhones(ctx, [PHONE]);
-          });
-          deleted = true;
-          allowed = sent.requests.length;
-          break;
-        default:
-          await pass(t, int(1, 90) * 1000);
+      ] as const) {
+        await step(what, "Meera");
       }
-      await look();
     }
-    await pass(t, 300_000);
+    for (let left = int(10, 24); left > 0; left -= 1) {
+      const name = pick(["Meera", "Meera", "Ravi"] as const);
+      const what = pick([
+        ...usual,
+        "agree",
+        "contactsFail",
+        "forget",
+        "sentForgets",
+        "sheet",
+        "start",
+        "stop",
+        "wait",
+        "wait",
+        "work",
+      ] as const);
+      await step(what, name);
+    }
+    // Whatever failed before, the next stop reaches Sent and nothing follows it.
+    contactsDown = false;
+    await pass(t, 3000);
+    vi.setSystemTime(Date.now() + 2000);
+    say.stop(PHONE, Date.now());
+    await webhook(sentContactEvent("opt_out", PHONE, Date.now()));
+    await pass(t, 5000);
     await look();
-    for (const { failureCode, status } of await stored()) {
-      seen.add(status === "skipped" ? (failureCode ?? "") : status);
+    await expectStoppedAtSent(t);
+    for (const end of (await stored()).flatMap(endsOf)) {
+      seen.add(end);
     }
   });
   // The cases are worth something only while they reach these ends.
-  for (const end of ["accepted", "failed", "read", "refused", "stopped", "unclear"]) {
+  for (const end of [
+    "accepted",
+    "failed",
+    "invite_no_longer_valid",
+    "arrived",
+    "refused",
+    "refused for an old stop",
+    "stopped",
+    "unclear",
+  ]) {
     expect(seen).toContain(end);
   }
 }, 60_000);

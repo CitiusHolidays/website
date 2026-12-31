@@ -2,7 +2,7 @@ import { makeFunctionReference } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { resolveOperationalControl } from "../crm/lib/operationalControls";
-import { phoneConsentFailure, phoneContact } from "./customerPhoneConsent";
+import { phoneConsentFailure, phoneContact, travellerAgreedAt } from "./customerPhoneConsent";
 import type { PhoneChannel } from "./phoneCountries";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 import { sentSettings } from "./sentSettings";
@@ -53,11 +53,17 @@ export async function phoneMessagesOff(ctx: Ctx, at: number) {
   return control.enabled ? null : ("delivery_control_disabled" as const);
 }
 
+/** When one Traveller last agreed to a channel on a number, from wherever the caller has it. */
+type AgreedAt = (
+  contactId: Id<"customerPhoneContacts">,
+  channel: PhoneChannel
+) => number | undefined | Promise<number | undefined>;
+
 /**
- * Where a message to this number would go: the channel of its country, for someone who agreed to
+ * Where a message to this number would go: the channel of its country, for a person who agreed to
  * it. The reason instead, when it may not go at all.
  */
-export async function reachablePhone(ctx: Ctx, raw: string | undefined) {
+export async function reachablePhone(ctx: Ctx, raw: string | undefined, agreedAt: AgreedAt) {
   const reading = readPhoneNumber(raw ?? "");
   if (reading.kind !== "international") {
     return { failure: reading.kind };
@@ -67,10 +73,11 @@ export async function reachablePhone(ctx: Ctx, raw: string | undefined) {
     return { failure: route.kind === "blocked" ? ("place_blocked" as const) : route.kind };
   }
   const contact = await phoneContact(ctx, reading.number);
-  const failure = contact ? phoneConsentFailure(contact, route.channel) : ("no_agreement" as const);
-  return contact && !failure
-    ? { channel: route.channel, contact, failure: null }
-    : { failure: failure ?? ("no_agreement" as const) };
+  if (!contact) {
+    return { failure: "no_agreement" as const };
+  }
+  const failure = phoneConsentFailure(contact, await agreedAt(contact._id, route.channel));
+  return failure ? { failure } : { channel: route.channel, contact, failure };
 }
 
 /** A message that ended without arriving, as far as anyone knows. */
@@ -107,11 +114,14 @@ export async function enqueuePhoneInvite(
   if (existing) {
     return "queued" as const;
   }
-  const [invite, reach] = await Promise.all([
-    ctx.db.get("customerTripInvites", inviteId),
-    reachablePhone(ctx, to),
-  ]);
-  if (!invite || reach.failure !== null || reach.channel !== channel) {
+  const invite = await ctx.db.get("customerTripInvites", inviteId);
+  if (!invite) {
+    return "not_allowed" as const;
+  }
+  const reach = await reachablePhone(ctx, to, (contactId, wanted) =>
+    travellerAgreedAt(ctx, invite.travellerId, contactId, wanted)
+  );
+  if (reach.failure !== null || reach.channel !== channel) {
     return "not_allowed" as const;
   }
   const messageId = await ctx.db.insert("customerPhoneMessages", {

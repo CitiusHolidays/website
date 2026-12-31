@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { type FakeSent, fakeSent, type SentAnswer } from "../../test-helpers/fakeSent";
 import {
   deleteSentContact,
@@ -109,13 +110,38 @@ describe("sending one message", () => {
     ],
     [
       { code: "BUSINESS_002", status: 429 },
-      { kind: "try_later", reason: "BUSINESS_002", retryAfterMs: 60_000 },
+      { kind: "refused", reason: "BUSINESS_002" },
+    ],
+    [
+      { code: "BUSINESS_002", retryAfter: 300, status: 429 },
+      { kind: "try_later", reason: "BUSINESS_002", retryAfterMs: 300_000 },
+    ],
+    [
+      { code: "BUSINESS_002", retryAfter: 301, status: 429 },
+      { kind: "refused", reason: "BUSINESS_002" },
     ],
   ])("%j", async (answer, outcome) => {
     sent.answers.push(answer);
     expect<object>(await send()).toEqual(outcome);
     expect(sent.requests).toHaveLength(1);
   });
+});
+
+test("only Node actions talk to Sent, where the repository already relies on timed-out requests", () => {
+  const root = new URL("../", import.meta.url);
+  const callers = readdirSync(root).filter(
+    (name) =>
+      name.endsWith(".ts") &&
+      !name.includes(".integration.") &&
+      readFileSync(new URL(name, root), "utf8").includes('from "./lib/sentApi"')
+  );
+  expect(callers.sort()).toEqual([
+    "customerPhoneContactActions.ts",
+    "customerPhoneMessageActions.ts",
+  ]);
+  for (const name of callers) {
+    expect(readFileSync(new URL(name, root), "utf8")).toStartWith('"use node";');
+  }
 });
 
 describe("settings", () => {
@@ -136,7 +162,8 @@ describe("contacts", () => {
       { channel: "rcs", id: id ?? "", optOut: true, phone: PHONE },
     ]);
     expect(await deleteSentContact("k", id ?? "")).toBe(true);
-    expect(await deleteSentContact("k", id ?? "")).toBe(true);
+    // Not there under this id: the number has to be looked up again before calling it gone.
+    expect(await deleteSentContact("k", id ?? "")).toBe(false);
     expect(await findSentContact("k", PHONE)).toBeNull();
     expect(await updateSentContact("k", id ?? "", { channel: "rcs" })).toBeNull();
   });

@@ -9,9 +9,11 @@ import type { SentSettings, SentTemplateReference } from "./sentSettings";
  */
 
 const SENT_API = "https://api.sent.dm/v3";
-export const SENT_TIMEOUT_MS = 10_000;
-const DEFAULT_RETRY_MS = 60_000;
-const LONGEST_RETRY_MS = 300_000;
+/** As in Sent's guide. Shorter than the time a worker gets before it counts as gone quiet. */
+const SENT_TIMEOUT_MS = 30_000;
+/** Whole seconds, 1 to 300: the only delays Sent's guide lets a paid message be retried after. */
+const RETRY_SECONDS = /^[1-9]\d{0,2}$/;
+const LONGEST_RETRY_SECONDS = 300;
 const SENT_CODE = /^[A-Z][A-Z_]*_\d{3}$/;
 const NON_DIGITS = /\D/g;
 
@@ -47,6 +49,7 @@ async function callSent(
       body: request.body ? JSON.stringify(request.body) : undefined,
       headers,
       method: request.method,
+      redirect: "error",
       signal: AbortSignal.timeout(SENT_TIMEOUT_MS),
     });
     const reply = { retryAfter: response.headers.get("Retry-After"), status: response.status };
@@ -94,9 +97,10 @@ function acceptedMessageId(payload: RuntimeValue, channel: PhoneChannel, to: str
     : null;
 }
 
+/** Null when Sent named no delay we may wait out; such a message ends and staff see it. */
 function retryDelay(retryAfter: string | null) {
-  const asked = Number(retryAfter) * 1000;
-  return asked > 0 ? Math.min(asked, LONGEST_RETRY_MS) : DEFAULT_RETRY_MS;
+  const seconds = RETRY_SECONDS.test(retryAfter ?? "") ? Number(retryAfter) : 0;
+  return seconds > 0 && seconds <= LONGEST_RETRY_SECONDS ? seconds * 1000 : null;
 }
 
 /** Only these leave it open whether Sent took the message. Every other 4xx is a plain no. */
@@ -134,11 +138,11 @@ export async function sendSentMessage(
     return { kind: "unclear", reason: "no_answer" };
   }
   if (reply.status === 429) {
-    return {
-      kind: "try_later",
-      reason: errorCode(reply),
-      retryAfterMs: retryDelay(reply.retryAfter),
-    };
+    const retryAfterMs = retryDelay(reply.retryAfter);
+    const reason = errorCode(reply);
+    return retryAfterMs === null
+      ? { kind: "refused", reason }
+      : { kind: "try_later", reason, retryAfterMs };
   }
   if (reply.status >= 200 && reply.status < 300) {
     const providerMessageId = acceptedMessageId(reply.payload, channel, to);
@@ -157,13 +161,18 @@ export async function sendSentMessage(
 
 const contactId = (reply: SentReply | null) => readText(readField(reply?.payload, "data"), "id");
 
-/** The id Sent keeps this number under: a new contact, or the one a message already made. */
+/** The id Sent keeps this number under now, after adding the number when it has none. */
 export async function openSentContact(apiKey: string, phone: string) {
+  const known = await findSentContact(apiKey, phone);
+  if (known !== null) {
+    return known;
+  }
   const created = await callSent(apiKey, {
     body: { phone_number: phone },
     method: "POST",
     path: "/contacts",
   });
+  // Made meanwhile, by a message on its way.
   return created?.status === 409 ? await findSentContact(apiKey, phone) : contactId(created);
 }
 
@@ -204,12 +213,12 @@ export async function updateSentContact(
   return reply?.status === 200 ? { optedOut: optedOut === true } : null;
 }
 
-/** True once Sent no longer has it. */
+/** True once Sent says it is gone. */
 export async function deleteSentContact(apiKey: string, id: string) {
   const reply = await callSent(apiKey, {
     body: {},
     method: "DELETE",
     path: `/contacts/${encodeURIComponent(id)}`,
   });
-  return reply?.status === 204 || reply?.status === 200 || reply?.status === 404;
+  return reply?.status === 204 || reply?.status === 200;
 }

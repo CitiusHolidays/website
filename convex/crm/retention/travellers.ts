@@ -128,7 +128,7 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
   ]);
   const now = Date.now();
   const { startMs } = retentionCutoff(now, RETENTION_PERIODS.travellersAfterTrip);
-  await forgetUnusedPhone(ctx, traveller.contactNo, startMs);
+  await forgetUnusedPhone(ctx, traveller, startMs);
   const patch = {
     ...NO_MINOR_STATUS,
     biometricAppointmentDate: undefined,

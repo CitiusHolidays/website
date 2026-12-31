@@ -1,11 +1,13 @@
 import { makeFunctionReference } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import {
   optOutForSent,
   recordPhoneAgreement,
   recordPhoneStop,
+  renewAgreementByPhone,
+  scheduleContactSync,
   scheduleSentRemoval,
 } from "./lib/customerPhoneConsent";
 import { phoneChannelValidator } from "./lib/customerPhoneTables";
@@ -16,7 +18,6 @@ import { phoneChannelValidator } from "./lib/customerPhoneTables";
  */
 
 const saidFields = {
-  phone: v.string(),
   /** Where the person said it, for example "traveller_form". */
   place: v.string(),
   recordedByStaffId: v.optional(v.id("staffUsers")),
@@ -24,17 +25,29 @@ const saidFields = {
   wording: v.string(),
 };
 
+/** One Traveller agreed to one channel, on the number saved for them. */
 export const recordAgreement = internalMutation({
-  args: { ...saidFields, channel: phoneChannelValidator },
-  handler: async (ctx, args) => {
-    await recordPhoneAgreement(ctx, { ...args, at: Date.now() });
+  args: {
+    ...saidFields,
+    /** When they agreed, not when it is recorded. One from before a stop does not end it. */
+    agreedAt: v.number(),
+    channel: phoneChannelValidator,
+    travellerId: v.id("travellers"),
+  },
+  handler: async (ctx, { agreedAt, travellerId, ...given }) => {
+    const traveller = await ctx.db.get("travellers", travellerId);
+    if (!traveller) {
+      throw new ConvexError("Traveller not found");
+    }
+    await recordPhoneAgreement(ctx, traveller, { ...given, at: agreedAt });
     return null;
   },
   returns: v.null(),
 });
 
+/** A stop, for everyone who shares the number. */
 export const recordStop = internalMutation({
-  args: saidFields,
+  args: { ...saidFields, phone: v.string() },
   handler: async (ctx, args) => {
     await recordPhoneStop(ctx, { ...args, at: Date.now(), channel: "any" });
     return null;
@@ -58,7 +71,7 @@ export const applyKeyword = internalMutation({
     if (kind === "stopped") {
       await recordPhoneStop(ctx, { ...given, channel });
     } else if (channel === "rcs" || channel === "whatsapp") {
-      await recordPhoneAgreement(ctx, { ...given, channel });
+      await renewAgreementByPhone(ctx, { ...given, channel });
     }
     return null;
   },
@@ -76,7 +89,6 @@ export const forSync = internalQuery({
       channel: contact.channel,
       optOut: optOutForSent(contact),
       phone: contact.phone,
-      sentContactId: contact.sentContactId,
       stoppedAt: contact.stoppedAt,
     };
   },
@@ -86,7 +98,6 @@ export const forSync = internalQuery({
       channel: phoneChannelValidator,
       optOut: v.optional(v.boolean()),
       phone: v.string(),
-      sentContactId: v.optional(v.string()),
       stoppedAt: v.optional(v.number()),
     })
   ),
@@ -94,32 +105,51 @@ export const forSync = internalQuery({
 
 export const recordSync = internalMutation({
   args: {
+    askedAt: v.number(),
     contactId: v.id("customerPhoneContacts"),
-    /** The stop whose end Sent has now been told about. */
-    resumeToldFor: v.optional(v.number()),
-    sentContactId: v.string(),
+    phone: v.string(),
+    /** What Sent was told about the stop, if anything. */
+    told: v.optional(v.object({ optOut: v.boolean(), stoppedAt: v.optional(v.number()) })),
     /** Sent holds a stop that nobody reported to us. */
-    stopFound: v.boolean(),
+    unknownStop: v.boolean(),
   },
-  handler: async (ctx, { contactId, resumeToldFor, sentContactId, stopFound }) => {
+  handler: async (ctx, { askedAt, contactId, phone, told, unknownStop }) => {
     const contact = await ctx.db.get("customerPhoneContacts", contactId);
     if (!contact) {
       // Deleted while Sent was being asked: the contact just made there has to go as well.
-      await scheduleSentRemoval(ctx, { sentContactId });
+      await scheduleSentRemoval(ctx, phone);
       return null;
     }
-    await ctx.db.patch("customerPhoneContacts", contactId, {
-      resumeToldFor: resumeToldFor ?? contact.resumeToldFor,
-      sentContactId,
-    });
-    if (stopFound) {
+    const resumed = told?.optOut === false;
+    const patch = {
+      resumeToldFor: resumed ? told.stoppedAt : contact.resumeToldFor,
+      syncGaveUpAt: undefined,
+    };
+    await ctx.db.patch("customerPhoneContacts", contactId, patch);
+    if (unknownStop) {
       await recordPhoneStop(ctx, {
-        at: Date.now(),
+        at: askedAt,
         channel: "any",
-        phone: contact.phone,
+        phone,
         place: "sent_contact",
         wording: KEYWORD_WORDING,
       });
+    } else if (resumed && optOutForSent({ ...contact, ...patch }) === true) {
+      // They stopped again meanwhile, and what we just said may have come after that.
+      await scheduleContactSync(ctx, contact);
+    }
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** Leaves a trace of a change Sent never took. Our own checks keep a stop in force regardless. */
+export const recordSyncGaveUp = internalMutation({
+  args: { contactId: v.id("customerPhoneContacts") },
+  handler: async (ctx, { contactId }) => {
+    if (await ctx.db.get("customerPhoneContacts", contactId)) {
+      await ctx.db.patch("customerPhoneContacts", contactId, { syncGaveUpAt: Date.now() });
+      console.error("customer_phone_contact_sync_gave_up", { contactId });
     }
     return null;
   },
@@ -139,14 +169,9 @@ export const getRemoval = internalQuery({
   args: { removalId: v.id("customerPhoneContactRemovals") },
   handler: async (ctx, { removalId }) => {
     const removal = await ctx.db.get("customerPhoneContactRemovals", removalId);
-    return removal && removal.gaveUpAt === undefined
-      ? { phone: removal.phone, sentContactId: removal.sentContactId }
-      : null;
+    return removal && removal.gaveUpAt === undefined ? { phone: removal.phone } : null;
   },
-  returns: v.union(
-    v.null(),
-    v.object({ phone: v.optional(v.string()), sentContactId: v.optional(v.string()) })
-  ),
+  returns: v.union(v.null(), v.object({ phone: v.optional(v.string()) })),
 });
 
 export const recordRemoval = internalMutation({
@@ -165,12 +190,11 @@ export const recordRemoval = internalMutation({
       return null;
     }
     const wait = REMOVAL_WAITS_MINUTES[removal.attempts];
-    const known = sentContactId ?? removal.sentContactId;
     await ctx.db.patch("customerPhoneContactRemovals", removalId, {
       attempts: removal.attempts + 1,
       gaveUpAt: wait === undefined ? Date.now() : undefined,
-      phone: known || wait === undefined ? undefined : removal.phone,
-      sentContactId: known,
+      phone: wait === undefined ? undefined : removal.phone,
+      sentContactId: sentContactId ?? removal.sentContactId,
     });
     if (wait === undefined) {
       console.error("customer_phone_contact_removal_gave_up", { removalId });

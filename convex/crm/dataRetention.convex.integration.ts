@@ -837,7 +837,6 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
     await t.run(async (ctx) => {
       await ctx.db.patch("travellers", f.guardian, { contactNo: "+91 00000 00001" });
       await ctx.db.insert("customerPhoneContacts", {
-        agreedAt: {},
         channel: "whatsapp",
         createdAt: NOW - unusedFor,
         phone: "+910000000001",

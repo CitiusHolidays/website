@@ -4,9 +4,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { travelDates } from "./customerApp";
 import {
+  optOutForSent,
   phoneConsentFailure,
   recordPhoneStop,
+  refusedForKnownStop,
   scheduleContactSync,
+  travellerAgreedAt,
 } from "./lib/customerPhoneConsent";
 import {
   PHONE_RECOVERY_MS,
@@ -15,9 +18,10 @@ import {
   schedulePhoneRecovery,
 } from "./lib/customerPhoneOutbox";
 import { phoneChannelValidator } from "./lib/customerPhoneTables";
-import { firstName } from "./lib/customerTripInvites";
+import { emailedInviteToken, firstName, hashTripInviteToken } from "./lib/customerTripInvites";
 import { afterPhoneEvent, phoneEventStatusValidator } from "./lib/phoneMessageState";
 import { phoneRoute, readPhoneNumber } from "./lib/phoneNumber";
+import { sentSettings } from "./lib/sentSettings";
 import { openInvite, serverMadeLinkWorks } from "./lib/tripInviteDelivery";
 import { tripInviteParameters } from "./lib/tripInviteMessage";
 
@@ -34,8 +38,9 @@ const dropEarlyEventRef = makeFunctionReference<
   null
 >("customerPhoneMessages:dropEarlyEvent");
 
-const MAX_ATTEMPTS = 4;
-/** As for emails: an invite nobody could try to send for a day is dropped, not sent late. */
+/** As in Sent's guide for paid messages. */
+const MAX_ATTEMPTS = 3;
+/** As for emails: an invite that could not leave for a day is dropped, not sent late. */
 const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const EARLY_EVENT_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const EARLY_EVENT_LIMIT = 50;
@@ -58,7 +63,7 @@ async function endMessage(
 
 /** Everything that may have changed since the message was queued, checked right before it leaves. */
 async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
-  if (message.attempts === 0 && now >= message.createdAt + MAX_WAIT_MS) {
+  if (now >= message.createdAt + MAX_WAIT_MS) {
     return { failure: "waited_too_long" };
   }
   const off = await phoneMessagesOff(ctx, now);
@@ -72,7 +77,10 @@ async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
   if (!contact) {
     return { failure: "contact_deleted" };
   }
-  const refused = phoneConsentFailure(contact, message.channel);
+  const refused = phoneConsentFailure(
+    contact,
+    await travellerAgreedAt(ctx, message.travellerId, contact._id, message.channel)
+  );
   if (refused) {
     return { failure: refused };
   }
@@ -89,6 +97,20 @@ async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
     return { failure: "invite_no_longer_valid" };
   }
   return { contact, failure: null, open };
+}
+
+/**
+ * What the request says besides the number, which was checked already: a retry may not differ from
+ * the first try, or Sent's key no longer protects it. The link's secret is in it, so the digest gives
+ * nothing away.
+ */
+async function digestOfRequest(
+  message: Message,
+  parameters: ReturnType<typeof tripInviteParameters>
+) {
+  const { apiKey: _apiKey, ...settings } = sentSettings() ?? { apiKey: "" };
+  const token = await emailedInviteToken(process.env.BETTER_AUTH_SECRET ?? "", message.inviteId);
+  return await hashTripInviteToken(JSON.stringify([settings, parameters, token]));
 }
 
 /** Hands a waiting message to one worker, with what it says, or ends it with the reason. */
@@ -108,10 +130,23 @@ export const claim = internalMutation({
     const { contact, open } = ready;
     const attempt = message.attempts + 1;
     const { batch } = await travelDates(ctx, open.jobCard, open.traveller);
+    const parameters = tripInviteParameters({
+      destination: (batch?.destination || open.jobCard.destination || "").trim(),
+      expiresAt: open.invite.expiresAt,
+      firstName: firstName(open.traveller.fullName),
+    });
+    const requestDigest = await digestOfRequest(message, parameters);
+    if (message.requestDigest !== undefined && message.requestDigest !== requestDigest) {
+      await endMessage(ctx, message, "skipped", "changed_before_retry");
+      return null;
+    }
     await ctx.db.patch("customerPhoneMessages", messageId, {
       attempts: attempt,
       leaseExpiresAt: now + PHONE_RECOVERY_MS,
+      leftAt: now,
+      requestDigest,
       status: "sending",
+      stopNotLifted: optOutForSent(contact) === false,
       updatedAt: now,
     });
     await ctx.db.patch("customerPhoneContacts", contact._id, {
@@ -123,11 +158,7 @@ export const claim = internalMutation({
       attempt,
       channel: message.channel,
       inviteId: message.inviteId,
-      parameters: tripInviteParameters({
-        destination: (batch?.destination || open.jobCard.destination || "").trim(),
-        expiresAt: open.invite.expiresAt,
-        firstName: firstName(open.traveller.fullName),
-      }),
+      parameters,
       to: contact.phone,
     };
   },
@@ -164,9 +195,9 @@ async function applyEvent(
   };
   await ctx.db.patch("customerPhoneMessages", message._id, patch);
   if (news === OPTED_OUT && message.contactId) {
-    // They told Sent to stop, and that report never reached us.
     const contact = await ctx.db.get("customerPhoneContacts", message.contactId);
-    if (contact) {
+    // Otherwise they told Sent to stop, and that report never reached us.
+    if (contact && !refusedForKnownStop(contact, message)) {
       await recordPhoneStop(ctx, {
         at: event.at,
         channel: message.channel,

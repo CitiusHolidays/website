@@ -1,3 +1,5 @@
+"use node";
+
 import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -26,24 +28,31 @@ export const sync = internalAction({
   handler: async (ctx, { attempt = 0, contactId }): Promise<null> => {
     const apiKey = sentApiKey();
     const contact = await ctx.runQuery(internal.customerPhoneContacts.forSync, { contactId });
-    if (!(apiKey && contact)) {
+    if (!contact) {
       return null;
     }
-    const id = contact.sentContactId ?? (await openSentContact(apiKey, contact.phone));
-    const saved = id
-      ? await updateSentContact(apiKey, id, { channel: contact.channel, optOut: contact.optOut })
-      : null;
-    if (id && saved) {
+    const askedAt = Date.now();
+    // Looked up by number each time: an id saved earlier can be one Sent no longer knows.
+    const id = apiKey ? await openSentContact(apiKey, contact.phone) : null;
+    const saved =
+      apiKey && id
+        ? await updateSentContact(apiKey, id, { channel: contact.channel, optOut: contact.optOut })
+        : null;
+    if (saved) {
+      const { optOut, phone, stoppedAt } = contact;
       await ctx.runMutation(internal.customerPhoneContacts.recordSync, {
+        askedAt,
         contactId,
-        resumeToldFor: contact.optOut === false ? contact.stoppedAt : undefined,
-        sentContactId: id,
-        stopFound: saved.optedOut && contact.optOut === undefined,
+        phone,
+        told: optOut === undefined ? undefined : { optOut, stoppedAt },
+        unknownStop: saved.optedOut && optOut === undefined,
       });
       return null;
     }
     const wait = RETRY_WAITS_MINUTES[attempt];
-    if (wait !== undefined) {
+    if (wait === undefined) {
+      await ctx.runMutation(internal.customerPhoneContacts.recordSyncGaveUp, { contactId });
+    } else {
       await ctx.scheduler.runAfter(wait * MINUTE_MS, syncRef, { attempt: attempt + 1, contactId });
     }
     return null;
@@ -59,10 +68,7 @@ export const remove = internalAction({
       return null;
     }
     const apiKey = sentApiKey();
-    let id: string | null | undefined = removal.sentContactId;
-    if (apiKey && !id && removal.phone) {
-      id = await findSentContact(apiKey, removal.phone);
-    }
+    const id = apiKey && removal.phone ? await findSentContact(apiKey, removal.phone) : undefined;
     // Null: Sent has no such contact, so there is nothing left to remove.
     const done = id === null || Boolean(apiKey && id && (await deleteSentContact(apiKey, id)));
     await ctx.runMutation(internal.customerPhoneContacts.recordRemoval, {
