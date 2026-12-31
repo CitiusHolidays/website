@@ -144,7 +144,7 @@ export const privacyPolicy = {
       heading: "6. AI chat",
       list: [
         "Citius Concierge, the chat on our website, uses AI models to write its replies. What you type goes to a service called OpenRouter, which passes it to NVIDIA, the company that runs the model.",
-        "If you ask for a route idea in the sacred places passport, the place you chose goes to the same service. The other places in your passport do not.",
+        "If you ask for a route idea in the sacred places passport, the place you chose goes to the same service. If you ask from a trail, the trail’s name and its places go too. Nothing else in your passport does.",
         "These companies may keep what you send under their own terms.",
         "Please do not type passport, payment or other sensitive details into the chat. If you want us to contact you, use the contact form in the chat. We do not attach the conversation to your enquiry.",
         "We do not store your conversation on our servers. Your browser keeps it until you close the tab.",
