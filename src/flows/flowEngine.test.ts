@@ -268,7 +268,7 @@ describe("Flow engine hardening (F1, F3, F4)", () => {
   test("A page that hangs fails at its limit, and one on a starved machine gets the time it needs", async () => {
     installHappyDom();
     const usage = process.cpuUsage;
-    const openWith = (answersAfter: number, workPerMoment: number) => {
+    const openWith = (answersAfter: number, shareOfTime: number) => {
       const answer = () =>
         new Promise<null>((answered) => {
           setTimeout(() => answered(null), answersAfter);
@@ -277,7 +277,7 @@ describe("Flow engine hardening (F1, F3, F4)", () => {
       connected.client.query(api.crm.staff.getMyPortalAccess, {}).catch(() => undefined);
       process.cpuUsage = fromAny<typeof usage, unknown>((before?: NodeJS.CpuUsage) => ({
         system: 0,
-        user: before ? workPerMoment : 0,
+        user: performance.now() * 1000 * shareOfTime - (before?.user ?? 0),
       }));
       return openPage({
         access: {},
@@ -290,11 +290,11 @@ describe("Flow engine hardening (F1, F3, F4)", () => {
     try {
       // The process stands still: nothing worked while 100 ms passed.
       await expect(openWith(400, 0)).rejects.toThrow("The screen did not settle.");
-      // It worked for 2 of every 20 ms, all that a busy machine gave it, so 400 ms are 40 ms of work.
-      const page = await openWith(400, 2000);
+      // It worked a tenth of the time, all that a busy machine gave it, so 400 ms are 40 ms of work.
+      const page = await openWith(400, 0.1);
       page.close();
       // It never stops working: that is no slow machine.
-      await expect(openWith(4000, 20_000)).rejects.toThrow("The screen did not settle.");
+      await expect(openWith(4000, 1)).rejects.toThrow("The screen did not settle.");
     } finally {
       process.cpuUsage = usage;
     }
