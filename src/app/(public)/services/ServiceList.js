@@ -56,9 +56,12 @@ function pageLinkLabel(service) {
   return service.id === "mice" ? "See the MICE page" : `See ${service.title}`;
 }
 
-/** Number, title, toggle; from lg the one-line description sits between title and toggle. */
+/**
+ * Number, title, toggle; from lg the one-line description sits between title and toggle. Below
+ * 20rem (a phone at 200% zoom) the title takes a line of its own, clear of the toggle.
+ */
 const ROW_GRID =
-  "grid grid-cols-[2.75rem_minmax(0,1fr)_1.5rem] gap-x-3 sm:grid-cols-[4.5rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 lg:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,17rem)_1.5rem] lg:gap-x-6";
+  "grid grid-cols-[2.75rem_minmax(0,1fr)_1.5rem] gap-x-3 max-[19.99rem]:gap-y-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 lg:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,17rem)_1.5rem] lg:gap-x-6";
 
 const ROW_TYPE =
   "font-heading text-[clamp(1.4rem,3.1vw,2.6rem)] leading-[1.08] tracking-[-0.035em]";
@@ -75,15 +78,15 @@ function ServiceRow({ ink, isOpen, number, onToggle, service }) {
 
   return (
     <li className="group/row border-public-ink/15 border-b">
-      <div className={`relative items-baseline py-4 lg:py-5 ${ROW_GRID}`}>
-        <span aria-hidden="true" className={`${ROW_TYPE} tabular-nums ${ink.text}`}>
+      <div className={`relative items-start py-4 lg:py-5 ${ROW_GRID}`}>
+        <span aria-hidden="true" className={`self-baseline tabular-nums ${ROW_TYPE} ${ink.text}`}>
           {number}
         </span>
-        <h4 className="min-w-0">
+        <h4 className="min-w-0 max-[19.99rem]:col-span-full max-[19.99rem]:row-start-2">
           <button
             aria-controls={panelId}
             aria-expanded={isOpen}
-            className={`w-full text-balance text-left font-semibold transition-colors duration-200 after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-public-orange-ink motion-reduce:transition-none ${ROW_TYPE} ${isOpen ? ink.text : `text-public-night ${ink.hover}`}`}
+            className={`block w-full text-balance text-left font-semibold transition-colors duration-200 after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-public-orange-ink motion-reduce:transition-none ${ROW_TYPE} ${isOpen ? ink.text : `text-public-night ${ink.hover}`}`}
             id={buttonId}
             onClick={onToggle}
             type="button"
@@ -91,12 +94,12 @@ function ServiceRow({ ink, isOpen, number, onToggle, service }) {
             {service.title}
           </button>
         </h4>
-        <p className="hidden text-pretty text-base text-public-ink/78 leading-6 lg:block">
+        <p className="hidden self-baseline text-pretty text-base text-public-ink/78 leading-6 lg:block">
           {service.description}
         </p>
         <Plus
           aria-hidden="true"
-          className={`size-6 self-center text-public-night transition-transform duration-200 ease-out motion-reduce:transition-none ${isOpen ? "rotate-45" : ""}`}
+          className={`mt-[0.1rem] size-6 text-public-night transition-transform duration-200 ease-out motion-reduce:transition-none max-[19.99rem]:col-start-3 lg:mt-2.5 ${isOpen ? "rotate-45" : ""}`}
           strokeWidth={1.75}
         />
       </div>
@@ -111,11 +114,11 @@ function ServiceRow({ ink, isOpen, number, onToggle, service }) {
           <div
             className={`pt-1 pb-8 transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none lg:pb-10 ${ROW_GRID} ${isOpen ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"}`}
           >
-            <div className="col-start-2 max-w-[52ch] text-pretty text-base leading-7">
+            <div className="col-start-2 max-w-[52ch] text-pretty text-base leading-7 max-[19.99rem]:col-span-full max-[19.99rem]:col-start-1">
               <p className="mb-3 text-public-ink/78 lg:hidden">{service.description}</p>
               <p className="text-public-night">{coversLine(service)}</p>
             </div>
-            <div className="col-span-2 col-start-2 mt-3 lg:col-start-3 lg:mt-0">
+            <div className="col-span-2 col-start-2 mt-3 max-[19.99rem]:col-span-full max-[19.99rem]:col-start-1 lg:col-start-3 lg:mt-0">
               <p className="text-pretty text-base text-public-ink/78 leading-7">
                 For {service.usefulFor.join(", ")}
               </p>
@@ -166,12 +169,14 @@ export default function ServiceList() {
         <div className="mt-14 grid gap-16 lg:mt-20 lg:gap-24">
           {NUMBERED_GROUPS.map((group) => {
             const ink = GROUP_INK[group.id];
-            const titleId = `services-group-${group.id}`;
+            const groupId = `services-group-${group.id}`;
+            const titleId = `${groupId}-title`;
             return (
               <section
                 aria-labelledby={titleId}
                 className="grid scroll-mt-28 border-public-night border-t lg:grid-cols-12 lg:gap-x-6"
                 data-service-group={group.id}
+                id={groupId}
                 key={group.id}
               >
                 <div className="pt-4 pb-2 lg:sticky lg:top-28 lg:col-span-3 lg:self-start lg:pt-6">
