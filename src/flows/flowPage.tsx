@@ -15,6 +15,8 @@ import { resolvePortalRoute } from "./flowPortalRouting";
 import { type FlowFrame, getFlowRuntime, hashFlowContent } from "./flowRuntime";
 
 const DEADLINE_MS = 5000;
+/** A process that uses less of a moment than this is waiting. One that is starved uses all it gets. */
+const STANDSTILL = 0.02;
 const SCREEN_LETTERS = 600;
 const signedIn = {
   fetchAccessToken: async () => "flow",
@@ -162,41 +164,35 @@ export async function openPage({
       const timer = setTimeout(done, 20);
     });
 
-  /** Everything the page asked for has been answered and drawn, bounded by deadlineMs. */
-  async function settled(deadline = performance.now() + deadlineMs): Promise<void> {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      throw diagnostic("The screen did not settle");
-    }
-    if (!backend.idle()) {
-      let timedOut = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          backend.whenIdle(),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(() => {
-              timedOut = true;
-              resolve();
-            }, remaining);
-            // Avoid blocking process exit on timer.
-            if ("unref" in timer) {
-              timer.unref();
-            }
-          }),
-        ]);
-      } finally {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-        }
-      }
-      if (timedOut) {
+  /**
+   * Everything the page asked for has been answered and drawn. The limit is for a page that waits for
+   * nothing: time in which this process hardly worked counts in full, and otherwise only the work does.
+   * A machine that is busy with other things gives it a tenth of a second for each one that passes.
+   */
+  async function settled(): Promise<void> {
+    let left = deadlineMs;
+    while (!backend.idle()) {
+      if (left <= 0) {
         throw diagnostic("The screen did not settle");
       }
+      const from = performance.now();
+      const before = process.cpuUsage();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const moment = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, deadlineMs / 5);
+      });
+      // biome-ignore lint/performance/noAwaitInLoops: waits for the page's own next step.
+      await Promise.race([backend.whenIdle(), moment]);
+      clearTimeout(timer);
+      await tick();
+      const { system, user } = process.cpuUsage(before);
+      const worked = (system + user) / 1000;
+      const passed = performance.now() - from;
+      left -= worked < passed * STANDSTILL ? passed : worked;
     }
     await tick();
     if (!backend.idle()) {
-      return await settled(deadline);
+      await settled();
     }
   }
 
@@ -212,8 +208,14 @@ export async function openPage({
     if (performance.now() > deadline) {
       throw diagnostic(`${what} never came`);
     }
-    await change();
-    return await until(what, look, deadline);
+    const from = performance.now();
+    if (backend.idle()) {
+      await change();
+      return await until(what, look, deadline);
+    }
+    // While answers are still on their way, `settled` keeps the time.
+    await settled();
+    return await until(what, look, deadline + performance.now() - from);
   }
 
   const capturedFrames: FlowFrame[] = [];

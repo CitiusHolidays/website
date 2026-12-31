@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,13 +14,18 @@ import {
   startProcess,
   stopStartedProcesses,
 } from "./processes";
+import {
+  problemsWithSpecs,
+  REAL_BROWSER_SPECS,
+  runsInMemory,
+  UNUSED_SPECS,
+} from "./realBrowserSpecs";
 
 const ACTION_REFERENCE = /uses:\s+[^@\s]+@(\S+)/g;
-const GROUP_CHOICES = /choices: \[([^\]]+)\],\s+name: "group"/;
-const IMPORT_SPEC = "passenger-import-export-resume.spec.ts";
+const FLOW_PARTS = /^ {8}part: \[([^\]]+)\]/m;
+const PART_CHOICES = /choices: \[([^\]]+)\], name: "part"/;
 const QUOTED = /"([^"]+)"/g;
-const WORKFLOW_PROJECTS = /workflows: \[([^\]]+)\]/;
-const WORKFLOW_GROUP = /- group: (\S+)/g;
+const WORKFLOW_PART = /^ {12}part: (\S+)$/gm;
 const COMMIT = /^[a-f0-9]{40}$/;
 const ROOT = resolve(import.meta.dir, "../../..");
 const folders: string[] = [];
@@ -102,56 +107,67 @@ describe("Signed-in run", () => {
   });
 });
 
-describe("Signed-in schedule", () => {
+describe("Signed-in specs", () => {
   const { projects = [] } = createPlaywrightConfig("signed-in", {
     BROWSER_SMOKE_BASE_URL: "http://localhost:1",
     NODE_ENV: "test",
   });
+  const specs = readdirSync(join(ROOT, "e2e/specs"), { encoding: "utf8", recursive: true }).filter(
+    (name) => name.endsWith(".spec.ts")
+  );
 
-  /** A project and all it waits for. */
-  function withDependencies(name: string): string[] {
-    const { dependencies = [] } = projects.find((project) => project.name === name) ?? {};
-    return [name, ...dependencies.flatMap(withDependencies)];
-  }
+  test("Names only specs that are there, so that none is left out by a wrong name", () => {
+    for (const name of [...Object.keys(REAL_BROWSER_SPECS), ...UNUSED_SPECS]) {
+      expect(specs).toContain(name);
+    }
+  });
 
-  test("Runs nothing beside the passenger import, whose saves would starve every other", () => {
-    const holders = projects.filter(({ testMatch }) =>
-      [testMatch].flat().join().includes(IMPORT_SPEC)
+  test("Runs each spec in memory or in a real browser, and a new one in memory", () => {
+    const real = Object.keys(REAL_BROWSER_SPECS);
+    const inMemory = specs.filter(runsInMemory);
+    expect([...inMemory, ...real, ...UNUSED_SPECS].toSorted()).toEqual(specs.toSorted());
+    expect(runsInMemory("journeys/somethingNew.spec.ts")).toBe(true);
+  });
+
+  test("Refuses a spec that nobody would run", () => {
+    const read = (spec: string) => (spec === "auth-smoke.spec.ts" ? "// test(" : "test(");
+    const files = specs.filter((spec) => spec !== "tour-photos.spec.ts");
+    expect(problemsWithSpecs([...files, "hr-leave.test.ts"], read)).toEqual([
+      "hr-leave.test.ts does not end in .spec.ts, so nothing runs it",
+      "auth-smoke.spec.ts holds no test",
+      "tour-photos.spec.ts is named in realBrowserSpecs.ts and is not there",
+    ]);
+    expect(problemsWithSpecs(specs, () => "  test(")).toEqual([]);
+  });
+
+  test("Never retries, and measures the budgets with nothing beside them", () => {
+    const { retries } = createPlaywrightConfig("signed-in", { NODE_ENV: "test" });
+    expect(retries).toBe(0);
+    const budgets = projects.find(({ name }) => name === "budgets");
+    expect(budgets?.workers).toBe(1);
+    expect(projects.find(({ name }) => name === "real browser")?.testIgnore).toBe(
+      String(budgets?.testMatch)
     );
-    expect(holders).toHaveLength(1);
-    const [{ name: importer = "", testMatch: specs } = {}] = holders;
-    expect([specs].flat()).toHaveLength(1);
-    const [, started = ""] =
-      readFileSync(join(ROOT, "config/e2e/signed-in/run.ts"), "utf8").match(WORKFLOW_PROJECTS) ??
-      [];
-    const group = new Set(
-      [...started.matchAll(QUOTED)].flatMap(([, name = ""]) => withDependencies(name))
-    );
-    expect(group).toContain(importer);
-    const before = withDependencies(importer);
-    const beside = [...group].filter(
-      (name) => !(before.includes(name) || withDependencies(name).includes(importer))
-    );
-    expect(beside).toEqual([]);
   });
 });
 
 describe("Signed-in CRM workflow", () => {
   const workflow = readFileSync(join(ROOT, ".github/workflows/signed-in-crm.yml"), "utf8");
 
-  test("Runs every group, holds no secret and pins every action", () => {
+  test("Runs every part, holds no secret and pins every action", () => {
     expect(workflow).toContain("workflow_call:");
     const [, choices = ""] =
-      readFileSync(join(ROOT, "config/e2e/signed-in/run.ts"), "utf8").match(GROUP_CHOICES) ?? [];
-    const groups = [...workflow.matchAll(WORKFLOW_GROUP)].map(([, group]) => group);
-    expect(groups.length).toBeGreaterThan(1);
-    expect(new Set(groups)).toEqual(
-      new Set([...choices.matchAll(QUOTED)].map(([, group]) => group))
-    );
+      readFileSync(join(ROOT, "config/e2e/signed-in/run.ts"), "utf8").match(PART_CHOICES) ?? [];
+    const parts = [...workflow.matchAll(WORKFLOW_PART)].map(([, part]) => part);
+    expect(new Set(parts)).toEqual(new Set([...choices.matchAll(QUOTED)].map(([, part]) => part)));
+    const [, shards = ""] = workflow.match(FLOW_PARTS) ?? [];
+    const flows = [...shards.matchAll(QUOTED)].map(([, part]) => part);
+    expect(flows.length).toBeGreaterThan(0);
+    expect(flows).toEqual(flows.map((_, index) => `${index + 1}/${flows.length}`));
     expect(workflow).not.toContain("secrets.");
     expect(workflow).not.toContain("continue-on-error");
     const actions = [...workflow.matchAll(ACTION_REFERENCE)].map(([, reference]) => reference);
-    expect(actions).toHaveLength(5);
+    expect(actions).toHaveLength(8);
     expect(actions.every((reference) => COMMIT.test(reference ?? ""))).toBe(true);
   });
 });

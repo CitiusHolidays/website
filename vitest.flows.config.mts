@@ -23,6 +23,8 @@ const jsxInJs = {
 };
 
 export default defineConfig({
+  // The site's own PostCSS plugins are for Next.js. A CSS module needs only its class names here.
+  css: { postcss: { plugins: [] } },
   plugins: [jsxInJs],
   resolve: { alias: { "@": folder("./src"), "@convex": folder("./convex") } },
   test: {
