@@ -223,11 +223,11 @@ function emailAdvice({ failures, recipient, retry, sender }: FailedEmail) {
   const yours = recipient?.you === true;
   const waits = state === "ready" || state === "off";
   if (recipient && waits && sender === "nobody") {
-    return `Nobody can send it again: only the person it was for may, and ${nameOf(recipient.name)} cannot open Recovery email. Tell them yourself.`;
+    return `Nobody can send it again from here. Tell ${nameOf(recipient.name)} yourself.`;
   }
   const only =
     recipient && waits && sender === "recipient"
-      ? `Only ${nameOf(recipient.name)} can send it again, on their own Recovery page.`
+      ? `${state === "off" ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again: only they can, on their own Recovery page.`
       : "";
   if (state !== "ready") {
     return `${(yours ? YOUR_NO_RETRY : NO_RETRY)[state]} ${only}`.trim();

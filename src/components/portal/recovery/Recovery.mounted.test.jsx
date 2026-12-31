@@ -162,10 +162,18 @@ test("a head's page with nothing stuck names only what it watches for them", asy
 });
 
 test.each([
-  ["recipient", "ready", "Only Priya Sample can send it again, on their own Recovery page."],
-  ["recipient", "off", "Only Priya Sample can send it again, on their own Recovery page."],
-  ["nobody", "ready", "Nobody can send it again: only the person it was for may"],
-  ["nobody", "off", "Nobody can send it again: only the person it was for may"],
+  [
+    "recipient",
+    "ready",
+    "Ask Priya Sample to send it again: only they can, on their own Recovery page.",
+  ],
+  [
+    "recipient",
+    "off",
+    "Then ask Priya Sample to send it again: only they can, on their own Recovery page.",
+  ],
+  ["nobody", "ready", "Nobody can send it again from here. Tell Priya Sample yourself."],
+  ["nobody", "off", "Nobody can send it again from here. Tell Priya Sample yourself."],
 ])(
   "an Admin reads whose email it was, and that %s may send it (%s)",
   async (sender, state, advice) => {

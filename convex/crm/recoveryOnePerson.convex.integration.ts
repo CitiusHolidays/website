@@ -109,11 +109,11 @@ const as = (t: Harness, key: string) =>
 async function office() {
   const t = harness();
   const ids = await t.run(async (ctx) => {
-    const reader = await addPerson(ctx, "reader", ["Sales"]);
-    const head = await addPerson(ctx, "head", ["Sales Head"]);
-    for (const role of ALL_ROLES) {
-      await addPerson(ctx, role, [role]);
-    }
+    const [reader, head] = await Promise.all([
+      addPerson(ctx, "reader", ["Sales"]),
+      addPerson(ctx, "head", ["Sales Head"]),
+      ...ALL_ROLES.map((role) => addPerson(ctx, role, [role])),
+    ]);
     return {
       events: [
         await addFailed(ctx, "To one Sales person", [reader]),
