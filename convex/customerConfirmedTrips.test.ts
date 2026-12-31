@@ -149,6 +149,29 @@ function makeContext(
 }
 
 describe("Read-only Customer confirmed trip packets", () => {
+  test("Shows a day's title beside its stops, which the text for the installed apps leaves out", async () => {
+    const stop = {
+      endTime: null,
+      id: "stop-1",
+      mapPlace: null,
+      meetingPoint: null,
+      note: null,
+      place: "Coaches leave",
+      time: "10:00",
+    };
+    const context = makeContext(undefined, (tables) => {
+      Object.assign(tables.itineraries?.[0] ?? {}, {
+        content: "Day 1 (2026-11-01): 10:00 Coaches leave.",
+        days: [{ date: "2026-11-01", stops: [stop], title: "Lake resort" }],
+      });
+    });
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const { page } = await fromAny<any, unknown>(getMyConfirmedTripPackets)._handler(context, {
+      paginationOpts: { cursor: null, numItems: 20 },
+    });
+    expect(page[0].itinerary.content).toBe("Day 1 (2026-11-01): Lake resort\n10:00 Coaches leave.");
+  });
+
   test("Returns only explicitly entitled immutable offer and frozen itinerary facts", async () => {
     // SAFETY: This test controls the asserted value at the framework boundary below.
     const result = await fromAny<any, unknown>(getMyConfirmedTripPackets)._handler(makeContext(), {

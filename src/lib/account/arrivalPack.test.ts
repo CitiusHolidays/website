@@ -51,6 +51,21 @@ describe("Days of an Arrival Pack from the office's plan", () => {
     expect(file).not.toMatch(BARE_DATE);
   });
 
+  test("A day with a title and stops keeps both", () => {
+    const days = [
+      { date: "2027-02-09", stops: [stop("Coaches leave", "10:00")], title: "Lake resort" },
+    ];
+    expect(packOf(dayPlanText(days, [], { withTitles: true }))?.days).toEqual([
+      {
+        date: "9 February 2027",
+        day: "Day 1",
+        details: [],
+        text: "10:00 Coaches leave.",
+        title: "Lake resort",
+      },
+    ]);
+  });
+
   test.each([
     ["Day 1-2: Srinagar\nDay 3: Home", ["Day 1-2 | Srinagar", "Day 3 | Home"]],
     ["Day 1 - 2: Srinagar", ["Day 1 - 2 | Srinagar"]],

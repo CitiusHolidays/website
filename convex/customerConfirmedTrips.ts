@@ -7,6 +7,7 @@ import { mutation, query } from "./_generated/server";
 import { canSeeQueryRecord, PERMISSIONS, requireStaff } from "./crm/lib";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess";
+import { dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
 
 const CONFIRMED_TRIP_PAGE_SIZE = 20;
@@ -89,7 +90,13 @@ async function packetForQuery(
     destination: offer.destination ?? queryRow.destination ?? "Destination details to follow",
     entitlement: { role: entitlement.role, source: entitlement.source },
     itinerary: itinerary
-      ? { content: itinerary.content ?? "", title: itinerary.title, version: itinerary.version }
+      ? {
+          content: itinerary.days
+            ? dayPlanText(itinerary.days, [], { withTitles: true })
+            : (itinerary.content ?? ""),
+          title: itinerary.title,
+          version: itinerary.version,
+        }
       : null,
     jobCode: jobCard?.jobCode ?? null,
     readOnly: true as const,

@@ -60,6 +60,20 @@ describe("the text the installed apps read", () => {
   });
 });
 
+test("The Account's text puts a day's title on a line of its own before its stops, and changes no other day", () => {
+  const days = [
+    day("2026-12-09", [stop({ place: "Coaches leave", time: "10:00" })], "lake resort."),
+    day("2026-12-10", [], "Free day"),
+    day("2026-12-11", [stop({ place: "Dal Lake" })]),
+  ];
+  expect(dayPlanText(days, [], { withTitles: true })).toBe(
+    "Day 1 (2026-12-09): Lake resort\n10:00 Coaches leave.\nDay 2 (2026-12-10): Free day.\nDay 3 (2026-12-11): Dal Lake."
+  );
+  expect(dayPlanText(days)).toBe(
+    "Day 1 (2026-12-09): 10:00 Coaches leave.\nDay 2 (2026-12-10): Free day.\nDay 3 (2026-12-11): Dal Lake."
+  );
+});
+
 describe("the trip's text beside groups with their own plans", () => {
   const at = (time: string | null, place: string) => stop({ place, time });
   const plan = (days: DayPlanDay[]) => ({ content: dayPlanText(days), days });
