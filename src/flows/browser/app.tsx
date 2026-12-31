@@ -38,10 +38,16 @@ export interface MountedApp {
 /** The pages of the Staff Workspace, from the same folders the app is built from. */
 const PORTAL = resolve(import.meta.dirname, "../../app/portal");
 const pages = routesIn(PORTAL, "/portal", /^page\.[jt]sx?$/);
+/** An area's own frame, such as the one of Operations. The frame of the whole workspace is `mountApp`. */
+const layouts = routesIn(PORTAL, "/portal", /^layout\.[jt]sx?$/).filter(
+  ({ parts }) => parts.length > 1
+);
 /** Next.js keeps this many pages a person has left, hidden with everything they typed. */
 const KEPT_PAGES = 3;
 
 interface Shown {
+  /** The frames around this page, outermost first: the folder of each, and what it draws. */
+  frames: Array<{ folder: string; node: ReactNode }>;
   how: "push" | "replace" | null;
   node: ReactNode;
   params: RouteMatch["params"];
@@ -98,13 +104,40 @@ async function openRoute(
   }
 }
 
+type Layout = ComponentType<{ children: ReactNode; params: Promise<object> }>;
+
+/** The frames around a page. Next.js keeps each one while a person moves about inside it. */
+function framesOf(url: URL, params: RouteMatch["params"]) {
+  const words = url.pathname.split("/").filter(Boolean);
+  const around = layouts
+    .filter(({ parts }) =>
+      parts.every((part, index) => part.startsWith("[") || part === words[index])
+    )
+    .sort((one, other) => one.parts.length - other.parts.length);
+  return Promise.all(
+    around.map(async ({ file, parts }, index) => {
+      // SAFETY: Next.js asks every layout file for a component as its default export.
+      const { default: Frame } = (await import(file)) as { default: Layout };
+      const props = {
+        children: <Pages key="pages" level={index + 1} />,
+        params: Promise.resolve(params),
+      };
+      const draw = fromAny<(given: typeof props) => Promise<ReactNode> | ReactNode, Layout>(Frame);
+      return {
+        folder: `/${words.slice(0, parts.length).join("/")}`,
+        node: isClientFile(file) ? createElement(Frame, props) : await draw(props),
+      };
+    })
+  );
+}
+
 async function settleRoute(address: string): Promise<Omit<Shown, "how">> {
   let url = new URL(address);
   for (let redirects = 0; redirects < 5; redirects += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: each redirect names the next address.
     const opened = await openRoute(url);
     if (!isRuntimeString(opened)) {
-      return { ...opened, url: url.href };
+      return { ...opened, frames: await framesOf(url, opened.params), url: url.href };
     }
     url = new URL(opened, url);
   }
@@ -193,26 +226,32 @@ export const router: AppRouterInstance = fromAny({
 
 const ShownContext = createContext<Shown | null>(null);
 
-/** The page on screen, and hidden behind it the last few the person left, as Next.js keeps them. */
-function Pages() {
+/**
+ * The page on screen, and hidden behind it the last few the person left, as Next.js keeps them. In a
+ * frame's place stands the frame, which holds the pages of its own folder in the same way.
+ */
+function Pages({ level = 0 }: { level?: number }) {
   const shown = use(ShownContext);
   const [kept, setKept] = useState<Array<{ node: ReactNode; path: string }>>([]);
+  const [folder] = useState(shown?.frames[level - 1]?.folder);
   if (!shown) {
     return null;
   }
-  const { pathname } = new URL(shown.url);
-  const [newest] = kept;
-  if (!newest || newest.path !== pathname) {
+  // Left with its whole frame, it stays as it was until the person comes back.
+  const isHere = shown.frames[level - 1]?.folder === folder;
+  const frame = shown.frames[level];
+  const path = isHere ? (frame?.folder ?? new URL(shown.url).pathname) : kept[0]?.path;
+  if (path && kept[0]?.path !== path) {
     // A page the person comes back to stays as they left it.
-    const same = kept.find(({ path }) => path === pathname);
-    const others = kept.filter(({ path }) => path !== pathname);
-    setKept([same ?? { node: shown.node, path: pathname }, ...others].slice(0, KEPT_PAGES));
+    const same = kept.find((one) => one.path === path);
+    const others = kept.filter((one) => one.path !== path);
+    setKept([same ?? { node: frame?.node ?? shown.node, path }, ...others].slice(0, KEPT_PAGES));
   }
   return [...kept]
     .sort((one, other) => one.path.localeCompare(other.path))
-    .map(({ node, path }) => (
-      <Activity key={path} mode={path === pathname ? "visible" : "hidden"}>
-        {node}
+    .map((one) => (
+      <Activity key={one.path} mode={one.path === path ? "visible" : "hidden"}>
+        {one.node}
       </Activity>
     ));
 }

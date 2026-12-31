@@ -103,8 +103,14 @@ async function compile(root: string): Promise<AppStyles> {
     import("@tailwindcss/postcss"),
   ]);
   const from = join(root, "src/app/globals.css");
+  // Next.js adds the sheet of an area, such as Operations, after the one of the whole app.
+  const portal = join(root, "src/app/portal");
+  const areas = readdirSync(portal, { encoding: "utf8", recursive: true })
+    .filter((file) => file.endsWith(".css") && !file.endsWith(".module.css"))
+    .sort()
+    .map((file) => join(portal, file));
   const sheet = await postcss([tailwind({ base: root, optimize: { minify: false } })]).process(
-    readFileSync(from, "utf8"),
+    [from, ...areas].map((file) => readFileSync(file, "utf8")).join("\n"),
     { from }
   );
   const rules: StyleRule[] = [];
