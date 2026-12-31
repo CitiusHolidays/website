@@ -29,9 +29,9 @@ function takeHelp({ fromInvite }: OpenAccess, names: string[] | null | undefined
   }
   const everyone = nameList.format(names);
   const closes = fromInvite
-    ? `The trip closes at once for ${everyone}, in the app and on the website. An unused invite ends too.`
-    : `The trip closes at once for ${everyone}. Sales cannot open it again until it is given back.`;
-  return `${closes} A payment page they have open can still be paid until you cancel the link.`;
+    ? `${everyone} can't open the trip again, in the app or on the website. An unused invite ends too.`
+    : `${everyone} can't open the trip again. Sales cannot let them in until it is given back.`;
+  return `${closes} What is already on their screen stays there until they load it again. A payment page they have open can still be paid until you cancel the link.`;
 }
 
 function giveHelp({ name, reason, wrongPerson }: TakenAccess) {
