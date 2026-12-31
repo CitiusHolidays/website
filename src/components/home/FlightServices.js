@@ -1,4 +1,4 @@
-import { ArrowRight, Briefcase, Globe, MapPinned, Trophy } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import PaperPlane from "@/components/ui/PaperPlane";
@@ -27,31 +27,27 @@ const ROUTES = {
 };
 
 // The four service lines the home page leads with. The summaries are the short versions from the
-// services the company already lists; each line keeps its own photograph and icon.
+// services the company already lists; each line keeps its own photograph.
 const SERVICE_META = {
   "domestic-travel": {
-    Icon: MapPinned,
     position: "object-[50%_50%]",
     src: Goa,
     summary:
       "Heritage circuits, beach offsites, hill retreats, and regional incentive trips across India.",
   },
   "international-travel": {
-    Icon: Globe,
     position: "object-[50%_40%]",
     src: GLOBAL_VOYAGES_IMAGE,
     summary:
       "International itineraries for corporate groups, incentive winners, and family holidays.",
   },
   mice: {
-    Icon: Briefcase,
     position: "object-[50%_50%]",
     src: "/gallery/mice.webp",
     summary:
       "End-to-end management for meetings, incentives, conferences, and exhibitions worldwide.",
   },
   "sporting-events": {
-    Icon: Trophy,
     position: "object-[55%_50%]",
     src: F1_RACE_IMAGE,
     summary: "Hospitality packages, hotel logistics, and ground support at major global sports.",
@@ -69,12 +65,11 @@ const SERVICES = PUBLIC_HOME_SERVICES.map((service) => ({
 // through the list. The photo beside the list follows the checked row, and on a mouse it also
 // follows the hovered row.
 function ServiceRow({ first, service }) {
-  const { Icon } = service;
   return (
     <li className="border-public-ink/10 border-t first:border-t-0">
-      <div className={cn(sections.serviceRow, "-mx-4 px-4 py-5")}>
+      <div className={cn(sections.serviceRow, "py-7", first && "lg:pt-0")}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
-          <label className="flex flex-1 cursor-pointer items-start gap-4">
+          <label className="flex flex-1 cursor-pointer">
             <input
               className="sr-only"
               defaultChecked={first}
@@ -82,26 +77,22 @@ function ServiceRow({ first, service }) {
               type="radio"
               value={service.id}
             />
-            <span
-              aria-hidden="true"
-              className={cn(
-                sections.serviceIcon,
-                "mt-0.5 grid size-11 shrink-0 place-items-center rounded-xl bg-public-surface text-public-blue"
-              )}
-            >
-              <Icon size={20} strokeWidth={1.8} />
-            </span>
             <span className="min-w-0">
-              <span className="block font-heading font-semibold text-public-ink text-xl leading-tight">
+              <span
+                className={cn(
+                  sections.serviceName,
+                  "block font-heading font-semibold text-2xl leading-tight tracking-[-0.02em] sm:text-[1.75rem]"
+                )}
+              >
                 {service.title}
               </span>
-              <span className="mt-1.5 block text-pretty text-public-muted leading-relaxed">
+              <span className="mt-2.5 block max-w-[46ch] text-pretty text-public-muted leading-relaxed">
                 {service.summary}
               </span>
             </span>
           </label>
           <Link
-            className="group/details ms-15 inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start font-semibold text-public-blue text-sm transition-colors duration-200 ease-out fine-hover:hover:text-public-orange-ink focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2 sm:ms-0 sm:self-center"
+            className="group/details inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start font-semibold text-public-blue text-sm transition-colors duration-200 ease-out fine-hover:hover:text-public-orange-ink focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2 sm:self-center"
             href={service.href}
           >
             Details<span className="sr-only"> about {service.title}</span>
@@ -137,7 +128,8 @@ function ServicePhoto({ service }) {
         alt=""
         className={cn("-z-10 object-cover", service.position)}
         fill
-        sizes="(min-width: 1024px) 36vw, 1px"
+        // The frame is tall and the photos are wide, so each is drawn wider than the frame shows.
+        sizes="(min-width: 1280px) 64vw, (min-width: 1024px) 100vw, 1px"
         src={service.src}
       />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,color-mix(in_oklch,var(--color-public-night)_90%,transparent)_0%,color-mix(in_oklch,var(--color-public-night)_40%,transparent)_38%,transparent_62%)]" />
@@ -212,10 +204,7 @@ export default function FlightServices() {
         </div>
 
         <div
-          className={cn(
-            sections.services,
-            "mt-14 grid gap-10 lg:mt-20 lg:grid-cols-12 lg:items-start lg:gap-14"
-          )}
+          className={cn(sections.services, "mt-14 grid gap-10 lg:mt-20 lg:grid-cols-12 lg:gap-14")}
         >
           <fieldset className="min-w-0 lg:col-span-7">
             <legend className="sr-only">Choose a kind of trip</legend>
@@ -237,8 +226,8 @@ export default function FlightServices() {
             </Link>
           </fieldset>
 
-          <div className="hidden lg:sticky lg:top-28 lg:col-span-5 lg:block">
-            <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--radius-public-media)] bg-public-night shadow-[var(--shadow-public-media)]">
+          <div className="hidden lg:col-span-5 lg:block">
+            <div className="relative aspect-[4/5] min-h-full w-full overflow-hidden rounded-[var(--radius-public-media)] bg-public-night shadow-[var(--shadow-public-media)]">
               {SERVICES.map((service) => (
                 <ServicePhoto key={service.id} service={service} />
               ))}
