@@ -2753,16 +2753,27 @@
     {
       "id": "jain-lachhuar",
       "ideaListId": "jain-lachhuar",
-      "coordinatesFrom": "idea-list",
+      "coordinatesFrom": "reference-page",
       "sources": [
+        {
+          "opened": true,
+          "url": "https://tourism.bihar.gov.in/en/destinations/jamui/jain-temple-lachuar",
+          "kind": "official"
+        },
+        {
+          "opened": true,
+          "url": "https://jamui.nic.in/places-of-interest/",
+          "kind": "official"
+        },
         {
           "opened": true,
           "url": "https://tourism.bihar.gov.in/en/circuits/jain-circuit",
           "kind": "official"
         }
       ],
-      "note": "The state page names the temple and Jamui, without its history. The birthplace tradition was not confirmed officially.",
-      "status": "not-confirmed-officially"
+      "note": "The point is the village in two reference gazetteers, and fits the district page's 20 km west of Jamui. Both official pages say the temple is on the way to Kshatriyakund, believed to be Mahavira's birthplace. Other traditions name other places.",
+      "status": "confirmed",
+      "corrected": ["Map point moved 12 km."]
     },
     {
       "id": "jain-kundalpur-mp",
