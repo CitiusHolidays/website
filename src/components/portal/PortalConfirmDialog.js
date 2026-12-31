@@ -15,12 +15,19 @@ import { mapMutationError } from "@/lib/portal/runMutation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 /**
+ * What stands between the question and its action: `details` appear under the message, and the action
+ * stays off while `blocked`. It is rendered inside the dialog, so it can follow live data.
+ * @typedef {(contents: (state: { blocked: boolean, details: import("react").ReactNode }) => import("react").ReactNode) => import("react").ReactNode} PortalConfirmGate
+ */
+
+/**
  * @typedef {object} PortalConfirmOptions
  * @property {string} [cancelLabel]
  * @property {string} [confirmLabel]
  * @property {boolean} [danger] Deletes something: the action must be held.
  * @property {() => HTMLElement | null} [focusWithoutOrigin] Gets the focus afterwards when the button
  *   that asked is gone. Without it, the first control of the surrounding dialog does.
+ * @property {PortalConfirmGate} [gate] Something that has to be settled before the action may run.
  * @property {boolean} [losesWork] Throws away unsaved work: the action is a red outline.
  * @property {string} message
  * @property {() => unknown | Promise<unknown>} [onConfirm]
@@ -61,8 +68,11 @@ function lastingOrigin(element) {
   return opener ?? element;
 }
 
+/** @type {PortalConfirmGate} */
+const openGate = (contents) => contents({ blocked: false, details: null });
+
 /** The safe choice on the left, focused first; the action at the far end, whatever it does. */
-function ConfirmActions({ cancelRef, onConfirm, state }) {
+function ConfirmActions({ blocked, cancelRef, onConfirm, state }) {
   const { cancelLabel, confirmLabel, danger, error, losesWork, pending } = state;
   const idleLabel = danger ? `Hold to ${confirmLabel.toLowerCase()}` : confirmLabel;
   const label = pending ? `${confirmLabel}…` : idleLabel;
@@ -81,7 +91,7 @@ function ConfirmActions({ cancelRef, onConfirm, state }) {
         <HoldToDeleteButton
           className="portal-hold-btn"
           data-testid="portal-confirm-hold"
-          disabled={pending}
+          disabled={pending || blocked}
           holdSeconds={DESTRUCTIVE_HOLD_SECONDS}
           key={error ? `retry-${error}` : "hold"}
           onConfirm={onConfirm}
@@ -92,7 +102,7 @@ function ConfirmActions({ cancelRef, onConfirm, state }) {
         <button
           className={losesWork ? "portal-danger-btn" : "portal-primary-btn"}
           data-testid="portal-confirm-submit"
-          disabled={pending}
+          disabled={pending || blocked}
           onClick={onConfirm}
           type="button"
         >
@@ -134,6 +144,7 @@ export function PortalConfirmProvider({ children }) {
     confirmLabel = "Confirm",
     danger = false,
     focusWithoutOrigin,
+    gate = openGate,
     losesWork = false,
     message,
     onConfirm,
@@ -154,6 +165,7 @@ export function PortalConfirmProvider({ children }) {
         confirmLabel,
         danger,
         error: "",
+        gate,
         losesWork,
         message,
         onConfirm,
@@ -236,7 +248,7 @@ export function PortalConfirmProvider({ children }) {
         viewportClassName={`fixed inset-0 ${PORTAL_Z.confirm} grid place-items-center p-4`}
       >
         <PortalDialogContents open={isOpen}>
-          {state ? (
+          {state?.gate(({ blocked, details }) => (
             <>
               <div className="px-6 pt-5 pb-6 max-sm:px-4">
                 <ControlledAlertDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
@@ -245,6 +257,7 @@ export function PortalConfirmProvider({ children }) {
                 <ControlledAlertDialogDescription className="mt-2 whitespace-pre-line text-pretty text-brand-muted text-sm leading-relaxed">
                   {state.message}
                 </ControlledAlertDialogDescription>
+                {details}
                 <AnimatePresence>
                   {state.error ? (
                     <m.p
@@ -261,9 +274,14 @@ export function PortalConfirmProvider({ children }) {
                   ) : null}
                 </AnimatePresence>
               </div>
-              <ConfirmActions cancelRef={cancelRef} onConfirm={handleConfirm} state={state} />
+              <ConfirmActions
+                blocked={blocked}
+                cancelRef={cancelRef}
+                onConfirm={handleConfirm}
+                state={state}
+              />
             </>
-          ) : null}
+          ))}
         </PortalDialogContents>
       </ControlledAlertDialog>
     </PortalConfirmContext.Provider>
