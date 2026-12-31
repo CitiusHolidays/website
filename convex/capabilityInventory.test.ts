@@ -190,21 +190,6 @@ describe("Convex capability inventory", () => {
     ]);
   });
 
-  test("Classifies trip reminders: the customer's four commands, and private work behind them", () => {
-    expect(
-      discoverCapabilities()
-        .filter(({ module }) => module === "customerTripReminders")
-        .map(({ classification, kind, name }) => `${name}:${kind}:${classification}`)
-    ).toEqual([
-      "announcePlan:internalMutation:internal",
-      "choose:mutation:public-product",
-      "confirmCode:mutation:public-product",
-      "dropCode:internalMutation:internal",
-      "getMine:query:public-product",
-      "requestCode:mutation:public-product",
-    ]);
-  });
-
   test("classifies the Tour Manager legacy-names backfill as internal capabilities", () => {
     expect(
       discoverCapabilities()
@@ -488,9 +473,6 @@ describe("Convex capability inventory", () => {
       ])
     );
     for (const name of [
-      "backfillSacredBharatLeaderboard",
-      "verifySacredBharatLeaderboard",
-      "getSacredBharatLeaderboardMigrationStatus",
       "backfillTravelBatchSummaries",
       "verifyTravelBatchSummaries",
       "getTravelBatchSummaryMigrationStatus",
@@ -743,20 +725,14 @@ describe("Convex capability inventory", () => {
       {
         classification: "internal",
         kind: "internalMutation",
-        module: "sacredBharatLeaderboardRankMigration",
-        name: "backfillLeaderboardRanks",
+        module: "sacredBharatLeaderboardRetirement",
+        name: "retireOldLeaderboard",
       },
       {
         classification: "internal",
         kind: "internalMutation",
-        module: "sacredBharatLeaderboardRankMigration",
-        name: "verifyLeaderboardRanks",
-      },
-      {
-        classification: "internal",
-        kind: "internalQuery",
-        module: "sacredBharatLeaderboardRankMigration",
-        name: "getLeaderboardRankMigrationStatus",
+        module: "sacredBharatTripStamps",
+        name: "syncTripStamps",
       },
     ] satisfies Capability[]) {
       expect(capabilities).toContainEqual(capability);
