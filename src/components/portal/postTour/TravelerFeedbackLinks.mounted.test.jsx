@@ -6,9 +6,11 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
   url: "https://citius.test/portal/post-tour-feedback",
 });
+/** Half past one at night on 2 January in India, which is still 1 January in UTC. */
+const ENDS_AT = Date.UTC(2099, 0, 1, 20);
 const link = (id, responseCount) => ({
   createdAt: Date.now(),
-  expiresAt: Date.now() + 14 * 24 * 60 * 60 * 1000,
+  expiresAt: ENDS_AT,
   id,
   publicTripLabel: id,
   responseCount,
@@ -67,7 +69,7 @@ test("A link that takes no more answers reads as full, not as open", () => {
     (row) => row.querySelector("p + p").textContent
   );
   expect(states).toHaveLength(2);
-  expect(states[0]).toStartWith("Open until ");
+  expect(states[0]).toStartWith("Open until 02/01/2099 ");
   expect(states[1]).toBe("Full. Create another link for more answers · 300 responses");
 });
 

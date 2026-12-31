@@ -1,6 +1,7 @@
 "use client";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import {
   TRAVELER_FEEDBACK_CATEGORIES,
   type travelerFeedbackResponseValidator,
@@ -50,7 +51,7 @@ function RequestRow({ request, referenceNow }: { request: FeedbackRequest; refer
   } else if (active && request.responseCount >= request.responseLimit) {
     state = "Full. Create another link for more answers";
   } else if (active) {
-    state = `Open until ${formatDisplayDate(new Date(request.expiresAt).toISOString().slice(0, 10))}`;
+    state = `Open until ${formatDisplayDate(indiaCalendarDate(request.expiresAt))}`;
   }
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">

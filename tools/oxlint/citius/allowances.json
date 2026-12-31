@@ -1,5 +1,9 @@
 {
   "booking-money": {
+    "convex/bookingProviderIdBackfill.ts": {
+      "count": 1,
+      "reason": "A migration that copies the payment provider's ids to a second field. No amount or status changes."
+    },
     "convex/migrations.ts": {
       "count": 2,
       "reason": "Brings bookings over from the old site, once."
@@ -49,14 +53,6 @@
     "convex/crm/travellers.ts": {
       "count": 4,
       "reason": "Old: the name is stored with no longest length. Staff only."
-    },
-    "convex/sacredBharat.ts": {
-      "count": 3,
-      "reason": "KNOWN FAULT: any signed-in customer can store a group or display name of any length. Reported 31 December 2026."
-    },
-    "convex/userProfiles.ts": {
-      "count": 1,
-      "reason": "KNOWN FAULT: any signed-in customer can store a name of any length. Reported 31 December 2026."
     }
   },
   "convex-runtime": {
@@ -346,6 +342,10 @@
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
+    "convex/lib/sentWebhook.ts": {
+      "count": 2,
+      "reason": "Old: reads the time in a signed notice from Sent and refuses one it cannot read. The exact format is Sent's."
+    },
     "src/components/account/accountPresentation.js": {
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
@@ -530,14 +530,6 @@
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
     },
-    "src/components/portal/postTour/TravelerFeedbackPanel.tsx": {
-      "count": 1,
-      "reason": "KNOWN FAULT, small: shows the UTC day of a stored time."
-    },
-    "src/components/portal/postTour/reportQuestions.ts": {
-      "count": 1,
-      "reason": "KNOWN FAULT, small: shows the UTC day of a stored time."
-    },
     "src/components/portal/travellerApp/parts/day-plan/planEdits.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
@@ -545,6 +537,24 @@
     "src/lib/portal/travelCalendar.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    }
+  },
+  "query-clock": {
+    "convex/crm/googleDriveConnection.ts": {
+      "count": 1,
+      "reason": "Old: how long a sign-in has waited. Goes stale on an open settings page."
+    },
+    "convex/crm/passportNameScans.ts": {
+      "count": 1,
+      "reason": "Old: whether a scan looks stuck. On an open page it shows only at the next change."
+    },
+    "convex/crm/paymentLinks.ts": {
+      "count": 1,
+      "reason": "Whether links are switched on. A switch that runs out while the page is open is seen at the next change; making a link checks again."
+    },
+    "convex/customerTripInviteEmails.ts": {
+      "count": 2,
+      "reason": "Whether emails or phone messages are paused. Sending checks again in its own mutation."
     }
   }
 }

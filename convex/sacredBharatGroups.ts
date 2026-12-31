@@ -2,6 +2,7 @@ import type { UserIdentity } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { boundedText } from "./lib/boundedText";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
@@ -151,7 +152,7 @@ export async function createGroupHandler(ctx: MutationCtx, args: { name: string 
     inviteCode,
     isArchived: false,
     memberCount: 1,
-    name: args.name.trim() || "Sacred Bharat Group",
+    name: boundedText(args.name, "The group name") || "Sacred Bharat Group",
     ownerAuthUserId: authUserId,
     updatedAt: timestamp,
   });
@@ -385,7 +386,7 @@ export async function renameGroupHandler(
 ) {
   const groupId = await requireOwnedGroup(ctx, args.groupId);
   await ctx.db.patch("sacredBharatGroups", groupId, {
-    name: args.name.trim(),
+    name: boundedText(args.name, "The group name"),
     updatedAt: now(),
   });
   return { id: groupId };
