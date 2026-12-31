@@ -103,6 +103,44 @@ describe("At 02:00 in India it is already the new day", () => {
     expect(admin).toBeDefined();
   });
 
+  test("Run nudges now finds yesterday's invoice and the trip exactly 14 days away", async () => {
+    const h = office();
+    const admin = await h.admin();
+    await h.t.run(async (ctx) => {
+      const [staff] = await ctx.db.query("staffUsers").collect();
+      await ctx.db.patch("staffUsers", staff._id, {
+        roles: ["Admin", "Accounts Head", "Operations Head"],
+      });
+    });
+    const jobCardId = await h.job({ travelStartDate: "2026-12-15" });
+    await h.invoice(jobCardId, { dueDate: YESTERDAY });
+    await h.t.run((ctx) =>
+      ctx.db.insert("travellers", {
+        callingStatus: "Pending",
+        createdAt: TWO_AM,
+        createdBy: "fixture",
+        foodPreference: "Veg",
+        fullName: "Synthetic traveller",
+        guestType: "Employee",
+        jobCardId,
+        passportStatus: "Pending",
+        paymentType: "Company Paid",
+        roomType: "Double",
+        ticketStatus: "Pending Issue",
+        updatedAt: TWO_AM,
+        visaRequired: true,
+        visaStatus: "Not Started",
+      })
+    );
+    await admin.mutation(api.crm.workflowNudges.runNudgesNow, {});
+    await h.settle();
+    const titles = await h.t.run(async (ctx) =>
+      (await ctx.db.query("notifications").collect()).map((row) => row.title)
+    );
+    expect(titles).toContain("Invoice has overdue balance");
+    expect(titles).toContain("Visa blockers before departure");
+  });
+
   test("a departure of yesterday is over, and one 14 days from today is near", async () => {
     const h = office();
     await h.admin();
