@@ -435,6 +435,15 @@ that is 6,000 steps, 500 for their stored rows, and one for every 200 stored tot
 
 ## Releasing Operations
 
+**There is no way back to older code, only to the tested way back branch.** Once this version is used or
+recounted, Convex refuses any older code, on live and on the test server. Every Vercel preview deploys its branch
+to the test server. So bring every open pull request onto the new `main` before it deploys anything, or its
+preview fails.
+
+**The extras have to be right on live before this is merged.** With this deploy their own way back
+(`crm/personalHashWayBack`) ends: it leads to code that Convex then refuses. Never run it after the merge. It
+refuses by itself and changes nothing. Their rebuild can run again at any time; a second run changes nothing.
+
 To do, Trips, Calendar, trip passports and automatic rooms. The branch for the way back has to be ready
 before the merge: `docs/WAY_BACK.md` there says how to use it. `bun test
 config/release/way-back-schema.test.ts` has to pass first; it compares the two databases.
@@ -450,7 +459,7 @@ After each step, what can come back:
    `migrateOperationalControlCatalog`, without `addKeys`) has to be done already, also for the three of
    Recovery, Payment review and taking somebody off the traveller app.
 
-   The second extras (keyed hashes, the check of a sheet) are live before this, and their rebuild of the
+   The extras (keyed hashes, the check of a sheet) are live before this, and their rebuild of the
    hashes is finished. This only counts:
 
    ```bash
