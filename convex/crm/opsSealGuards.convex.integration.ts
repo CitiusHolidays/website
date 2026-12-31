@@ -100,7 +100,8 @@ async function live() {
     vi.stubEnv("CONVEX_SITE_URL", "https://copy.convex.site");
     stubServer(vi.stubEnv, "development");
     h.drive.state.beforeRequest = (url) => {
-      asked.push(decodeURIComponent(url));
+      const { pathname, searchParams } = new URL(url);
+      asked.push([pathname, ...searchParams.values()].join(" "));
     };
   };
   const rowOf = async () => {

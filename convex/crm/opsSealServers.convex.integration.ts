@@ -36,8 +36,7 @@ async function live() {
   be(LIVE);
   await h.connect(ACCOUNT);
   await h.settle();
-  const trip = await h.jobCard();
-  const old = await h.jobCard();
+  const [trip, old] = await Promise.all([h.jobCard(), h.jobCard()]);
   await h.drop(
     trip,
     [1, 2, 3, 4].map((n) => passportPage(person(n)))
@@ -265,12 +264,10 @@ test("live under another address: a trip that is erased leaves nothing in Drive 
   await w.h.t.mutation(internal.crm.tripPassportCleanup.eraseTripStep, { jobCardId: w.trip });
   await w.h.settle();
   const status = await w.h.as("admin").query(api.crm.googleDriveConnection.getConnectionStatus, {});
-  const told = status.leftoverPassports.flatMap(({ files }) =>
-    files.map(({ driveFileId }) => driveFileId)
+  const told = new Set(
+    status.leftoverPassports.flatMap(({ files }) => files.map(({ driveFileId }) => driveFileId))
   );
-  const left = w.h.drive
-    .filesIn("reserved-1")
-    .filter(({ isOurs, id }) => isOurs && !told.includes(id));
+  const left = w.h.drive.filesIn("reserved-1").filter(({ isOurs, id }) => isOurs && !told.has(id));
   expect(left).toEqual([]);
 });
 test("a batch whose own dates are made earlier waits 14 days, for its people too", async () => {
@@ -278,18 +275,24 @@ test("a batch whose own dates are made earlier waits 14 days, for its people too
   const trip = await h.jobCard({ travelEndDate: "2026-02-12", travelStartDate: "2026-02-01" });
   await h.drop(trip, [passportPage(person(1))]);
   const head = h.as("ops-head");
-  const { id } = await head.mutation(api.crm.jobCards.createTravelBatch, {
-    jobCardId: String(trip),
-    travelEndDate: "2027-02-12",
-    travelStartDate: "2027-02-01",
-  });
-  const [who] = await h.all("travellers");
+  const [{ id }, [who]] = await Promise.all([
+    head.mutation(api.crm.jobCards.createTravelBatch, {
+      jobCardId: String(trip),
+      travelEndDate: "2027-02-12",
+      travelStartDate: "2027-02-01",
+    }),
+    h.all("travellers"),
+  ]);
   await head.mutation(api.crm.travellers.updateMany, {
     travelBatchId: id,
     travellerIds: [who._id],
   });
-  await h.t.run((ctx) => ctx.db.patch("jobCards", trip, { tripEndMovedAt: undefined }));
-  await h.t.run((ctx) => ctx.db.patch("travelBatches", id, { tripEndMovedAt: undefined }));
+  await h.t.run(async (ctx) => {
+    await Promise.all([
+      ctx.db.patch("jobCards", trip, { tripEndMovedAt: undefined }),
+      ctx.db.patch("travelBatches", id, { tripEndMovedAt: undefined }),
+    ]);
+  });
   vi.setSystemTime(Date.parse("2027-02-20T06:00:00Z"));
   await head.mutation(api.crm.jobCards.updateTravelBatch, {
     travelBatchId: id,
