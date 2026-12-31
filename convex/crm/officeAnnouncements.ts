@@ -5,6 +5,7 @@ import { activeTravellerEntitlement } from "../customerTripInvites";
 import {
   isTravelling,
   knownIds,
+  loadOfficeReadableJobCard,
   loadScopedTravellers,
   loadWritableJobCard,
   MAX_ANNOUNCEMENT_LENGTH,
@@ -15,6 +16,7 @@ import {
 } from "./fieldSync";
 import { createActivity, PERMISSIONS, requireStaff } from "./lib";
 import { insertWithE2eOwnership } from "./lib/e2eOwnership";
+import { loadRowsByIdInBatches } from "./paginationPolicy";
 
 /**
  * Operations write to travellers from the Job Card. The announcement goes in the same table, under
@@ -30,15 +32,21 @@ const audienceArgs = {
   travellerIds: v.optional(v.array(v.string())),
 };
 
+/** Announcements belong to people who work on the whole trip, while it is open in the app. */
+async function requireWholeOpenTrip(ctx: QueryCtx | MutationCtx, rawJobCardId: string) {
+  const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+  const { jobCardId, scope } = await loadWritableJobCard(ctx, access, rawJobCardId);
+  if (scope.kind !== "jobCard") {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return { access, jobCardId, scope };
+}
+
 async function resolveAudience(
   ctx: QueryCtx | MutationCtx,
   args: { jobCardId: string; travelBatchId?: string; travellerIds?: string[] }
 ) {
-  const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
-  const { jobCardId, scope } = await loadWritableJobCard(ctx, access, args.jobCardId);
-  if (scope.kind !== "jobCard") {
-    throw new ConvexError("FORBIDDEN");
-  }
+  const { access, jobCardId, scope } = await requireWholeOpenTrip(ctx, args.jobCardId);
   const travelBatchId = await resolveScopedBatch(ctx, args.travelBatchId, jobCardId, scope);
   const travelling = (await loadScopedTravellers(ctx, jobCardId, scope, travelBatchId)).filter(
     isTravelling
@@ -87,6 +95,56 @@ async function openedTheApp(ctx: QueryCtx, travellers: readonly Doc<"travellers"
   );
   return reached.filter(Boolean).length;
 }
+
+const personValidator = v.object({
+  fullName: v.string(),
+  travelBatchId: v.union(v.id("travelBatches"), v.null()),
+  travellerId: v.id("travellers"),
+});
+const personOf = ({ _id, fullName, travelBatchId }: Doc<"travellers">) => ({
+  fullName,
+  travelBatchId: travelBatchId ?? null,
+  travellerId: _id,
+});
+const byName = (left: { fullName: string }, right: { fullName: string }) =>
+  left.fullName.localeCompare(right.fullName);
+
+/** Everyone an announcement can be sent to by name: who dropped out is not among them. */
+export const choices = query({
+  args: { jobCardId: v.string() },
+  handler: async (ctx, args) => {
+    const { jobCardId, scope } = await requireWholeOpenTrip(ctx, args.jobCardId);
+    const travellers = await loadScopedTravellers(ctx, jobCardId, scope, undefined);
+    return travellers.filter(isTravelling).map(personOf).sort(byName);
+  },
+  returns: v.array(personValidator),
+});
+
+/**
+ * Who a sent announcement went to, for the readers of the Sent list. `gone` counts those whose
+ * records were deleted since.
+ */
+export const sentTo = query({
+  args: { announcementId: v.id("fieldAnnouncements") },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get("fieldAnnouncements", args.announcementId);
+    const job = row && (await loadOfficeReadableJobCard(ctx, String(row.jobCardId)));
+    if (!(row?.source === "office" && job)) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    const found = await loadRowsByIdInBatches(
+      ctx,
+      "travellers",
+      row.recipientTravellerIds,
+      Math.max(1, row.recipientTravellerIds.length)
+    );
+    return {
+      gone: row.recipientTravellerIds.length - found.length,
+      people: found.map(personOf).sort(byName),
+    };
+  },
+  returns: v.object({ gone: v.number(), people: v.array(personValidator) }),
+});
 
 /** For the confirm step: how many people this goes to, and how many of them can read it now. */
 export const preview = query({

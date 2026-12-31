@@ -92,7 +92,8 @@ function AnnouncementsList({ jobCardId }: { jobCardId: string }) {
             <p className="whitespace-pre-wrap text-brand-dark text-sm">{row.body}</p>
             <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
               {formatDisplayDateTime(row.sharedAt)} · {row.authorName} ·{" "}
-              {row.batchLabel || "Whole group"} · Seen by {row.seenCount} of {row.recipientCount}
+              {row.batchLabel || (row.chosen ? "Chosen travellers" : "Whole group")} · Seen by{" "}
+              {row.seenCount} of {row.recipientCount}
             </p>
           </li>
         ))}

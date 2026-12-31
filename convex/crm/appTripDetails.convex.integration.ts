@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { actor, harness, NOW, type STAFF, seed, tripAs } from "./appTrip.fixture";
+import { actor, addTraveller, harness, NOW, type STAFF, seed, tripAs } from "./appTrip.fixture";
 
 // What Operations set up on the Job Card reaches the right travellers and tour managers: hotels,
 // flights, contacts and office announcements. Each test also checks who must not see it.
@@ -357,6 +357,113 @@ describe("announcements from the office", () => {
     await expect(
       send(f, 1, { clientAnnouncementId: "office-3", travellerIds: [f.travellerOf.asha] })
     ).rejects.toThrow("no longer travelling");
+  });
+
+  test("Nobody but the chosen sees it: not the others, not an organizer, whoever is chosen", async () => {
+    const f = await setup();
+    const organizer = f.t.withIdentity({
+      issuer: "https://day-plans.test",
+      subject: "organizer",
+      tokenIdentifier: "https://day-plans.test|organizer",
+    });
+    const tripId = await f.t.run((ctx) =>
+      ctx.db.insert("customerJourneyEntitlements", {
+        authUserId: "https://day-plans.test|organizer",
+        capabilities: ["view_confirmed_trip"],
+        createdAt: NOW,
+        jobCardId: f.jobCardId,
+        role: "organizer",
+        source: "crm_operator_grant",
+        updatedAt: NOW,
+      })
+    );
+    const { asha, ravi } = f.travellerOf;
+    await send(f, 2);
+    await send(f, 1, { body: "Only you", clientAnnouncementId: "one", travellerIds: [asha] });
+    // Everyone, ticked by name, is still not a message to the whole trip.
+    await send(f, 2, {
+      body: "You two",
+      clientAnnouncementId: "two",
+      travellerIds: [ravi, asha, asha],
+    });
+    const seen = await organizer.query(api.customerApp.getMyTrip, { referenceNow: NOW, tripId });
+    expect(texts(seen?.announcements)).toEqual(["Coaches leave at 08:30"]);
+    expect(texts((await f.trip("ravi"))?.announcements)).not.toContain("Only you");
+    expect(texts((await f.trip("asha"))?.announcements)).toContain("Only you");
+  });
+
+  test("Those who can be chosen are this trip's, without who dropped out; the count is asked again", async () => {
+    const f = await setup();
+    const { jobCardId } = f;
+    const zoya = await addTraveller(f.t, jobCardId, { fullName: "zoya" });
+    const names = async () =>
+      (await f.ops.query(api.crm.officeAnnouncements.choices, { jobCardId })).map(
+        ({ fullName }) => fullName
+      );
+    expect(await names()).toEqual(["asha", "ravi", "zoya"]);
+    const choice = { clientAnnouncementId: "c", travellerIds: [f.travellerOf.asha, zoya] };
+    await expect(send(f, 3, choice)).rejects.toThrow("now go to 2");
+    await f.t.run((ctx) =>
+      ctx.db.patch("travellers", zoya, {
+        cancellation: true,
+      })
+    );
+    expect(await names()).toEqual(["asha", "ravi"]);
+    await expect(send(f, 2, choice)).rejects.toThrow("no longer travelling");
+
+    const elsewhere = await f.t.run(async (ctx) => {
+      const { _creationTime, _id, ...job } = (await ctx.db.get("jobCards", jobCardId)) ?? {};
+      // SAFETY: a copy of the seeded row, without its system fields.
+      return await ctx.db.insert("jobCards", { ...job, jobCode: "JC-OTHER" } as never);
+    });
+    const stranger = await addTraveller(f.t, elsewhere, { fullName: "stranger" });
+    await expect(send(f, 1, { ...choice, travellerIds: [stranger] })).rejects.toThrow();
+    expect(await f.t.run((ctx) => ctx.db.query("fieldAnnouncements").collect())).toEqual([]);
+  });
+
+  test("Staff see later who it went to, also after someone is deleted, and nobody else can", async () => {
+    const f = await setup();
+    const { jobCardId, travellerOf } = f;
+    const [{ id }, whole] = await Promise.all([
+      send(f, 2, { travellerIds: [travellerOf.ravi, travellerOf.asha] }),
+      send(f, 2, { clientAnnouncementId: "whole" }),
+    ]);
+    const { page } = await f.ops.query(api.crm.fieldSync.listAnnouncements, {
+      jobCardId,
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(new Map(page.map((row) => [row.id, row.chosen]))).toEqual(
+      new Map([
+        [id, true],
+        [whole.id, false],
+      ])
+    );
+    const read = async (key: "ops-head" | "ops-other" | "sales" | "tm") =>
+      await actor(f.t, key).query(api.crm.officeAnnouncements.sentTo, { announcementId: id });
+    const { gone, people } = await read("ops-head");
+    expect([gone, people.map(({ fullName }) => fullName)]).toEqual([0, ["asha", "ravi"]]);
+    await f.t.run((ctx) => ctx.db.delete("travellers", travellerOf.ravi));
+    expect(await read("ops-head")).toMatchObject({ gone: 1, people: [{ fullName: "asha" }] });
+    // The same people who can open the Sent list, and no others.
+    for (const key of ["ops-other", "sales", "tm"] as const) {
+      const list = actor(f.t, key).query(api.crm.fieldSync.listAnnouncements, {
+        jobCardId,
+        paginationOpts: { cursor: null, numItems: 10 },
+      });
+      const canList = await list.then(
+        () => true,
+        () => false
+      );
+      const canRead = await read(key).then(
+        () => true,
+        () => false
+      );
+      expect([key, canRead]).toEqual([key, canList]);
+    }
+    await expect(read("tm")).rejects.toThrow("FORBIDDEN");
+    await expect(
+      actor(f.t, "tm").query(api.crm.officeAnnouncements.choices, { jobCardId })
+    ).rejects.toThrow("FORBIDDEN");
   });
 
   describe("a tour manager's list", () => {
