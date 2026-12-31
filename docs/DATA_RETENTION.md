@@ -95,7 +95,9 @@ panel.
   (`paymentReviewFinds`) and how far the job got (`paymentReviewProgress`) hold ids and times only. A
   note goes about a day after nothing is wrong there any more, also when its record was deleted.
 - **Customer accounts.** Activity is the latest of the profile's `updatedAt` (rewritten at every
-  sign-in by `authSync.syncFromIdentity`), the Better Auth user's dates, any session, and any
+  sign-in by `authSync.syncFromIdentity`, and by a signed-in person's page load when it is over 24
+  hours old or something in the profile changed; a load that changes nothing within the day writes
+  nothing), the Better Auth user's dates, any session, and any
   booking or journey entitlement, across every identity id of the account (canonical and legacy
   ids from `authIdentityLinks`, and the old-site user id). Never touched: staff accounts (matched
   by id or email), accounts with any Sacred Bharat profile, visit or wishlist row, archived duplicate profiles, and accounts with 50 or more bookings
