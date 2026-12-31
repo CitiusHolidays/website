@@ -461,7 +461,34 @@ function InboundHandoffForm({
   );
 }
 
-/** `readTalk` gives what the visitor said of their trip. It is asked each time the form opens. */
+/**
+ * What the visitor said of their trip in the talk, for the fields they have not touched. `readTalk` is
+ * asked each time the form opens. Clearing the conversation also takes back what came from it.
+ */
+function useTripFromTalk(hasTalk, readTalk) {
+  const [heard, setHeard] = useState(NOTHING_SAID);
+  const [wasFilledIn, setWasFilledIn] = useState(false);
+  const said = hasTalk ? heard : NOTHING_SAID;
+  return {
+    fillIn: (typed, defaultDestination) => ({
+      ...typed,
+      destination: typed.destination ?? (said.destination || defaultDestination),
+      paxCount: typed.paxCount ?? said.paxCount,
+      travelStartDate: typed.travelStartDate ?? said.travelStartDate,
+    }),
+    forget: () => {
+      setHeard(NOTHING_SAID);
+      setWasFilledIn(false);
+    },
+    isFilledIn: hasTalk && wasFilledIn,
+    listen: (typed) => {
+      const trip = readTalk?.() ?? NOTHING_SAID;
+      setHeard(trip);
+      setWasFilledIn(Object.keys(trip).some((name) => trip[name] && typed[name] === null));
+    },
+  };
+}
+
 function InboundContactHandoff({
   destination,
   hasTalk = false,
@@ -477,17 +504,8 @@ function InboundContactHandoff({
   const [expanded, setExpanded] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [typed, setTyped] = useState(initialForm);
-  const [heard, setHeard] = useState(NOTHING_SAID);
-  const [wasFilledIn, setWasFilledIn] = useState(false);
-  // Clearing the conversation also takes back what the form had from it.
-  const said = hasTalk ? heard : NOTHING_SAID;
-  const isFilledIn = hasTalk && wasFilledIn;
-  const form = {
-    ...typed,
-    destination: typed.destination ?? (said.destination || defaultDestination),
-    paxCount: typed.paxCount ?? said.paxCount,
-    travelStartDate: typed.travelStartDate ?? said.travelStartDate,
-  };
+  const { fillIn, forget, isFilledIn, listen } = useTripFromTalk(hasTalk, readTalk);
+  const form = fillIn(typed, defaultDestination);
   const [status, setStatus] = useState({ message: "", state: "idle" });
   const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
@@ -506,9 +524,7 @@ function InboundContactHandoff({
     const nextExpanded = !expanded;
     if (nextExpanded) {
       formLoadedAt.current = Date.now();
-      const trip = readTalk?.() ?? NOTHING_SAID;
-      setHeard(trip);
-      setWasFilledIn(Object.keys(trip).some((name) => trip[name] && typed[name] === null));
+      listen(typed);
     }
     setExpanded(nextExpanded);
   };
@@ -571,8 +587,7 @@ function InboundContactHandoff({
           return;
         }
         setTyped(initialForm());
-        setHeard(NOTHING_SAID);
-        setWasFilledIn(false);
+        forget();
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);

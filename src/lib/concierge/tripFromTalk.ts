@@ -359,18 +359,20 @@ function isAlternative(text: string, said: readonly Said[]) {
 const isSamePlace = (left: string, right: string) =>
   left === right || left.startsWith(`${right}, `) || right.startsWith(`${left}, `);
 
+/** The names that are none of the others. */
+const without = (names: readonly string[], others: readonly string[]) =>
+  names.filter((name) => !others.some((other) => isSamePlace(name, other)));
+
 function nextChoice(choice: Choice, text: string): Choice {
   const said = saidOf(text);
   const refused = said.filter(({ role }) => role === "turned down").map(({ name }) => name);
-  const kept = STARTS_OVER.test(text)
-    ? []
-    : choice.names.filter((name) => !refused.some((other) => isSamePlace(name, other)));
+  const kept = STARTS_OVER.test(text) ? [] : without(choice.names, refused);
   const before = { ...choice, isChosen: choice.isChosen && kept.length > 0, names: kept };
-  const names = wantedIn(text, said).filter((name) => !refused.includes(name));
+  const names = without(wantedIn(text, said), refused);
   if (names.length === 0) {
     return before;
   }
-  const more = names.filter((name) => !kept.some((other) => isSamePlace(name, other)));
+  const more = without(names, kept);
   const isEither = isAlternative(text, said);
   if (ADDS.test(text) && kept.length > 0) {
     return { ...before, isEither: isEither || before.isEither, names: [...kept, ...more] };

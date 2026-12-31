@@ -293,15 +293,16 @@ const NO_PLACE = /unknown|pseudo|united nations|outlying|european union|eurozone
 const IN_BRACKETS = /\s*\(.*\)/;
 const LETTERS = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index));
 
-/** Every country's English name with its Hindi one, from the browser's own language data. */
-function countries(): [string, string][] {
-  const english = new Intl.DisplayNames(["en"], { type: "region" });
-  const hindi = new Intl.DisplayNames(["hi"], { type: "region" });
+const ENGLISH = new Intl.DisplayNames(["en"], { type: "region" });
+const HINDI = new Intl.DisplayNames(["hi"], { type: "region" });
+
+/** Every country with its English and Hindi names, from the browser's own language data. */
+function countries() {
   return LETTERS.flatMap((first) => LETTERS.map((second) => first + second)).flatMap((code) => {
-    const name = english.of(code)?.replace(IN_BRACKETS, "") ?? code;
+    const name = ENGLISH.of(code)?.replace(IN_BRACKETS, "") ?? code;
     return name === code || EVERYDAY_REGIONS.has(code) || NO_PLACE.test(name)
       ? []
-      : [[name, hindi.of(code)?.replace(IN_BRACKETS, "") ?? name] as [string, string]];
+      : [{ hindi: HINDI.of(code)?.replace(IN_BRACKETS, "") ?? name, name }];
   });
 }
 
@@ -314,7 +315,7 @@ export function writtenPlaces() {
       const spellings = line.replace("*", "").split("|");
       return spellings.map((written) => ({ isRegion, name: spellings[0] ?? "", written }));
     });
-  const known = countries().flatMap(([name, hindi]) =>
+  const known = countries().flatMap(({ hindi, name }) =>
     [name, hindi].map((written) => ({ isRegion: true, name, written }))
   );
   // The list has the last word on a name both have, such as Hong Kong.
