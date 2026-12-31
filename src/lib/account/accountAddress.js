@@ -1,7 +1,7 @@
 import { isRuntimeString } from "../runtimeValues";
 
 const ACCOUNT_TABS = new Set(["journeys", "profile", "settings"]);
-const TRIP_KEY = /^[A-Za-z0-9_-]{22}$/;
+export const TRIP_KEY = /^[A-Za-z0-9_-]{22}$/;
 
 /**
  * What an Account address asks for. A trip belongs to the Journeys tab, and `hasTrip` stays true
@@ -27,4 +27,17 @@ export function accountHref({ tab = "journeys", tripKey = null } = {}) {
     return `/account?trip=${tripKey}`;
   }
   return tab === "journeys" ? "/account" : `/account?tab=${tab}`;
+}
+
+/**
+ * The payments of one trip, named by the same key as the trip itself, or of one payment, which is the
+ * address Cashfree sends the browser back to. Without either: the only trip, or a choice of them.
+ *
+ * @param {{ paymentId?: string | null, tripKey?: string | null }} [address]
+ */
+export function accountPaymentsHref({ paymentId = null, tripKey = null } = {}) {
+  if (paymentId) {
+    return `/account/payments?payment=${encodeURIComponent(paymentId)}`;
+  }
+  return tripKey ? `/account/payments?trip=${tripKey}` : "/account/payments";
 }

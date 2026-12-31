@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { accountPaymentsHref } from "@/lib/account/accountAddress";
 import { askForPage } from "./paymentRequests";
 import { type InvoiceView, nextPage, type OpenedPage, type Refusal } from "./paymentView";
 
@@ -67,11 +68,7 @@ export function usePayInvoice({
   const leaveFor = ({ openUrl, paymentId }: OpenedPage) => {
     leftForRef.current = paymentId;
     // The Back button then comes to this payment, and the page asks what became of it.
-    window.history.replaceState(
-      null,
-      "",
-      `/account/payments?payment=${encodeURIComponent(paymentId)}`
-    );
+    window.history.replaceState(null, "", accountPaymentsHref({ paymentId }));
     window.location.assign(openUrl);
   };
 
@@ -119,5 +116,8 @@ export function usePayInvoice({
     outcomeOf: (invoice: InvoiceView) =>
       outcome?.invoiceId === invoice.id && outcome.on === askedOn(invoice) ? outcome : null,
     pay,
+    /** The sums changed since the last press, so what it brought is gone: it has to be pressed again. */
+    sumChanged: (invoice: InvoiceView) =>
+      outcome?.invoiceId === invoice.id && outcome.on !== askedOn(invoice),
   };
 }

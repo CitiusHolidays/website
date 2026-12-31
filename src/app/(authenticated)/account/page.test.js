@@ -64,6 +64,7 @@ describe("Customer Travel Account request authentication", () => {
       { token: "account-request-token" },
       { token: "account-request-token" },
       { token: "account-request-token" },
+      { token: "account-request-token" },
     ]);
     expect(queryArgs).toContainEqual({ paginationOpts: { cursor: null, numItems: 20 } });
   });

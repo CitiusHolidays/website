@@ -30,7 +30,7 @@ export function InvoicePayments({
   /** Another payment of theirs that the server named when they pressed Pay. */
   const [namedId, setNamedId] = useState<string | null>(null);
   const { checkAgain, notice, status } = usePaymentStatus(namedId ?? paymentId);
-  const { busyId, mayRetry, outcomeOf, pay } = usePayInvoice({
+  const { busyId, mayRetry, outcomeOf, pay, sumChanged } = usePayInvoice({
     onKnownPayment: (id) => {
       setNamedId(id);
       checkAgain();
@@ -81,6 +81,11 @@ export function InvoicePayments({
                 payAgain={() => pay(invoice, nextPage(invoice).amountMinor)}
                 pressed={mine !== null}
               />
+              <p className="mt-6 text-[var(--account-ink)] text-sm empty:hidden" role="status">
+                {sumChanged(invoice) && invoice.dueMinor > 0
+                  ? "The amount changed. Please press again to pay the new amount."
+                  : ""}
+              </p>
               {offered === undefined ? null : (
                 <ChangedAmount
                   amountMinor={offered}

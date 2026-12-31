@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { accountHref, readAccountAddress } from "./accountAddress";
+import { accountHref, accountPaymentsHref, readAccountAddress } from "./accountAddress";
 import { tripKeyFor, withTripKeys } from "./tripKey.server";
 
 const BOOKING_ID = "k57abcdefghijklmnopqrstuvwxyz123";
@@ -23,6 +23,15 @@ describe("Account addresses", () => {
       tripKey: null,
     });
     expect(readAccountAddress("?tab=settings&trip=x").tab).toBe("settings");
+  });
+
+  test("The payments of a trip go by the trip's own key, and come back by the payment", () => {
+    const tripKey = tripKeyFor(BOOKING_ID);
+    expect(accountPaymentsHref({ tripKey })).toBe(`/account/payments?trip=${tripKey}`);
+    expect(accountPaymentsHref({ paymentId: "a b", tripKey })).toBe(
+      "/account/payments?payment=a%20b"
+    );
+    expect(accountPaymentsHref()).toBe("/account/payments");
   });
 
   test("A trip's address never holds its booking id, and stays the same", () => {

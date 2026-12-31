@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { AccountHeader } from "@/components/account/AccountSidebar";
 import { formatAccountDateRange } from "@/components/account/accountPresentation";
 import { InvoicePayments } from "@/components/account/payments/InvoicePayments";
+import { accountHref, accountPaymentsHref } from "@/lib/account/accountAddress";
 import { logout } from "@/lib/auth-client";
 
 const CLOCK_MS = 60_000;
@@ -48,11 +49,11 @@ function useInvoices(journeyId, initial, initialNow) {
 function TripChoice({ journeys }) {
   return (
     <ul className="grid gap-4">
-      {journeys.map(({ destination, journeyId, travelEndDate, travelStartDate }) => (
+      {journeys.map(({ destination, journeyId, travelEndDate, travelStartDate, tripKey }) => (
         <li key={journeyId}>
           <Link
             className="account-card account-focus flex min-h-16 items-center justify-between gap-4 rounded-2xl p-5"
-            href={`/account/payments?trip=${encodeURIComponent(journeyId)}`}
+            href={accountPaymentsHref({ tripKey })}
           >
             <span className="min-w-0">
               <span className="account-display block text-[var(--account-ink)] text-xl">
@@ -93,7 +94,7 @@ export default function PaymentsClient({
       setIsLoggingOut(false);
     }
   };
-  const openTab = (tab) => router.push(`/account?tab=${tab}`);
+  const openTab = (tab) => router.push(accountHref({ tab }));
 
   return (
     <div className="account-shell min-h-screen pb-24 md:pb-0">

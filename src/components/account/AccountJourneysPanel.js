@@ -5,6 +5,7 @@ import { AnimatePresence, m, useIsPresent } from "motion/react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
+import { accountPaymentsHref } from "../../lib/account/accountAddress";
 import { packForBooking, packForConfirmedTrip } from "../../lib/account/arrivalPack";
 import {
   closeAccountTrip,
@@ -301,7 +302,7 @@ function ConfirmedTripPackets({
             {payable.has(packet.confirmedOfferId) ? (
               <Link
                 className="account-focus mt-5 inline-flex min-h-11 items-center rounded-full border border-[var(--account-night)] px-4 font-semibold text-[var(--account-night)] text-sm transition-colors hover:bg-[var(--account-night)] hover:text-white"
-                href={`/account/payments?trip=${encodeURIComponent(packet.confirmedOfferId)}`}
+                href={accountPaymentsHref({ tripKey: packet.tripKey })}
               >
                 Invoices and payments
               </Link>
@@ -376,9 +377,9 @@ function JourneyOverview({
         loadError={confirmedTripsLoadError}
         onLoadMore={onLoadMoreConfirmedTrips}
         packets={confirmedTrips}
+        payableJourneyIds={payableJourneyIds}
         referenceNow={referenceNow}
         reminders={reminders}
-        payableJourneyIds={payableJourneyIds}
       />
       <section aria-labelledby="upcoming-journey-heading">
         <div className="mb-4 flex items-end justify-between gap-4">
@@ -609,9 +610,9 @@ export function AccountJourneysPanel({
       onLoadMoreConfirmedTrips={loadMoreConfirmedTrips}
       onOpenBooking={openTripFromEvent}
       pastBookings={pastBookings}
+      payableJourneyIds={payableJourneyIds}
       referenceNow={referenceNow}
       reminders={tripReminders}
-      payableJourneyIds={payableJourneyIds}
       upcomingBookings={upcomingBookings}
     />
   );

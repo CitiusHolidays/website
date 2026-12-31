@@ -65,30 +65,24 @@ export default async function AccountPage({ searchParams } = {}) {
   }
   await fetchAuthMutation(anyApi.userProfiles.ensureMyProfile, {}, authOptions);
   const referenceNow = captureRequestReferenceNow();
-  const [
-    journeys,
-    confirmedTripPage,
-    hasArrivalPacks,
-    reminders,
-    payableJourneys,
-    phoneMessages,
-  ] = await Promise.all([
-    fetchAuthQuery(anyApi.bookings.getMyJourneySummaries, { referenceNow }, authOptions),
-    fetchAuthQuery(
-      anyApi.customerConfirmedTrips.getMyConfirmedTripPackets,
-      { paginationOpts: { cursor: null, numItems: 20 } },
-      authOptions
-    ),
-    arrivalPacksAreOn(),
-    loadReminders(referenceNow, authOptions),
-    // Both are empty while their switch in Live Feature Controls is off.
-    fetchAuthQuery(anyApi.customerPayments.listMyJourneys, {}, authOptions),
-    fetchAuthQuery(
-      anyApi.customerPhoneAgreements.getMine,
-      { phone: user.phoneNumber ?? "" },
-      authOptions
-    ),
-  ]);
+  const [journeys, confirmedTripPage, hasArrivalPacks, reminders, payableJourneys, phoneMessages] =
+    await Promise.all([
+      fetchAuthQuery(anyApi.bookings.getMyJourneySummaries, { referenceNow }, authOptions),
+      fetchAuthQuery(
+        anyApi.customerConfirmedTrips.getMyConfirmedTripPackets,
+        { paginationOpts: { cursor: null, numItems: 20 } },
+        authOptions
+      ),
+      arrivalPacksAreOn(),
+      loadReminders(referenceNow, authOptions),
+      // Both are empty while their switch in Live Feature Controls is off.
+      fetchAuthQuery(anyApi.customerPayments.listMyJourneys, {}, authOptions),
+      fetchAuthQuery(
+        anyApi.customerPhoneAgreements.getMine,
+        { phone: user.phoneNumber ?? "" },
+        authOptions
+      ),
+    ]);
 
   return (
     <AccountClient

@@ -2,6 +2,8 @@ import { anyApi } from "convex/server";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
+import { accountPaymentsHref, TRIP_KEY } from "@/lib/account/accountAddress";
+import { tripKeyFor } from "@/lib/account/tripKey.server";
 import { fetchAuthQuery, getToken, requireAuth } from "@/lib/auth-server";
 import { captureRequestReferenceNow } from "@/lib/requestReferenceTime";
 import { isRuntimeString } from "@/lib/runtimeValues";
@@ -10,25 +12,22 @@ import PaymentsClient from "./page.client.js";
 // A customer's own invoices: read for the signed-in identity on every request, never from a cache.
 export const instant = false;
 
-const PATH = "/account/payments";
 const textOf = (value) => (isRuntimeString(value) && value ? value : null);
 
 /**
  * What the caller may see here, read once for the page and its title. Anyone who does not organize
  * the trip gets the page that does not exist, title and all (docs/CUSTOMER_PAYMENTS.md).
  */
-const loadPayments = cache(async (paymentId, tripId) => {
+const loadPayments = cache(async (paymentId, tripKey) => {
   await connection();
-  let returnPath = PATH;
-  if (paymentId) {
-    returnPath = `${PATH}?payment=${encodeURIComponent(paymentId)}`;
-  } else if (tripId) {
-    returnPath = `${PATH}?trip=${encodeURIComponent(tripId)}`;
-  }
+  const returnPath = accountPaymentsHref({
+    paymentId,
+    tripKey: TRIP_KEY.test(tripKey ?? "") ? tripKey : null,
+  });
   const authOptions = { token: await getToken() };
   const { user } = await requireAuth("/account", authOptions, { returnPath });
   const referenceNow = captureRequestReferenceNow();
-  const [journeys, payment] = await Promise.all([
+  const [organized, payment] = await Promise.all([
     fetchAuthQuery(anyApi.customerPayments.listMyJourneys, {}, authOptions),
     paymentId
       ? fetchAuthQuery(
@@ -41,8 +40,13 @@ const loadPayments = cache(async (paymentId, tripId) => {
   if (paymentId && !payment) {
     notFound();
   }
+  const journeys = organized.map((one) => ({ ...one, tripKey: tripKeyFor(one.journeyId) }));
+  const named = journeys.find((one) => one.tripKey === tripKey)?.journeyId ?? null;
+  if (tripKey && !paymentId && !named) {
+    notFound();
+  }
   const only = journeys.length === 1 ? journeys[0].journeyId : null;
-  const journeyId = payment?.journeyId ?? tripId ?? only;
+  const journeyId = payment?.journeyId ?? named ?? only;
   const invoices = journeyId
     ? await fetchAuthQuery(
         anyApi.customerPayments.listMyInvoices,
@@ -82,7 +86,7 @@ export async function generateMetadata({ searchParams } = {}) {
 }
 
 /**
- * `trip` is a journey's id and `payment` one of its payments, where Cashfree sends the browser back
+ * `trip` is the key the Account names a trip by and `payment` one of its payments, where Cashfree sends the browser back
  * to. Without either, it is the only trip, or a choice of them.
  */
 export default async function PaymentsPage({ searchParams } = {}) {

@@ -306,6 +306,34 @@ describe("after a press", () => {
     expect(page.text()).not.toContain("Words of nothing_due.");
   });
 
+  test("a sum that changes during the press is said, with the button for the new one", async () => {
+    let answer;
+    answers = [
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    ];
+    const page = await show();
+    await page.press("Pay");
+    await page.again({ invoices: [{ ...INVOICE, dueMinor: 6_000_000 }] });
+    await act(async () =>
+      answer(
+        Response.json({
+          payment: {
+            amountMinor: 6_000_000,
+            openUrl: "https://pay.example.test/6",
+            paymentId: "payment_6",
+          },
+        })
+      )
+    );
+    expect(page.text()).toContain("The amount changed. Please press again");
+    expect(page.button("Pay ₹60,000.00").disabled).toBe(false);
+    expect(page.button("Continue to pay")).toBeUndefined();
+    await page.press("Pay ₹60,000.00");
+    expect(page.text()).not.toContain("The amount changed");
+  });
+
   test("focus goes to what replaced the button, and never to a button", async () => {
     answers = [refused("phone_required")];
     const page = await show();
