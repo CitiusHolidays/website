@@ -36,9 +36,10 @@ token: an HMAC of the invite id under the auth secret, worked out again for each
 so the plain link is never stored and staff never see it. Once an attempt gets no clear answer, staff
 read "may have arrived" whatever ends that email later. When staff change or remove a traveller's
 email, their unused invite ends, because the link may be in the wrong mailbox. A change of capitals
-or spaces only, or a first address, ends nothing. Phone channels are later: WhatsApp
-in India and every country that mainly uses WhatsApp, RCS elsewhere (owner, 30 Dec 2026, replacing
-the rule of 22 Dec 2026), picked on the server from the number's country.
+or spaces only, or a first address, ends nothing. Phone channels are built and
+switched off ([how they work](../CUSTOMER_PHONE_MESSAGES.md)): WhatsApp in India and every country
+that mainly uses WhatsApp, RCS elsewhere (owner, 30 Dec 2026, replacing the rule of 22 Dec 2026),
+picked on the server from the number's country.
 
 **Claiming.** A signed-in Account Holder sends the token (`customerApp:claimInvite`). It creates a
 Journey Entitlement with `role: "traveller"`, `source: "trip_invite"`, and the new fields

@@ -89,8 +89,9 @@ the staff notification template. Their event identities are `<kind>/<bookingId>`
 ([ADR 0020](adr/0020-customer-app-trip-invites.md)) through the same outbox, with the
 `customer_trip_invite` recipient purpose, the `email.customer_trip_invite` control and the event
 identity `customer_trip_invite/<inviteId>`. It leaves through `sendCustomerMessage`
-(`convex/lib/customerMessages.ts`), which takes `{ channel, to, template, variables }`; only
-`email` is set up, and the phone channels answer `not_set_up` and queue nothing.
+(`convex/lib/customerMessages.ts`), which takes `{ channel, to, template, variables }`. WhatsApp and
+RCS have [their own outbox](CUSTOMER_PHONE_MESSAGES.md); while it is off they answer `not_set_up` and
+queue nothing.
 
 - **The link is never stored.** Its secret is an HMAC of the invite id under `BETTER_AUTH_SECRET`,
   worked out again for each attempt. The frozen message holds the words `ADDED-WHEN-SENT` in its
