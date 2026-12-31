@@ -362,7 +362,7 @@ const Section = ({ data }) => (
           </div>
           {data.contact.address ? (
             <div className="flex items-center gap-3">
-              <MapPin className="size-4 text-public-orange" />
+              <MapPin className="size-4 shrink-0 text-public-orange" />
               <span>{data.contact.address}</span>
             </div>
           ) : null}
