@@ -17,7 +17,7 @@ describe("Contact office maps", () => {
       const source = new URL(image.getAttribute("src"), "https://site.test");
       const picture = source.searchParams.get("url") ?? source.pathname;
       expect(source.origin).toBe("https://site.test");
-      expect(picture).toContain(`map-${office.id}-`);
+      expect(picture).toContain(`map-${office.id}.png`);
       expect(existsSync(join(process.cwd(), "public", picture))).toBe(true);
       expect(image.getAttribute("loading")).toBe("lazy");
       expect(image.getAttribute("alt")).toContain(office.address.contact);

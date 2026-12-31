@@ -3,14 +3,7 @@ import Image from "next/image";
 import mapLabels from "@/data/officeMapLabels.json";
 import { cn } from "@/lib/utils";
 
-/** Street names take the colours of the map they sit on, with a halo so the lines never cross them. */
-const SKINS = {
-  blueprint: "text-[#102a83] [--map-halo:#ffffff]",
-  day: "text-[#102a83] [--map-halo:#fdfbf6]",
-  night: "text-[#dce8ff] [--map-halo:#0c112b]",
-};
-const SKIN = "day";
-
+/** A halo in the map's own ground colour, so its lines never cross a street name. */
 const HALO =
   "[text-shadow:0_0_3px_var(--map-halo),0_0_3px_var(--map-halo),0_0_4px_var(--map-halo),0_0_5px_var(--map-halo),0_0_6px_var(--map-halo)]";
 
@@ -22,17 +15,12 @@ const HALO =
 export default function OfficeMap({ office }) {
   const labels = mapLabels[office.id] ?? [];
   return (
-    <figure
-      className={cn(
-        "relative mt-6 aspect-[5/3] overflow-hidden rounded-2xl bg-(--map-halo) ring-1 ring-white/12",
-        SKINS[SKIN]
-      )}
-    >
+    <figure className="relative mt-6 aspect-[5/3] overflow-hidden rounded-2xl bg-(--map-halo) text-[#dce8ff] ring-1 ring-white/12 [--map-halo:#0c112b]">
       <Image
         alt={`Map of the streets around the Citius office in ${office.city}, with a pin on the office. ${office.address.contact}`}
         className="object-cover"
         fill
-        src={`/images/contact/map-${office.id}-${SKIN}.png`}
+        src={`/images/contact/map-${office.id}.png`}
         // Four flat colours: recompressing the lines makes the file twice as big and blurs them.
         unoptimized
       />

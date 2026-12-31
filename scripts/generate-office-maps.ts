@@ -2,7 +2,7 @@
  * Draws the Contact page's office maps from OpenStreetMap data, in the page's wavy-line engraving.
  * The site serves only the finished pictures, so a visitor's browser never contacts a map service.
  *
- *   bun scripts/generate-office-maps.ts [--skin day|night|blueprint] [--data <saved Overpass answers>]
+ *   bun scripts/generate-office-maps.ts [--data <saved Overpass answers>]
  *
  * Map data © OpenStreetMap contributors (ODbL). The page credits them beside each map.
  */
@@ -62,23 +62,12 @@ const OFFICES: readonly Office[] = [
   },
 ];
 
-const SKINS = {
-  blueprint: {
-    ground: { b: 131, g: 42, r: 16 },
-    ink: { b: 255, g: 255, r: 255 },
-    tones: { building: 0.05, ground: 0.13, park: 0.3, rail: 0.7, road: 1, water: 0 },
-  },
-  day: {
-    ground: { b: 246, g: 251, r: 253 },
-    ink: { b: 131, g: 42, r: 16 },
-    tones: { building: 0.66, ground: 0.24, park: 0.13, rail: 0.75, road: 0, water: 0.92 },
-  },
-  night: {
-    ground: { b: 43, g: 17, r: 12 },
-    ink: { b: 255, g: 201, r: 168 },
-    tones: { building: 0.52, ground: 0.17, park: 0.08, rail: 0.5, road: 0, water: 0.8 },
-  },
-} as const satisfies Record<string, Skin>;
+/** The owner's pick (31 December 2026): pale blue lines on the card's own night blue. */
+const NIGHT: Skin = {
+  ground: { b: 43, g: 17, r: 12 },
+  ink: { b: 255, g: 201, r: 168 },
+  tones: { building: 0.52, ground: 0.17, park: 0.08, rail: 0.5, road: 0, water: 0.8 },
+};
 
 const ROAD_WIDTHS = {
   living_street: 9,
@@ -317,13 +306,7 @@ function placeLabels(names: readonly string[], elements: readonly MapElement[], 
 }
 
 const args = process.argv.slice(2);
-const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const dataFolder = option("--data");
-const skinName = option("--skin") ?? "day";
-if (!hasOwnKey(SKINS, skinName)) {
-  throw new Error(`No skin named ${skinName}. Choose one of ${Object.keys(SKINS).join(", ")}`);
-}
-const chosenSkin = SKINS[skinName];
+const dataFolder = args.includes("--data") ? args[args.indexOf("--data") + 1] : undefined;
 const outFolder = resolve(import.meta.dir, "../public/images/contact");
 mkdirSync(outFolder, { recursive: true });
 const labels: Record<string, Label[]> = {};
@@ -332,8 +315,8 @@ await Promise.all(
     const elements = await readElements(office, dataFolder);
     const project = projector(office);
     labels[office.id] = placeLabels(office.labels, elements, project);
-    const picture = await engrave(toneSvg(elements, project, chosenSkin), chosenSkin);
-    const file = join(outFolder, `map-${office.id}-${skinName}.png`);
+    const picture = await engrave(toneSvg(elements, project, NIGHT), NIGHT);
+    const file = join(outFolder, `map-${office.id}.png`);
     const { size } = await picture
       .png({ colours: 4, compressionLevel: 9, dither: 0, palette: true })
       .toFile(file);
