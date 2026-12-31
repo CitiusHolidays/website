@@ -733,7 +733,7 @@ function ageFromCell(value: WorkbookCellValue): number | undefined {
 }
 
 function splitCell(value: WorkbookCellValue, separator: RegExp) {
-  return clean(value)
+  return clean(saidCell(value))
     .split(separator)
     .map((part) => part.trim())
     .filter(Boolean);
@@ -806,7 +806,11 @@ function travelBatchReferenceFromRow(row: WorkbookRow, headers: HeaderMap): stri
   if (index === undefined) {
     return;
   }
-  return clean(row[index]);
+  const reference = clean(row[index]);
+  // A blank cell takes the guest out of their batch on purpose; "NA" says nothing.
+  if (!PLACEHOLDER_RE.test(reference)) {
+    return reference;
+  }
 }
 
 function templateRowBase({

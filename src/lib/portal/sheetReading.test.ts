@@ -404,6 +404,39 @@ describe("Faults that staff met on the live site", () => {
     expect(new Set(rows.map(({ passport }) => passport.number))).toEqual(new Set([""]));
   });
 
+  test("“NA” in any column says nothing", async () => {
+    const words = ["NA", "N/A", "n.a.", "-", "nil", ""];
+    const headings = [
+      ...TEMPLATE,
+      "Contact Number",
+      "Date of Birth",
+      "Passport Expiry",
+      "Meal",
+      "Hub",
+    ];
+    const wide = [...headings, "Travel Batch", "Parent/Guardian", "Remarks", "Visa Status"];
+    const people = words.map((word, at) => ["Verma", `A${at}`, ...wide.slice(2).map(() => word)]);
+    const { rows } = await traveller({ "Master list": [wide, ...people] });
+    expect(rows).toHaveLength(words.length);
+    for (const said of rows) {
+      expect(said).toMatchObject({
+        contactNo: "",
+        foodPreference: undefined,
+        guardians: [],
+        passport: { dateOfBirth: "", expiryDate: "", number: "" },
+        sourceDealerName: "",
+        specialRequests: "",
+        travelHub: "",
+        visaStatus: undefined,
+      });
+    }
+    // Only a blank cell takes a guest out of their batch.
+    expect(rows.map(({ travelBatchReference }) => travelBatchReference)).toEqual([
+      ...words.slice(1).map(() => undefined),
+      "",
+    ]);
+  });
+
   test("A small block of names above the list is not taken for its headings", async () => {
     const { rows } = await traveller({
       Guests: [
