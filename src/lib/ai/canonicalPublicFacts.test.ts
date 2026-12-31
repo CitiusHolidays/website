@@ -39,6 +39,25 @@ describe("The facts the Concierge is given", () => {
     expect(pilgrimages).toContain("the coming dates are TBD");
     expect(pilgrimages).toContain("must be confirmed by the Citius team");
   });
+
+  test("give what a pilgrim needs before deciding, for each programme", () => {
+    const pilgrimages = section("pilgrimages");
+    for (const fact of [
+      "Mandatory medical fitness certificate from registered doctor",
+      "No major heart, lung, kidney, or chronic conditions",
+      "not included: Any insurance; Any medical expenses",
+      "Warm layers: thermal innerwear, fleece jackets, down jacket",
+      "Those with severe heart conditions or respiratory issues should consult doctor",
+      "Travel insurance recommended but not mandatory",
+      "Light woolens for aircraft",
+      "Minimum group size: 25 passengers required to operate the charter",
+    ]) {
+      expect(pilgrimages).toContain(fact);
+    }
+    expect(systemPrompt).toContain(
+      "health and fitness, insurance, clothing, and any minimum group"
+    );
+  });
 });
 
 describe("The instructions for one question", () => {

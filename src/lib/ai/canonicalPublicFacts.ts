@@ -132,20 +132,39 @@ function requireString(record: JsonObject, key: string, source: string): string 
   return value;
 }
 
+function requireStrings(record: JsonObject, key: string, source: string): readonly string[] {
+  const value = record[key];
+  if (!(Array.isArray(value) && value.length > 0 && value.every(isRuntimeString))) {
+    throw new Error(`Canonical public fact is malformed: ${source}.${key}`);
+  }
+  return value;
+}
+
+/** What a traveller pays for alone if something goes wrong. */
+const RISK_EXCLUSION_PATTERN = /insurance|medical|evacuation/i;
+
 function adaptPilgrimageProgramme(slug: string) {
   const sourceId = `src/data/trails/catalog.js#${slug}`;
   const programme = getTrailBySlug(slug);
   const trail = requireRecord(programme, sourceId);
   const quickFacts = requireRecord(trail.quickFacts, `${sourceId}.quickFacts`);
+  const info = requireRecord(trail.info, `${sourceId}.info`);
+  const details = requireRecord(trail.details, `${sourceId}.details`);
   return {
     bestTime: requireString(quickFacts, "bestTime", `${sourceId}.quickFacts`),
     departures: programme?.departures?.batches.flatMap(({ dates }) => dates) ?? [],
     difficulty: requireString(quickFacts, "difficulty", `${sourceId}.quickFacts`),
     duration: requireString(quickFacts, "duration", `${sourceId}.quickFacts`),
+    health: requireStrings(info, "medicalRequirements", `${sourceId}.info`),
     maxAltitude: requireString(quickFacts, "maxAltitude", `${sourceId}.quickFacts`),
+    notIncluded: requireStrings(details, "exclusions", `${sourceId}.details`).filter((line) =>
+      RISK_EXCLUSION_PATTERN.test(line)
+    ),
+    packing: requireStrings(info, "whatToPack", `${sourceId}.info`),
     route: requireString(quickFacts, "route", `${sourceId}.quickFacts`),
     summary: requireString(trail, "subtitle", sourceId),
     title: requireString(trail, "title", sourceId),
+    whoCanGo: requireStrings(info, "eligibility", `${sourceId}.info`),
   };
 }
 
@@ -204,9 +223,15 @@ function pilgrimagesSection(): PublicFactSection {
   return {
     id: "pilgrimages",
     lines: [
-      ...PILGRIMAGE_PROGRAMMES.map(({ slug, type }) => {
+      ...PILGRIMAGE_PROGRAMMES.flatMap(({ slug, type }) => {
         const programme = adaptPilgrimageProgramme(slug);
-        return `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`;
+        return [
+          `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`,
+          `For the ${type} programme, who can go: ${programme.whoCanGo.join("; ")}.`,
+          `For the ${type} programme, health: ${programme.health.join("; ")}.`,
+          `For the ${type} programme, not included: ${programme.notIncluded.join("; ")}.`,
+          `For the ${type} programme, packing: ${programme.packing.join("; ")}.`,
+        ];
       }),
       "The programmes run in the months given, and the coming dates are TBD: say so, and never name a year or a date. Dates, permits, aviation feasibility, health readiness, and final inclusions must be confirmed by the Citius team.",
     ],
