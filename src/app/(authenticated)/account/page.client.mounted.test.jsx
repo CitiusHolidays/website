@@ -92,13 +92,13 @@ describe("Account addresses on screen", () => {
     const close = await openAt("/account");
     dom.window.scrollY = 640;
     await press("View itinerary");
-    await until(() => text().includes("Itinerary snapshot"));
+    await until(() => text().includes("Day by day"));
     expect(dom.window.location.search).toBe(`?trip=${KEY}`);
     expect(dom.window.scrollY).toBe(0);
     expect(dom.window.location.href).not.toContain("booking_secret_id");
 
     await act(async () => dom.window.history.back());
-    await until(() => !text().includes("Itinerary snapshot"));
+    await until(() => !text().includes("Day by day"));
     expect(dom.window.location.search).toBe("");
     await until(() => document.activeElement?.dataset.tripKey === KEY);
     await until(() => dom.window.scrollY === 640);
@@ -108,7 +108,7 @@ describe("Account addresses on screen", () => {
 
   test("Reloading on a trip shows that trip, and its Back button goes to the list", async () => {
     const close = await openAt(`/account?trip=${KEY}`);
-    await until(() => text().includes("Itinerary snapshot"));
+    await until(() => text().includes("Day by day"));
     await press("Back to journeys");
     await until(() => text().includes("Upcoming journey"));
     expect(dom.window.location.pathname + dom.window.location.search).toBe("/account");

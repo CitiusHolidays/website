@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  BedDouble,
   CalendarDays,
   CheckCircle2,
   ChevronRight,
@@ -18,7 +17,7 @@ import { Button } from "@/components/ui/application-button";
 import { Field, Input } from "@/components/ui/application-field";
 import { Status } from "@/components/ui/application-status";
 import { Switch } from "@/components/ui/application-switch";
-import { ITINERARY_FLIGHT } from "@/lib/account/arrivalPack";
+import { daysOfBookedTrip, ITINERARY_FLIGHT } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
 import Logo from "@/static/logos/logo.webp";
 import { isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
@@ -28,6 +27,7 @@ import {
   getTripDestination,
   getTripNights,
 } from "./accountPresentation";
+import { DayPlan, DayPlanPreview } from "./DayPlan";
 
 export const ACCOUNT_CONTAINER_VARIANTS = {
   // Keep the first paint visible even if Motion is deferred by the server
@@ -148,16 +148,6 @@ export function normalizeItinerary(itinerary) {
   return normalized;
 }
 
-function getItineraryIcon(entry) {
-  if (entry.accommodation) {
-    return BedDouble;
-  }
-  if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
-    return Plane;
-  }
-  return Compass;
-}
-
 function getJourneyAccessLabel(entitlement) {
   if (entitlement?.role === "organizer") {
     return "Organizer access";
@@ -224,7 +214,7 @@ export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
   const { trip, booking: bookingData } = booking;
   const destination = getTripDestination(trip);
   const nights = getTripNights(trip);
-  const itinerary = normalizeItinerary(trip?.itinerary).slice(0, 4);
+  const days = daysOfBookedTrip(normalizeItinerary(trip?.itinerary));
 
   return (
     <m.article
@@ -274,36 +264,8 @@ export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
           </p>
         </div>
 
-        {itinerary.length ? (
-          <ol className="mt-7 flex-1 space-y-0">
-            {itinerary.map((entry, index) => {
-              const EntryIcon = getItineraryIcon(entry);
-              return (
-                <li
-                  className="relative grid grid-cols-[2rem_minmax(0,1fr)] gap-3 pb-6 last:pb-0"
-                  key={entry.key}
-                >
-                  {index < itinerary.length - 1 ? (
-                    <span className="absolute top-8 bottom-0 left-[0.95rem] w-px bg-[var(--account-border)]" />
-                  ) : null}
-                  <span className="relative z-10 flex size-8 items-center justify-center rounded-full border border-[var(--account-gold)] bg-[var(--account-surface)] text-[var(--account-gold)]">
-                    <EntryIcon size={14} />
-                  </span>
-                  <div className="min-w-0 pt-0.5">
-                    <p className="font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.12em]">
-                      {entry.day}
-                    </p>
-                    <p className="mt-1 font-medium text-[var(--account-ink)] text-sm">
-                      {entry.title}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-[var(--account-muted)] text-xs leading-5">
-                      {entry.desc || entry.accommodation || entry.location || "Details to follow"}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+        {days.length ? (
+          <DayPlanPreview days={days} />
         ) : (
           <div className="my-8 flex flex-1 items-center border-[var(--account-border)] border-y py-6">
             <p className="text-[var(--account-muted)] text-sm leading-6">
@@ -336,65 +298,25 @@ export function JourneyOverviewCard({ booking, onOpen, tripKey }) {
   );
 }
 
-export function ItinerarySnapshot({ trip }) {
-  const entries = normalizeItinerary(trip?.itinerary).slice(0, 4);
-
-  const getEntryIcon = (entry) => {
-    if (entry.accommodation) {
-      return <BedDouble aria-hidden="true" size={15} strokeWidth={1.6} />;
-    }
-    if (ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`)) {
-      return <Plane aria-hidden="true" size={15} strokeWidth={1.6} />;
-    }
-    return <Compass aria-hidden="true" size={15} strokeWidth={1.6} />;
-  };
-
+/** Every day of a trip booked on the site, or what a trip without a plan has always said. */
+export function BookedDayPlan({ referenceNow, trip }) {
+  const days = daysOfBookedTrip(normalizeItinerary(trip?.itinerary));
   return (
-    <section>
-      <div className="mb-5 flex items-end justify-between gap-4">
-        <div>
-          <h3 className="account-display text-3xl text-[var(--account-ink)]">Itinerary snapshot</h3>
+    <DayPlan
+      days={days}
+      endDate={trip.endDate}
+      referenceNow={referenceNow}
+      startDate={trip.startDate}
+    >
+      {days.length ? null : (
+        <div className="mt-4 text-[var(--account-ink)] leading-relaxed">
+          <p className="font-semibold text-[var(--account-night)]">
+            Your itinerary is taking shape
+          </p>
+          <p className="mt-1">Confirmed day-by-day details will appear here.</p>
         </div>
-        <span className="text-[var(--account-muted)] text-xs">
-          {entries.length ? `${entries.length} highlights` : "Being prepared"}
-        </span>
-      </div>
-      {entries.length ? (
-        <div className="account-card rounded-sm p-5 sm:p-6">
-          <ol className="account-timeline">
-            {entries.map((entry) => (
-              <li className="account-timeline-item" key={entry.key}>
-                <span className="account-timeline-marker flex size-8 items-center justify-center rounded-full border border-[var(--account-gold)] bg-[var(--account-surface)] text-[var(--account-gold)]">
-                  {getEntryIcon(entry)}
-                </span>
-                <div className="min-w-0 pt-1 md:pt-3">
-                  <p className="font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.13em]">
-                    {entry.day}
-                  </p>
-                  <p className="mt-1 font-medium text-[var(--account-ink)]">{entry.title}</p>
-                  <p className="mt-1 text-[var(--account-muted)] text-sm leading-6">
-                    {entry.desc || entry.accommodation || "Details will be shared shortly."}
-                  </p>
-                  {!!(entry.location || entry.accommodation || entry.meals) && (
-                    <p className="mt-2 text-[var(--account-muted)] text-xs">
-                      {[entry.location, entry.accommodation, entry.meals]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ) : (
-        <EmptyInfoCard
-          icon={<Compass size={21} />}
-          text="Confirmed day-by-day details will appear here."
-          title="Your itinerary is taking shape"
-        />
       )}
-    </section>
+    </DayPlan>
   );
 }
 
@@ -429,7 +351,7 @@ export function TravelInfoPlaceholder({ kind, trip }) {
           const image = isFlight ? null : journeyImages[index];
           return (
             <div
-              className={`grid gap-4 p-4 sm:p-5 ${image ? "grid-cols-[7rem_minmax(0,1fr)]" : "grid-cols-[5rem_minmax(0,1fr)]"}`}
+              className={`grid items-baseline gap-4 p-4 sm:p-5 ${image ? "grid-cols-[7rem_minmax(0,1fr)]" : "grid-cols-[5rem_minmax(0,1fr)]"}`}
               key={entry.key}
             >
               {image ? (
@@ -437,22 +359,13 @@ export function TravelInfoPlaceholder({ kind, trip }) {
                   <CoverImage image={image} sizes="112px" trip={trip} />
                 </div>
               ) : (
-                <div className="border-[var(--account-border)] border-r pr-4">
-                  <p className="font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.12em]">
-                    {entry.day}
-                  </p>
-                  <span className="mt-3 flex size-8 items-center justify-center rounded-full bg-[var(--account-gold-soft)] text-[var(--account-gold)]">
-                    <Plane size={15} />
-                  </span>
-                </div>
+                <p className="font-semibold text-[var(--account-blue)] text-sm">{entry.day}</p>
               )}
               <div className="min-w-0 self-center">
                 {image ? (
-                  <p className="font-semibold text-[10px] text-[var(--account-gold)] uppercase tracking-[0.12em]">
-                    {entry.day}
-                  </p>
+                  <p className="font-semibold text-[var(--account-blue)] text-sm">{entry.day}</p>
                 ) : null}
-                <p className="mt-1 font-medium text-[var(--account-ink)]">
+                <p className="font-medium text-[var(--account-ink)]">
                   {isFlight ? entry.title : entry.accommodation || entry.title}
                 </p>
                 <p className="mt-1 line-clamp-2 text-[var(--account-muted)] text-xs">
@@ -631,13 +544,13 @@ export function Toggle({ checked, disabled = false, label = "Account notificatio
 
 export function AccountHero({ user }) {
   return (
-    <header className="mb-8 flex flex-col gap-2 sm:mb-10 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
+    <header className="mb-6 flex flex-col gap-2 sm:mb-10 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
       <div>
         <h1 className="account-display text-3xl text-[var(--account-ink)] leading-tight sm:text-4xl">
           Good to see you, {user.name?.split(" ")[0] || "traveller"}.
         </h1>
       </div>
-      <p className="max-w-md text-[var(--account-muted)] text-sm leading-6 sm:text-right">
+      <p className="max-w-md text-[var(--account-muted)] text-sm leading-6 max-sm:sr-only sm:text-right">
         Upcoming and past trips, plus itinerary, flights, and stays.
       </p>
     </header>
