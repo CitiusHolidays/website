@@ -4,12 +4,11 @@ import { join, relative, resolve } from "node:path";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "../../../convex/e2eDeploymentIdentity";
 import { seedE2eStaffProfiles } from "../../../e2e/helpers/seed";
 import { resolveBuildRevision } from "../../../next.config.mjs";
-import { hasOwnKey } from "../../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../../commands/cli";
 import { computeConvexDeploymentSourceHash } from "../convex-source-fingerprint";
 import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-identity";
 import { findBackend, setBackendEnvironment, startBackend } from "./backend";
-import { fillCompany } from "./company";
+import { fillCompany, officeOnBackend } from "./company";
 import { createRunEnvironment, TARGET_ID } from "./environment";
 import {
   clearStoppedRun,
@@ -25,28 +24,26 @@ const CLI = {
   command: "bun run test:e2e:signed-in --",
   description:
     "Start a throwaway backend and a production build of this checkout on free loopback ports, " +
-    "sign in as every staff profile, run the Playwright specs, then stop what was started. " +
+    "sign in as every staff profile, run the specs that need a real browser, then stop what was " +
+    "started. `bun run test:crm-flows` runs all the others. " +
     "Needs no secret and no outside service.",
   options: [
-    {
-      choices: ["journeys", "buttons", "own-buttons", "phone", "workflows"],
-      name: "group",
-      type: "string",
-    },
+    { choices: ["browser", "budgets", "pages"], name: "part", type: "string" },
     { name: "grep", type: "string" },
+    { name: "shard", type: "string" },
     { name: "workers", type: "string" },
     { name: "serve", type: "boolean" },
   ],
 } as const;
 
-/** The Playwright projects of each group. Those they depend on come along. */
-const PROJECTS = {
-  buttons: ["buttons"],
-  journeys: ["journeys"],
-  "own-buttons": ["writes"],
-  phone: ["budgets"],
-  workflows: ["travellers", "unread counts"],
-} as const;
+/** The Playwright projects of a part. Without one all run but the budgets, which need the machine alone. */
+function projectsOf(part: string) {
+  if (part === "browser") {
+    return ["real browser"];
+  }
+  return part ? [part] : ["real browser", "pages"];
+}
+
 const PREFERRED_PORTS = [4310, 4311, 4300, 4312] as const;
 /**
  * The pages behind a sign-in, and every server route. The public pages need no sign-in, some read the
@@ -57,6 +54,9 @@ const BUILT_PAGES = [
   "app/api/**/route.*",
   "app/(auth)/**/page.js",
   "app/(authenticated)/**/page.js",
+  "app/tour-feedback/page.tsx",
+  "app/(public)/sacred-bharat/leaderboard/page.tsx",
+  "app/(public)/sacred-bharat/passport/page.tsx",
   "!app/**/*.test.*",
 ].join(",");
 
@@ -121,7 +121,7 @@ function backendSourceHash() {
   return hash;
 }
 
-async function prepare(withCompany: boolean) {
+async function prepare() {
   const convexSourceHash = backendSourceHash();
   prepareFolders();
   const [port, sitePort, appPort, privateSitePort] = await freePorts(PREFERRED_PORTS);
@@ -171,8 +171,8 @@ async function prepare(withCompany: boolean) {
     const seedPath = join(runFolder, "seed.json");
     writeFileSync(seedPath, JSON.stringify(seed));
     say("staff accounts seeded");
-    if (withCompany) {
-      await fillCompany({
+    await fillCompany(
+      officeOnBackend({
         adminKey: backend.adminKey,
         appUrl,
         password: environment.backend.E2E_STAFF_PASSWORD,
@@ -181,9 +181,9 @@ async function prepare(withCompany: boolean) {
         siteUrl: backend.siteUrl,
         staffIds: new Map(seed.profiles.map(({ key, staffId }) => [key, staffId])),
         url: backend.url,
-      });
-      say("made-up company filled in");
-    }
+      })
+    );
+    say("made-up company filled in");
     return seedPath;
   };
   const buildAndStart = async () => {
@@ -233,20 +233,18 @@ async function main() {
     console.log(formatCliHelp(CLI));
     return 0;
   }
-  const { group } = values;
-  // The workflow specs make their own records, and count on finding no others.
-  const { appUrl, environment, password } = await prepare(group !== "workflows");
+  const { appUrl, environment, password } = await prepare();
   if (values.serve) {
     writeFileSync(join(runFolder, "password"), `${password}\n`, { mode: 0o600 });
     say(`sign in at ${appUrl}/auth/connect; the password is in ${join(runFolder, "password")}`);
     await new Promise(() => undefined);
   }
-  const chosen = String(group);
-  const projects = hasOwnKey(PROJECTS, chosen) ? PROJECTS[chosen] : [];
   const args = [
-    // A chosen few run by themselves, without the specs their project waits for.
-    ...(values.grep ? ["--no-deps"] : projects.flatMap((project) => ["--project", project])),
-    ...(values.grep ? ["--grep", String(values.grep)] : []),
+    // A chosen few run by themselves, also those that otherwise run in memory.
+    ...(values.grep
+      ? ["--no-deps", "--grep", String(values.grep)]
+      : projectsOf(String(values.part ?? "")).flatMap((name) => ["--project", name])),
+    ...(values.shard ? ["--shard", String(values.shard)] : []),
     ...(values.workers ? ["--workers", String(values.workers)] : []),
   ];
   const code = await runSpecs(environment, args);

@@ -264,9 +264,84 @@ describe("Flow engine hardening (F1, F3, F4)", () => {
       })
     ).rejects.toThrow("The screen did not settle.");
   });
+
+  test("A page that hangs fails at its limit, and one on a starved machine gets the time it needs", async () => {
+    installHappyDom();
+    const usage = process.cpuUsage;
+    const openWith = (answersAfter: number, shareOfTime: number) => {
+      const answer = () =>
+        new Promise<null>((answered) => {
+          setTimeout(() => answered(null), answersAfter);
+        });
+      const connected = connectFlowBackend({ action: answer, mutation: answer, query: answer });
+      connected.client.query(api.crm.staff.getMyPortalAccess, {}).catch(() => undefined);
+      process.cpuUsage = fromAny<typeof usage, unknown>((before?: NodeJS.CpuUsage) => ({
+        system: 0,
+        user: performance.now() * 1000 * shareOfTime - (before?.user ?? 0),
+      }));
+      return openPage({
+        access: {},
+        address: "/portal/accounts/job-cards",
+        backend: connected,
+        deadlineMs: 100,
+        view: "accounts-job-cards",
+      });
+    };
+    try {
+      // The process stands still: nothing worked while 100 ms passed.
+      await expect(openWith(400, 0)).rejects.toThrow("The screen did not settle.");
+      // It worked a tenth of the time, all that a busy machine gave it, so 400 ms are 40 ms of work.
+      const page = await openWith(400, 0.1);
+      page.close();
+      // It never stops working: that is no slow machine.
+      await expect(openWith(4000, 1)).rejects.toThrow("The screen did not settle.");
+    } finally {
+      process.cpuUsage = usage;
+    }
+  });
 });
 
 describe("Flow engine round 2 fixes (B1, B2, B3, B5, Q1)", () => {
+  test("A read that is asked for again while an earlier one is put away still hears of changes", async () => {
+    const backend = convexTest({ modules, schema });
+    rateLimiterTest.register(backend);
+    await backend.run((ctx) => ctx.db.insert("staffUsers", ADMIN_STAFF));
+    const { client, whenIdle } = connectFlowBackend(
+      backend.withIdentity({
+        subject: "admin",
+        tokenIdentifier: "https://auth.citius.test|admin",
+      })
+    );
+    const watch = () =>
+      client.watchQuery(api.crm.queries.listPage, {
+        paginationOpts: { cursor: null, numItems: 10 },
+      });
+    // Two parts of a page let go of the same read, and a third one asks for it in between.
+    let changes = 0;
+    watch().onUpdate(() => undefined)();
+    const askedAgain = new Promise<void>((done) => {
+      setTimeout(() => {
+        watch().onUpdate(() => {
+          changes += 1;
+        });
+        done();
+      }, 0);
+    });
+    watch().onUpdate(() => undefined)();
+    await askedAgain;
+    await new Promise((done) => setTimeout(done, 5));
+    await whenIdle();
+    const before = changes;
+    await client.mutation(api.crm.queries.create, {
+      clientName: "Asked Again Co",
+      paxCount: 4,
+      queryType: "MICE",
+      travelType: "Domestic Travel",
+    });
+    expect(watch().localQueryResult()?.page).toHaveLength(1);
+    expect(changes).toBe(before + 1);
+  });
+
   test("B1: interleaved connections keep per-connection read tracking and invalidate after create", async () => {
     const backend = convexTest({ modules, schema });
     rateLimiterTest.register(backend);

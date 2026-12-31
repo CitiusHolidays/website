@@ -10,7 +10,7 @@ import {
 /** Addresses this journey may not follow: another program, a file, or a page this run does not build. */
 const LEFT_TO_READ = /^(?:mailto:|tel:|https?:|\/api\/|\/(?!portal(?:[/?#]|$)))/;
 
-export const withoutIds = (href: string) => href.replace(/[a-z0-9]{32}/g, "…");
+export const withoutIds = (href: string) => href.replace(/[A-Za-z0-9_]{32}/g, "…");
 
 export interface FoundLink {
   href: string;

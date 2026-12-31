@@ -1,4 +1,5 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from "@playwright/test";
+import { REAL_BROWSER_SPECS, UNUSED_SPECS } from "./config/e2e/signed-in/realBrowserSpecs";
 import {
   vercelProtectionBrowserHeaders,
   vercelProtectionHeaders,
@@ -47,104 +48,39 @@ function createDefaultConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConf
   };
 }
 
-const JOURNEYS = "**/journeys/*.spec.ts";
-/** The four below are split by how long they take, so that CI's jobs end at about the same time. */
-const PHONE_JOURNEYS = [
-  "**/journeys/phoneButtons.spec.ts",
-  "**/journeys/sidebar.spec.ts",
-  "**/journeys/tabButtons.spec.ts",
-];
-const BUTTON_JOURNEYS = "**/journeys/everyButton.spec.ts";
-const OWN_BUTTON_JOURNEYS = ["**/journeys/notices.spec.ts", "**/journeys/ownButtons.spec.ts"];
-/** Opens pages and saves no record, so it needs no made-up company and runs beside the workflows. */
-const PHONE_MENU_JOURNEY = "**/journeys/phoneMenu.spec.ts";
-/** Changes records of the made-up company, so it runs once nothing else reads them. */
-const WRITE_JOURNEYS = "**/journeys/writes.spec.ts";
-/**
- * Saves 120 passengers one by one. Each save of a made-up person also counts on the run's one row, so
- * a save of another spec beside it loses that row again and again and can time out. It runs alone.
- */
-const PASSENGER_IMPORT_SPEC = "**/passenger-import-export-resume.spec.ts";
-/** These leave travellers on the Job Card whose passengers the import counts, so they come after it. */
-const TRAVELLER_SPECS = ["**/passport-modal.spec.ts", "**/workflow-convex-delete.spec.ts"];
-/** Counts what Contracting has not read, so nothing else may give that person work beside it. */
-const UNREAD_COUNT_SPEC = "**/notification-inbox.spec.ts";
-/** Measures bytes and times, so nothing else may run beside it. */
+/** Opens every page as every role. It takes as long as all the others, so it is a part of its own. */
+const PAGES_SPEC = "**/journeys/serverPages.spec.ts";
+/** Measures bytes and times, so nothing else may run beside it, and it has a run of its own. */
 const BUDGET_SPEC = "**/staff-workspace-performance.spec.ts";
+const inSpecs = (names: readonly string[]) => names.map((name) => `**/specs/${name}`);
 
 /**
- * `bun run test:e2e:signed-in`: every signed-in spec against a throwaway backend, in five groups that
- * CI runs as five jobs. It never retries, because a press that works only the second time is a fault.
+ * `bun run test:e2e:signed-in`: the specs that need a real sign-in, backend or browser. The others run
+ * in memory (`bun run test:crm-flows`), and one of them opens here only when `--grep` names it. It
+ * never retries, because a press that works only the second time is a fault.
  */
 function createSignedInConfig(environment: NodeJS.ProcessEnv): PlaywrightTestConfig {
   const { projects, ...shared } = createDefaultConfig(environment);
   const [chromium] = projects ?? [];
+  const real = inSpecs(Object.keys(REAL_BROWSER_SPECS));
   return {
     ...shared,
     fullyParallel: true,
     projects: [
+      { ...chromium, name: "real browser", testIgnore: [BUDGET_SPEC, PAGES_SPEC], testMatch: real },
       {
         ...chromium,
-        name: "journeys",
-        testIgnore: [
-          ...PHONE_JOURNEYS,
-          BUTTON_JOURNEYS,
-          ...OWN_BUTTON_JOURNEYS,
-          PHONE_MENU_JOURNEY,
-          WRITE_JOURNEYS,
-        ],
-        testMatch: JOURNEYS,
-      },
-      { ...chromium, name: "buttons", testMatch: BUTTON_JOURNEYS },
-      { ...chromium, name: "phone", testMatch: PHONE_JOURNEYS },
-      { ...chromium, name: "own buttons", testMatch: OWN_BUTTON_JOURNEYS },
-      {
-        ...chromium,
-        name: "workflows",
-        testIgnore: [
-          JOURNEYS,
-          PASSENGER_IMPORT_SPEC,
-          ...TRAVELLER_SPECS,
-          UNREAD_COUNT_SPEC,
-          BUDGET_SPEC,
-          // Needs no sign-in, and its pilgrimage page reads the live blog.
-          "**/public-interface-accessibility.spec.ts",
-          // No page shows the guest banner it reads any more; docs/E2E_TESTING.md has the question.
-          "**/sacred-bharat-guest-merge.spec.ts",
-        ],
-      },
-      { ...chromium, name: "phone menu", testMatch: PHONE_MENU_JOURNEY },
-      {
-        ...chromium,
-        dependencies: ["workflows", "phone menu"],
-        name: "passenger import",
-        testMatch: PASSENGER_IMPORT_SPEC,
+        name: "pages",
+        testMatch: PAGES_SPEC,
+        use: { ...chromium?.use, trace: "off" },
       },
       {
         ...chromium,
-        dependencies: ["passenger import"],
-        name: "travellers",
-        testMatch: TRAVELLER_SPECS,
-      },
-      {
-        ...chromium,
-        dependencies: ["passenger import"],
-        name: "unread counts",
-        testMatch: UNREAD_COUNT_SPEC,
-      },
-      {
-        ...chromium,
-        dependencies: ["phone"],
         name: "budgets",
         testMatch: BUDGET_SPEC,
         workers: 1,
       },
-      {
-        ...chromium,
-        dependencies: ["own buttons"],
-        name: "writes",
-        testMatch: WRITE_JOURNEYS,
-      },
+      { ...chromium, name: "in memory otherwise", testIgnore: [...real, ...inSpecs(UNUSED_SPECS)] },
     ],
     retries: 0,
     testDir: "./e2e/specs",

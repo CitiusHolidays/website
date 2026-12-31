@@ -15,7 +15,12 @@ import {
 import { listCell, openRowMenu, showListColumn } from "../helpers/records";
 import { selectFirstSelectableOption, selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
-import { expectLoadedWithoutError, workspaceMain } from "../helpers/workspacePages";
+import {
+  expectLoadedWithoutError,
+  openRow,
+  recordDrawer,
+  workspaceMain,
+} from "../helpers/workspacePages";
 import { portalPages } from "../pages";
 
 const { ProposalsPage, QueriesPage, TravellersPage } = portalPages;
@@ -44,6 +49,7 @@ test.describe
       await queries.createQuery(e2eChain.clientName, "E2E Contracting", "Both");
       await expectEntityModalOpen(page);
       await modalField(page, "Destination").fill("Baku");
+      await modalField(page, "Contact Person").fill("Asha Made-Up");
       await fillPortalDate(modalField(page, "Travel Date From"), "2026-10-02");
       await fillPortalDate(modalField(page, "Travel Date To"), "2026-10-08");
       await modalSpinbutton(page, "Budget per Person").fill("75000");
@@ -64,6 +70,8 @@ test.describe
       await showListColumn(page, "Submitted");
       await expect(await listCell(row, "Submitted")).toHaveText(DISPLAY_DATE_PATTERN);
       await expect(row.getByRole("button", { name: "Sales Decision" })).toBeVisible();
+      await openRow(page, "/portal/queries", row.locator("[data-record-opener]"));
+      await expect(recordDrawer(page)).toContainText("Asha Made-Up");
       await context.close();
 
       const { context: headContext, page: headPage } = await openPortalAs(

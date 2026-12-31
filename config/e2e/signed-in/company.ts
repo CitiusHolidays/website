@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ConvexHttpClient } from "convex/browser";
+import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
@@ -11,14 +12,35 @@ import { isoDate } from "../../../e2e/helpers/date";
 import type { JsonObject } from "../../../src/lib/jsonValue";
 import { TARGET_ID } from "./environment";
 
-interface CompanyOptions {
+/** One staff member's own connection to the backend. */
+export interface CompanyClient {
+  action: <Action extends FunctionReference<"action">>(
+    action: Action,
+    args: FunctionArgs<Action>
+  ) => Promise<FunctionReturnType<Action>>;
+  mutation: <Mutation extends FunctionReference<"mutation">>(
+    mutation: Mutation,
+    args: FunctionArgs<Mutation>
+  ) => Promise<FunctionReturnType<Mutation>>;
+}
+
+/** A backend to fill: the throwaway one of a signed-in run, or the one a flow holds in memory. */
+export interface CompanyOffice {
+  paymentSecret: string;
+  revision: string;
+  /** Runs a function that no person may call, as the backend itself. */
+  runInternal: (path: string, args: JsonObject) => Promise<void>;
+  signIn: (role: E2eRoleProfileKey) => Promise<CompanyClient>;
+  staffIds: ReadonlyMap<string, string>;
+  /** Sends a file to an upload address the backend gave out, and returns the stored file's id. */
+  upload: (address: string, file: Blob) => Promise<string>;
+}
+
+interface BackendAddress {
   adminKey: string;
   appUrl: string;
   password: string;
-  paymentSecret: string;
-  revision: string;
   siteUrl: string;
-  staffIds: ReadonlyMap<string, string>;
   url: string;
 }
 
@@ -39,7 +61,7 @@ const PRICES = {
 } as const;
 
 /** One staff member's own connection, signed in like a person: password, session, access token. */
-async function signedInClient(options: CompanyOptions, role: E2eRoleProfileKey) {
+async function signedInClient(options: BackendAddress, role: E2eRoleProfileKey) {
   const headers = { "content-type": "application/json", origin: options.appUrl };
   const session = await fetch(`${options.siteUrl}/api/auth/sign-in/email`, {
     body: JSON.stringify({ email: e2eStaffEmail(role), password: options.password }),
@@ -65,8 +87,7 @@ async function signedInClient(options: CompanyOptions, role: E2eRoleProfileKey) 
   return client;
 }
 
-/** Runs a function that no person may call, as the backend itself. */
-async function runInternal({ adminKey, url }: CompanyOptions, path: string, args: JsonObject) {
+async function runInternal({ adminKey, url }: BackendAddress, path: string, args: JsonObject) {
   const response = await fetch(`${url}/api/mutation`, {
     body: JSON.stringify({ args, format: "json", path }),
     headers: { authorization: `Convex ${adminKey}`, "content-type": "application/json" },
@@ -78,9 +99,35 @@ async function runInternal({ adminKey, url }: CompanyOptions, path: string, args
   }
 }
 
+async function upload(address: string, file: Blob) {
+  const response = await fetch(address, {
+    body: file,
+    headers: { "content-type": file.type },
+    method: "POST",
+  });
+  // SAFETY: Convex storage answers an upload with the new file's id, and a wrong one is refused next.
+  const { storageId } = (await response.json()) as { storageId: string };
+  return storageId;
+}
+
+/** The throwaway backend of a signed-in run, reached as a browser and as its owner reach it. */
+export function officeOnBackend(
+  options: BackendAddress & Pick<CompanyOffice, "paymentSecret" | "revision" | "staffIds">
+): CompanyOffice {
+  const { paymentSecret, revision, staffIds } = options;
+  return {
+    paymentSecret,
+    revision,
+    runInternal: (path, args) => runInternal(options, path, args),
+    signIn: (role) => signedInClient(options, role),
+    staffIds,
+    upload,
+  };
+}
+
 /** The public form goes through a gateway secret this run does not have, so its last step runs here. */
-const submitWebsiteEnquiry = (options: CompanyOptions, clientName: string) =>
-  runInternal(options, "crm/inboundQueryIntents:submitIntentInternal", {
+const submitWebsiteEnquiry = (options: CompanyOffice, clientName: string) =>
+  options.runInternal("crm/inboundQueryIntents:submitIntentInternal", {
     clientName,
     consent: true,
     contactEmail: "journey-enquiry@citius-e2e.test",
@@ -93,14 +140,14 @@ const submitWebsiteEnquiry = (options: CompanyOptions, clientName: string) =>
  * Payment links are off until an Admin turns them on, and no seeded profile is an Admin, so the
  * Directors' profile is one for as long as that takes.
  */
-async function turnOnPaymentLinks(options: CompanyOptions, admin: ConvexHttpClient) {
+async function turnOnPaymentLinks(options: CompanyOffice, admin: CompanyClient) {
   const profile = loadE2eStaffProfiles().find((candidate) => candidate.key === "admin");
   if (!profile) {
     throw new Error("The seeded profiles have no admin");
   }
   const { email, key, name, roles } = profile;
   const setRoles = (next: string[]) =>
-    runInternal(options, "crm/e2eSeed:upsertStaffProfile", {
+    options.runInternal("crm/e2eSeed:upsertStaffProfile", {
       email,
       emailNormalized: email,
       key,
@@ -113,7 +160,7 @@ async function turnOnPaymentLinks(options: CompanyOptions, admin: ConvexHttpClie
     expectedTargetRevision: options.revision,
     reason: "Made-up company",
   };
-  await runInternal(options, "crm/settings:activateOperationalControlPlane", {
+  await options.runInternal("crm/settings:activateOperationalControlPlane", {
     commandId: randomUUID(),
     expectedRevision: 0,
     ...target,
@@ -131,8 +178,8 @@ async function turnOnPaymentLinks(options: CompanyOptions, admin: ConvexHttpClie
 
 /** An open payment link, as the server records one that the provider made. Nothing is sent. */
 async function askForPayment(
-  { paymentSecret: serverSecret }: CompanyOptions,
-  finance: ConvexHttpClient,
+  { paymentSecret: serverSecret }: CompanyOffice,
+  finance: CompanyClient,
   invoiceId: string
 ) {
   const { id } = await finance.mutation(api.crm.paymentLinks.prepare, {
@@ -155,25 +202,24 @@ async function askForPayment(
 }
 
 /** A passport on file with details nobody has compared with it yet. */
-async function sendInPassport(operations: ConvexHttpClient, travellerId: string) {
+async function sendInPassport(
+  { upload: send }: CompanyOffice,
+  operations: CompanyClient,
+  travellerId: string
+) {
   const uploadUrl = await operations.action(api.crm.passportActions.generateUploadUrl, {
     travellerId,
   });
   const scan = new Blob([EMPTY_PAGE], { type: "application/pdf" });
-  const upload = await fetch(uploadUrl, {
-    body: scan,
-    headers: { "content-type": scan.type },
-    method: "POST",
-  });
-  // SAFETY: Convex storage answers an upload with the new file's id, and a wrong one is refused next.
-  const { storageId } = (await upload.json()) as { storageId: Id<"_storage"> };
+  const storageId = await send(uploadUrl, scan);
   await operations.action(api.crm.passportActions.encryptAndStorePassport, {
     expiryDate: isoDate(2000),
     fileName: "journey-passport.pdf",
     mimeType: scan.type,
     nationality: "Indian",
     number: "Z0000000",
-    tempStorageId: storageId,
+    // SAFETY: the backend's storage returned this id for the file just sent.
+    tempStorageId: storageId as Id<"_storage">,
     travellerId,
   });
 }
@@ -182,7 +228,7 @@ async function sendInPassport(operations: ConvexHttpClient, travellerId: string)
  * Gives every main list a record, by the same mutations the forms call and as the people who would:
  * one confirmed order with its Job Card, and around it a traveller, bookings, money and leave.
  */
-export async function fillCompany(options: CompanyOptions) {
+export async function fillCompany(options: CompanyOffice) {
   const staffId = (role: E2eRoleProfileKey) => {
     const id = options.staffIds.get(role);
     if (!id) {
@@ -190,7 +236,7 @@ export async function fillCompany(options: CompanyOptions) {
     }
     return id;
   };
-  const signIn = (role: E2eRoleProfileKey) => signedInClient(options, role);
+  const { signIn } = options;
   // First and alone: the first token makes the signing key, and two at once would each make one.
   const admin = await signIn("admin");
   const [sales, contracting, accounts, operations, ticketing, finance] = await Promise.all([
@@ -328,7 +374,7 @@ export async function fillCompany(options: CompanyOptions) {
   });
   await turnOnPaymentLinks(options, admin);
   await askForPayment(options, finance, invoiceId);
-  await sendInPassport(operations, travellerId);
+  await sendInPassport(options, operations, travellerId);
   await admin.mutation(api.crm.ops.createTourManager, {
     jobCardId,
     name: "Journey Tour Manager",

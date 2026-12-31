@@ -67,6 +67,7 @@
     "test": "bun config/test/run-target-neutral-tests.ts",
     "test:bun": "bun test --parallel --isolate --max-concurrency=1 --path-ignore-patterns='e2e/specs/**' --path-ignore-patterns='e2e/public/**'",
     "test:convex": "vitest run --config vitest.convex.config.mts",
+    "test:crm-flows": "bun scripts/run-crm-flows.ts",
     "test:e2e": "E2E_STRICT=1 playwright test",
     "test:e2e:cleanup": "bun config/e2e/cleanup-run.ts",
     "test:e2e:critical": "E2E_STRICT=1 playwright test --grep @critical",
@@ -142,6 +143,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.11",
+    "@context-dot-dev/blood-browser": "0.1.14",
     "@edge-runtime/vm": "^5.0.0",
     "@mediapipe/tasks-vision": "1.2.2",
     "@next/playwright": "16.5.3",
