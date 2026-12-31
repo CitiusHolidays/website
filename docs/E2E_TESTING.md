@@ -82,7 +82,8 @@ it, and `Required quality` fails unless all six passed.
 ### In memory: `bun run test:crm-flows`
 
 A new spec file in `e2e/specs` runs here without being named anywhere. `src/flows/browser` stands in for
-`@playwright/test`: it mounts the app's own pages and layouts in `happy-dom`, calls the real Convex
+`@playwright/test`: it mounts the app's own pages and layouts in `happy-dom` (also the frame and style
+sheet of one area, such as `src/app/portal/operations/layout.tsx`), calls the real Convex
 functions through `convex-test` and the app's own `/api` handlers, and keeps the time itself, so waiting
 costs nothing. That time stands still while the app loads more of its code. What is visible is worked
 out from the compiled Tailwind styles for the window's width.
@@ -171,6 +172,10 @@ server beside it is safe. One run at a time per checkout.
   `serverPages.spec.ts` that says which list has one. In memory the page is opened and all its buttons
   pressed, and those of its first record. The sidebar spec then fails until the page has a record in
   `config/e2e/signed-in/company.ts` and a line in `e2e/helpers/companyRecords.ts`.
+- **The Operations area** has one menu line for three views and a page for each trip.
+  `journeys/tripButtons.spec.ts` presses those, and what each step of a trip opens, as every role and on a
+  phone. `serverPages.spec.ts` opens them by address, and sees that the pages from before Operations are in
+  no menu and lead on to the new ones.
 - **A new "New ..." button** needs a line in `e2e/helpers/newButtons.ts`, and a new line of a list's More
   menu one in `e2e/helpers/listMenus.ts`: they say what must open.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
