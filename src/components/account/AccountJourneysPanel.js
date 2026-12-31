@@ -220,8 +220,8 @@ function ConfirmedTripPackets({
   reminders,
 }) {
   const payable = new Set(payableJourneyIds);
-  const { lead, trips } = inOrderOfUse(packets, referenceNow);
   const clock = useLocalClock(referenceNow);
+  const { lead, trips } = inOrderOfUse(packets, clock);
   const isNow = Boolean(lead && lead === trips[0] && isUnderWay(lead, clock));
   if (!(packets.length || hasMore)) {
     return null;

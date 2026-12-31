@@ -546,7 +546,7 @@ export function AccountHero({ user }) {
   return (
     <header className="mb-6 flex flex-col gap-2 sm:mb-10 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
       <div>
-        <h1 className="account-display text-3xl text-[var(--account-ink)] leading-tight sm:text-4xl">
+        <h1 className="account-display text-3xl text-[var(--account-ink)] leading-tight [overflow-wrap:anywhere] sm:text-4xl">
           Good to see you, {user.name?.split(" ")[0] || "traveller"}.
         </h1>
       </div>

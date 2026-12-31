@@ -4,37 +4,41 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { accountPaymentsHref } from "@/lib/account/accountAddress";
-import {
-  dateRange,
-  isTripOver,
-  packForConfirmedTrip,
-  planOfConfirmedTrip,
-} from "@/lib/account/arrivalPack";
+import { dateRange, packForConfirmedTrip, planOfConfirmedTrip } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
-import { isRuntimeNumber } from "@/lib/runtimeValues";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import { DayPlan, PLAN_LINK, planTitleClass } from "./DayPlan";
 import { TripReminder } from "./TripReminder";
 
 const COLUMNS = "grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem]";
 
-const isOver = (trip, now) => isRuntimeNumber(now) && isTripOver(trip, now);
+const lastDay = ({ travelEndDate, travelStartDate }) => travelEndDate || travelStartDate;
 
-/** The trip under way, or else the next one, comes first; then later trips, and past ones last. */
-export function inOrderOfUse(trips, now) {
-  const past = trips.filter((trip) => isOver(trip, now));
-  const open = trips
-    .filter((trip) => !isOver(trip, now))
-    .sort((left, right) => left.travelStartDate.localeCompare(right.travelStartDate));
+/** Trips by their first day. One without dates is still to come, after those that have them. */
+function byStart(left, right) {
+  if (!(left.travelStartDate && right.travelStartDate)) {
+    return Number(!left.travelStartDate) - Number(!right.travelStartDate);
+  }
+  return left.travelStartDate.localeCompare(right.travelStartDate);
+}
+
+/**
+ * The trip under way, or else the next one, comes first; then later trips, and past ones last. The
+ * reader's own `clock` decides, as it does for "Today": in the Americas a trip's last day goes on for
+ * hours after that date has ended in India.
+ */
+export function inOrderOfUse(trips, clock) {
+  const isOver = (trip) => Boolean(clock && lastDay(trip)) && lastDay(trip) < clock.slice(0, 10);
+  const open = trips.filter((trip) => !isOver(trip)).sort(byStart);
   const lead = open.find(({ itinerary }) => itinerary?.content.trim());
-  return { lead, trips: [...open, ...past] };
+  return { lead, trips: [...open, ...trips.filter(isOver)] };
 }
 
 /** On these days a phone gives its first screen to today. `clock` starts with the reader's own date. */
-export const isUnderWay = ({ travelEndDate, travelStartDate }, clock) =>
+export const isUnderWay = (trip, clock) =>
   Boolean(clock) &&
-  travelStartDate <= clock.slice(0, 10) &&
-  clock.slice(0, 10) <= (travelEndDate || travelStartDate);
+  trip.travelStartDate <= clock.slice(0, 10) &&
+  clock.slice(0, 10) <= lastDay(trip);
 
 function Fact({ label, value }) {
   return (
