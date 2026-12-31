@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useDueSoonPageShown } from "@/components/portal/shell/useDueSoonPageShown";
 import { useActiveLocalReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
 import { resolveDashboardPersona, resolveHomeRows } from "@/lib/portal/dashboardPersona";
@@ -287,6 +287,23 @@ function HomeRow({ home, ids }) {
   );
 }
 
+/**
+ * On these homes a queue that is often empty stands above the rest. Its place is tall while it loads
+ * and one line when nothing waits, so what follows is drawn once it has answered and never moves.
+ */
+const ANSWERS_FIRST = { finance: ["overdue", "decisions"] };
+
+/** The rows that can stand where they will stay. Once all could, they stay, also while one retries. */
+function useSteadyRows(rows, personaId, isWaiting) {
+  const [steadyHome, setSteadyHome] = useState(null);
+  const first = ANSWERS_FIRST[personaId] ?? [];
+  const waitsAt = rows.findIndex((ids) => ids.some((id) => first.includes(id) && isWaiting(id)));
+  if (steadyHome !== personaId && waitsAt === -1) {
+    setSteadyHome(personaId);
+  }
+  return steadyHome === personaId || waitsAt === -1 ? rows : rows.slice(0, waitsAt + 1);
+}
+
 const PERIOD_BLOCKS = [
   "counts",
   "queues",
@@ -319,6 +336,7 @@ export function DashboardView({
   const reads = { blocks, data, summary };
   // A block that says it could not be loaded is shown too.
   const isShown = (read) => read.data !== undefined || Boolean(read.retry);
+  const steadyRows = useSteadyRows(rows, personaId, (id) => !isShown(BLOCK_DATA[id](reads)));
   useDueSoonPageShown(
     "/portal",
     [...blocks].every((id) => isShown(BLOCK_DATA[id](reads)))
@@ -361,7 +379,7 @@ export function DashboardView({
         />
         <DashboardCoverageNotice coverage={summary.data?.aggregateCoverage} />
       </div>
-      {rows.map((ids) => (
+      {steadyRows.map((ids) => (
         <HomeRow home={home} ids={ids} key={ids.join("-")} />
       ))}
     </div>

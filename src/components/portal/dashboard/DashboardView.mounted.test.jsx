@@ -443,6 +443,29 @@ describe("Staff home states", () => {
     }
   });
 
+  test("Finance draws nothing under a queue that may be empty until it has answered, then keeps it", async () => {
+    const blank = {
+      getHomeDecisions: undefined,
+      getHomeOverdue: undefined,
+      getHomeTrend: undefined,
+    };
+    answerWith({ ...FULL, ...blank });
+    const container = await mountHome("Finance");
+    const waiting = () =>
+      [...container.querySelectorAll("[data-home-loading] output")].map((block) =>
+        block.getAttribute("aria-label")
+      );
+    expect(waiting()).toEqual(["Loading overdue balances"]);
+    expect(headings(container)).toEqual([]);
+    await answerWith({ getHomeOverdue: { amount: 0, complete: true, rows: [], total: 0 } });
+    expect(waiting()).toEqual(["Loading decisions"]);
+    await answerWith({ getHomeDecisions: FULL.getHomeDecisions });
+    expect(waiting()).toEqual(["Loading trend"]);
+    expect(headings(container)).toContain("Totals");
+    await answerWith({ getHomeOverdue: undefined });
+    expect(headings(container)).toContain("Totals");
+  });
+
   test("An empty queue is one line without a heading, and the next block follows", async () => {
     answerWith({ ...FULL, getHomeDecisions: { complete: true, rows: [], total: 0 } });
     const container = await mountHome("Directors");
