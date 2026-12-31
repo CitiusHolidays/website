@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canBePassportNumber } from "./passportFields";
+import { canBePassportNumber, normalizePassportNumber, storedLastFours } from "./passportFields";
 
 const NUMBERS = [
   // The made-up numbers of the test data, and the forms of other countries.
@@ -13,7 +13,14 @@ const NUMBERS = [
 const LETTERS_FIRST = /^([A-Z]+)(?=\d)/i;
 
 describe("A text that can be a passport number", () => {
-  test.each([...NUMBERS, "L898 902C3", " y7654321 ", "Z\u20111234567"])("%p counts", (text) => {
+  test.each([
+    ...NUMBERS,
+    "L898 902C3",
+    "IND Z1234567",
+    "NWEABC123",
+    " y7654321 ",
+    "Z\u20111234567",
+  ])("%p counts", (text) => {
     expect(canBePassportNumber(text)).toBe(true);
   });
 
@@ -49,6 +56,14 @@ describe("A text that can be a passport number", () => {
     "N-A 12122026",
     "awaited 15 Jan",
     "pending 2",
+    "in process 2",
+    "In Process 2026",
+    "renewal 2026",
+    "renewal/2026",
+    "renewal2026",
+    "will send 123",
+    "sent, 12345",
+    "with agent 12",
     "same 12345",
     "none 12345",
     "ABCDEFGH",
@@ -58,5 +73,21 @@ describe("A text that can be a passport number", () => {
     "1234567890123456",
   ])("%p does not", (text) => {
     expect(canBePassportNumber(text)).toBe(false);
+  });
+});
+
+describe("A passport number as compared", () => {
+  test.each([
+    ..."Z-1234567 z1234567 Z\u20101234567 Z\u20111234567 Z\u20131234567 Z\u20141234567".split(" "),
+    ..."Z\u22121234567 Z\u00AD1234567 -Z12-345-67-".split(" "),
+    " Z - 123 4567 ",
+  ])("%p is Z1234567", (text) => {
+    expect(normalizePassportNumber(text)).toBe("Z1234567");
+  });
+
+  test("Its last four are found however an older record cut them", () => {
+    expect(storedLastFours("4567")).toEqual(
+      expect.arrayContaining(["4567", "-567", "5-67", "56-7", " 567", "5 67", "56 7"])
+    );
   });
 });

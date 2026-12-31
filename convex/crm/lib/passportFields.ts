@@ -91,14 +91,24 @@ export function knownPassportFields(payload: Partial<Record<string, string>>): P
 }
 
 const SPACES = /\s+/g;
+/** Spaces and every kind of dash, the minus sign and the soft hyphen among them. */
+const SEPARATORS = /[\s\p{Pd}\u2212\u00AD]/gu;
 
-/** A passport number as compared, hashed and shortened: in capitals, with no spaces at all. */
-export const normalizePassportNumber = (number: string) => number.replace(SPACES, "").toUpperCase();
+/**
+ * A passport number as compared, hashed and shortened: in capitals, with no space or dash at all.
+ * What staff wrote stays saved and shown as they wrote it.
+ */
+export const normalizePassportNumber = (number: string) =>
+  number.replace(SEPARATORS, "").toUpperCase();
 
-const SEPARATORS = /[\s\p{Pd}]/gu;
+/** As before 2027, with its dashes. Only to find or replace what was saved then. */
+export const passportNumberWithDashes = (number: string) =>
+  number.replace(SPACES, "").toUpperCase();
+
 const POSSIBLE_NUMBER = /^(?=.*\d)[A-Z0-9]{5,15}$/i;
 /** Words for "not yet" in the place of a passport number, also with a date or digits beside them. */
-const NOT_YET = /^(?:NIL|TB[AC])|(?:NIL|TB[AC])$|APPLIED|AWAIT|FOLLOW|NONE|PENDING|SAME|SHARED/i;
+const NOT_YET =
+  /^(?:NIL|TB[AC])|(?:NIL|TB[AC])$|APPLIED|AWAIT|FOLLOW|NONE|PENDING|PROCESS|RENEW|SAME|SHARED/i;
 /**
  * "NA" is such a word too, and also how numbers of some countries begin. With 6 to 9 digits after it, it
  * is a number, unless the digits are a date: day, month and year, or the year first.
@@ -106,14 +116,22 @@ const NOT_YET = /^(?:NIL|TB[AC])|(?:NIL|TB[AC])$|APPLIED|AWAIT|FOLLOW|NONE|PENDI
 const NA_WITHOUT_NUMBER =
   /^NA(?!\d{6,9}$)|^NA(?:(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:20)?\d{2}|20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$/i;
 
+const PARTS = /[\s/,]+/;
+/** "in process 2" or "will send 123": a part of letters only that can be spoken is a word. */
+const WORD = /^(?=.*[AEIOU])[A-Z]{4,}$/i;
+
 /**
  * Whether a text can be the number of a passport, of any country: 5 to 15 letters and digits, at least
- * one of them a digit, and no word for "not yet". Spaces and dashes are taken out before anything is
- * asked, as in `normalizePassportNumber`, so they never change the answer. "N/A" or "To be shared" is
- * kept as staff wrote it, and counts as no passport. It decides only what counts, and refuses nothing.
+ * one of them a digit, and no word for "not yet". A text in parts is no number when one of them is a
+ * word. Without a gap only the words above count, because a number may hold vowels and many letters.
+ * "N/A" or "To be shared" is kept as staff wrote it, and counts as no passport. It decides only what
+ * counts, and refuses nothing.
  */
 export function canBePassportNumber(text: string) {
-  const plain = text.replace(SEPARATORS, "");
+  const plain = normalizePassportNumber(text);
+  if (text.split(PARTS).some((part) => WORD.test(part))) {
+    return false;
+  }
   return POSSIBLE_NUMBER.test(plain) && !NOT_YET.test(plain) && !NA_WITHOUT_NUMBER.test(plain);
 }
 
@@ -122,20 +140,18 @@ export const passportLastFour = (number: string) => normalizePassportNumber(numb
 
 /**
  * Every last four an older record may hold for this one: they were cut from the number as it was
- * typed, so a single space can stand between any two characters, in capitals or not.
+ * typed, so a space or a dash can stand between any two characters, in capitals or not.
  */
 export function storedLastFours(lastFour: string) {
-  const characters = [...lastFour];
-  const spaced = Array.from({ length: 2 ** (characters.length - 1) }, (_, gaps) =>
-    characters
-      .map((character, index) =>
-        // Bit `index - 1` of `gaps` says whether a space stands before this character.
-        Math.floor(gaps / 2 ** (index - 1)) % 2 === 1 ? ` ${character}` : character
-      )
-      .join("")
-      .slice(-4)
+  const typed = [...lastFour].reduce<string[]>(
+    (before, character) =>
+      before.length === 0
+        ? [character]
+        : before.flatMap((text) => ["", " ", "-"].map((gap) => `${text}${gap}${character}`)),
+    []
   );
-  return [...new Set(spaced.flatMap((text) => [text, text.toLowerCase()]))];
+  const cut = typed.map((text) => text.slice(-4));
+  return [...new Set(cut.flatMap((text) => [text, text.toLowerCase()]))];
 }
 
 const INDIAN = new Set(["INDIA", "INDIAN"]);
