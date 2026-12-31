@@ -429,19 +429,43 @@ test("departures inside 30 days come in date order with what each group has done
       updatedAt: 1000,
       visaRequired: true,
     } as const;
-    await ctx.db.insert("travellers", {
+    const one = await ctx.db.insert("travellers", {
       ...base,
       fullName: "Traveller One",
       hotelAllocation: "Room 1",
       ticketStatus: "Issued",
       visaStatus: "Not Required",
     });
-    await ctx.db.insert("travellers", {
+    const two = await ctx.db.insert("travellers", {
       ...base,
       fullName: "Traveller Two",
       ticketStatus: "Pending Issue",
       visaStatus: "Approved",
     });
+    // Nobody ever said anything about this one's visa: there is no record behind the words.
+    await ctx.db.insert("travellers", {
+      ...base,
+      fullName: "Traveller Unknown",
+      ticketStatus: "Pending Issue",
+      visaStatus: "Not Required",
+    });
+    await Promise.all(
+      (
+        [
+          [one, "Not Required"],
+          [two, "Approved"],
+        ] as const
+      ).map(([travellerId, status]) =>
+        ctx.db.insert("visaRecords", {
+          createdAt: 1000,
+          jobCardId: soon,
+          status,
+          travellerId,
+          updatedAt: 1000,
+          updatedBy: "auth-someone",
+        })
+      )
+    );
   });
   const result = await operations.actor.query(api.crm.dashboard.getHomeDepartures, {
     referenceDate: TODAY,
@@ -452,9 +476,39 @@ test("departures inside 30 days come in date order with what each group has done
     complete: true,
     rooming: 1,
     tickets: 1,
-    travellers: 2,
+    travellers: 3,
     visas: 2,
   });
+});
+
+test("a trip of 608 travellers without a visa record has no visa ready, by either count", async () => {
+  const f = setup();
+  const [director, big] = await Promise.all([f.staff("director", ["Directors"]), f.job()]);
+  await f.t.run(async (ctx) => {
+    await Promise.all(
+      Array.from({ length: 608 }, (_, index) =>
+        ctx.db.insert("travellers", {
+          callingStatus: "Pending",
+          createdAt: 1000 + index,
+          createdBy: "auth-someone",
+          foodPreference: "Veg",
+          fullName: `Guest ${index}`,
+          guestType: "Client",
+          jobCardId: big,
+          paymentType: "Company Paid",
+          roomType: "Twin",
+          ticketStatus: "Pending Issue",
+          updatedAt: 1000,
+          visaRequired: false,
+          visaStatus: "Not Required",
+        })
+      )
+    );
+  });
+  // Before the totals are counted, only the newest are read, and the answer says so.
+  const rows = await f.summary(director);
+  expect(rows.partialTotals).toContain("travellers");
+  expect(rows.progress.visas).toEqual({ done: 0, percent: 0, total: 240 });
 });
 
 test.each([

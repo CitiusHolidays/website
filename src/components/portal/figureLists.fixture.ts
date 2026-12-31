@@ -279,5 +279,18 @@ export async function insertFigureRecords(ctx: MutationCtx, owner: Owner) {
       }))
     )
   );
+  // Somebody said the visa is there, or is not needed: a traveller without a record is never ready.
+  const known = (await Promise.all(travellerIds.map((id) => ctx.db.get("travellers", id)))).filter(
+    (row) => row !== null && row.visaStatus !== "Not Started"
+  );
+  await insert(
+    "visaRecords",
+    numbered(known, (row) => ({
+      jobCardId: row?.jobCardId ?? trips[0],
+      status: row?.visaStatus ?? ("Approved" as const),
+      travellerId: row?._id ?? travellerIds[0],
+      updatedBy: "auth-one",
+    }))
+  );
   return added;
 }

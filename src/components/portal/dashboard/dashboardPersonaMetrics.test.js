@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { ROLE_PERMISSIONS } from "@/lib/portal/constants";
 import { resolveDashboardPersona } from "@/lib/portal/dashboardPersona";
-import { buildAttentionItems, buildHomeMetrics, buildQueueRows } from "./homeModel";
+import {
+  buildAttentionItems,
+  buildHomeMetrics,
+  buildQueueRows,
+  buildReadinessRows,
+} from "./homeModel";
 
 const ROLES = ["Contracting", "Directors", "Finance", "HR", "Operations", "Sales", "Ticketing"];
 const RANGE = { from: "2026-07-01", to: "2026-07-14" };
@@ -256,5 +261,23 @@ describe("Home follow-ups", () => {
   test("Ticket counts that miss older tickets are marked", () => {
     const { queues } = ticketing({ partialTotals: ["ticketsPending"] }, new Set(["queues"]));
     expect(queues.every((row) => row.partial)).toBe(true);
+  });
+});
+
+describe("Operations readiness", () => {
+  const visas = (partialTotals) =>
+    buildReadinessRows({
+      dateRange: undefined,
+      has: hasFor("Directors"),
+      summary: {
+        ...SUMMARY,
+        partialTotals,
+        progress: { visas: { done: 0, percent: 0, total: 240 } },
+      },
+    })[0];
+
+  test("A count that stops at the newest travellers says so in every number", () => {
+    expect(visas(["travellers"])).toMatchObject({ partial: true, words: "0+ of 240+" });
+    expect(visas([])).toMatchObject({ missing: 240, partial: false, words: "0 of 240" });
   });
 });

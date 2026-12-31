@@ -785,11 +785,23 @@ export const listPage = query({
         )
       )
     );
+    const withVisaRecord = new Set(
+      args.show === "visaNotReady"
+        ? await mapInBoundedBatches(sourcePage.page, async ({ _id }) => {
+            const record = await ctx.db
+              .query("visaRecords")
+              .withIndex("by_travellerId", (q) => q.eq("travellerId", _id))
+              .first();
+            return record?.travellerId;
+          })
+        : []
+    );
     const visibleRows = sourcePage.page.flatMap((traveller) => {
       const job = jobById.get(String(traveller.jobCardId));
       const jobAccess = accessByJobId.get(String(traveller.jobCardId));
       const tourManagerAssigned = Boolean(job?.tourManagerName || job?.tourManagerId);
-      if (set && !set.holds({ ...traveller, tourManagerAssigned }, "")) {
+      const hasVisaRecord = withVisaRecord.has(traveller._id);
+      if (set && !set.holds({ ...traveller, hasVisaRecord, tourManagerAssigned }, "")) {
         return [];
       }
       if (!(job && jobAccess && travellerInGroupScope(jobAccess.scope, traveller))) {

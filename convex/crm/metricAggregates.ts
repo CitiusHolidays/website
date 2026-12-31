@@ -43,7 +43,7 @@ const RECONCILE_PAGE_SIZE = 20;
 const MAX_MONTH_BUCKETS = 600;
 const MAX_DAY_BUCKETS = 64;
 const READINESS_KEY = "global";
-export const METRIC_VERSION = 4;
+export const METRIC_VERSION = 5;
 const METRIC_RECONCILIATION_STALE_MS = 60 * 60 * 1000;
 
 const syncJobInvoicePageRef = makeFunctionReference<

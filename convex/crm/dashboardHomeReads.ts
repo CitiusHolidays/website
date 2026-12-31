@@ -8,6 +8,7 @@ import {
   DEPARTURE_WINDOW_DAYS,
   FIRST_DUE_DATE,
   isCounted,
+  isVisaReady,
   LEAVE_LOOKBACK_DAYS,
   OPEN_SALES_STATUSES,
   salesNeed,
@@ -48,6 +49,7 @@ const DEPARTURE_ROW_LIMIT = 6;
 const DEPARTURE_SCOPE_LIMIT = 6;
 const DEPARTURE_WALK_LIMIT = 80;
 const TRAVELLERS_PER_DEPARTURE = 200;
+const VISA_RECORDS_PER_DEPARTURE = 1000;
 const TREND_WALK_LIMIT = 480;
 const TREND_MONTHS = 6;
 const PENDING_LEAVE_WALK_LIMIT = 120;
@@ -443,13 +445,20 @@ async function countDepartureProgress(ctx: QueryCtx, departure: VisibleDeparture
     await departureTravellers(ctx, departure),
     TRAVELLERS_PER_DEPARTURE
   );
+  // One record per traveller, so as many as the travellers above.
+  const records = await ctx.db
+    .query("visaRecords")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", departure.job._id))
+    .take(VISA_RECORDS_PER_DEPARTURE);
+  const known = new Set(records.map(({ travellerId }) => travellerId));
   return {
     complete,
     rooming: rows.filter((row) => row.hotelAllocation).length,
     tickets: rows.filter((row) => row.ticketStatus === "Issued").length,
     travellers: rows.length,
-    visas: rows.filter((row) => row.visaStatus === "Approved" || row.visaStatus === "Not Required")
-      .length,
+    visas: rows.filter(({ _id, visaStatus }) =>
+      isVisaReady({ hasVisaRecord: known.has(_id), visaStatus })
+    ).length,
   };
 }
 

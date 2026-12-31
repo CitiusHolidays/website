@@ -243,14 +243,15 @@ export function buildReadinessRows({ dateRange, has, summary }) {
       return [];
     }
     const { done, percent, total } = progress;
-    const words = row.isMoney ? shortAmount : formatCount;
+    const partial = isPartial(summary, row.isMoney ? "outstandingAmount" : "travellers");
+    const words = row.isMoney ? shortAmount : (count) => formatTotal(count, !partial);
     return [
       {
         href: readinessHref(row.part, dateRange),
         label: row.label,
         // Counted in travellers. Money is received in part, so its list counts unpaid invoices.
         missing: row.isMoney ? null : total - done,
-        partial: isPartial(summary, row.isMoney ? "outstandingAmount" : "travellers"),
+        partial,
         percent: Math.min(100, percent),
         words: `${row.isMoney ? "INR " : ""}${words(done)} of ${words(total)}`,
       },

@@ -106,6 +106,8 @@ interface TicketFacts {
 interface TravellerFacts {
   foodPreference?: string | null;
   fullName?: string | null;
+  /** Read from the visa records on the server. */
+  hasVisaRecord?: boolean;
   hotelAllocation?: string | null;
   passportStatus?: string | null;
   /** Read from the Job Card on the server; a list row was already asked for by it. */
@@ -116,6 +118,13 @@ interface TravellerFacts {
 interface VisaFacts {
   status?: string;
 }
+
+/**
+ * A traveller is added with a visa record, so without one nobody has said anything about their visa,
+ * whatever the traveller's own row reads. They are never counted as ready.
+ */
+export const isVisaReady = ({ hasVisaRecord, visaStatus }: TravellerFacts) =>
+  hasVisaRecord === true && isOneOf(visaStatus, READY_VISA_STATUSES);
 
 const isOpenQuery = ({ salesStatus }: QueryFacts) => !isOneOf(salesStatus, CLOSED_SALES_STATUSES);
 const isWithContracting = (query: QueryFacts) =>
@@ -194,7 +203,7 @@ export const LIST_SETS = {
       label: "Details missing",
     },
     visaNotReady: {
-      holds: ({ visaStatus }: TravellerFacts) => !isOneOf(visaStatus, READY_VISA_STATUSES),
+      holds: (traveller: TravellerFacts) => !isVisaReady(traveller),
       label: "Visa not ready",
     },
     withoutHotel: {
