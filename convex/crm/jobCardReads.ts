@@ -127,8 +127,8 @@ export async function jobCardHolderFlags(
   job: Doc<"jobCards">,
   linkedQuery: Doc<"queries"> | null
 ) {
-  const may = (permissions: string[]) =>
-    permissions.some((permission) => access.permissions.includes(permission));
+  const held = new Set(access.permissions);
+  const may = (permissions: string[]) => permissions.some((permission) => held.has(permission));
   const { MANAGE_FINANCE, MANAGE_JOB_CARDS, MANAGE_OPERATIONS } = PERMISSIONS;
   const holdsOperations = canEditOperationsRecord(access, job);
   const canEdit =

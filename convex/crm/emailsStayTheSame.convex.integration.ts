@@ -14,6 +14,7 @@ import { modules } from "../test.setup";
 const ISSUER = "https://emails-stay.test";
 const DATES = { travelEndDate: "2027-03-15", travelStartDate: "2027-03-10" };
 const NEW_DATES = { travelEndDate: "2027-03-25", travelStartDate: "2027-03-20" };
+type Step = () => Promise<object> | Promise<void>;
 type Fields<Table extends "jobCards" | "queries"> = Partial<Doc<Table>>;
 
 const PEOPLE = {
@@ -85,7 +86,7 @@ async function office() {
       )
     );
   /** The emails that `step` puts in the queue, as "person: kind", one line for each. */
-  const emails = async (step: () => Promise<unknown>) => {
+  const emails = async (step: Step) => {
     const before = (await queued()).length;
     await step();
     return (await queued()).slice(before).sort();
@@ -94,7 +95,7 @@ async function office() {
     as: (name: Name) =>
       t.withIdentity({ issuer: ISSUER, subject: name, tokenIdentifier: `${ISSUER}|${name}` }),
     /** The emails of each step, taken one after the other. */
-    each: async (steps: [string, () => Promise<unknown>][]) => {
+    each: async (steps: [string, Step][]) => {
       const lines: [string, string[]][] = [];
       for (const [name, step] of steps) {
         lines.push([name, await emails(step)]);
@@ -391,8 +392,7 @@ test("a new query and its team", async () => {
 
 test("price, head count, Job Card dates and Travel in Series", async () => {
   const o = await office();
-  const queryId = await o.query();
-  const jobCardId = await o.job();
+  const [queryId, jobCardId] = await Promise.all([o.query(), o.job()]);
   const { id: proposalId } = await o.as("contracting").mutation(api.crm.proposals.create, {
     clientName: "Made-up client",
     itinerarySummary: "Five nights",
@@ -452,8 +452,7 @@ test("price, head count, Job Card dates and Travel in Series", async () => {
 
 test("a colleague invited twice", async () => {
   const o = await office();
-  const queryId = await o.query();
-  const jobCardId = await o.job();
+  const [queryId, jobCardId] = await Promise.all([o.query(), o.job()]);
   const { id: proposalId } = await o.as("contracting").mutation(api.crm.proposals.create, {
     clientName: "Made-up client",
     queryIds: [queryId],

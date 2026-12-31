@@ -89,6 +89,27 @@ async function jobCard(
   );
 }
 
+/** The row as the list shows it to this person. Undefined for who has no list, or not this row. */
+async function listedRow(p: Person, jobCardId: Id<"jobCards">) {
+  const { page } = await p.actor
+    .query(api.crm.jobCards.listPage, { paginationOpts: { cursor: null, numItems: 5 } })
+    .catch(() => ({ page: [] }));
+  return page.find(({ id }) => id === jobCardId);
+}
+
+/** Saves both, after the row was read, and holds the answers against what the row offered. */
+async function expectAccepted(
+  p: Person,
+  jobCardId: Id<"jobCards">,
+  { edit, moveOn, ...names }: { edit: boolean; moveOn: boolean; part: string; queryType: string }
+) {
+  const accepted = await Promise.all([
+    taken(p.actor.mutation(api.crm.jobCards.update, { destination: "Rome", jobCardId })),
+    taken(p.actor.mutation(api.crm.jobCards.updateStatus, { jobCardId, status: "In Operations" })),
+  ]);
+  expect({ ...names, offered: [edit, moveOn] }).toEqual({ ...names, offered: accepted });
+}
+
 describe("Edit and the next step of a Job Card", () => {
   test.each(ALL_ROLES)("%s is shown them where the server takes them", async (role) => {
     const cases = Object.entries(HOLDS).flatMap(([part, fields]) =>
@@ -99,23 +120,10 @@ describe("Edit and the next step of a Job Card", () => {
       cases.map(async ({ fields, part, queryType }) => {
         const p = await person(role);
         const jobCardId = await jobCard(p, fields(p.staffId), queryType);
-        const { page } = await p.actor
-          .query(api.crm.jobCards.listPage, {
-            paginationOpts: { cursor: null, numItems: 5 },
-          })
-          .catch(() => ({ page: [] }));
-        const [row] = page;
+        const row = await listedRow(p, jobCardId);
         const visibility = jobCardActionVisibility(p.access);
         const shown = row ? jobCardHolderActions(row, visibility) : { edit: false, moveOn: false };
-        const accepted = {
-          edit: await taken(
-            p.actor.mutation(api.crm.jobCards.update, { destination: "Rome", jobCardId })
-          ),
-          moveOn: await taken(
-            p.actor.mutation(api.crm.jobCards.updateStatus, { jobCardId, status: "In Operations" })
-          ),
-        };
-        expect({ part, queryType, ...shown }).toEqual({ part, queryType, ...accepted });
+        await expectAccepted(p, jobCardId, { part, queryType, ...shown });
         if (row) {
           const { jobCard: opened } = await p.actor.query(api.crm.jobCards.getCommandCenter, {
             jobCardId,

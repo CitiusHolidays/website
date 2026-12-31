@@ -241,14 +241,13 @@ describe("Changes that are told in the app only", () => {
     const { id: travelBatchId } = await o
       .as("operationsHead")
       .mutation(api.crm.jobCards.createTravelBatch, { confirmedPax: 5, jobCardId });
-    const before = await o.bells();
+    expect(await o.bells()).toEqual([]);
     const save = () =>
       o
         .as("operationsHead")
         .mutation(api.crm.jobCards.updateTravelBatch, { travelBatchId, ...NEW_DATES });
     await save();
     await save();
-    expect(before).toEqual([]);
     expect(await o.bells()).toEqual([`contracting: ${CHANGED}`, `ticketing: ${CHANGED}`]);
     expect(await o.mail()).toEqual([]);
   });

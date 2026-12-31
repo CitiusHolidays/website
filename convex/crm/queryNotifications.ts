@@ -59,10 +59,12 @@ export async function notifyQueryOwner(
   });
 }
 
-const staffWithRoles = (staff: Doc<"staffUsers">[], roles: readonly string[]): string[] =>
-  staff
-    .filter((member) => member.active && member.roles.some((role) => roles.includes(role)))
+function staffWithRoles(staff: Doc<"staffUsers">[], roles: readonly string[]): string[] {
+  const wanted = new Set(roles);
+  return staff
+    .filter((member) => member.active && member.roles.some((role) => wanted.has(role)))
     .map(({ _id }) => _id);
+}
 
 type StatusNotificationPlan = ReturnType<typeof buildQueryStatusNotificationPlan>;
 
