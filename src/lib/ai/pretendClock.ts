@@ -1,11 +1,5 @@
-/** For tests only. */
-const settle = async () => {
-  for (let turn = 0; turn < 30; turn += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: Lets every promise already resolved run its course.
-    await Promise.resolve();
-  }
-  await new Promise((resolve) => setImmediate(resolve));
-};
+/** For tests only. Every promise already resolved runs its course before the next turn. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Time that moves only when a test says so. */
 export class PretendClock {
