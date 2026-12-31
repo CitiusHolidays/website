@@ -199,6 +199,10 @@ export function useChatbotConversation({ takeSecurityToken, turnstileRequired = 
       return;
     }
     setInput("");
+    // On a phone the keyboard would cover the answer. Elsewhere the next question can be typed.
+    if (window.matchMedia?.("(pointer: coarse)").matches) {
+      document.activeElement?.blur();
+    }
     await ask([...messages, createUserMessage(text)]);
   };
 
