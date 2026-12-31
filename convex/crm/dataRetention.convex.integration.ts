@@ -899,6 +899,32 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
         });
       await invite(f.guardian, f.endedJob, "a".repeat(64));
       await invite(f.recent, recentJob ?? f.endedJob, "b".repeat(64));
+      // Staff took the trip from each of them; the reason can name the person.
+      const hold = {
+        authUserIds: ["synthetic-parent-auth"],
+        endedTripIds: [entitlementId],
+        givenBackAt: NOW,
+        givenBackReason: "Synthetic Guardian is back",
+        takenAt: NOW,
+        takenByName: "Synthetic Ops",
+        takenByStaffId: staffId,
+        takenReason: "Synthetic Guardian left",
+      };
+      await ctx.db.insert("customerTripAccessHolds", {
+        ...hold,
+        jobCardId: f.endedJob,
+        travellerId: f.guardian,
+      });
+      await ctx.db.insert("customerTripAccessHolds", {
+        ...hold,
+        jobCardId: f.endedJob,
+        wrongAccountOf: f.guardian,
+      });
+      await ctx.db.insert("customerTripAccessHolds", {
+        ...hold,
+        jobCardId: recentJob ?? f.endedJob,
+        travellerId: f.recent,
+      });
       for (const minorTravellerId of [f.minor, f.laterMinor]) {
         await ctx.db.insert("travellerChecklistStates", {
           itemId: "packing",
@@ -928,6 +954,7 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
     const state = await t.run(async (ctx) => ({
       consents: await ctx.db.query("customerParentalConsents").collect(),
       entitlement: await ctx.db.query("customerJourneyEntitlements").first(),
+      holds: await ctx.db.query("customerTripAccessHolds").collect(),
       invites: await ctx.db.query("customerTripInvites").collect(),
       ticks: await ctx.db.query("travellerChecklistStates").collect(),
     }));
@@ -935,6 +962,27 @@ describe("traveller retention (anonymise 3 years after the trip)", () => {
     expect(state.entitlement?.consentTurns).toEqual({ [f.laterMinor]: 3 });
     expect(state.invites.map((row) => row.travellerId)).toEqual([f.recent]);
     expect(state.ticks.map((row) => row.travellerId)).toEqual([f.laterMinor]);
+    // The account stays shut out; the traveller and what staff wrote about them are gone.
+    const forgotten = [["synthetic-parent-auth"], undefined, undefined, "", undefined];
+    expect(
+      state.holds.map((row) => [
+        row.authUserIds,
+        row.travellerId,
+        row.wrongAccountOf,
+        row.takenReason,
+        row.givenBackReason,
+      ])
+    ).toEqual([
+      forgotten,
+      forgotten,
+      [
+        ["synthetic-parent-auth"],
+        f.recent,
+        undefined,
+        "Synthetic Guardian left",
+        "Synthetic Guardian is back",
+      ],
+    ]);
   });
 
   test("the dry run counts without changing a traveller", async () => {

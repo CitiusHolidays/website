@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import betterAuthSchema from "./betterAuth/schema";
 import { actor, addTraveller, harness, NOW, seed as seedTrip, tripAs } from "./crm/appTrip.fixture";
+import { eraseCustomerAccount } from "./lib/accountErasure";
 import { hashTripInviteToken } from "./lib/customerTripInvites";
 
 // Staff take a customer's trip away and give it back (F044). Synthetic data only.
@@ -9,6 +11,7 @@ import { hashTripInviteToken } from "./lib/customerTripInvites";
 const ISSUER = "https://day-plans.test";
 type Harness = ReturnType<typeof harness>;
 type Seeded = Awaited<ReturnType<typeof seedTrip>>;
+const betterAuthModules = import.meta.glob(["./betterAuth/**/*.ts", "!./betterAuth/**/*.test.ts"]);
 const CONTROL = "crm.customer_trip_access" as const;
 
 const TAKEN = "Left the company";
@@ -368,6 +371,43 @@ describe("what stays when the person or trip is deleted", () => {
     await expect(actor(t, "asha").mutation(api.customerApp.claimInvite, { token })).rejects.toThrow(
       "TRIP_INVITE_INVALID"
     );
+  });
+
+  test("deleting the traveller leaves the account shut out and forgets who the traveller was", async () => {
+    const t = harness();
+    const { travellerOf, tripOf } = await seed(t);
+    const [grant] = await t.run(async (ctx) => [
+      await ctx.db.get("customerJourneyEntitlements", tripOf.asha),
+    ]);
+    await takeAway(t, tripOf.asha);
+    await ops(t).mutation(api.crm.travellers.remove, { travellerId: travellerOf.asha });
+    const [hold] = await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
+    expect(hold).toMatchObject({ takenReason: TAKEN });
+    expect(hold.travellerId).toBeUndefined();
+    expect(hold.authUserIds).toContain(grant?.authUserId);
+  });
+
+  test("deleting the account takes its sign-in off the record, which stays", async () => {
+    const t = harness();
+    t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+    const { tripOf } = await seed(t);
+    const account = await t.run(
+      async (ctx) => (await ctx.db.get("customerJourneyEntitlements", tripOf.asha))?.authUserId
+    );
+    await takeAway(t, tripOf.asha);
+    await t.run((ctx) =>
+      eraseCustomerAccount(ctx, {
+        betterAuthUserIds: [],
+        entitlements: "revoke",
+        identityIds: [account ?? "", "asha"],
+        loginEmails: ["asha@example.test"],
+        now: NOW,
+        tombstone: "deleted-account",
+      })
+    );
+    const [hold] = await t.run((ctx) => ctx.db.query("customerTripAccessHolds").collect());
+    expect(hold).toMatchObject({ takenReason: TAKEN });
+    expect(hold.authUserIds).toEqual(["deleted-account"]);
   });
 
   test("deleting the Job Card deletes the record", async () => {
