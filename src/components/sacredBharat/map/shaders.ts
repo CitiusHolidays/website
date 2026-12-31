@@ -133,8 +133,10 @@ export const SHADOW = shader(
 export const MIRRORED_FLAME = shader(
   `${LAMP}
   varying vec3 w, t, k;
+  varying float e;
   uniform vec2 uFwd;
   void main() {
+    e = abs(position.x);
     t = wick() + vec3(0., .45 * iA.w, 0.);
     k = vec3(iB.x * flicker(iB.w) * iB.z, iA.w, 0.);
     vec2 side = vec2(-uFwd.y, uFwd.x);
@@ -145,13 +147,14 @@ export const MIRRORED_FLAME = shader(
   }`,
   `${WAVES}
   varying vec3 w, t, k;
+  varying float e;
   void main() {
     vec2 s = slope(w.xz) * 1.7;
     vec3 n = normalize(vec3(-s.x, 1., -s.y)), v = normalize(uCam - w), r = reflect(-v, n), o = t - w;
     float a = max(0., dot(o, r));
     vec3 d = (r * a - o) / k.y;
     d.y *= .42;
-    float z = dot(d, d), fade = 1. - smoothstep(5., 9.2, length(o.xz) / k.y);
+    float z = dot(d, d), fade = (1. - smoothstep(5., 9.2, length(o.xz) / k.y)) * (1. - smoothstep(.7, 1., e));
     vec3 c = WARM * 1.5 * exp(-z * 2.6) + vec3(1., .72, .36) * 3.2 * exp(-z * 14.);
     gl_FragColor = vec4(toned(c * k.x * fade), 1.);
   }`

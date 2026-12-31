@@ -46,31 +46,37 @@ export function flattenPlaces(places: readonly MapPlace[], spanDegrees = 0) {
 export const seedOf = (index: number) => (index * GOLDEN_RATIO) % 1;
 export const yawOf = (index: number) => ((((index * 37) % 44) - 52) * Math.PI) / 180;
 
-/** Pushes apart lamps that would touch, and pulls each back toward its true spot. */
-function spreadApart(spots: readonly FieldSpot[], gap: number) {
-  const x = Float32Array.from(spots, (spot) => spot.x);
-  const z = Float32Array.from(spots, (spot) => spot.z);
+function pushApart(x: Float32Array, z: Float32Array, one: number, other: number, gap: number) {
+  const across = x[one] - x[other];
+  const along = z[one] - z[other];
+  const apart = Math.hypot(across, along) || 0.001;
+  if (apart < gap) {
+    const push = ((gap - apart) / apart) * 0.5;
+    x[one] += across * push;
+    x[other] -= across * push;
+    z[one] += along * push;
+    z[other] -= along * push;
+  }
+}
+
+/**
+ * Pushes apart lamps that would touch, and pulls each back toward its true spot. It begins from the
+ * layout one step farther out, so that neighbours keep their sides while the map comes closer.
+ */
+function spreadApart(spots: readonly FieldSpot[], gap: number, from?: Layout) {
+  const x = from ? Float32Array.from(from.x) : Float32Array.from(spots, (spot) => spot.x);
+  const z = from ? Float32Array.from(from.z) : Float32Array.from(spots, (spot) => spot.z);
   const order = spots.map((_, index) => index);
   for (let round = 0; round < ROUNDS; round += 1) {
     // Sorted from west to east, a lamp only has to look at the few beside it.
     order.sort((left, right) => x[left] - x[right] || left - right);
-    for (let at = 0; at < order.length; at += 1) {
-      const one = order[at];
+    for (const [at, one] of order.entries()) {
       for (let next = at + 1; next < order.length; next += 1) {
         const other = order[next];
-        const across = x[one] - x[other];
-        if (across < -gap * 1.5) {
+        if (x[one] - x[other] < -gap * 1.5) {
           break;
         }
-        const along = z[one] - z[other];
-        const apart = Math.hypot(across, along) || 0.001;
-        if (apart < gap) {
-          const push = ((gap - apart) / apart) * 0.5;
-          x[one] += across * push;
-          x[other] -= across * push;
-          z[one] += along * push;
-          z[other] -= along * push;
-        }
+        pushApart(x, z, one, other, gap);
       }
     }
     if (round < PULLING_ROUNDS) {
@@ -92,13 +98,15 @@ export function createLampField(
   const radiusAt = (zoom: number) =>
     clamp(0, clamp(minRadius, unitPixels * 0.33, 8.5) * zoom ** 0.66, 52) / (unitPixels * zoom);
 
-  const layoutAt = (zoom: number) => {
+  const layoutAt = (zoom: number): Layout => {
     const known = layouts.get(zoom);
     if (known) {
       return known;
     }
     const radius = radiusAt(zoom);
-    const layout = { radius, ...spreadApart(spots, radius * ELBOW_ROOM) };
+    const step = ZOOM_STEPS.indexOf(zoom);
+    const fartherOut = step > 0 ? layoutAt(ZOOM_STEPS[step - 1]) : undefined;
+    const layout = { radius, ...spreadApart(spots, radius * ELBOW_ROOM, fartherOut) };
     layouts.set(zoom, layout);
     return layout;
   };

@@ -36,6 +36,8 @@ const RISE_START_MS = 350;
 const RISE_STEP_MS = 130;
 const RISE_LONGEST_MS = 1600;
 const HOVER_REACH = 6;
+/** A thumb can cover many lamps. More than this is not a list anyone reads, and the map can zoom. */
+const LONGEST_PICK = 8;
 
 interface Flight {
   dip: number;
@@ -494,7 +496,7 @@ export function createLampMap(
       },
       onPress: (point, reach, onlyNearest) => {
         const found = under(point.x, point.y, reach);
-        onPick(onlyNearest ? found.slice(0, 1) : found);
+        onPick(found.slice(0, onlyNearest ? 1 : LONGEST_PICK));
       },
       onTouch: stay,
       onZoom: (factor, point) => zoomAt(factor, point.x, point.y, true),

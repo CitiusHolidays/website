@@ -36,7 +36,7 @@ export interface LampMapOptions {
   /** Lets people press, drag and zoom. Without it the map is a picture. */
   press?: {
     onHover: (id: string | null) => void;
-    /** Every lamp under the press, nearest first. Empty when none is. */
+    /** The lamps under the press, nearest first. Empty when none is. */
     onPick: (ids: string[]) => void;
   };
   /** Light the lamps one after another when the map first appears. */

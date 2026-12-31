@@ -87,8 +87,8 @@ const LAMP_CLASSES = {
 export function LampPicture({ look }: { look: LampLook }) {
   return (
     <span aria-hidden="true" className={LAMP_CLASSES[look]}>
-      <Image alt="" src={unlitLamp} unoptimized />
-      <Image alt="" src={litLamp} unoptimized />
+      <Image alt="" height={56} src={unlitLamp} unoptimized width={56} />
+      <Image alt="" height={56} src={litLamp} unoptimized width={56} />
     </span>
   );
 }
