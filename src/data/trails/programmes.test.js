@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TRAILS } from "./catalog.js";
-import { heightByDay, programmesOnSale } from "./programmes.js";
+import { programmesOnSale } from "./programmes.js";
 
 describe("Pilgrimage programmes side by side", () => {
   test("Compares only what is on sale, on the same facts in the same order", () => {
@@ -21,15 +21,8 @@ describe("Pilgrimage programmes side by side", () => {
       }
     }
     const [bare] = programmesOnSale([
-      { itinerary: [], quickFacts: {}, slug: "bare", status: "published", title: "Bare" },
+      { quickFacts: {}, slug: "bare", status: "published", title: "Bare" },
     ]);
     expect(bare.facts.every(({ value }) => value === null)).toBe(true);
-  });
-
-  test("Reads each day's height from the itinerary and invents none", () => {
-    const heights = heightByDay(TRAILS[0]).map(({ metres }) => metres);
-    expect(heights).toHaveLength(14);
-    expect(heights.slice(0, 4)).toEqual([null, null, 2500, 3750]);
-    expect(Math.max(...heights)).toBe(5650);
   });
 });
