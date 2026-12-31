@@ -9,8 +9,8 @@ import { modules } from "./test.setup";
 
 /**
  * A booking's provider ids are moving to neutral column names. Until the old columns go, rows of
- * three kinds exist side by side: old names only, both, and both but written on by an older
- * version. Payments must find and settle all of them. Every id is made up.
+ * three kinds exist side by side: old names only, both, and both with the
+ * new one behind. Payments must find and settle all of them. Every id is made up.
  */
 
 const PAYMENT_SECRET = "synthetic-payment-secret";
@@ -268,12 +268,12 @@ describe("the backfill", () => {
     expect(await step(t)).toMatchObject({ looked: 0, status: "verified" });
   });
 
-  test("after an older version has written only the old names, a restart puts it right", async () => {
+  test("after code that writes only the old names has run, a restart puts it right", async () => {
     const t = harness();
     await seedTrip(t);
     const id = await seedBooking(t, "a");
     await runBackfill(t, 100);
-    // What the version before this change does with a payment.
+    // What a commit that undoes the new names does with a payment.
     await t.run((ctx) =>
       ctx.db.patch("bookings", id, { razorpayPaymentId: "pay_old", status: "confirmed" })
     );

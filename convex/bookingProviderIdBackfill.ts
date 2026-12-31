@@ -62,7 +62,7 @@ const progressValidator = v.object({
 
 /**
  * One page. Call it until `status` is "verified", which means that nothing is left. `restart`
- * begins again after that, for when an older version of the code has run in between.
+ * begins again after that, for when code that writes only the old names has run in between.
  */
 export const backfill = internalMutation({
   args: {

@@ -58,8 +58,8 @@ export async function findBookingByPaymentId(ctx: MutationCtx | QueryCtx, paymen
 
 /**
  * What the backfill still has to write on a row, or null. The old columns are right wherever the
- * two differ: every version of the code writes them, and one from before this change writes only
- * them.
+ * two differ: every version of the code writes them, and a commit that undoes this one would write
+ * only them.
  */
 export function missingProviderIds(booking: OrderIds & PaymentIds) {
   const { razorpayOrderId, razorpayPaymentId } = booking;

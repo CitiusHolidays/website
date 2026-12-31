@@ -130,4 +130,4 @@ The address that provider used to notify is gone. A payment or refund made there
 
 ## Going back
 
-Once a row holds `paymentCases`, `refundAmount` or `paymentProvider`, or an event has a `refundId` or no `bookingId`, the older schema no longer accepts the data. Undo this behaviour with a new commit that keeps the schema fields, never by redeploying the older version.
+Once a row holds `paymentCases`, `refundAmount`, `paymentProvider`, `providerOrderId` or `providerPaymentId`, or an event has a `refundId` or no `bookingId`, the older schema no longer accepts the data. Undo this behaviour with a new commit that keeps the schema fields, never by redeploying the older version.

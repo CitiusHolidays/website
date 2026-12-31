@@ -31,16 +31,20 @@ Name the deployment each time, and get the owner's approval before running it on
 
    `bunx convex run bookingProviderIdBackfill:backfill '{"secret": "<MIGRATION_SECRET>"}'`
 
-3. `failed` means that the count found bookings left, for example because an older version ran in between. Call it again and it starts over.
+3. `failed` means that the count found bookings left, for example because code that writes only the old names ran in between. Call it again and it starts over.
 
-If an older version of the code is ever deployed again, it writes only the old names, and the new ones go stale. After returning to this code, run step 2 once with `"restart": true`. The old names are right wherever the two differ, until release 2.
+### Going back
+
+Once a booking holds `providerOrderId` or `providerPaymentId`, the older schema no longer accepts the data. Any write to a booking adds them, and so does the backfill, with every switch off. Undo this release with a new commit that keeps the two schema fields and their indexes, never by redeploying the older version. The same goes for `paymentLinks.customerEntitlementId` ([Customer payments](CUSTOMER_PAYMENTS.md#going-back)).
+
+Such a commit may write only the old names, and then the new ones go stale. When this code comes back, run step 2 once with `"restart": true`. The old names are right wherever the two differ, until release 2.
 
 ## Release 2: only the new names (later)
 
 Before it, all of this has to be true:
 
-- the backfill says `verified` on that deployment, and no older version has run since;
-- nobody will go back to a version from before release 1.
+- the backfill says `verified` on that deployment, and no code that writes only the old names has run since;
+- nobody will undo release 1 any more.
 
 Then:
 
@@ -56,5 +60,9 @@ Once that count is 0, make `providerOrderId` and `providerPaymentId` required, a
 Stored rows name it, so the code has to keep reading it:
 
 - the switches `payments.razorpay` and `payments.razorpay_new_order` in past change sets and audit events (`RETIRED_PAYMENT_CONTROL_KEYS`), and their labels in the settings screen;
-- the recipe `razorpay_new_order` in past Production Test Lab runs;
-- the pointer to an old plan file in [the plan map](PLAN_MAP.md).
+- the recipe `razorpay_new_order` in past Production Test Lab runs.
+
+Two old files carried it in their names. The docs point to them by those names, because nobody could find them in the history under others:
+
+- `plans/002-razorpay-webhook-error-responses.md`, in [the plan map](PLAN_MAP.md) and [the old migration issues](issues/typescript-effect-migration-issues.md);
+- `.scratch/razorpay-customer-account-publishing/spec.md`, in [the spec handoff examples](agents/spec-handoff.md).
