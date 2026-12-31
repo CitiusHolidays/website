@@ -18,6 +18,7 @@ import {
   travelerFeedbackSubmit,
 } from "./crm/travelerFeedbackHttp";
 import { servePhoto } from "./crm/tripPhotos";
+import { sentWebhook } from "./customerPhoneWebhook";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "./e2eDeploymentIdentity";
 import { isRuntimeString } from "./lib/runtimeValues";
 import { uploadPart } from "./partUploadHttp";
@@ -34,6 +35,8 @@ http.route({ handler: servePhoto, method: "GET", path: "/trip-photo" });
 http.route({ handler: uploadPhoto, method: "POST", path: "/post-tour-feedback/photo" });
 
 http.route({ handler: googleDriveOAuthCallback, method: "GET", path: GOOGLE_DRIVE_CALLBACK_PATH });
+
+http.route({ handler: sentWebhook, method: "POST", path: "/sent/webhook" });
 
 interface E2eRequestBody {
   runId: string;

@@ -4,7 +4,11 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
-import { endInviteOnEmailChange, endTravellerAppAccess } from "../customerTripInvites";
+import {
+  endInviteOnEmailChange,
+  endInviteOnPhoneChange,
+  endTravellerAppAccess,
+} from "../customerTripInvites";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
@@ -1275,6 +1279,7 @@ export const update = mutation({
     patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
     patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
     await endInviteOnEmailChange(ctx, access, { job, nextEmail: args.email, traveller });
+    await endInviteOnPhoneChange(ctx, access, { job, nextPhone: args.contactNo, traveller });
     await writeTravellerEdit(ctx, traveller, patch, {
       jobCode: job.jobCode,
       travelBatchReference: nextTravelBatch?.batchReference,

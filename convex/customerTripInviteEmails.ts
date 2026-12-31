@@ -20,6 +20,7 @@ import {
   issueInvite,
 } from "./customerTripInvites";
 import { sendCustomerMessage, TRIP_INVITE_EMAIL_CONTROL } from "./lib/customerMessages";
+import { didNotArrive, phoneMessagesOff, reachablePhone } from "./lib/customerPhoneOutbox";
 import {
   emailedInviteToken,
   firstName,
@@ -32,9 +33,10 @@ import { openInviteForEmail } from "./lib/tripInviteDelivery";
 import type { TripInviteEmailContent } from "./lib/tripInviteEmail";
 
 /**
- * Operations email travellers their invite to the customer app (ADR 0020). The server makes the
- * link, so staff never see it, and it is never stored: see `emailedInviteToken`. What happened to
- * each email is on `customerTripInvites:listForJobCard`.
+ * Operations send travellers their invite to the customer app (ADR 0020): by email, or while phone
+ * messages are on, to the phone of those who agreed (docs/CUSTOMER_PHONE_MESSAGES.md). The server
+ * makes the link, so staff never see it, and it is never stored: see `emailedInviteToken`. What
+ * happened to each one is on `customerTripInvites:listForJobCard`.
  */
 
 const choiceArgs = {
@@ -71,10 +73,43 @@ export function inviteSkipReason(traveller: Doc<"travellers">, inApp: boolean) {
   return isGuestEmail(email) ? null : ("email_not_valid" as const);
 }
 
-async function skipReason(ctx: QueryCtx | MutationCtx, traveller: Doc<"travellers">) {
+/**
+ * The phone this traveller's invite goes to, or null for email. After a phone message that did not
+ * arrive, the next press sends the email instead, for whoever has an address.
+ */
+async function phoneForInvite(ctx: QueryCtx | MutationCtx, traveller: Doc<"travellers">) {
+  const reach = await reachablePhone(ctx, traveller.contactNo);
+  if (reach.failure !== null) {
+    return null;
+  }
+  const last = await ctx.db
+    .query("customerPhoneMessages")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+    .order("desc")
+    .first();
+  const emailInstead =
+    last?.contactId === reach.contact._id &&
+    didNotArrive(last) &&
+    isGuestEmail(traveller.email?.trim() ?? "");
+  return emailInstead ? null : { channel: reach.channel, to: reach.contact.phone };
+}
+
+const EMAIL_PROBLEMS = new Set<string | null>(["email_not_valid", "no_email"]);
+
+/** Whether this traveller gets an invite now, and on which phone when it is not by email. */
+async function checkTraveller(
+  ctx: QueryCtx | MutationCtx,
+  traveller: Doc<"travellers">,
+  phonesOn: boolean
+) {
   const mayBeInApp = isTravelling(traveller) && !inviteBlockedReason(traveller);
   const entitlement = mayBeInApp ? await activeTravellerEntitlement(ctx, traveller._id) : null;
-  return inviteSkipReason(traveller, entitlement !== null);
+  const reason = inviteSkipReason(traveller, entitlement !== null);
+  const phone =
+    phonesOn && (reason === null || EMAIL_PROBLEMS.has(reason))
+      ? await phoneForInvite(ctx, traveller)
+      : null;
+  return { phone, reason: phone ? null : reason, traveller };
 }
 
 async function resolveChoice(
@@ -101,8 +136,9 @@ async function resolveChoice(
     const ids = new Set(chosen.ids);
     travellers = travellers.filter((traveller) => ids.has(traveller._id));
   }
+  const phonesOn = (await phoneMessagesOff(ctx, Date.now())) === null;
   const checked = await Promise.all(
-    travellers.map(async (traveller) => ({ reason: await skipReason(ctx, traveller), traveller }))
+    travellers.map((traveller) => checkTraveller(ctx, traveller, phonesOn))
   );
   return { access, checked, jobCardId };
 }
@@ -117,7 +153,10 @@ async function emailsArePaused(ctx: QueryCtx | MutationCtx) {
 const byName = (left: { fullName: string }, right: { fullName: string }) =>
   left.fullName.localeCompare(right.fullName);
 
-/** For the confirm step: how many get the email, and who does not and why. */
+const sentChannel = (channels: readonly Doc<"customerTripInvites">["channel"][]) =>
+  channels.some((channel) => channel !== "email") ? ("phone" as const) : ("email" as const);
+
+/** For the confirm step: how many get the invite, and who does not and why. */
 export const preview = query({
   args: choiceArgs,
   handler: async (ctx, args) => {
@@ -163,7 +202,7 @@ export const preview = query({
 });
 
 /**
- * Emails each eligible traveller a fresh link, which ends their earlier unused one.
+ * Sends each eligible traveller a fresh link, which ends their earlier unused one.
  * `expectedRecipientCount` is the number the sender confirmed: if it changed since, nothing is
  * sent. A repeat with the same `clientSendId` sends nothing more and returns the first count.
  */
@@ -187,7 +226,10 @@ export const send = mutation({
       if (earlier.some((invite) => !chosen.has(invite.travellerId))) {
         throw new ConvexError("This send id was already used for other travellers");
       }
-      return { channel: "email" as const, recipientCount: earlier.length };
+      return {
+        channel: sentChannel(earlier.map(({ channel }) => channel)),
+        recipientCount: earlier.length,
+      };
     }
     const recipients = checked.filter(({ reason }) => reason === null);
     if (recipients.length !== args.expectedRecipientCount) {
@@ -207,9 +249,10 @@ export const send = mutation({
     }
     const now = Date.now();
     await Promise.all(
-      recipients.map(async ({ traveller }) => {
+      recipients.map(async ({ phone, traveller }) => {
+        const { channel, to } = phone ?? { channel: "email" as const, to: traveller.email ?? "" };
         const { inviteId } = await issueInvite(ctx, {
-          channel: "email",
+          channel,
           clientSendId,
           createdByName: access.name,
           createdByStaffId,
@@ -218,22 +261,27 @@ export const send = mutation({
           traveller,
         });
         await sendCustomerMessage(ctx, {
-          channel: "email",
+          channel,
           template: "trip_invite",
-          to: traveller.email ?? "",
+          to,
           variables: { inviteId },
         });
       })
     );
+    const sentBy = sentChannel(recipients.map(({ phone }) => phone?.channel ?? "email"));
     await createActivity(ctx, access, {
       action: "customer_app_invites_emailed",
       entityId: jobCardId,
       entityType: "jobCard",
-      message: `Customer app invite emailed to ${recipients.length} traveller${recipients.length === 1 ? "" : "s"}`,
+      message: `Customer app invite ${sentBy === "email" ? "emailed" : "sent"} to ${recipients.length} traveller${recipients.length === 1 ? "" : "s"}`,
     });
-    return { channel: "email" as const, recipientCount: recipients.length };
+    return { channel: sentBy, recipientCount: recipients.length };
   },
-  returns: v.object({ channel: v.literal("email"), recipientCount: v.number() }),
+  returns: v.object({
+    /** "phone" when at least one went to a phone. */
+    channel: v.union(v.literal("email"), v.literal("phone")),
+    recipientCount: v.number(),
+  }),
 });
 
 /** The facts one invite email says, or null when the invite may no longer be sent. */
