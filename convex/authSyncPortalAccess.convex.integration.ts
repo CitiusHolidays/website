@@ -148,6 +148,19 @@ describe("Pages opened by somebody already known", () => {
     ]);
   });
 
+  test("Leave a name the person typed, and still stamp the profile once after a day", async () => {
+    const { asAsha, openPages, rows } = await visitor();
+    await asAsha.mutation(api.userProfiles.updateMyProfile, { name: "Asha Typed" });
+    const before = await rows();
+    expect(before.profiles).toMatchObject([{ name: "Asha Typed", nameTypedAt: Date.now() }]);
+    later(23 * HOUR);
+    await openPages();
+    expect(await rows()).toEqual(before);
+    later(2 * HOUR);
+    await openPages();
+    expect((await rows()).profiles).toEqual([{ ...before.profiles[0], updatedAt: Date.now() }]);
+  });
+
   test("Keep the account active for the deletion of inactive accounts", async () => {
     vi.stubEnv("MIGRATION_SECRET", "synthetic-secret");
     const { openPages, rows, t } = await visitor();
