@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fromAny } from "@total-typescript/shoehorn";
-import { syncAuthRecords } from "./authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords } from "./authSync";
 import type { RuntimeObject, RuntimeValue } from "./runtimeValues";
 
 function makeCtx(profileRows: RuntimeObject[], staffRows: RuntimeObject[] = []) {
@@ -10,18 +10,22 @@ function makeCtx(profileRows: RuntimeObject[], staffRows: RuntimeObject[] = []) 
     userProfiles: profileRows,
   } satisfies Record<string, RuntimeObject[]>;
   let fullProfileScans = 0;
+  let writes = 0;
   return {
     ctx: {
       db: {
         delete: (_table: string, id: string) => {
+          writes += 1;
           tables.userProfiles = tables.userProfiles.filter((row) => row._id !== id);
         },
         insert: (table: string, value: RuntimeObject) => {
+          writes += 1;
           const id = `${table}_new`;
           tables[table].push({ _id: id, ...value });
           return id;
         },
         patch: (_table: string, id: string, value: RuntimeObject) => {
+          writes += 1;
           for (const table of Object.values(tables)) {
             const row = table.find((candidate) => candidate._id === id);
             if (row) {
@@ -64,6 +68,7 @@ function makeCtx(profileRows: RuntimeObject[], staffRows: RuntimeObject[] = []) 
       },
     },
     getFullProfileScans: () => fullProfileScans,
+    getWrites: () => writes,
     tables,
   };
 }
@@ -328,5 +333,90 @@ describe("SyncAuthRecords normalized email lookup", () => {
     expect(tables.userProfiles.find((row) => row._id === "profile_canonical")?.authUserId).toBe(
       "auth_current"
     );
+  });
+});
+
+describe("Writes of a page load", () => {
+  const HOUR = 60 * 60 * 1000;
+  const visitor = {
+    authUserId: "auth_foo",
+    email: "foo@example.com",
+    image: "https://images.test/foo.png",
+    name: "Foo",
+  };
+  const stored = (changes: RuntimeObject = {}, age = HOUR) => ({
+    _id: "profile_1",
+    createdAt: 100,
+    emailNormalized: "foo@example.com",
+    passportDetailsEncrypted: "",
+    phoneNumber: "+91 99999 11111",
+    updatedAt: Date.now() - age,
+    ...visitor,
+    ...changes,
+  });
+
+  test("Writes nothing for the same person, however many pages load", async () => {
+    const { ctx, getWrites, tables } = makeCtx([stored()]);
+    const before = structuredClone(tables.userProfiles);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        // SAFETY: This test controls the asserted value at the framework boundary below.
+        syncAuthRecords(fromAny<any, unknown>(ctx), visitor, PAGE_LOAD_SYNC)
+      )
+    );
+    expect(results.map(({ profileId }) => profileId)).toEqual(
+      Array.from({ length: 8 }, () => "profile_1")
+    );
+    expect(getWrites()).toBe(0);
+    expect(tables.userProfiles).toEqual(before);
+  });
+
+  test("Stamps a profile once after a day, and at every sign-in", async () => {
+    const { ctx, getWrites, tables } = makeCtx([stored({}, 25 * HOUR)]);
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const db = fromAny<any, unknown>(ctx);
+    const startedAt = Date.now();
+    await syncAuthRecords(db, visitor, PAGE_LOAD_SYNC);
+    await syncAuthRecords(db, visitor, PAGE_LOAD_SYNC);
+    expect(getWrites()).toBe(1);
+    expect(tables.userProfiles[0].updatedAt).toBeGreaterThanOrEqual(startedAt);
+    await syncAuthRecords(db, visitor);
+    expect(getWrites()).toBe(2);
+  });
+
+  test.each([
+    [{ name: "Old Name" }, { name: "Foo" }],
+    [{ email: "old@example.com", emailNormalized: "old@example.com" }, { email: visitor.email }],
+    [{ image: "https://images.test/old.png" }, { image: visitor.image }],
+    [{ emailNormalized: undefined }, { emailNormalized: visitor.email }],
+  ])("Brings a fresh profile up to date when it holds %p", async (held, expected) => {
+    const { ctx, getWrites, tables } = makeCtx([stored(held)]);
+    // SAFETY: This test controls the asserted value at the framework boundary below.
+    const db = fromAny<any, unknown>(ctx);
+    await syncAuthRecords(db, visitor, PAGE_LOAD_SYNC);
+    expect(tables.userProfiles).toHaveLength(1);
+    expect(tables.userProfiles[0]).toMatchObject({ _id: "profile_1", ...expected });
+    const writes = getWrites();
+    expect(writes).toBeGreaterThan(0);
+    await syncAuthRecords(db, visitor, PAGE_LOAD_SYNC);
+    expect(getWrites()).toBe(writes);
+  });
+
+  test("Still joins a duplicate into a fresh profile", async () => {
+    const { ctx, tables } = makeCtx([
+      stored({ phoneNumber: "" }),
+      stored({ _id: "profile_2", authUserId: "foo", phoneNumber: "+91 99999 22222" }),
+    ]);
+    await syncAuthRecords(
+      // SAFETY: This test controls the asserted value at the framework boundary below.
+      fromAny<any, unknown>(ctx),
+      { ...visitor, legacyAuthUserId: "foo" },
+      PAGE_LOAD_SYNC
+    );
+    expect(tables.userProfiles).toHaveLength(1);
+    expect(tables.userProfiles[0]).toMatchObject({
+      _id: "profile_1",
+      phoneNumber: "+91 99999 22222",
+    });
   });
 });

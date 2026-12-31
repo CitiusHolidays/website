@@ -88,8 +88,10 @@ panel.
 - **Payment link notifications** (`paymentLinkFacts`). Ids, amounts and states from Cashfree, with
   no personal data. They go with their link. One that belongs to no link here goes 8 years after it
   arrived.
-- **Customer accounts.** Activity is the latest of the profile's `updatedAt` (rewritten at every
-  sign-in by `authSync.syncFromIdentity`), the Better Auth user's dates, any session, and any
+- **Customer accounts.** Activity is the latest of the profile's `updatedAt` (rewritten by a
+  signed-in person's page load when it is over 24 hours old, when something in the profile
+  changed, or when it joins the row that `authSync.syncFromIdentity` left at a sign-in; a load
+  that changes nothing within the day writes nothing), the Better Auth user's dates, any session, and any
   booking or journey entitlement, across every identity id of the account (canonical and legacy
   ids from `authIdentityLinks`, and the old-site user id). Never touched: staff accounts (matched
   by id or email), accounts with any Sacred Bharat profile, visit or wishlist row, archived duplicate profiles, and accounts with 50 or more bookings

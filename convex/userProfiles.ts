@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { endAgreementOnOldNumber } from "./customerPhoneAgreements";
 import { legacyAuthUserId } from "./lib/authIdentity";
-import { syncAuthRecords } from "./lib/authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords } from "./lib/authSync";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
@@ -76,13 +76,17 @@ export const ensureMyProfile = mutation({
   handler: async (ctx) => {
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    await syncAuthRecords(ctx, {
-      authUserId,
-      email: identity.email ?? "",
-      image: getIdentityImage(identity) || undefined,
-      legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
-      name: identity.name ?? undefined,
-    });
+    await syncAuthRecords(
+      ctx,
+      {
+        authUserId,
+        email: identity.email ?? "",
+        image: getIdentityImage(identity) || undefined,
+        legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
+        name: identity.name ?? undefined,
+      },
+      PAGE_LOAD_SYNC
+    );
 
     const existing = await getProfileByAuthUserId(ctx, authUserId);
     if (existing) {

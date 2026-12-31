@@ -5,7 +5,7 @@ import { internalMutation, mutation } from "./_generated/server";
 import { getPortalAccess } from "./crm/lib/staffAccess";
 import { portalAccessResultValidator } from "./crm/staffSettingsReturnContracts";
 import { legacyAuthUserId } from "./lib/authIdentity";
-import { syncAuthRecords } from "./lib/authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords } from "./lib/authSync";
 import { ensureCanonicalIdentityLink } from "./lib/customerIdentityAccess";
 import { isRuntimeString } from "./lib/runtimeValues";
 import { processStaffAuthLinkBatch } from "./lib/staffAuthRepair";
@@ -43,7 +43,11 @@ export const syncMyAuthIdentity = mutation({
   handler: async (ctx) => {
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    return await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId });
+    return await syncAuthRecords(
+      ctx,
+      { ...identityToSyncInput(identity), authUserId },
+      PAGE_LOAD_SYNC
+    );
   },
   returns: authSyncResultValidator,
 });
@@ -58,7 +62,7 @@ export const syncMyPortalAccess = mutation({
   handler: async (ctx) => {
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId });
+    await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId }, PAGE_LOAD_SYNC);
     return await getPortalAccess(ctx);
   },
   returns: portalAccessResultValidator,
