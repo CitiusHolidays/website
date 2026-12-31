@@ -659,7 +659,14 @@ describe("rebuilding the plain hashes", () => {
     const [rebuilt, kept] = await Promise.all([everything(f), keptRows(f)]);
     expect(kept.length).toBeGreaterThan(10);
     expect(plainLeft(kept, checkValue)).toEqual([]);
-    expect(JSON.stringify(kept)).not.toMatch(/passport:|TBA|7654321|k1:/);
+    expect(JSON.stringify(kept.map(({ sealed: _sealed, ...row }) => row))).not.toMatch(
+      /passport:|\bTBA\b|7654321|k1:/
+    );
+    for (const { sealed } of kept) {
+      // What is sealed is random letters, in which "TBA" can turn up. It must not stand there as text.
+      expect(sealed).toMatch(/^[\w+/=]+:[\w+/=]+:[\w+/=]+$/);
+      expect(sealed).not.toMatch(/passport:|7654321/);
+    }
     const dryRun = await f.t.action(internal.crm.personalHashWayBack.goBackDryRun, {
       secret: SECRET,
     });
