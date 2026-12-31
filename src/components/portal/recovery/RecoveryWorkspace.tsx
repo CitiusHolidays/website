@@ -40,7 +40,7 @@ function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
       ) : null}
       {rows?.length === 0 ? (
         <div className="py-10 text-center text-brand-muted text-sm">
-          <p>{canLookBack ? "Nothing recent is stuck." : NOTHING_WORDS[kind]}</p>
+          <p>{canLookBack ? "Nothing recent you can see here is stuck." : NOTHING_WORDS[kind]}</p>
           {more}
         </div>
       ) : null}

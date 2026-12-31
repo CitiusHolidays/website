@@ -51,14 +51,21 @@ export function kindLabel(kind: RecoveryKind, counts: readonly StuckCount[] | un
 }
 
 const kindList = new Intl.ListFormat("en-GB", { type: "conjunction" });
-const inSentence = (label: string) =>
-  label.startsWith("Job Card") ? label : label.charAt(0).toLowerCase() + label.slice(1);
+/** What this person sees of each kind, which for some kinds is only their own work. */
+const WATCHED_WORDS = {
+  email: "email about work you can see",
+  exports: "your exports",
+  imports: "your imports",
+  job_card_clean_up: "the clean-up of Job Cards you deleted",
+  passport_clean_up: "passport clean-up",
+  reminders: "the daily reminders",
+} satisfies Record<RecoveryKind, string>;
 
 /** Said once for every kind the person may see. */
 export function allClearWords(counts: readonly StuckCount[]) {
   const recent = counts.every(({ complete }) => complete) ? "" : " recent";
-  const kinds = kindList.format(counts.map(({ kind }) => inSentence(KIND_LABELS[kind])));
-  return `Nothing${recent} is stuck. This page watches ${kinds}.`;
+  const kinds = kindList.format(counts.map(({ kind }) => WATCHED_WORDS[kind]));
+  return `Nothing${recent} you can see here is stuck. This page watches ${kinds}.`;
 }
 
 /** Said only when the server looked through everything of the kind. */

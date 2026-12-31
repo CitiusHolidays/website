@@ -72,7 +72,7 @@ beforeAll(async () => {
       }
       const loadMore = (count) => {
         loads.push(count);
-        saidTooEarly ||= text().includes("Nothing recent is stuck.");
+        saidTooEarly ||= text().includes("Nothing recent you can see here is stuck.");
         setAsked(true);
         setTimeout(() => setAsked(false), 0);
       };
@@ -143,10 +143,10 @@ test("while it loads it never says that nothing is stuck", async () => {
 
 test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
   await open({ results: [], status: "CanLoadMore" }, { access: admin });
-  await until(() => text().includes("Nothing recent is stuck."));
+  await until(() => text().includes("Nothing recent you can see here is stuck."));
   expect(saidTooEarly).toBe(false);
   expect(loads).toEqual([50, 50, 50]);
-  expect(text()).toContain("Nothing recent is stuck.");
+  expect(text()).toContain("Nothing recent you can see here is stuck.");
   expect(text()).toContain("Look further back");
 });
 
@@ -257,9 +257,9 @@ test("with nothing stuck anywhere it says so once, for every kind, and not befor
   await draw();
   expect(chosen()).toContain("All kinds");
   expect(text()).toContain(
-    "Nothing is stuck. This page watches imports, Job Card clean-up and email."
+    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted and email about work you can see."
   );
   counts = [stuck("imports", 0, false), stuck("email", 0)];
   await draw();
-  expect(text()).toContain("Nothing recent is stuck.");
+  expect(text()).toContain("Nothing recent you can see here is stuck.");
 });
