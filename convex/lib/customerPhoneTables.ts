@@ -155,10 +155,15 @@ export const customerPhoneTables = {
     .index("by_confirmedOfferId", ["confirmedOfferId"])
     .index("by_contactId", ["contactId"]),
 
-  /** The one number an account has proved with a code. */
+  /**
+   * The numbers an account has proved with a code. One is in use; the ones before it stay until the
+   * account is deleted, because what was agreed on them has to be found and removed then.
+   */
   customerVerifiedPhones: defineTable({
     authUserId: v.string(),
     contactId: v.id("customerPhoneContacts"),
+    /** Since when another number has been in use. */
+    replacedAt: v.optional(v.number()),
     verifiedAt: v.number(),
   })
     .index("by_authUserId", ["authUserId"])

@@ -67,16 +67,21 @@ moment, so they have no reminder.
    worked out from its row's id and `BETTER_AUTH_SECRET`, and only a digest is stored. Three codes a
    day may go to one number, five from one account, and 200 in all.
 2. **A yes is for one trip, one channel and one number**, and is kept in `customerPhoneConsents` with
-   its wording. Proving another number switches every reminder off.
+   its wording. Proving another number switches every reminder off. The numbers proved before stay on
+   record (`customerVerifiedPhones.replacedAt`) until the account is deleted, which removes them all.
 3. **Publishing the trip's own plan** queues one message per reminder and plan, however often the job
-   runs. A Travel Batch's own plan is not in the Account, so nobody is told of it.
+   runs. A Travel Batch's own plan is not in the Account, so nobody is told of it. Within six hours of
+   the last message about that trip a new one waits, and then only the newest plan's leaves.
 4. Right before it leaves, these are checked again: both switches, the settings, the reminder, the
-   proved number, a stop, the customer's access to the trip, and that no newer plan is out.
+   proved number, a stop, the customer's access to the trip, that the trip is not over (its last day in
+   India), and that no newer plan is out.
 5. **Off always works**, also while the switches are off, without access to the trip, or before Sent
    is set up. A STOP from the phone shows as off. The customer's own later yes opens it again.
 
 A code cannot go to a number that has a stop, because whoever asks has not shown that it is theirs.
-A number that nobody proved is forgotten a day after its code. START does not count on a number that
+A number that nobody proved is forgotten a day after its code, and one refused by the day's limit is
+not written down. Two accounts can prove the same number: deleting one takes only its own proof,
+agreements and messages, and the number goes with the last of them. START does not count on a number that
 an Account agreed for; the reminder is switched on again in the Account.
 
 ## The switches and the settings

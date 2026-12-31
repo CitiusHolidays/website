@@ -40,9 +40,10 @@ export async function schedulePhoneDispatch(
 
 export async function schedulePhoneRecovery(
   ctx: MutationCtx,
-  messageId: Id<"customerPhoneMessages">
+  messageId: Id<"customerPhoneMessages">,
+  delayMs = 0
 ) {
-  await ctx.scheduler.runAfter(PHONE_RECOVERY_MS, recoverRef, { messageId });
+  await ctx.scheduler.runAfter(delayMs + PHONE_RECOVERY_MS, recoverRef, { messageId });
 }
 
 /** Why this phone message does not leave now, or null when it does. */
@@ -81,6 +82,10 @@ export async function reachablePhone(ctx: Ctx, raw: string | undefined, agreedAt
   const failure = phoneConsentFailure(contact, await agreedAt(contact._id, route.channel));
   return failure ? { failure } : { channel: route.channel, contact, failure };
 }
+
+/** With Sent, or perhaps with Sent: the person may have it. */
+export const mayHaveArrived = ({ status }: Pick<Doc<"customerPhoneMessages">, "status">) =>
+  ["accepted", "delivered", "read", "sending", "sent", "unclear"].includes(status);
 
 /** A message that ended without arriving, as far as anyone knows. */
 export function didNotArrive({
@@ -142,17 +147,21 @@ type MessageAbout = Pick<
   "channel" | "codeId" | "inviteId" | "jobCardId" | "planId" | "reminderId" | "travellerId"
 > & { contactId: Id<"customerPhoneContacts">; template: PhoneTemplate };
 
-/** Puts one message in the outbox. The caller has checked that it may go; the claim checks again. */
-export async function queuePhoneMessage(ctx: MutationCtx, about: MessageAbout) {
+/**
+ * Puts one message in the outbox, to leave now or at `notBefore`. The caller has checked that it may
+ * go; the claim checks again.
+ */
+export async function queuePhoneMessage(ctx: MutationCtx, about: MessageAbout, notBefore = 0) {
   const now = Date.now();
+  const nextAttemptAt = Math.max(now, notBefore);
   const messageId = await ctx.db.insert("customerPhoneMessages", {
     ...about,
     attempts: 0,
     createdAt: now,
-    nextAttemptAt: now,
+    nextAttemptAt,
     status: "queued",
     updatedAt: now,
   });
-  await schedulePhoneDispatch(ctx, messageId);
-  await schedulePhoneRecovery(ctx, messageId);
+  await schedulePhoneDispatch(ctx, messageId, nextAttemptAt - now);
+  await schedulePhoneRecovery(ctx, messageId, nextAttemptAt - now);
 }

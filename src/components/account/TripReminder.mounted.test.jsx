@@ -19,19 +19,25 @@ beforeAll(() => {
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
 
+const NOW = Date.parse("2026-12-31T08:00:00Z");
 const TRIPS = [
   { confirmedOfferId: "offer_1", destination: "Baku" },
   { confirmedOfferId: "offer_2", destination: "Kyoto" },
 ];
 
-function Page({ start }) {
+function Page({ lastDay, start }) {
   const reminders = useTripReminders(start);
   return TRIPS.map((trip) => (
-    <TripReminder key={trip.confirmedOfferId} reminders={reminders} trip={trip} />
+    <TripReminder
+      key={trip.confirmedOfferId}
+      referenceNow={NOW}
+      reminders={reminders}
+      trip={{ ...trip, travelEndDate: lastDay, travelStartDate: "2020-01-01" }}
+    />
   ));
 }
 
-async function open(start, answers = []) {
+async function open(start, answers = [], lastDay = "2099-01-05") {
   const asked = [];
   globalThis.fetch = mock((_url, { body }) => {
     asked.push(JSON.parse(body));
@@ -40,7 +46,7 @@ async function open(start, answers = []) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(<Page start={start} />));
+  await act(async () => root.render(<Page lastDay={lastDay} start={start} />));
   const toggle = (index = 0) => container.querySelectorAll('[role="switch"]')[index];
   const type = (name, value) =>
     act(() => {
@@ -53,7 +59,17 @@ async function open(start, answers = []) {
     });
   const submit = () => act(async () => container.querySelector('form [type="submit"]').click());
   const text = () => container.textContent;
-  return { asked, close: () => act(async () => root.unmount()), submit, text, toggle, type };
+  const button = (label) =>
+    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+  return {
+    asked,
+    button,
+    close: () => act(async () => root.unmount()),
+    submit,
+    text,
+    toggle,
+    type,
+  };
 }
 
 const press = (node) => act(async () => node.click());
@@ -65,7 +81,7 @@ describe("Day plan reminders in the Account", () => {
       { reason: "number_unreadable", status: "refused" },
       { phone: "•••• 0001", status: "sent" },
       { status: "wrong", triesLeft: 4 },
-      { phone: "•••• 0001", status: "verified" },
+      { phone: "•••• 0001", status: "verified", tripsOn: [] },
       { isOn: true },
     ]);
     await press(view.toggle());
@@ -76,6 +92,7 @@ describe("Day plan reminders in the Account", () => {
     await view.type("reminderPhone", "+91 99999 00001");
     await view.submit();
     expect(view.text()).toContain("We sent six digits to •••• 0001");
+    expect(document.activeElement?.getAttribute("name")).toBe("reminderCode");
     await view.type("reminderCode", "111111");
     await view.submit();
     expect(view.text()).toContain("You can try 4 more times");
@@ -99,6 +116,28 @@ describe("Day plan reminders in the Account", () => {
     await press(view.toggle());
     expect(view.asked).toEqual([{ action: "choose", confirmedOfferId: "offer_1", wanted: false }]);
     expect(view.toggle()).toBeUndefined();
+    await view.close();
+  });
+
+  test("Another number switches the reminders shown off, even when it ends in the same digits", async () => {
+    const view = await open({ ...PROVED, tripsOn: ["offer_1", "offer_2"] }, [
+      { phone: "•••• 0001", status: "sent" },
+      { phone: "•••• 0001", status: "verified", tripsOn: [] },
+      { isOn: true },
+    ]);
+    await press(view.button("Use another number"));
+    await view.type("reminderPhone", "+91 99998 00001");
+    await view.submit();
+    await view.type("reminderCode", "123456");
+    await view.submit();
+    expect(view.toggle(0).getAttribute("aria-checked")).toBe("true");
+    expect(view.toggle(1).getAttribute("aria-checked")).toBe("false");
+    await view.close();
+  });
+
+  test("Is not offered for a trip that is over", async () => {
+    const view = await open({ ...PROVED, tripsOn: [] }, [], "2020-01-02");
+    expect(view.text()).toBe("");
     await view.close();
   });
 
