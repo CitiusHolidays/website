@@ -8,6 +8,7 @@ import {
   toYoutubeEmbedUrl as resolveYoutubeEmbedUrl,
 } from "./trails/helpers.js";
 import {
+  yatraProfile as profile,
   sacredSites as sites,
   kailashTestimonials as testimonials,
 } from "./trails/supportingContent.js";
@@ -21,3 +22,4 @@ export const groupTrailsForHub = resolveGroupedTrailsForHub;
 export const toYoutubeEmbedUrl = resolveYoutubeEmbedUrl;
 export const kailashTestimonials = testimonials;
 export const sacredSites = sites;
+export const yatraProfile = profile;

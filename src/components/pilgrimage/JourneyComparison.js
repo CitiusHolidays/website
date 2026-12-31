@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, MountainSnow, Plane } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import AnimatedSection from "@/components/layout/AnimatedSection";
@@ -19,7 +19,6 @@ const banner = (programme) =>
   programme.isAerial
     ? "/images/pilgrimage/route-aerial.webp"
     : "/images/pilgrimage/route-yatra.webp";
-const iconOf = (programme) => (programme.isAerial ? Plane : MountainSnow);
 const NOT_STATED = "Ask us";
 
 function Actions({ programme }) {
@@ -50,28 +49,22 @@ function ComparisonTable() {
         <thead>
           <tr className="align-top">
             <td className="hidden w-[20%] lg:table-cell" />
-            {PROGRAMMES.map((programme) => {
-              const Icon = iconOf(programme);
-              return (
-                <th className="p-0 font-normal" key={programme.slug} scope="col">
-                  <span className="relative block h-28 sm:h-44">
-                    <Image
-                      alt=""
-                      className="object-cover"
-                      fill
-                      sizes="(max-width: 1023px) 50vw, 540px"
-                      src={banner(programme)}
-                    />
-                    <span className="absolute -bottom-5 left-4 grid size-11 place-items-center rounded-full bg-citius-orange ring-4 ring-public-night sm:left-6">
-                      <Icon aria-hidden="true" className="size-5 text-public-night" />
-                    </span>
-                  </span>
-                  <span className="block px-4 pt-9 pb-5 font-heading font-semibold text-base leading-snug tracking-[-0.02em] sm:px-6 sm:text-2xl">
-                    {programme.title}
-                  </span>
-                </th>
-              );
-            })}
+            {PROGRAMMES.map((programme) => (
+              <th className="p-0 font-normal" key={programme.slug} scope="col">
+                <span className="relative block h-28 sm:h-44">
+                  <Image
+                    alt=""
+                    className="object-cover"
+                    fill
+                    sizes="(max-width: 1023px) 50vw, 540px"
+                    src={banner(programme)}
+                  />
+                </span>
+                <span className="block px-4 pt-5 pb-5 font-heading font-semibold text-base leading-snug tracking-[-0.02em] sm:px-6 sm:pt-6 sm:text-2xl">
+                  {programme.title}
+                </span>
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
