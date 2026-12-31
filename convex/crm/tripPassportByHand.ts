@@ -1,7 +1,8 @@
 import type { NamedTableInfo, OrderedQuery } from "convex/server";
 import type { DataModel, Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { ownMarks } from "./lib/driveServer";
+import { propertiesWhen } from "../lib/runtimeValues";
+import { leaveInDrive, ownMarks, serverKind } from "./lib/driveServer";
 
 const ACCOUNTS_SHOWN = 10;
 const SHOWN = 100;
@@ -50,9 +51,11 @@ export async function passportsToDeleteByHand(
     accountEmail: string;
     connected: boolean;
     files: Array<{ driveFileId: string; kind: "file" | "folder" }>;
+    leaveThem?: string;
     madeBy?: string;
     more: boolean;
   }> = [];
+  const leaveThem = leaveInDrive(serverKind());
   let after = "";
   for (let index = 0; index < ACCOUNTS_SHOWN; index += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: each account starts where the last ended in the index.
@@ -78,6 +81,7 @@ export async function passportsToDeleteByHand(
       accounts.push({
         ...account,
         files: listed(ofOthers.filter(({ server }) => server === madeBy)),
+        ...propertiesWhen(leaveThem !== null, () => ({ leaveThem: leaveThem ?? undefined })),
         // Without a mark it is from before the marks, and so live's.
         madeBy: madeBy ?? "live",
         more: ofOthers.length === SHOWN,

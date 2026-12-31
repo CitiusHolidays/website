@@ -239,6 +239,8 @@ export const getConnectionStatus = query({
             kind: v.union(v.literal("file"), v.literal("folder")),
           })
         ),
+        /** Not on live: why nobody may delete these from here. The screen then offers nothing else. */
+        leaveThem: v.optional(v.string()),
         /** Another server made these: its address, or "live". This one never deletes them. */
         madeBy: v.optional(v.string()),
         /** More are waiting than are listed. */

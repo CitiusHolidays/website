@@ -21,6 +21,21 @@ export function serverKind(): "live" | "other" | "unknown" {
   }
 }
 
+/**
+ * What an Admin is told of passports another server made. Null on live: there they can only be from an
+ * address live had before, and may be deleted by hand. Everywhere else they may be live's.
+ */
+export function leaveInDrive(server: ReturnType<typeof serverKind>) {
+  if (server === "live") {
+    return null;
+  }
+  const which =
+    server === "other"
+      ? "This is not the live server."
+      : "This server cannot tell whether it is the live one.";
+  return `${which} Leave these in Drive: they belong to another server.`;
+}
+
 /** Whether this server made it. What was made before the marks existed is live's. */
 export const isMadeHere = ({ server }: { server?: string }) =>
   server === undefined ? serverKind() === "live" : server === thisServer();

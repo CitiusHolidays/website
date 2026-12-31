@@ -135,7 +135,8 @@ copy and waiting deletion holds the address of the server that made it, and no s
 what another made, not even with a database copied from there. Rows from before the marks are live's.
 What a server is done with and cannot claim is never forgotten: an Admin sees it in Settings, Integrations,
 with the address that made it. So it is when live's own address changes: live then no longer knows its
-passports of before, deletes none of them, and lists each once its trip is deleted.
+passports of before, deletes none of them, and lists each once its trip is deleted. Only on live may an Admin
+say that they deleted them by hand. On any other server the list says to leave them in Drive, and nothing else.
 
 Taking a permission back at Google takes it from every server. So only live asks Google for that. Another
 server forgets its own token and says so. One that cannot tell which it is asks nothing, changes nothing, and

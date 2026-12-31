@@ -129,7 +129,8 @@ The **Check passport** window uses all three (`PassportCheckScanPane.tsx`).
 
 - `crm/googleDriveConnection:getConnectionStatus` now has `leftoverPassports`: accounts with the files the
   CRM could not delete in Drive. With `madeBy` another server made them, by its address or `"live"`: they may
-  be in use there, so say so and do not ask to delete them outright.
+  be in use there. `leaveThem` is set everywhere but on live: show that sentence alone, without the links and the
+  button. `clearDeletedByHand` refuses those with the same sentence.
 - `crm/googleDriveConnectionActions:disconnect` (action) gives `{ revoked, letGo? }` and `retryRevocations`
   gives `{ attempted, revoked, letGo? }`. `letGo`: this is not the live server, so it forgot its own token and
   asked Google nothing. Show "This server has let go of Google Drive. Other servers keep their access."

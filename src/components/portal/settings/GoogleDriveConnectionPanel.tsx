@@ -221,7 +221,10 @@ function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
 type LeftoverPassportsRow = ConnectionStatus["leftoverPassports"][number];
 
 /** Why the CRM did not delete these, and what the Admin does about it. */
-function leftoverWords({ accountEmail, connected, madeBy }: LeftoverPassportsRow) {
+function leftoverWords({ accountEmail, connected, leaveThem, madeBy }: LeftoverPassportsRow) {
+  if (leaveThem) {
+    return leaveThem;
+  }
   if (madeBy) {
     const maker = madeBy === "live" ? "the live server" : `the server at ${madeBy}`;
     return `Passports of deleted trips in ${accountEmail} that ${maker} made, not this one, so nothing deleted them. If that server still runs, leave them in Drive: they may be its own. If it is an old address of this server, delete them in Drive and say so here.`;
@@ -229,6 +232,37 @@ function leftoverWords({ accountEmail, connected, madeBy }: LeftoverPassportsRow
   return connected
     ? `Passports the CRM may not delete, because somebody else put them into a trip's folder in ${accountEmail}. Ask whoever added them to delete them, then say so here.`
     : `Passports left in ${accountEmail}, which is not connected. Connect it again, or delete them in its Drive and say so here.`;
+}
+
+/** Where each one is in Drive, and the press once they are deleted there. */
+function LeftoverFiles({ onCleared, row }: { onCleared: () => void; row: LeftoverPassportsRow }) {
+  return (
+    <>
+      <ul className="list-disc pl-5">
+        {row.files.map(({ driveFileId, kind }, index) => (
+          <li key={driveFileId}>
+            <a
+              className="underline"
+              href={kind === "folder" ? driveFolderUrl(driveFileId) : driveFileUrl(driveFileId)}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {kind === "folder" ? "A trip's folder" : `Passport ${index + 1}`}
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {row.more ? <p>There are more. They show once these are cleared.</p> : null}
+      <Button
+        className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
+        onClick={onCleared}
+        type="button"
+      >
+        I&apos;ve deleted these in Drive
+      </Button>
+    </>
+  );
 }
 
 /**
@@ -262,29 +296,7 @@ function LeftoverPassports({ status }: { status: ConnectionStatus }) {
       {status.leftoverPassports.map((row) => (
         <li className="space-y-2" key={`${row.accountEmail} ${row.madeBy ?? ""}`}>
           <p>{leftoverWords(row)}</p>
-          <ul className="list-disc pl-5">
-            {row.files.map(({ driveFileId, kind }, index) => (
-              <li key={driveFileId}>
-                <a
-                  className="underline"
-                  href={kind === "folder" ? driveFolderUrl(driveFileId) : driveFileUrl(driveFileId)}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  {kind === "folder" ? "A trip's folder" : `Passport ${index + 1}`}
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {row.more ? <p>There are more. They show once these are cleared.</p> : null}
-          <Button
-            className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
-            onClick={() => handleCleared(row)}
-            type="button"
-          >
-            I&apos;ve deleted these in Drive
-          </Button>
+          {row.leaveThem ? null : <LeftoverFiles onCleared={() => handleCleared(row)} row={row} />}
         </li>
       ))}
     </ul>

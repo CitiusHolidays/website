@@ -55,11 +55,10 @@ describe("14 days after somebody was changed", () => {
   test("moved by mistake into a group that came home long ago, an old passport can be saved", async () => {
     const h = await tripHarness();
     const jobCardId = await h.jobCard({ ...OVER });
-    const over = await batch(h, jobCardId, OVER);
-    const next = await batch(h, jobCardId, {
-      travelEndDate: "2027-02-12",
-      travelStartDate: "2027-02-01",
-    });
+    const [over, next] = await Promise.all([
+      batch(h, jobCardId, OVER),
+      batch(h, jobCardId, { travelEndDate: "2027-02-12", travelStartDate: "2027-02-01" }),
+    ]);
     await h.drop(jobCardId, [page(1)], { travelBatchId: next });
     vi.setSystemTime(Date.now() + 20 * DAY);
     const [guest] = await h.all("travellers");
@@ -240,6 +239,51 @@ describe("what this server cannot claim is listed for the Admin, never forgotten
     stubServer(vi.stubEnv, "development");
     expect(await temporary()).toEqual([]);
   });
+
+  /** A deleted trip that another server made, as the Admin of this kind of server sees it. */
+  async function ofAnotherServer(kind: "live" | "other" | "unknown") {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [page(1)]);
+    vi.stubEnv("CONVEX_SITE_URL", "https://copy.convex.site");
+    if (kind !== "live") {
+      stubServer(vi.stubEnv, "development");
+    }
+    if (kind === "unknown") {
+      vi.stubEnv("VERCEL_ENV", "");
+    }
+    await h.as("admin").mutation(api.crm.jobCards.remove, { jobCardId: trip });
+    await h.settle();
+    expect(await left(h)).toMatchObject({ files: 1 });
+    const [row] = await listed(h);
+    const press = () =>
+      h.as("admin").mutation(api.crm.tripPassportCleanup.clearDeletedByHand, {
+        accountEmail: ACCOUNT,
+        driveFileIds: row.files.map(({ driveFileId }) => driveFileId),
+      });
+    return { h, press, row };
+  }
+
+  test("on live the Admin deletes them by hand and says so", async () => {
+    const { h, press, row } = await ofAnotherServer("live");
+    expect(row).not.toHaveProperty("leaveThem");
+    expect(await press()).toEqual({ cleared: 2 });
+    expect(await listed(h)).toEqual([]);
+  });
+
+  test.each([
+    ["other", "This is not the live server."],
+    ["unknown", "This server cannot tell whether it is the live one."],
+  ] as const)(
+    "anywhere else (%s) they stay in Drive, and the press is refused",
+    async (kind, which) => {
+      const { h, press, row } = await ofAnotherServer(kind);
+      const words = `${which} Leave these in Drive: they belong to another server.`;
+      expect(row).toMatchObject({ leaveThem: words, madeBy: "synthetic.convex.site" });
+      await expect(press()).rejects.toThrow(words);
+      expect(await listed(h)).toEqual([row]);
+    }
+  );
 
   test("a test server with a copy of live's data lists live's passports as live's", async () => {
     const h = await tripHarness();

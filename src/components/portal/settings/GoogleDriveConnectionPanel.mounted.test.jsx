@@ -340,6 +340,32 @@ describe("GoogleDriveConnectionPanel", () => {
     await view.unmount();
   });
 
+  test("not on live: only says to leave another server's passports, without a link or a button", async () => {
+    const leaveThem =
+      "This is not the live server. Leave these in Drive: they belong to another server.";
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      accountEmail: "crm-drive@citius.example",
+      leftoverPassports: [
+        {
+          accountEmail: "crm-drive@citius.example",
+          connected: true,
+          files: [{ driveFileId: "of-live", kind: "file" }],
+          leaveThem,
+          madeBy: "live.convex.site",
+          more: true,
+        },
+      ],
+      state: "connected",
+    };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain(leaveThem);
+    expect(view.container.textContent).not.toContain("delete them in Drive");
+    expect(view.container.innerHTML).not.toContain("of-live");
+    expect(findButton(view.container, "I've deleted these in Drive")).toBeUndefined();
+    await view.unmount();
+  });
+
   test("waits while another Google sign-in is finishing", async () => {
     connectionStatus = { ...NOTHING_PENDING, signInInProgress: true, state: "not_connected" };
     const view = await mountPanel();

@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -8,6 +8,7 @@ import {
   MAX_AUTOMATIC_REVOKE_ATTEMPTS,
   nextRevokeAttemptAt,
 } from "./googleDriveConnection";
+import { leaveInDrive, serverKind } from "./lib/driveServer";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
 import { deletionsByHand, deletionsMadeHere, deletionsOfOthers } from "./tripPassportByHand";
 import { clearCopies, eraseFile, isFileTouchedSince } from "./tripPassportErase";
@@ -249,14 +250,17 @@ export const clearDeletedByHand = mutation({
     const connected =
       connection?.status === "connected" && connection.accountEmail === args.accountEmail;
     const seen = new Set(args.driveFileIds);
-    const listed = (
-      await Promise.all([
-        deletionsByHand(ctx, args.accountEmail, connected),
-        deletionsOfOthers(ctx, args.accountEmail),
-      ])
-    ).flat();
+    const [ours, ofOthers] = await Promise.all([
+      deletionsByHand(ctx, args.accountEmail, connected),
+      deletionsOfOthers(ctx, args.accountEmail),
+    ]);
     // What was added since they looked, nobody has deleted yet.
-    const rows = listed.filter(({ driveFileId }) => seen.has(driveFileId));
+    const isSeen = ({ driveFileId }: { driveFileId: string }) => seen.has(driveFileId);
+    const leaveThem = leaveInDrive(serverKind());
+    if (leaveThem && ofOthers.some(isSeen)) {
+      throw new ConvexError(leaveThem);
+    }
+    const rows = [...ours, ...ofOthers].filter(isSeen);
     await Promise.all(rows.map((row) => ctx.db.delete("tripPassportDriveDeletions", row._id)));
     return { cleared: rows.length };
   },
