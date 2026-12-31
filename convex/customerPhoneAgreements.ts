@@ -31,6 +31,7 @@ type Ctx = QueryCtx | MutationCtx;
 type Traveller = Doc<"travellers">;
 
 const MAX_ENTITLEMENTS = 200;
+const MAX_REMINDERS = 200;
 const ACCOUNT_PLACE = "account_profile";
 /** How someone told staff, kept as `staff_phone_call` and so on. */
 const STAFF_PLACE = "staff_";
@@ -115,6 +116,30 @@ function onNumber(travellers: Traveller[], number: string) {
   });
 }
 
+/** Whether a day plan reminder of the caller's to this number is off because the number was stopped. */
+async function remindersStopped(ctx: Ctx, identityIds: string[], number: string) {
+  const contact = await phoneContact(ctx, number);
+  if (contact?.stoppedAt === undefined) {
+    return false;
+  }
+  const pages = await Promise.all(
+    identityIds.map((authUserId) =>
+      ctx.db
+        .query("customerTripReminders")
+        .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+        .take(MAX_REMINDERS)
+    )
+  );
+  return pages
+    .flat()
+    .some(
+      ({ agreedAt, contactId, offAt }) =>
+        offAt === undefined &&
+        contactId === contact._id &&
+        phoneConsentFailure(contact, agreedAt) === "stopped"
+    );
+}
+
 const tripValidator = v.object({
   destination: v.string(),
   /** Whose trip it is, as the app shows it: tells apart two to one place on the same day. */
@@ -163,13 +188,20 @@ export const getMine = query({
     if (!(await phoneMessagesAreOn(ctx))) {
       return null;
     }
-    const { travellers } = await myTravellers(ctx);
+    const { identityIds, travellers } = await myTravellers(ctx);
     if (travellers.length === 0) {
       return null;
     }
     const reach = reachable(phone);
     if (reach.problem !== null) {
-      return { agreed: [], channel: null, onOtherNumber: false, open: [], problem: reach.problem };
+      return {
+        agreed: [],
+        channel: null,
+        onOtherNumber: false,
+        open: [],
+        problem: reach.problem,
+        remindersStopped: false,
+      };
     }
     const { agreed, open } = await standingOn(ctx, travellers, reach);
     const count = agreed.length + open.length;
@@ -181,6 +213,7 @@ export const getMine = query({
       onOtherNumber: count < travellers.length,
       open: await named(open),
       problem: null,
+      remindersStopped: await remindersStopped(ctx, identityIds, reach.number),
     };
   },
   returns: v.union(
@@ -196,6 +229,8 @@ export const getMine = query({
         v.literal("country_not_covered"),
         v.literal("no_number")
       ),
+      /** Their day plan reminders to this number are off since a stop. A tick leaves them off. */
+      remindersStopped: v.boolean(),
     })
   ),
 });

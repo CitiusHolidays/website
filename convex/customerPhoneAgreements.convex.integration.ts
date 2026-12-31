@@ -409,6 +409,72 @@ test("independent probe: staff's open form cannot record a yes for a replacement
   expect(await a.forTraveller(a.meera)).toMatchObject({ state: "none" });
 });
 
+// Found by review: clearing the tick ends reminders too, and a new tick leaves them off.
+test("the tick says when it leaves day plan reminders off", async () => {
+  const a = await trip();
+  const reminders = async () => (await a.shown("asha"))?.remindersStopped;
+  await a.choose("asha", true);
+  await a.t.run(async (ctx) => {
+    const [contact] = await ctx.db.query("customerPhoneContacts").collect();
+    if (!contact) {
+      throw new Error("The yes made no contact");
+    }
+    const made = { createdAt: NOW, createdBy: "synthetic", updatedAt: NOW };
+    const queryId = await ctx.db.insert("queries", {
+      ...made,
+      clientName: "Synthetic",
+      contractingStatus: "Order Confirmed",
+      paxCount: 1,
+      queryCode: "Q-1",
+      queryType: "FIT",
+      salesStatus: "Order Confirmed",
+      travelType: "Domestic Travel",
+    });
+    const at = { ...made, queryId };
+    const proposalId = await ctx.db.insert("proposals", {
+      ...at,
+      clientName: "Synthetic",
+      itinerarySummary: "Srinagar",
+      preparedBy: "synthetic",
+      proposalCode: "P-1",
+      sellingPrice: 1000,
+      status: "Sent",
+    });
+    const confirmedOfferId = await ctx.db.insert("confirmedOffers", {
+      ...at,
+      airfarePerPax: 0,
+      confirmedPax: 1,
+      landCostPerPax: 0,
+      profitPerPax: 0,
+      proposalId,
+      sellingPricePerPax: 1000,
+      travelStartDate: "2026-12-10",
+      visaCostPerPax: 0,
+    });
+    await ctx.db.insert("customerTripReminders", {
+      agreedAt: Date.now(),
+      authUserId: "https://day-plans.test|asha",
+      channel: "whatsapp",
+      confirmedOfferId,
+      contactId: contact._id,
+      updatedAt: Date.now(),
+    });
+  });
+  expect(await reminders()).toBe(false);
+  await a.choose("asha", false);
+  expect(await reminders()).toBe(true);
+  await a.choose("asha", true);
+  expect(await a.shown("asha")).toMatchObject({ agreed: [{}], remindersStopped: true });
+  expect((await a.shown("ravi"))?.remindersStopped).toBe(false);
+  await a.t.run(async (ctx) => {
+    const [reminder] = await ctx.db.query("customerTripReminders").collect();
+    if (reminder) {
+      await ctx.db.patch("customerTripReminders", reminder._id, { agreedAt: Date.now() + 1000 });
+    }
+  });
+  expect(await reminders()).toBe(false);
+});
+
 describe("a choice counts for the number it was made for", () => {
   const NEWER = "+919888800001";
 

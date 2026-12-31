@@ -42,6 +42,9 @@ While the switch is on, there are these places, all in `convex/customerPhoneAgre
   them. Trips on this number without a yes, such as one they joined later, stand beside an empty box of
   their own. Each names the channel of the number's country and how to stop. With another number on the
   trip, the page says so, offers no tick and changes nothing.
+- **Clearing the tick also ends their day plan reminders** to this number. The words by the tick say so
+  before and after, and that ticking again leaves the reminders off. The switch under Journeys follows
+  without a reload.
 - **Another number saved in the profile**, or none, ends the yes on the old number at once. The page
   says so before and after saving. The new number needs its own yes.
 - **Staff**, in **Phone messages** in a traveller's side panel, for someone who told them. They read out

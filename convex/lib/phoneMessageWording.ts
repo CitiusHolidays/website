@@ -4,7 +4,7 @@ import type { PhoneChannel } from "./phoneCountries";
  * What a person agrees to when they agree to phone messages. Each agreement keeps the version of the
  * words they were shown or read, so never change words under a version: add a version instead.
  */
-export const PHONE_MESSAGE_WORDING = "2026-12-31.2";
+export const PHONE_MESSAGE_WORDING = "2026-12-31.3";
 
 export const PHONE_CHANNEL_NAMES = {
   rcs: "RCS",
@@ -20,7 +20,7 @@ const CHANNEL_IN_WORDS = {
 export function phoneMessageWords(channel: PhoneChannel, trips: string) {
   return {
     ask: `Send me messages about ${trips} on ${CHANNEL_IN_WORDS[channel]}`,
-    stop: "You can stop at any time: clear this tick, or reply STOP to a message. Stopping covers all your trips and everyone who uses this number.",
+    stop: "You can stop at any time: clear this tick, or reply STOP to a message. Stopping covers all your trips, your day plan reminders to this number and everyone who uses it.",
   };
 }
 

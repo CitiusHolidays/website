@@ -87,16 +87,17 @@ async function saveMessagesAnswer(answer, phoneNumber) {
   }
 }
 
-function savedAlert({ answerProblem, ended }) {
+function savedAlert({ answer, answerProblem, ended }) {
   if (answerProblem) {
     return { message: answerProblem, type: "error" };
   }
-  return {
-    message: ended
-      ? "Profile updated successfully. Messages to your old number have ended."
-      : "Profile updated successfully.",
-    type: "success",
-  };
+  let news = "";
+  if (ended) {
+    news = " Messages and day plan reminders to your old number have ended.";
+  } else if (answer === "stop") {
+    news = " Messages and day plan reminders to this number have ended.";
+  }
+  return { message: `Profile updated successfully.${news}`, type: "success" };
 }
 
 /** `phoneMessages`: this person can be asked about messages on their phone. */
@@ -211,7 +212,11 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       patch: {
         isEditingProfile: false,
         isSavingProfile: false,
-        profileAlert: savedAlert({ answerProblem, ended: result.phoneMessagesEnded }),
+        profileAlert: savedAlert({
+          answer: messagesAnswer?.kind,
+          answerProblem,
+          ended: result.phoneMessagesEnded,
+        }),
         profileForm: {
           name: result.user?.name || "",
           phoneNumber: result.user?.phoneNumber || "",

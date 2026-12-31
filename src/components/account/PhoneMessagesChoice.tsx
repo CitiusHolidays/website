@@ -66,6 +66,8 @@ const OTHER_NUMBER =
   "Citius has another number for your trip, so messages cannot go to this one. Contact us to change it.";
 const SOME_OTHER_NUMBER =
   "Citius has another number for one of your trips. This covers the others.";
+const REMINDERS_STOPPED =
+  "Your day plan reminders to this number are off, and this tick leaves them off. Switch them on again for each trip under Journeys.";
 
 const sameNumber = (left: string, right: string) => {
   const [one, other] = [readPhoneNumber(left), readPhoneNumber(right)];
@@ -91,7 +93,7 @@ function Note({ children }: { children: string }) {
 function Ticks({
   answer,
   disabled,
-  mine: { agreed, channel, onOtherNumber, open },
+  mine: { agreed, channel, onOtherNumber, open, remindersStopped },
   onAnswer,
   phone,
 }: {
@@ -132,6 +134,7 @@ function Ticks({
         />
       ) : null}
       {onOtherNumber ? <Note>{SOME_OTHER_NUMBER}</Note> : null}
+      {remindersStopped ? <Note>{REMINDERS_STOPPED}</Note> : null}
     </div>
   );
 }
@@ -170,7 +173,7 @@ export function PhoneMessagesChoice({
     <>
       {former && former.agreed.length > 0 ? (
         <Note>
-          {`Saving this ends messages about ${tripsInWords(former.agreed)} to your old number, for everyone who uses it.`}
+          {`Saving this ends messages about ${tripsInWords(former.agreed)} and day plan reminders to your old number, for everyone who uses it.`}
         </Note>
       ) : null}
       {problem === null && channel !== null ? (
