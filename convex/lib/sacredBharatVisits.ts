@@ -11,7 +11,8 @@ import {
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "../crm/lib/e2eOwnership";
-import { bookingStampStands } from "./sacredBharatTripStampRules";
+import { indiaCalendarDate } from "../crm/referenceTimePolicy";
+import { stampStateOf } from "./sacredBharatTripStampRules";
 
 type VisitRow = Doc<"sacredBharatVisits">;
 type PlannedRow = Doc<"sacredBharatWishlist">;
@@ -44,9 +45,65 @@ export async function visitRowsOf(ctx: QueryCtx | MutationCtx, identityIds: stri
   return pages.flat();
 }
 
-function mergeNotes(rows: VisitRow[]) {
-  const notes = [...new Set(rows.flatMap(({ note }) => (note?.trim() ? [note] : [])))];
-  return notes.length > 0 ? notes.join("\n") : undefined;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/;
+
+/** A saved date. The first tracker took any text; a full timestamp becomes its day in India. */
+function savedDate(text: string | undefined, now: number): string | null {
+  const time = text && TIMESTAMP.test(text.trim()) ? Date.parse(text.trim()) : Number.NaN;
+  return parseVisitDate(Number.isNaN(time) ? text : indiaCalendarDate(time), now);
+}
+
+/** Notes one under another, each once. */
+function joinNotes(notes: (string | undefined)[]) {
+  const lines: string[] = [];
+  for (const note of notes) {
+    if (note?.trim() && !lines.some((line) => line === note || line.split("\n").includes(note))) {
+      lines.push(note);
+    }
+  }
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
+/**
+ * A line for the note about a date that gives way to another, unless the new one already says it.
+ * This is how a date in free text, or the second date of two old rows, is never lost.
+ */
+const earlierDate = (old: string | undefined, next: string | undefined) =>
+  old && !next?.startsWith(old) ? `Earlier date: ${old}` : undefined;
+
+/**
+ * A stamp whose booking was refunded or cancelled counts as unlinked, without the date the trip
+ * gave it, so that it never shows. The row stays as it is until something is saved.
+ */
+async function settleStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]) {
+  return await Promise.all(
+    rows.map(async (row) => {
+      if (row.citiusBookingId === undefined) {
+        return row;
+      }
+      const { month, stands } = await stampStateOf(ctx, row.citiusBookingId, row.templeId);
+      const isTripDate = row.source === "citius_booking" && row.visitedOn === month;
+      return stands
+        ? row
+        : {
+            ...row,
+            citiusBookingId: undefined,
+            visitedOn: isTripDate ? undefined : row.visitedOn,
+          };
+    })
+  );
+}
+
+/** A stamp nothing stands behind any more. The pilgrim does not see it. */
+const isFallen = ({ merged }: VisitGroup) =>
+  merged.source === "citius_booking" && merged.citiusBookingId === undefined;
+
+async function loadVisitGroups(
+  ctx: QueryCtx | MutationCtx,
+  identityIds: string[],
+  now: number
+): Promise<Map<string, VisitGroup>> {
+  return groupVisitRows(await settleStamps(ctx, await visitRowsOf(ctx, identityIds)), now);
 }
 
 /** Rows whose place is no longer known are left out, and stay in the database untouched. */
@@ -66,10 +123,15 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
       const kept = group.filter((row) => row.removedAt === undefined);
       const live = kept.length > 0 ? kept : group;
       const keeper = live.find((row) => row.templeId === id) ?? live[0];
-      const date = live.reduce<string | undefined>(
-        (best, row) => pickVisitDate(best, parseVisitDate(row.visitedOn, now) ?? undefined),
-        undefined
-      );
+      const dates = live.flatMap((row) => {
+        const text = savedDate(row.visitedOn, now) ?? row.visitedOn?.trim();
+        return text ? [text] : [];
+      });
+      const visitedOn =
+        dates.reduce<string | undefined>(
+          (best, text) => pickVisitDate(best, parseVisitDate(text, now) ?? undefined),
+          undefined
+        ) ?? dates[0];
       return [
         id,
         {
@@ -77,13 +139,16 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
           keeper,
           merged: {
             citiusBookingId: live.find((row) => row.citiusBookingId)?.citiusBookingId,
-            note: mergeNotes(live),
+            note: joinNotes([
+              ...live.map((row) => row.note),
+              ...dates.map((text) => earlierDate(text, visitedOn)),
+            ]),
             removedAt: kept.length > 0 ? undefined : keeper.removedAt,
             source: live.every((row) => row.source === "citius_booking")
               ? "citius_booking"
               : "self",
             visitedAt: live[0].visitedAt,
-            visitedOn: date ?? keeper.visitedOn,
+            visitedOn,
           },
         },
       ];
@@ -91,26 +156,12 @@ function groupVisitRows(rows: VisitRow[], now: number): Map<string, VisitGroup> 
   );
 }
 
-/** A trip stamp whose booking was refunded or cancelled never shows, even before it is cleared. */
-async function withoutFallenStamps(ctx: QueryCtx | MutationCtx, rows: VisitRow[]) {
-  const standing = await Promise.all(
-    rows.map(
-      async (row) =>
-        row.source !== "citius_booking" ||
-        (row.citiusBookingId !== undefined &&
-          (await bookingStampStands(ctx, row.citiusBookingId, row.templeId)))
-    )
-  );
-  return rows.filter((_, index) => standing[index]);
-}
-
 /** The visited places of one person, each once, under today's ids, newest first. */
 export async function loadVisits(ctx: QueryCtx | MutationCtx, identityIds: string[]) {
   const now = Date.now();
-  const rows = await withoutFallenStamps(ctx, await visitRowsOf(ctx, identityIds));
-  return Array.from(groupVisitRows(rows, now), ([templeId, { merged }]) => ({ merged, templeId }))
-    .filter(({ merged }) => merged.removedAt === undefined)
-    .map(({ merged, templeId }) => ({
+  return Array.from(await loadVisitGroups(ctx, identityIds, now))
+    .filter(([, group]) => group.merged.removedAt === undefined && !isFallen(group))
+    .map(([templeId, { merged }]) => ({
       note: merged.note ?? null,
       source: merged.source ?? ("self" as const),
       templeId,
@@ -145,44 +196,62 @@ async function writeGroup(
   ]);
 }
 
-/** Marks one place visited, or edits its date and note. `null` clears a date; leaving it out keeps it. */
+/**
+ * Marks one place visited, or edits its date and note. `null` clears a date; leaving it out keeps
+ * it. Writing on a trip stamp leaves it a stamp. Marking it with neither makes it the pilgrim's own.
+ */
 export async function saveVisit(
   ctx: MutationCtx,
   owner: PassportOwner,
   visit: { note?: string; templeId: string; visitedOn?: string | null },
   now: number
 ) {
-  const group = groupVisitRows(await visitRowsOf(ctx, owner.identityIds), now).get(visit.templeId);
-  const visitedOn =
-    visit.visitedOn === undefined ? group?.merged.visitedOn : (visit.visitedOn ?? undefined);
-  const note = visit.note === undefined ? group?.merged.note : visit.note.trim() || undefined;
+  const group = (await loadVisitGroups(ctx, owner.identityIds, now)).get(visit.templeId);
   if (group) {
+    const { merged } = group;
+    const isShown = merged.removedAt === undefined && !isFallen(group);
+    const isEdit = visit.note !== undefined || visit.visitedOn !== undefined;
+    const visitedOn =
+      visit.visitedOn === undefined ? merged.visitedOn : (visit.visitedOn ?? undefined);
+    const note = visit.note === undefined ? merged.note : visit.note.trim();
+    // What the pilgrim could not see here is kept beside what they write now.
+    const isReadable = isShown && parseVisitDate(merged.visitedOn, now) !== null;
     await writeGroup(ctx, visit.templeId, group, {
-      ...group.merged,
-      note,
+      ...merged,
+      note: joinNotes([
+        isShown ? undefined : merged.note,
+        note,
+        isReadable || visitedOn === merged.visitedOn
+          ? undefined
+          : earlierDate(merged.visitedOn, visitedOn),
+      ]),
       removedAt: undefined,
-      source: "self",
+      source: isShown && isEdit ? merged.source : "self",
       visitedOn,
     });
     return;
   }
   await insertWithE2eOwnership(ctx, "sacredBharatVisits", {
     authUserId: owner.authUserId,
-    note,
+    note: visit.note?.trim() || undefined,
     source: "self",
     templeId: visit.templeId,
     visitedAt: now,
-    visitedOn,
+    visitedOn: visit.visitedOn ?? undefined,
   });
 }
 
 async function removeGroup(ctx: MutationCtx, templeId: string, group: VisitGroup, now: number) {
+  if (isFallen(group)) {
+    return;
+  }
   if (group.merged.citiusBookingId) {
     await writeGroup(ctx, templeId, group, {
       ...group.merged,
       note: undefined,
       removedAt: now,
       source: "citius_booking",
+      visitedOn: undefined,
     });
     return;
   }
@@ -198,7 +267,7 @@ export async function removeVisit(
   templeId: string,
   now: number
 ) {
-  const group = groupVisitRows(await visitRowsOf(ctx, owner.identityIds), now).get(templeId);
+  const group = (await loadVisitGroups(ctx, owner.identityIds, now)).get(templeId);
   if (group) {
     await removeGroup(ctx, templeId, group, now);
   }
@@ -207,13 +276,11 @@ export async function removeVisit(
 /** Empties the passport in one step: every visit and every plan, all or none. */
 export async function removeEverything(ctx: MutationCtx, owner: PassportOwner, now: number) {
   const [visits, planned] = await Promise.all([
-    visitRowsOf(ctx, owner.identityIds),
+    loadVisitGroups(ctx, owner.identityIds, now),
     plannedRowsOf(ctx, owner.identityIds),
   ]);
   await Promise.all([
-    ...Array.from(groupVisitRows(visits, now), ([templeId, group]) =>
-      removeGroup(ctx, templeId, group, now)
-    ),
+    ...Array.from(visits, ([templeId, group]) => removeGroup(ctx, templeId, group, now)),
     ...Array.from(groupPlannedRows(planned).values()).flatMap(({ rows }) =>
       rows.map((row) => ctx.db.delete("sacredBharatWishlist", row._id))
     ),
@@ -230,28 +297,27 @@ export async function addVisits(
   visits: PassportVisit[],
   now: number
 ) {
-  const groups = groupVisitRows(await visitRowsOf(ctx, owner.identityIds), now);
+  const groups = await loadVisitGroups(ctx, owner.identityIds, now);
   const visitById = new Map(visits.map((visit) => [visit.templeId, visit]));
   await Promise.all([
     ...Array.from(groups, ([templeId, group]) => {
+      const { merged } = group;
       const visit = visitById.get(templeId);
-      return writeGroup(
-        ctx,
-        templeId,
-        group,
-        visit
-          ? {
-              ...group.merged,
-              removedAt: undefined,
-              source: "self",
-              visitedOn:
-                pickVisitDate(
-                  parseVisitDate(group.merged.visitedOn, now) ?? undefined,
-                  visit.visitedOn
-                ) ?? group.merged.visitedOn,
-            }
-          : group.merged
-      );
+      if (!visit) {
+        return writeGroup(ctx, templeId, group, merged);
+      }
+      const known = parseVisitDate(merged.visitedOn, now) ?? undefined;
+      const visitedOn = pickVisitDate(known, visit.visitedOn) ?? merged.visitedOn;
+      return writeGroup(ctx, templeId, group, {
+        ...merged,
+        note: joinNotes([
+          merged.note,
+          known ? undefined : earlierDate(merged.visitedOn, visitedOn),
+        ]),
+        removedAt: undefined,
+        source: "self",
+        visitedOn,
+      });
     }),
     ...visits
       .filter(({ templeId }) => !groups.has(templeId))

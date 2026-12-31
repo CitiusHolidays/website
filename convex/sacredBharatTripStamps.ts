@@ -4,9 +4,11 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internalMutation } from "./_generated/server";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./crm/lib/e2eOwnership";
-import { linkedIdentityIds, refreshLeaderboardEntry } from "./lib/sacredBharatLeaderboard";
-import { bookingStampStands, stampsOfBooking } from "./lib/sacredBharatTripStampRules";
+import { passportOwnerOf, refreshLeaderboardEntry } from "./lib/sacredBharatLeaderboard";
+import { stampStateOf, stampsOfBooking } from "./lib/sacredBharatTripStampRules";
 import { visitRowsOf } from "./lib/sacredBharatVisits";
+
+type VisitRow = Doc<"sacredBharatVisits">;
 
 /** A person's website bookings are few; this only bounds one transaction. */
 const MAX_BOOKINGS = 200;
@@ -42,24 +44,46 @@ async function earnedStamps(ctx: MutationCtx, identityIds: string[], now: number
 }
 
 /** The account behind a booking today. Null once it is deleted, so no passport starts again. */
-async function passportOwnerOf(ctx: MutationCtx, bookingUserId: string) {
-  const link = await ctx.db
-    .query("authIdentityLinks")
-    .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", bookingUserId))
-    .first();
-  const authUserId = link?.status === "linked" ? link.canonicalAuthUserId : bookingUserId;
+async function buyerOf(ctx: MutationCtx, bookingUserId: string) {
+  const owner = await passportOwnerOf(ctx, bookingUserId);
   const profile = await ctx.db
     .query("userProfiles")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+    .withIndex("by_authUserId", (q) => q.eq("authUserId", owner.authUserId))
     .first();
-  return profile ? { authUserId, identityIds: await linkedIdentityIds(ctx, authUserId) } : null;
+  return profile ? owner : null;
 }
 
-/** Lets go of a booking that no longer stands. What the pilgrim recorded themselves stays. */
-async function releaseStamp(ctx: MutationCtx, row: Doc<"sacredBharatVisits">) {
-  await (row.source === "citius_booking"
-    ? ctx.db.delete("sacredBharatVisits", row._id)
-    : patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, { citiusBookingId: undefined }));
+/**
+ * Lets go of a booking that no longer stands. What the pilgrim recorded themselves stays. A stamp
+ * they wrote a note or their own date on stays in the database unseen, off the passport and out of
+ * the points, and what they wrote is back if they mark the place as their own visit.
+ */
+async function releaseStamp(ctx: MutationCtx, row: VisitRow, tripMonth: string | null) {
+  if (row.source !== "citius_booking") {
+    await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, { citiusBookingId: undefined });
+    return;
+  }
+  const hasOwnWords = Boolean(row.note?.trim() || (row.visitedOn && row.visitedOn !== tripMonth));
+  if (row.removedAt !== undefined || !hasOwnWords) {
+    await ctx.db.delete("sacredBharatVisits", row._id);
+  }
+}
+
+/** Hands a stamp to another trip. A date the pilgrim wrote on it stays. */
+async function moveStamp(
+  ctx: MutationCtx,
+  row: VisitRow,
+  { bookingId, visitedOn }: { bookingId: Doc<"bookings">["_id"]; visitedOn: string }
+) {
+  const old = row.citiusBookingId && (await stampStateOf(ctx, row.citiusBookingId, row.templeId));
+  const isTripDate = old ? row.visitedOn === old.month : row.visitedOn === undefined;
+  await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
+    citiusBookingId: bookingId,
+    visitedOn:
+      row.source === "citius_booking" && row.removedAt === undefined && isTripDate
+        ? visitedOn
+        : row.visitedOn,
+  });
 }
 
 /**
@@ -71,7 +95,7 @@ export const syncTripStamps = internalMutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
     const booking = await ctx.db.get("bookings", args.bookingId);
-    const owner = booking && (await passportOwnerOf(ctx, booking.userId));
+    const owner = booking && (await buyerOf(ctx, booking.userId));
     if (!owner) {
       return null;
     }
@@ -87,32 +111,28 @@ export const syncTripStamps = internalMutation({
         return siteId ? [[siteId, row] as const] : [];
       })
     );
-    const fallen = await Promise.all(
-      rows.map(
-        async (row) =>
-          row.citiusBookingId !== undefined &&
-          !earned.has(resolveSiteId(row.templeId) ?? "") &&
-          !(await bookingStampStands(ctx, row.citiusBookingId, row.templeId))
-      )
-    );
     await Promise.all([
-      ...rows.filter((_, index) => fallen[index]).map((row) => releaseStamp(ctx, row)),
-      ...Array.from(earned, async ([templeId, { bookingId, visitedOn }]) => {
+      ...rows.map(async (row) => {
+        if (row.citiusBookingId && !earned.has(resolveSiteId(row.templeId) ?? "")) {
+          const { month, stands } = await stampStateOf(ctx, row.citiusBookingId, row.templeId);
+          if (!stands) {
+            await releaseStamp(ctx, row, month);
+          }
+        }
+      }),
+      ...Array.from(earned, async ([templeId, stamp]) => {
         const row = rowByPlace.get(templeId);
         if (!row) {
           await insertWithE2eOwnership(ctx, "sacredBharatVisits", {
             authUserId,
-            citiusBookingId: bookingId,
+            citiusBookingId: stamp.bookingId,
             source: "citius_booking",
             templeId,
             visitedAt: now,
-            visitedOn,
+            visitedOn: stamp.visitedOn,
           });
-        } else if (row.citiusBookingId !== bookingId) {
-          await patchWithE2eOwnership(ctx, "sacredBharatVisits", row._id, {
-            citiusBookingId: bookingId,
-            visitedOn: row.source === "citius_booking" ? visitedOn : row.visitedOn,
-          });
+        } else if (row.citiusBookingId !== stamp.bookingId) {
+          await moveStamp(ctx, row, stamp);
         }
       }),
     ]);

@@ -8,6 +8,7 @@ import { SITES } from "../src/data/sacredBharat/sites";
 import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { linkedIdentityIds, refreshLeaderboardEntry } from "./lib/sacredBharatLeaderboard";
+import { LEADERBOARD_POLICY } from "./lib/sacredBharatLeaderboardPolicy";
 import { sacredBharatLeaderboardRanks } from "./lib/sacredBharatLeaderboardRank";
 import schema from "./schema";
 import { modules } from "./test.setup";
@@ -21,6 +22,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  LEADERBOARD_POLICY.listedWithoutAsking = false;
   vi.unstubAllEnvs();
 });
 
@@ -31,19 +33,24 @@ function createHarness() {
 }
 type Harness = ReturnType<typeof createHarness>;
 
+const holds = (whole: string | null | undefined, part: string) => whole?.includes(part) === true;
+const byText = (left: string, right: string) => (left < right ? -1 : 1);
+
 const canonicalId = (subject: string) => `${ISSUER}|${subject}`;
 
 /** Someone signed in, whose account holds a real name and address that must never get out. */
-async function signIn(t: Harness, subject: string) {
-  await t.run(async (ctx) => {
-    await ctx.db.insert("userProfiles", {
-      authUserId: canonicalId(subject),
-      createdAt: NOW,
-      email: `${subject}@example.test`,
-      name: `Account Name ${subject}`,
-      updatedAt: NOW,
+async function signIn(t: Harness, subject: string, hasProfile = true) {
+  if (hasProfile) {
+    await t.run(async (ctx) => {
+      await ctx.db.insert("userProfiles", {
+        authUserId: canonicalId(subject),
+        createdAt: NOW,
+        email: `${subject}@example.test`,
+        name: `Account Name ${subject}`,
+        updatedAt: NOW,
+      });
     });
-  });
+  }
   return t.withIdentity({
     email: `${subject}@example.test`,
     issuer: ISSUER,
@@ -220,6 +227,77 @@ describe("A pilgrim's passport", () => {
     expect(await asha.mutation(api.sacredBharat.mergeGuestProgress, {})).toMatchObject(expected);
     const rows = await visitRows(t);
     expect(rows.map(({ templeId }) => templeId).sort()).toEqual(["lost", "mahakaleshwar"]);
+  });
+
+  const seedVisit = (
+    t: Harness,
+    visit: { note?: string; templeId: string; visitedAt: number; visitedOn?: string }
+  ) =>
+    t.run(
+      async (ctx) =>
+        await ctx.db.insert("sacredBharatVisits", { authUserId: canonicalId("asha"), ...visit })
+    );
+
+  test("Keeps every date and note of two old rows, dates in free text included", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    await seedVisit(t, { note: "City", templeId: "ujjain", visitedAt: 1, visitedOn: "March 2019" });
+    await seedVisit(t, { note: "Temple", templeId: "mahakaleshwar", visitedAt: 2 });
+    await seedVisit(t, { templeId: "varanasi", visitedAt: 1, visitedOn: "last Diwali" });
+    await seedVisit(t, { templeId: "kashi-vishwanath", visitedAt: 2, visitedOn: "2015-11" });
+    await seedVisit(t, { templeId: "rameswaram", visitedAt: 1, visitedOn: "2001-05" });
+    await seedVisit(t, { templeId: "ramanathaswamy", visitedAt: 2, visitedOn: "2001-05-09" });
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, {});
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, {});
+    const saved = async () =>
+      Object.fromEntries(
+        (await visitRows(t)).map(({ note, templeId, visitedOn }) => [templeId, { note, visitedOn }])
+      );
+    expect(await saved()).toEqual({
+      "kashi-vishwanath": { note: "Earlier date: last Diwali", visitedOn: "2015-11" },
+      mahakaleshwar: { note: "City\nTemple", visitedOn: "March 2019" },
+      // 2001-05 says nothing that 2001-05-09 does not.
+      ramanathaswamy: { note: undefined, visitedOn: "2001-05-09" },
+    });
+    // A date from the guest's own draft takes the place of the text, which moves to the note.
+    await asha.mutation(api.sacredBharat.mergeGuestProgress, {
+      visits: [{ templeId: "mahakaleshwar", visitedOn: "2019-03-04" }],
+    });
+    expect((await saved()).mahakaleshwar).toEqual({
+      note: "City\nTemple\nEarlier date: March 2019",
+      visitedOn: "2019-03-04",
+    });
+  });
+
+  test("Keeps a free-text date when the pilgrim picks a new one", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    await seedVisit(t, { templeId: "somnath", visitedAt: 1, visitedOn: "summer 2012" });
+    const progress = await asha.mutation(api.sacredBharat.markTempleVisited, {
+      templeId: "somnath",
+      visitedOn: "2012",
+    });
+    expect(progress.visits).toMatchObject([
+      { note: "Earlier date: summer 2012", visitedOn: "2012" },
+    ]);
+  });
+
+  test("Shows an old date saved as a full timestamp as its day", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    await seedVisit(t, {
+      templeId: "somnath",
+      visitedAt: 1,
+      visitedOn: "2019-03-04T00:00:00.000Z",
+    });
+    // Midnight in India, as a browser there would have saved it.
+    await seedVisit(t, { templeId: "udupi", visitedAt: 1, visitedOn: "2019-03-03T18:30:00.000Z" });
+    await seedVisit(t, { templeId: "palani", visitedAt: 1, visitedOn: "2019-03-04T25:00:00Z" });
+    const expected = { palani: null, somnath: "2019-03-04", udupi: "2019-03-04" };
+    expect(placesOf(await asha.query(api.sacredBharat.getMyProgress, {}))).toEqual(expected);
+    expect(placesOf(await asha.mutation(api.sacredBharat.mergeGuestProgress, {}))).toEqual(
+      expected
+    );
   });
 
   test("Reads and tidies visits saved under an older linked sign-in", async () => {
@@ -419,6 +497,52 @@ describe("The leaderboard", () => {
     }
   });
 
+  test("Follows a public passport and a group kept under an older sign-in", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const ravi = await signIn(t, "ravi");
+    const groupId = await t.run(async (ctx) => {
+      await ctx.db.insert("sacredBharatProfiles", {
+        authUserId: "asha",
+        createdAt: 1,
+        displayName: "Account Name asha",
+        isPublic: true,
+        shareRecentVisits: true,
+        shareWishlist: true,
+        slug: "asha-old",
+        updatedAt: 1,
+      });
+      const id = await ctx.db.insert("sacredBharatGroups", {
+        createdAt: 1,
+        inviteCode: "old",
+        isArchived: false,
+        name: "Family",
+        ownerAuthUserId: "asha",
+        updatedAt: 1,
+      });
+      for (const [authUserId, role] of [
+        ["asha", "owner"],
+        [canonicalId("ravi"), "member"],
+      ] as const) {
+        await ctx.db.insert("sacredBharatGroupMembers", {
+          authUserId,
+          groupId: id,
+          joinedAt: 1,
+          role,
+        });
+      }
+      return id;
+    });
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "somnath" });
+    await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+    const shown = { displayName: "Walker", score: 120, templeCount: 1 };
+    expect(
+      await t.query(api.sacredBharat.getPublicPassportBySlug, { slug: "asha-old" })
+    ).toMatchObject({ ...shown, rank: 1 });
+    const { entries } = await ravi.query(api.sacredBharat.getGroupLeaderboard, { groupId });
+    expect(entries[0]).toMatchObject(shown);
+  });
+
   test("Refuses a name that says how to reach someone, and changes a name in place", async () => {
     const t = createHarness();
     const asha = await signIn(t, "asha");
@@ -438,25 +562,73 @@ describe("The leaderboard", () => {
     }
   });
 
-  test("Could list people until they leave, by one setting, still without an account name", async () => {
+  test("Could list people until they leave, by one setting, and stop again at once", async () => {
     const t = createHarness();
     const asha = await signIn(t, "asha");
+    const ravi = await signIn(t, "ravi");
+    LEADERBOARD_POLICY.listedWithoutAsking = true;
     await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "udupi" });
-    const refreshOpenBoard = () =>
-      t.run(
-        async (ctx) =>
+    await ravi.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+    await ravi.mutation(api.sacredBharat.markTempleVisited, { templeId: "somnath" });
+    const names = async () =>
+      (await t.query(api.sacredBharat.getLeaderboard, {})).map((entry) => [
+        entry.rank,
+        entry.displayName,
+        entry.score,
+      ]);
+    expect(await names()).toEqual([
+      [1, "Walker", 120],
+      [2, "A sacred pilgrim", 70],
+    ]);
+    expect(await asha.query(api.sacredBharat.getMyLeaderboardRank, {})).toMatchObject({
+      rank: 2,
+      totalPlayers: 2,
+    });
+
+    // Back to asking first: whoever never chose is gone at once, before and after playing on.
+    LEADERBOARD_POLICY.listedWithoutAsking = false;
+    expect(await names()).toEqual([[1, "Walker", 120]]);
+    expect(await asha.query(api.sacredBharat.getMyLeaderboardRank, {})).toBeNull();
+    expect(await ravi.query(api.sacredBharat.getMyLeaderboardRank, {})).toMatchObject({
+      rank: 1,
+      totalPlayers: 1,
+    });
+    await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "kedarnath" });
+    expect(await names()).toEqual([[1, "Walker", 120]]);
+    // Choosing a name still works afterwards.
+    await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Climber" });
+    expect(await names()).toEqual([
+      [1, "Climber", 190],
+      [2, "Walker", 120],
+    ]);
+  });
+
+  test.each([true, false])(
+    "Remembers that a person left, with a profile row or without (%s)",
+    async (hasProfile) => {
+      const t = createHarness();
+      const asha = await signIn(t, "asha", hasProfile);
+      await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "udupi" });
+      const refreshOpenBoard = () =>
+        t.run(async (ctx) => {
           await refreshLeaderboardEntry(ctx, canonicalId("asha"), NOW, {
             listedWithoutAsking: true,
-          })
-      );
-    await refreshOpenBoard();
-    expect(await t.query(api.sacredBharat.getLeaderboard, {})).toMatchObject([
-      { displayName: "A sacred pilgrim", score: 70 },
-    ]);
-    await asha.mutation(api.sacredBharat.leaveLeaderboard, {});
-    await refreshOpenBoard();
-    expect(await t.query(api.sacredBharat.getLeaderboard, {})).toEqual([]);
-  });
+          });
+        });
+      LEADERBOARD_POLICY.listedWithoutAsking = true;
+      await refreshOpenBoard();
+      expect(await t.query(api.sacredBharat.getLeaderboard, {})).toHaveLength(1);
+      await asha.mutation(api.sacredBharat.leaveLeaderboard, {});
+      await refreshOpenBoard();
+      await asha.mutation(api.sacredBharat.markTempleVisited, { templeId: "somnath" });
+      expect(await t.query(api.sacredBharat.getLeaderboard, {})).toEqual([]);
+      expect(await asha.query(api.sacredBharat.getMyLeaderboardRank, {})).toBeNull();
+      await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+      expect(await t.query(api.sacredBharat.getLeaderboard, {})).toMatchObject([
+        { displayName: "Walker", score: 190 },
+      ]);
+    }
+  );
 
   test("Retires the first tracker's names and ranking, and can be repeated", async () => {
     vi.stubEnv("MIGRATION_SECRET", "passport-secret");
@@ -484,8 +656,10 @@ describe("The leaderboard", () => {
     await t.run(async (ctx) => {
       expect(await ctx.db.get("sacredBharatLeaderboardSummaries", id)).toMatchObject({
         displayName: "A sacred pilgrim",
-        optedOut: true,
+        optedOut: false,
         passportSlug: null,
+        score: 0,
+        templeCount: 0,
       });
     });
     expect(await oldRanks()).toBe(0);
@@ -494,55 +668,55 @@ describe("The leaderboard", () => {
   });
 });
 
-describe("Citius trip stamps", () => {
-  async function book(
-    t: Harness,
-    subject: string,
-    trip: { endDate: string; sacredSiteIds?: string[]; startDate: string }
-  ) {
-    return await t.run(async (ctx) => {
-      const tripId = await ctx.db.insert("trips", {
-        availableSeats: 5,
-        createdAt: 1,
-        isActive: true,
-        name: "Yatra",
-        priceInr: 100,
-        priceUsd: 1,
-        slug: `trip-${trip.endDate}`,
-        totalSeats: 10,
-        updatedAt: 1,
-        ...trip,
-      });
-      const bookingId = await ctx.db.insert("bookings", {
-        createdAt: 1,
-        currency: "INR",
-        razorpayOrderId: `order-${tripId}`,
-        razorpayPaymentId: `payment-${tripId}`,
-        status: "confirmed",
-        totalAmount: 100,
-        travelers: 1,
-        tripId,
-        updatedAt: 1,
-        userId: canonicalId(subject),
-      });
-      return { bookingId, tripId };
+async function book(
+  t: Harness,
+  subject: string,
+  trip: { endDate: string; sacredSiteIds?: string[]; startDate: string }
+) {
+  return await t.run(async (ctx) => {
+    const tripId = await ctx.db.insert("trips", {
+      availableSeats: 5,
+      createdAt: 1,
+      isActive: true,
+      name: "Yatra",
+      priceInr: 100,
+      priceUsd: 1,
+      slug: `trip-${trip.endDate}`,
+      totalSeats: 10,
+      updatedAt: 1,
+      ...trip,
     });
-  }
-  const sync = (t: Harness, bookingId: Id<"bookings">) =>
-    t.mutation(internal.sacredBharatTripStamps.syncTripStamps, { bookingId });
-  const setStatus = (
-    t: Harness,
-    bookingId: Id<"bookings">,
-    status: "cancelled" | "confirmed" | "pending" | "refunded"
-  ) => t.run(async (ctx) => await ctx.db.patch("bookings", bookingId, { status }));
-  const passport = async (pilgrim: Pilgrim) =>
-    placesOf(await pilgrim.query(api.sacredBharat.getMyProgress, {}));
-  const KEDAR = {
-    endDate: "2026-06-10",
-    sacredSiteIds: ["kedarnath", "badrinath", "kedarnath", "nowhere"],
-    startDate: "2026-06-01",
-  };
+    const bookingId = await ctx.db.insert("bookings", {
+      createdAt: 1,
+      currency: "INR",
+      razorpayOrderId: `order-${tripId}`,
+      razorpayPaymentId: `payment-${tripId}`,
+      status: "confirmed",
+      totalAmount: 100,
+      travelers: 1,
+      tripId,
+      updatedAt: 1,
+      userId: canonicalId(subject),
+    });
+    return { bookingId, tripId };
+  });
+}
+const sync = (t: Harness, bookingId: Id<"bookings">) =>
+  t.mutation(internal.sacredBharatTripStamps.syncTripStamps, { bookingId });
+const setStatus = (
+  t: Harness,
+  bookingId: Id<"bookings">,
+  status: "cancelled" | "confirmed" | "pending" | "refunded"
+) => t.run(async (ctx) => await ctx.db.patch("bookings", bookingId, { status }));
+const passport = async (pilgrim: Pilgrim) =>
+  placesOf(await pilgrim.query(api.sacredBharat.getMyProgress, {}));
+const KEDAR = {
+  endDate: "2026-06-10",
+  sacredSiteIds: ["kedarnath", "badrinath", "kedarnath", "nowhere"],
+  startDate: "2026-06-01",
+};
 
+describe("Citius trip stamps", () => {
   test("Stamp each place once after a finished trip, and go when it is refunded", async () => {
     const t = createHarness();
     const asha = await signIn(t, "asha");
@@ -628,6 +802,59 @@ describe("Citius trip stamps", () => {
     await setStatus(t, bookingId, "refunded");
     await sync(t, bookingId);
     expect(Object.keys(await passport(asha))).toEqual(["kedarnath"]);
+  });
+
+  test("Stay stamps when a note or a date is added, and keep what was written after a refund", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+    const { bookingId } = await book(t, "asha", KEDAR);
+    await sync(t, bookingId);
+    const mark = (visit: { note?: string; templeId: string; visitedOn?: string }) =>
+      asha.mutation(api.sacredBharat.markTempleVisited, visit);
+    await mark({ note: "Snow on the last day", templeId: "kedarnath" });
+    const dated = await mark({ templeId: "badrinath", visitedOn: "2026-06-08" });
+    expect(dated.visits.map((visit) => visit.source)).toEqual(["citius_booking", "citius_booking"]);
+    await sync(t, bookingId);
+    expect(await passport(asha)).toEqual({ badrinath: "2026-06-08", kedarnath: "2026-06" });
+
+    await setStatus(t, bookingId, "refunded");
+    expect(await passport(asha)).toEqual({});
+    await sync(t, bookingId);
+    expect(await passport(asha)).toEqual({});
+    expect(await t.query(api.sacredBharat.getLeaderboard, {})).toEqual([]);
+    // Taking off a place that is not shown changes nothing.
+    await asha.mutation(api.sacredBharat.unmarkTempleVisited, { templeId: "kedarnath" });
+
+    // Marked again as their own visit, their words are back and the trip's date is not.
+    await mark({ templeId: "kedarnath" });
+    const own = await mark({ templeId: "badrinath" });
+    await sync(t, bookingId);
+    expect(await asha.query(api.sacredBharat.getMyProgress, {})).toEqual(own);
+    expect(await passport(asha)).toEqual({ badrinath: "2026-06-08", kedarnath: null });
+    expect(own.visits.find((visit) => visit.templeId === "kedarnath")).toMatchObject({
+      note: "Snow on the last day",
+      source: "self",
+    });
+  });
+
+  test("Keep the pilgrim's date when another trip takes the stamp over", async () => {
+    const t = createHarness();
+    const asha = await signIn(t, "asha");
+    const first = await book(t, "asha", KEDAR);
+    await sync(t, first.bookingId);
+    await asha.mutation(api.sacredBharat.markTempleVisited, {
+      templeId: "kedarnath",
+      visitedOn: "2026-06-07",
+    });
+    const second = await book(t, "asha", {
+      ...KEDAR,
+      endDate: "2026-09-10",
+      startDate: "2026-09-01",
+    });
+    await setStatus(t, first.bookingId, "refunded");
+    await sync(t, second.bookingId);
+    expect(await passport(asha)).toEqual({ badrinath: "2026-09", kedarnath: "2026-06-07" });
   });
 
   test("Starting again empties one passport, its stamps too, and leaves others alone", async () => {
@@ -796,4 +1023,208 @@ test("Finds the older sign-ins linked to an account", async () => {
     canonicalId("asha"),
     "asha",
   ]);
+});
+
+describe("Any mix of trips, notes, refunds and old rows", () => {
+  const PLACES = ["kedarnath", "badrinath", "mahakaleshwar", "udupi"];
+  const OLD_DATES = [
+    undefined,
+    "March 2019",
+    "2018",
+    "2019-03-04T00:00:00.000Z",
+    "after the flood",
+  ];
+  type Random = (below: number) => number;
+  const randomFrom = (seed: number): Random => {
+    let state = seed;
+    return (below) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % below;
+    };
+  };
+
+  /** The rules in their plainest form, kept beside the real functions. */
+  class Model {
+    readonly own = new Set<string>();
+    readonly removed = new Set<string>();
+    readonly trips: {
+      bookingId: Id<"bookings">;
+      isConfirmed: boolean;
+      isSynced: boolean;
+      places: string[];
+    }[] = [];
+    /** Every text the pilgrim wrote and has not written over. */
+    readonly written = new Map<string, Set<string>>(PLACES.map((place) => [place, new Set()]));
+
+    isStamped(place: string) {
+      return this.trips.some(
+        (trip) => trip.isSynced && trip.isConfirmed && trip.places.includes(place)
+      );
+    }
+    isShown(place: string) {
+      return this.own.has(place) || (this.isStamped(place) && !this.removed.has(place));
+    }
+    claim(place: string) {
+      this.own.add(place);
+      this.removed.delete(place);
+    }
+    write(place: string, text?: string | null) {
+      if (text) {
+        this.written.get(place)?.add(text);
+      }
+    }
+    /** Only what could be read in the same field is written over. */
+    writeOver(place: string, readable: string | null | undefined, text: string) {
+      for (const old of [...(this.written.get(place) ?? [])]) {
+        if (holds(readable, old)) {
+          this.written.get(place)?.delete(old);
+        }
+      }
+      this.write(place, text);
+    }
+    takeOff(place: string) {
+      if (this.isShown(place)) {
+        this.own.delete(place);
+        this.written.get(place)?.clear();
+        if (this.isStamped(place)) {
+          this.removed.add(place);
+        }
+      }
+    }
+    forgetRemovedStamps() {
+      for (const place of [...this.removed]) {
+        if (!this.isStamped(place)) {
+          this.removed.delete(place);
+        }
+      }
+    }
+  }
+
+  /** What the first tracker may have left, two rows for one place included. */
+  async function seedOldRows(t: Harness, model: Model, random: Random) {
+    for (const templeId of ["ujjain", "mahakaleshwar", "udupi"].filter(() => random(3) > 0)) {
+      const place = templeId === "ujjain" ? "mahakaleshwar" : templeId;
+      const row = {
+        note: random(2) ? `Old note ${templeId}` : undefined,
+        visitedAt: random(9),
+        visitedOn: OLD_DATES[random(OLD_DATES.length)],
+      };
+      await t.run(async (ctx) => {
+        await ctx.db.insert("sacredBharatVisits", {
+          authUserId: canonicalId("asha"),
+          templeId,
+          ...row,
+        });
+      });
+      model.claim(place);
+      model.write(place, row.note);
+      model.write(place, row.visitedOn?.replace("T00:00:00.000Z", ""));
+    }
+  }
+
+  async function edit(
+    pilgrim: Pilgrim,
+    model: Model,
+    place: string,
+    visit: { note: string } | { visitedOn: string }
+  ) {
+    const before = await pilgrim.query(api.sacredBharat.getMyProgress, {});
+    const current = before?.visits.find((each) => each.templeId === place);
+    await pilgrim.mutation(api.sacredBharat.markTempleVisited, { templeId: place, ...visit });
+    if ("note" in visit) {
+      model.writeOver(place, current?.note, visit.note);
+    } else {
+      model.writeOver(place, current?.visitedOn, visit.visitedOn);
+    }
+    if (!model.isShown(place)) {
+      model.claim(place);
+    }
+  }
+
+  async function changeTrip(t: Harness, model: Model, random: Random) {
+    const trip = model.trips[random(model.trips.length)];
+    trip.isConfirmed = !trip.isConfirmed;
+    await setStatus(t, trip.bookingId, trip.isConfirmed ? "confirmed" : "refunded");
+    await syncAll(t, model);
+  }
+
+  async function syncAll(t: Harness, model: Model) {
+    for (const each of model.trips) {
+      await sync(t, each.bookingId);
+      each.isSynced = true;
+    }
+    model.forgetRemovedStamps();
+  }
+
+  async function takeStep(t: Harness, pilgrim: Pilgrim, model: Model, random: Random) {
+    const place = PLACES[random(PLACES.length)];
+    const steps = [
+      () => edit(pilgrim, model, place, { note: `Note ${random(999)}` }),
+      () => edit(pilgrim, model, place, { visitedOn: `20${10 + random(9)}-0${1 + random(9)}-11` }),
+      async () => {
+        await pilgrim.mutation(api.sacredBharat.markTempleVisited, { templeId: place });
+        model.claim(place);
+      },
+      async () => {
+        await pilgrim.mutation(api.sacredBharat.unmarkTempleVisited, { templeId: place });
+        model.takeOff(place);
+      },
+      async () => {
+        const draft = { visits: [{ templeId: place }] };
+        await Promise.all([
+          pilgrim.mutation(api.sacredBharat.mergeGuestProgress, draft),
+          pilgrim.mutation(api.sacredBharat.mergeGuestProgress, draft),
+        ]);
+        model.claim(place);
+      },
+      () => changeTrip(t, model, random),
+      () => changeTrip(t, model, random),
+    ];
+    await steps[random(steps.length)]();
+  }
+
+  async function expectSame(t: Harness, pilgrim: Pilgrim, model: Model) {
+    const progress = await pilgrim.query(api.sacredBharat.getMyProgress, {});
+    expect([...(progress?.visitedTempleIds ?? [])].sort(byText)).toEqual(
+      PLACES.filter((place) => model.isShown(place)).sort(byText)
+    );
+    const board = await t.query(api.sacredBharat.getLeaderboard, {});
+    expect(board.map((entry) => entry.score)).toEqual(progress?.score ? [progress.score] : []);
+    const rows = await visitRows(t);
+    for (const [place, texts] of model.written) {
+      const saved = JSON.stringify(
+        rows.filter((row) => (row.templeId === "ujjain" ? "mahakaleshwar" : row.templeId) === place)
+      );
+      expect([place, [...texts].filter((text) => !holds(saved, text))]).toEqual([place, []]);
+    }
+  }
+
+  test.each(Array.from({ length: 16 }, (_, index) => index + 1))(
+    "Shows own visits and standing trips only, and loses nothing written (seed %i)",
+    async (seed) => {
+      const t = createHarness();
+      const random = randomFrom(seed * 15_485_863);
+      const asha = await signIn(t, "asha");
+      await asha.mutation(api.sacredBharat.joinLeaderboard, { name: "Walker" });
+      const model = new Model();
+      await seedOldRows(t, model, random);
+      for (const [endDate, places] of [
+        ["2026-06-10", ["kedarnath", "badrinath"]],
+        ["2026-09-10", ["kedarnath", "udupi", "mahakaleshwar"]],
+      ] as const) {
+        const { bookingId } = await book(t, "asha", {
+          endDate,
+          sacredSiteIds: [...places],
+          startDate: "2026-06-01",
+        });
+        model.trips.push({ bookingId, isConfirmed: true, isSynced: false, places: [...places] });
+      }
+      // Start with stamps on the passport, so that most seeds write on one before a refund.
+      await syncAll(t, model);
+      for (let step = 0; step < 30; step += 1) {
+        await takeStep(t, asha, model, random);
+        await expectSame(t, asha, model);
+      }
+    }
+  );
 });

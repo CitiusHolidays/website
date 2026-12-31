@@ -3,7 +3,10 @@ import type { QueryCtx } from "./_generated/server";
 import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import { leaderboardRowOf } from "./lib/sacredBharatLeaderboard";
 import {
+  compareLeaderboardRows,
+  leaderboardRankKey,
   leaderboardSummaryIsEligible,
+  listedNamespaces,
   sacredBharatLeaderboardRanks,
 } from "./lib/sacredBharatLeaderboardRank";
 
@@ -14,19 +17,26 @@ const boundedLimit = (limit = DEFAULT_LIMIT) =>
   Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), MAX_LIMIT) : DEFAULT_LIMIT;
 
 async function topRows(ctx: QueryCtx, limit: number) {
-  const { page } = await sacredBharatLeaderboardRanks.paginate(ctx, {
-    namespace: "joined",
-    order: "asc",
-    pageSize: limit,
-  });
+  const pages = await Promise.all(
+    listedNamespaces().map((namespace) =>
+      sacredBharatLeaderboardRanks.paginate(ctx, { namespace, order: "asc", pageSize: limit })
+    )
+  );
   const rows = await Promise.all(
-    page.map((item) => ctx.db.get("sacredBharatLeaderboardSummaries", item.id))
+    pages.flatMap(({ page }) =>
+      page.map((item) => ctx.db.get("sacredBharatLeaderboardSummaries", item.id))
+    )
   );
-  return rows.filter(
-    (row): row is Doc<"sacredBharatLeaderboardSummaries"> =>
-      row !== null && leaderboardSummaryIsEligible(row)
-  );
+  return rows
+    .filter(
+      (row): row is Doc<"sacredBharatLeaderboardSummaries"> =>
+        row !== null && leaderboardSummaryIsEligible(row)
+    )
+    .sort(compareLeaderboardRows)
+    .slice(0, limit);
 }
+
+const sum = (counts: number[]) => counts.reduce((total, count) => total + count, 0);
 
 /** What anyone may see of a person who joined: their chosen name, points and number of places. */
 function publicEntry(
@@ -46,14 +56,29 @@ function publicEntry(
 /** Where one person stands. Null until they join; the rank is null until they have a place. */
 export async function standingOf(ctx: QueryCtx, identityIds: string[]) {
   const rows = await Promise.all(identityIds.map((id) => leaderboardRowOf(ctx, id)));
-  const row = rows.find((candidate) => candidate?.joinedAt !== undefined);
+  const row = rows.find(
+    (candidate) =>
+      candidate?.joinedAt !== undefined || (candidate && leaderboardSummaryIsEligible(candidate))
+  );
   if (!row) {
     return null;
   }
-  const totalPlayers = await sacredBharatLeaderboardRanks.count(ctx, { namespace: "joined" });
-  const rank = leaderboardSummaryIsEligible(row)
-    ? (await sacredBharatLeaderboardRanks.indexOfDoc(ctx, row)) + 1
-    : null;
+  const namespaces = listedNamespaces();
+  const [totals, before] = await Promise.all([
+    Promise.all(
+      namespaces.map((namespace) => sacredBharatLeaderboardRanks.count(ctx, { namespace }))
+    ),
+    Promise.all(
+      namespaces.map((namespace) =>
+        sacredBharatLeaderboardRanks.indexOf(ctx, leaderboardRankKey(row), {
+          id: row._id,
+          namespace,
+        })
+      )
+    ),
+  ]);
+  const totalPlayers = sum(totals);
+  const rank = leaderboardSummaryIsEligible(row) ? sum(before) + 1 : null;
   return {
     displayName: row.displayName,
     rank,

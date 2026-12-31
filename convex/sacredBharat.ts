@@ -12,7 +12,7 @@ import { applyGuestProgressMerge } from "./lib/sacredBharatGuestMerge";
 import {
   joinLeaderboardAs,
   leaveLeaderboardNow,
-  linkedIdentityIds,
+  passportOwnerOf,
   publicNameOf,
   refreshLeaderboardEntry,
 } from "./lib/sacredBharatLeaderboard";
@@ -443,7 +443,7 @@ export const getPublicPassportBySlug = query({
     if (!passport?.isPublic) {
       return null;
     }
-    const identityIds = await linkedIdentityIds(ctx, passport.authUserId);
+    const { identityIds } = await passportOwnerOf(ctx, passport.authUserId);
     const [visits, displayName, standing] = await Promise.all([
       loadVisits(ctx, identityIds),
       publicNameOf(ctx, passport.authUserId),

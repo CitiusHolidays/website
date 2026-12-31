@@ -5,7 +5,8 @@ export interface LeaderboardPolicy {
 /**
  * PROVISIONAL (asked 2026-12-30): nobody is on the leaderboard until they join under a name they
  * chose. For a leaderboard that lists everyone until they leave, set `listedWithoutAsking` to true:
- * people then appear as `namelessPilgrim`, never under an account name, and leaving still holds.
+ * people then appear as `NAMELESS_PILGRIM`, never under an account name, once they next save a
+ * visit, and leaving still holds. Set it back to false and whoever never chose is hidden at once.
  */
 export const LEADERBOARD_POLICY: LeaderboardPolicy = {
   listedWithoutAsking: false,

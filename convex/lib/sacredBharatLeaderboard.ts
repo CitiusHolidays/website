@@ -6,7 +6,7 @@ import {
   type LeaderboardPolicy,
   NAMELESS_PILGRIM,
 } from "./sacredBharatLeaderboardPolicy";
-import { sacredBharatLeaderboardRanks } from "./sacredBharatLeaderboardRank";
+import { isUnaskedRow, sacredBharatLeaderboardRanks } from "./sacredBharatLeaderboardRank";
 import { computeProgressSummary } from "./sacredBharatScoring";
 import { loadVisits } from "./sacredBharatVisits";
 
@@ -21,7 +21,8 @@ export async function leaderboardRowOf(ctx: QueryCtx | MutationCtx, authUserId: 
 
 /** The only name anyone else may see: the one chosen when joining. */
 export async function publicNameOf(ctx: QueryCtx | MutationCtx, authUserId: string) {
-  const row = await leaderboardRowOf(ctx, authUserId);
+  const owner = await passportOwnerOf(ctx, authUserId);
+  const row = await leaderboardRowOf(ctx, owner.authUserId);
   return row?.joinedAt === undefined ? NAMELESS_PILGRIM : row.displayName;
 }
 
@@ -37,12 +38,28 @@ export async function linkedIdentityIds(ctx: QueryCtx | MutationCtx, authUserId:
   ];
 }
 
-async function hasLeft(ctx: MutationCtx, authUserId: string) {
-  const profile = await ctx.db
+/** The person behind an id some row holds, which may be one of their older sign-ins. */
+export async function passportOwnerOf(ctx: QueryCtx | MutationCtx, id: string) {
+  const links = await ctx.db
+    .query("authIdentityLinks")
+    .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", id))
+    .take(2);
+  const authUserId =
+    links.length === 1 && links[0].status === "linked" ? links[0].canonicalAuthUserId : id;
+  return { authUserId, identityIds: await linkedIdentityIds(ctx, authUserId) };
+}
+
+async function profileOf(ctx: MutationCtx, authUserId: string) {
+  return await ctx.db
     .query("userProfiles")
     .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
     .unique();
-  return profile?.sacredBharatLeaderboardOptOut === true;
+}
+
+/** Left, as remembered on the account or, for one without a profile row, on an empty entry. */
+async function hasLeft(ctx: MutationCtx, authUserId: string, row: LeaderboardRow | null) {
+  const profile = await profileOf(ctx, authUserId);
+  return row?.optedOut === true || profile?.sacredBharatLeaderboardOptOut === true;
 }
 
 /** Works the entry out again from the saved visits. Nobody is added who did not join. */
@@ -50,7 +67,7 @@ async function writeEntry(
   ctx: MutationCtx,
   authUserId: string,
   existing: LeaderboardRow | null,
-  entry: { displayName: string; joinedAt: number; updatedAt: number }
+  entry: { displayName: string; joinedAt?: number; updatedAt: number }
 ) {
   const visits = await loadVisits(ctx, await linkedIdentityIds(ctx, authUserId));
   const summary = computeProgressSummary(visits.map((visit) => visit.templeId));
@@ -92,24 +109,37 @@ export async function refreshLeaderboardEntry(
       joinedAt: existing.joinedAt,
       updatedAt,
     });
-  } else if (policy.listedWithoutAsking && !(await hasLeft(ctx, authUserId))) {
-    await writeEntry(ctx, authUserId, existing, {
-      displayName: NAMELESS_PILGRIM,
-      joinedAt: updatedAt,
-      updatedAt,
-    });
+  } else if (policy.listedWithoutAsking) {
+    if (!(await hasLeft(ctx, authUserId, existing))) {
+      await writeEntry(ctx, authUserId, existing, { displayName: NAMELESS_PILGRIM, updatedAt });
+    }
+  } else if (existing && isUnaskedRow(existing) && existing.templeCount > 0) {
+    // Listed while the policy was on. It is already hidden; this removes the entry as well.
+    await deleteLeaderboardRow(ctx, existing);
   }
 }
 
-/** Remembers the choice on the account, so that no later setting can undo it. */
+/** Remembers the choice, so that no later setting can undo it. */
 async function rememberChoice(ctx: MutationCtx, authUserId: string, left: boolean, now: number) {
-  const profile = await ctx.db
-    .query("userProfiles")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .unique();
+  const profile = await profileOf(ctx, authUserId);
   if (profile && profile.sacredBharatLeaderboardOptOut !== left) {
     await ctx.db.patch("userProfiles", profile._id, {
       sacredBharatLeaderboardOptOut: left,
+      updatedAt: now,
+    });
+  }
+  if (!profile && left) {
+    // No name, points or places: only that this account left. Joining again writes over it.
+    await insertWithE2eOwnership(ctx, "sacredBharatLeaderboardSummaries", {
+      authUserId,
+      completedTrailCount: 0,
+      displayName: NAMELESS_PILGRIM,
+      levelSlug: "",
+      levelTitle: "",
+      optedOut: true,
+      passportSlug: null,
+      score: 0,
+      templeCount: 0,
       updatedAt: now,
     });
   }

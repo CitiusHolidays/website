@@ -29,16 +29,19 @@ export const retireOldLeaderboard = internalMutation({
     const old = page.page.filter(
       (row) =>
         row.joinedAt === undefined &&
-        (row.displayName !== NAMELESS_PILGRIM || !row.optedOut || row.passportSlug !== null)
+        (row.displayName !== NAMELESS_PILGRIM || row.passportSlug !== null)
     );
     await Promise.all([
-      ...old.map((row) =>
-        ctx.db.patch("sacredBharatLeaderboardSummaries", row._id, {
+      ...old.map(async (row) => {
+        await sacredBharatLeaderboardRanks.deleteIfExists(ctx, row);
+        // The old points are not today's. Whether the person had opted out stays as it was.
+        await ctx.db.patch("sacredBharatLeaderboardSummaries", row._id, {
           displayName: NAMELESS_PILGRIM,
-          optedOut: true,
           passportSlug: null,
-        })
-      ),
+          score: 0,
+          templeCount: 0,
+        });
+      }),
       ...(page.isDone
         ? RETIRED_RANK_NAMESPACES.map((namespace) =>
             sacredBharatLeaderboardRanks.clear(ctx, { namespace })

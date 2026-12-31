@@ -8,8 +8,8 @@ migration. This run removes the account names they still hold.
 ## What it does
 
 `sacredBharatLeaderboardRetirement:retireOldLeaderboard` needs `MIGRATION_SECRET`. Each call takes a
-page of up to 40 rows without `joinedAt` and replaces the name, the passport link and the listing
-flag. The last page also empties the old `eligible` and `hidden` rankings in the mounted
+page of up to 40 rows without `joinedAt`, replaces the name, and clears the passport link and the old
+points. Whether the person had opted out stays as it was. The last page also empties the old `eligible` and `hidden` rankings in the mounted
 `sacredBharatLeaderboardRanks` component, whose keys hold the same names. Visits, wishlists, passport
 profiles and groups are not touched. Repeating it changes nothing.
 
@@ -23,8 +23,20 @@ It replaces `backfillSacredBharatLeaderboard`, `verifySacredBharatLeaderboard` a
 3. Call it with `cursor: null`, then with each returned cursor, until `isDone`.
 4. Call it once more from `cursor: null`. `namesRemoved` must be 0 on every page.
 
+## Going back to older code
+
+Keep the widened schema. `joinedAt` (leaderboard rows), `removedAt` (visits) and `sacredSiteIds`
+(trips) are optional, so older code runs with them. The older schema does not know them: once one row
+holds such a field, a deploy of that schema is refused. So roll back the functions and leave
+`convex/schema.ts` as it is.
+
+Older functions also bring the older rules back: they list everyone who has not opted out, under the
+account's name if none was chosen. No page shows that leaderboard. Do not roll back past the opt-in
+rules once a page does.
+
 ## In a later release
 
-Once that is done on every target, these can be dropped: the rows without `joinedAt`, and the columns
-`optedOut`, `passportSlug`, `completedTrailCount`, `levelSlug` and `levelTitle`, which nothing reads.
-`userProfiles.sacredBharatLeaderboardOptOut` stays: it remembers that a person left.
+Once that is done on every target, these can be dropped: the rows without `joinedAt` and with
+`optedOut: false`, and the columns `passportSlug`, `completedTrailCount`, `levelSlug` and `levelTitle`, which nothing reads.
+`userProfiles.sacredBharatLeaderboardOptOut` stays: it remembers that a person left. For an account
+without a profile row, an empty row with `optedOut: true` does.

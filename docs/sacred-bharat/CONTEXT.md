@@ -52,7 +52,8 @@ _Avoid_: Account name, email, player id
 
 **Trip Stamp**:
 A visit added because a Citius trip went there. It goes away if the trip was refunded or cancelled,
-unless the pilgrim recorded the place themselves as well.
+unless the pilgrim recorded the place themselves as well. A note or date they wrote on it is kept unseen
+and returns if they mark the place themselves.
 
 ## Passport content rules
 

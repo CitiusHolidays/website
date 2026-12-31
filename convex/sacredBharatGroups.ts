@@ -18,7 +18,7 @@ import {
   makeInviteCode,
   normalizeInviteCode,
 } from "./lib/sacredBharatInvites";
-import { publicNameOf } from "./lib/sacredBharatLeaderboard";
+import { passportOwnerOf, publicNameOf } from "./lib/sacredBharatLeaderboard";
 import { computeProgressSummary } from "./lib/sacredBharatScoring";
 import { loadVisits } from "./lib/sacredBharatVisits";
 
@@ -41,9 +41,10 @@ async function buildGroupMemberSummary(
   ctx: QueryCtx,
   { _id: memberId, authUserId }: Doc<"sacredBharatGroupMembers">
 ) {
+  const { identityIds } = await passportOwnerOf(ctx, authUserId);
   const [displayName, visits] = await Promise.all([
     publicNameOf(ctx, authUserId),
-    loadVisits(ctx, [authUserId]),
+    loadVisits(ctx, identityIds),
   ]);
   const progress = computeProgressSummary(visits.map((visit) => visit.templeId));
   return {

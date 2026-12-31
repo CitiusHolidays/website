@@ -37,8 +37,11 @@ clearGuestDraft` and `merge: ` the mutation below. If it fails the draft stays a
 
 The passport is `{ visitedTempleIds, visits, wishlist, score, templeCount, level, levelTitle, ... }`.
 A visit is `{ templeId, visitedOn, note, source, visitedAt }`, where `source` is `self` or
-`citius_booking` (a trip stamp). A planned item is `{ itemType: "temple" | "trail", itemId }`; a
-circuit's saved type is `trail`.
+`citius_booking` (a trip stamp). A date or note added to a stamp leaves it a stamp, which goes if the
+trip is refunded. Marking the place with neither makes it the pilgrim's own visit. A note can hold a
+line "Earlier date: ..." with a date an old visit had.
+
+A planned item is `{ itemType: "temple" | "trail", itemId }`; a circuit's saved type is `trail`.
 
 | Function | Takes | Gives |
 | --- | --- | --- |
