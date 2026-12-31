@@ -8,6 +8,14 @@ import {
   type PlannedItem,
   plannedKey,
 } from "@/lib/sacredBharat/passportDraft";
+import {
+  createLedger,
+  type OnAnswer,
+  planSlot,
+  type Slot,
+  visitSlot,
+  withoutSent,
+} from "./unanswered";
 
 /** Where a guest's passport is kept. In the browser this is `guestStorage.ts`. */
 export interface PassportShelf {
@@ -97,6 +105,7 @@ const withPlan = (draft: PassportDraft, item: PlannedItem): PassportDraft => {
  * A guest's passport lives on the shelf in this browser. Once an account is attached, changes go to
  * the account, which shows them at once and takes them back if the server refuses. Until the server
  * has a new mark, a copy waits on the shelf: if the page closes too early, the next visit sends it.
+ * Only a yes from the account takes anything off the shelf. A no puts back what was there before.
  */
 export function createPassportStore(shelf: PassportShelf) {
   const listeners = new Set<() => void>();
@@ -109,7 +118,9 @@ export function createPassportStore(shelf: PassportShelf) {
   let account: PassportAccount | null = null;
   let saved = nothing();
   let notice: PassportNotice | null = null;
-  let unanswered = 0;
+  const ledger = createLedger();
+  /** How many changes the attached account still has to answer. */
+  let sent = { unanswered: 0 };
   let patience: ReturnType<typeof setTimeout> | null = null;
 
   const publish = () => {
@@ -140,6 +151,7 @@ export function createPassportStore(shelf: PassportShelf) {
     draft = change(isKept ? shelf.read() : draft);
     try {
       shelf.write(draft);
+      draft = shelf.read();
       isKept = true;
       settle("not-kept");
     } catch {
@@ -147,7 +159,11 @@ export function createPassportStore(shelf: PassportShelf) {
     }
   };
 
-  const changeAsGuest = (change: (current: PassportDraft) => PassportDraft) => {
+  const changeAsGuest = (
+    slots: readonly Slot[],
+    change: (current: PassportDraft) => PassportDraft
+  ) => {
+    ledger.release(slots);
     changeDraft(change);
     if (!isKept) {
       say({ kind: "not-kept" });
@@ -155,9 +171,18 @@ export function createPassportStore(shelf: PassportShelf) {
     publish();
   };
 
-  /** Sends one change to the account, and tells the page when it was refused or takes too long. */
-  const send = async (request: Promise<void>, onAnswer?: () => void) => {
-    unanswered += 1;
+  const stopWaiting = () => {
+    if (patience) {
+      clearTimeout(patience);
+      patience = null;
+    }
+    settle("waiting");
+  };
+
+  /** Tells the page when a change was refused or takes too long, and settles the shelf either way. */
+  const awaitAnswer = async (request: Promise<void>, onAnswer: OnAnswer) => {
+    const sentWith = sent;
+    sentWith.unanswered += 1;
     patience ??= setTimeout(() => {
       say({ kind: "waiting" });
       publish();
@@ -168,14 +193,10 @@ export function createPassportStore(shelf: PassportShelf) {
     } catch (cause) {
       refusal = { cause, kind: "refused" };
     }
-    onAnswer?.();
-    unanswered -= 1;
-    if (unanswered === 0) {
-      if (patience) {
-        clearTimeout(patience);
-        patience = null;
-      }
-      settle("waiting");
+    changeDraft((current) => onAnswer(current, refusal === null));
+    sentWith.unanswered -= 1;
+    if (sentWith === sent && sent.unanswered === 0) {
+      stopWaiting();
     }
     if (refusal) {
       say(refusal);
@@ -184,30 +205,49 @@ export function createPassportStore(shelf: PassportShelf) {
     return refusal === null;
   };
 
+  /** Changes these places on the shelf at once, and sends the change to the account. */
+  const changeWithAccount = (
+    slots: readonly Slot[],
+    change: (current: PassportDraft) => PassportDraft,
+    request: () => Promise<void>
+  ) => {
+    const before = isKept ? shelf.read() : draft;
+    changeDraft(change);
+    return awaitAnswer(request(), ledger.send(slots, before, draft));
+  };
+
+  /** The account holds what was sent. Marks made since then are not touched. */
+  const forget = (merged: PassportDraft) => {
+    const done = ledger.saved(merged);
+    if (isKept) {
+      shelf.forget(done);
+      draft = shelf.read();
+    } else {
+      draft = withoutSent(draft, done);
+    }
+  };
+
+  /** Changes still on their way to an account that leaves are not waited for on the page. */
+  const letGo = () => {
+    ledger.leave();
+    sent = { unanswered: 0 };
+    stopWaiting();
+  };
+
   const mergeDraft = async (into: PassportAccount) => {
-    if (isEmpty(draft)) {
+    const toSend = ledger.settledPart(draft);
+    if (isEmpty(toSend)) {
       return;
     }
     settle("merge-failed");
     const { status } = await mergeGuestProgressDraft({
-      clearDraft: (sent) => {
-        try {
-          shelf.forget(sent);
-          draft = shelf.read();
-        } catch {
-          draft = nothing();
-        }
-        if (!isKept) {
-          draft = nothing();
-        }
-      },
-      draft,
+      clearDraft: forget,
+      draft: toSend,
       merge: into.merge,
     });
-    if (account !== into || status === "empty") {
-      return;
+    if (account === into) {
+      say({ kind: status === "success" ? "merged" : "merge-failed" });
     }
-    say({ kind: status === "success" ? "merged" : "merge-failed" });
     publish();
   };
 
@@ -215,6 +255,9 @@ export function createPassportStore(shelf: PassportShelf) {
     /** The account's passport arrived or changed. The first time, the guest's passport joins it. */
     accountArrived(from: PassportAccount, passport: PassportDraft) {
       const isFirst = account !== from;
+      if (account && isFirst) {
+        letGo();
+      }
       account = from;
       saved = passport;
       if (isFirst) {
@@ -228,6 +271,7 @@ export function createPassportStore(shelf: PassportShelf) {
     accountLeft() {
       account = null;
       saved = nothing();
+      letGo();
       publish();
     },
     accountUnreachable() {
@@ -238,14 +282,14 @@ export function createPassportStore(shelf: PassportShelf) {
     },
     clear() {
       const to = account;
+      const slots = ledger.allSlots(draft);
       if (!to) {
-        changeAsGuest(nothing);
+        changeAsGuest(slots, nothing);
         return Promise.resolve(true);
       }
-      return send(
-        to.clear().then(() => changeDraft(nothing)),
-        undefined
-      );
+      const answer = changeWithAccount(slots, nothing, to.clear);
+      publish();
+      return answer;
     },
     dismissNotice() {
       say(null);
@@ -258,12 +302,14 @@ export function createPassportStore(shelf: PassportShelf) {
       const visit: PassportVisit = date ? { templeId, visitedOn: date } : { templeId };
       const to = account;
       if (!to) {
-        changeAsGuest((current) => withVisit(current, visit));
+        changeAsGuest([visitSlot(templeId)], (current) => withVisit(current, visit));
         return Promise.resolve(true);
       }
-      changeDraft((current) => withVisit(current, visit));
-      const answer = send(to.mark(templeId, visitedOn), () =>
-        changeDraft((current) => withoutVisit(current, templeId))
+      // The account may not know this place yet, so it is told the date this device has for it.
+      const answer = changeWithAccount(
+        [visitSlot(templeId)],
+        (current) => withVisit(current, visit),
+        () => to.mark(templeId, visitedOn === undefined ? known?.visitedOn : visitedOn)
       );
       publish();
       return answer;
@@ -273,12 +319,15 @@ export function createPassportStore(shelf: PassportShelf) {
         items.reduce(planned ? withPlan : withoutPlan, current);
       const to = account;
       if (!to) {
-        changeAsGuest(change);
+        changeAsGuest(items.map(planSlot), change);
         return Promise.resolve(true);
       }
-      changeDraft(change);
       const answers = items.map((item) =>
-        send(to.plan(item, planned), () => changeDraft((current) => withoutPlan(current, item)))
+        changeWithAccount(
+          [planSlot(item)],
+          (current) => (planned ? withPlan : withoutPlan)(current, item),
+          () => to.plan(item, planned)
+        )
       );
       publish();
       return Promise.all(answers).then((all) => all.every(Boolean));
@@ -312,11 +361,10 @@ export function createPassportStore(shelf: PassportShelf) {
       const change = (current: PassportDraft) => withoutVisit(current, templeId);
       const to = account;
       if (!to) {
-        changeAsGuest(change);
+        changeAsGuest([visitSlot(templeId)], change);
         return Promise.resolve(true);
       }
-      changeDraft(change);
-      const answer = send(to.unmark(templeId));
+      const answer = changeWithAccount([visitSlot(templeId)], change, () => to.unmark(templeId));
       publish();
       return answer;
     },

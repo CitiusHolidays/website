@@ -10,6 +10,7 @@ was approved by the owner on 2026-12-31.
 | --- | --- |
 | `passport/*Screen.tsx` | One file per screen |
 | `passport/passportStore.ts` | The passport every screen reads and changes. No React, no browser, no server |
+| `passport/unanswered.ts` | The changes the account has not answered, and what a refusal puts back |
 | `passport/passport.ts` | That store, on this browser's storage |
 | `passport/passportAccount.ts` | Attaches a signed-in account. Loaded only for someone who is signed in |
 | `passport/moves.ts` | What a player can do, with the words the game answers |
@@ -26,6 +27,9 @@ was approved by the owner on 2026-12-31.
 - **Account:** a change shows at once and is taken back, with a message, if the server refuses. Until
   the server has a new mark, a copy waits in local storage, so closing the page too early loses
   nothing: the next visit sends it.
+- **A refusal** puts back what this browser held before the change, with its date and in its place.
+  That may be a visit no account has yet. `unanswered.ts` keeps count, also for several changes at
+  once and for answers that arrive after signing out.
 - **The AI planner** gets the place someone picks, never their passport.
 - Marking a planned place keeps the plan, unseen. Undo brings it back.
 

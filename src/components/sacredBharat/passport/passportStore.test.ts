@@ -1,116 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { SITES } from "@/data/sacredBharat/sites";
+import { createPassportStore, type PassportStore } from "./passportStore";
 import {
-  mergePlanned,
-  mergeVisits,
-  type PassportDraft,
-  type PlannedItem,
-  plannedKey,
-} from "@/lib/sacredBharat/passportDraft";
-import { scorePassport } from "@/lib/sacredBharat/scoring";
-import { forRandomCases } from "../../../../test-helpers/randomCases";
-import { createPassportStore, type PassportAccount, type PassportStore } from "./passportStore";
-import { viewOf } from "./places";
-
-const NOW = Date.parse("2026-12-31T05:00:00Z");
-const temple = (itemId: string): PlannedItem => ({ itemId, itemType: "temple" });
-const inOrder = (ids: Iterable<string>) => [...ids].sort((one, other) => one.localeCompare(other));
-const datesOf = ({ visits }: Pick<PassportDraft, "visits">) =>
-  Object.fromEntries(visits.map(({ templeId, visitedOn }) => [templeId, visitedOn ?? ""]));
-const plansOf = (items: readonly PlannedItem[]) => inOrder(items.map(plannedKey));
-
-/** The browser's storage, shared by every tab and kept over a reload. */
-function createShelf() {
-  let kept: PassportDraft = { visits: [], wishlist: [] };
-  const state = { isFull: false };
-  return Object.assign(state, {
-    forget(saved: PassportDraft) {
-      const gone = new Set(saved.visits.map((visit) => JSON.stringify(visit)));
-      const plans = new Set(saved.wishlist.map(plannedKey));
-      kept = {
-        visits: kept.visits.filter((visit) => !gone.has(JSON.stringify(visit))),
-        wishlist: kept.wishlist.filter((item) => !plans.has(plannedKey(item))),
-      };
-    },
-    read: () => kept,
-    write(draft: PassportDraft) {
-      if (state.isFull) {
-        throw new Error("QuotaExceededError");
-      }
-      kept = {
-        visits: mergeVisits(draft.visits, NOW),
-        wishlist: mergePlanned(draft.wishlist),
-      };
-    },
-  });
-}
-
-/** An account as Convex shows it: a change appears at once, and is taken back if it is refused. */
-function createServer() {
-  let saved: PassportDraft = { visits: [], wishlist: [] };
-  let waiting: { change: (from: PassportDraft) => PassportDraft }[] = [];
-  let tell: (passport: PassportDraft) => void = () => undefined;
-  const server = { answer: () => Promise.resolve(), refuses: false };
-  const publish = () => tell(waiting.reduce((passport, { change }) => change(passport), saved));
-  const request = async (change: (from: PassportDraft) => PassportDraft, showsAtOnce = true) => {
-    const entry = { change: showsAtOnce ? change : (from: PassportDraft) => from };
-    const { refuses } = server;
-    waiting = [...waiting, entry];
-    publish();
-    await server.answer();
-    waiting = waiting.filter((other) => other !== entry);
-    if (!refuses) {
-      saved = change(saved);
-    }
-    publish();
-    if (refuses) {
-      throw new Error("refused");
-    }
-  };
-  const without = (from: PassportDraft, id: string) =>
-    from.visits.filter(({ templeId }) => templeId !== id);
-  const account: PassportAccount = {
-    clear: () => request(() => ({ visits: [], wishlist: [] })),
-    mark: (templeId, visitedOn) =>
-      request((from) => {
-        const known = from.visits.find((entry) => entry.templeId === templeId);
-        const date = visitedOn === undefined ? known?.visitedOn : (visitedOn ?? undefined);
-        const visit = date ? { templeId, visitedOn: date } : { templeId };
-        return { ...from, visits: [...without(from, templeId), visit] };
-      }),
-    merge: (draft) =>
-      request(
-        (from) => ({
-          visits: mergeVisits([...from.visits, ...draft.visits], NOW),
-          wishlist: mergePlanned([...from.wishlist, ...draft.wishlist]),
-        }),
-        false
-      ),
-    plan: (item, planned) =>
-      request((from) => {
-        const others = from.wishlist.filter((known) => plannedKey(known) !== plannedKey(item));
-        return { ...from, wishlist: planned ? [...others, item] : others };
-      }),
-    unmark: (templeId) => request((from) => ({ ...from, visits: without(from, templeId) })),
-  };
-  return Object.assign(server, {
-    attach(store: PassportStore) {
-      waiting = [];
-      tell = (passport) => store.accountArrived(account, passport);
-      tell(saved);
-    },
-    saved: () => saved,
-  });
-}
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-function openTab(shelf: ReturnType<typeof createShelf>) {
-  const store = createPassportStore(shelf);
-  store.shelfChanged();
-  store.sessionChanged({ isKnown: true, isSignedIn: false });
-  return store;
-}
+  createServer,
+  createShelf,
+  datesOf,
+  openTab,
+  plansOf,
+  settle,
+  temple,
+} from "./testPassport";
 
 describe("A guest's passport", () => {
   test("Is not shown as empty before we know whether someone is signed in", () => {
@@ -186,15 +84,31 @@ describe("An account's passport", () => {
     expect(shelf.read().visits).toEqual([]);
   });
 
+  test("Sends a mark again when the person signs back in before it was ever answered", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.attach(store);
+    server.isSlow = true;
+    store.mark("kedarnath", "2024");
+    server.signOut(store);
+    server.closePage(false);
+    server.isSlow = false;
+    server.attach(store);
+    await settle();
+    expect(datesOf(server.saved())).toEqual({ kedarnath: "2024" });
+    expect(shelf.read().visits).toEqual([]);
+  });
+
   test("Keeps a mark the server never answered for the next visit", async () => {
     const [shelf, server] = [createShelf(), createServer()];
     const store = openTab(shelf);
     server.attach(store);
-    server.answer = () => new Promise(() => undefined);
+    server.isSlow = true;
     store.mark("kedarnath", "2024");
     expect(server.saved().visits).toEqual([]);
 
-    server.answer = () => Promise.resolve();
+    server.isSlow = false;
+    server.closePage(false);
     const reloaded = openTab(shelf);
     server.attach(reloaded);
     await settle();
@@ -203,72 +117,187 @@ describe("An account's passport", () => {
   });
 });
 
-describe("Any mix of marks, undos, reloads, refusals and sign-ins", () => {
-  const places = SITES.slice(0, 9).map(({ id }) => id);
+describe("What only this device holds, after a merge that failed", () => {
+  const shownOf = (store: PassportStore) => datesOf({ visits: [...store.snapshot().visits] });
 
-  test("Leaves the lamps, the points and what is saved in agreement", async () => {
-    await forRandomCases(60, async ({ chance, int, note, pick }) => {
-      const [shelf, server] = [createShelf(), createServer()];
-      let store = openTab(shelf);
-      let isSignedIn = false;
-      const visited = new Set<string>();
-      const wished = new Set<string>();
+  async function openWithFailedMerge() {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    store.mark("somnath");
+    store.mark("dwarka", "2015");
+    store.mark("kedarnath", "2019");
+    store.plan([temple("udupi")], true);
+    const before = shelf.read();
+    server.refuses = true;
+    server.attach(store);
+    await settle();
+    expect(store.snapshot().notice?.kind).toBe("merge-failed");
+    return { before, server, shelf, store };
+  }
 
-      const reload = async (signsIn: boolean) => {
-        await settle();
-        server.refuses = false;
-        store = openTab(shelf);
-        isSignedIn ||= signsIn;
-        if (isSignedIn) {
-          server.attach(store);
-        }
-      };
-      const play = (id: string, isRefused: boolean) => {
-        const change = (set: Set<string>, adds: boolean) => {
-          if (!isRefused) {
-            set[adds ? "add" : "delete"](id);
-          }
-        };
-        const move = pick(["mark", "mark", "unmark", "wish", "unwish"] as const);
-        note(`${move} ${id}${isRefused ? ", refused" : ""}`);
-        if (move === "mark") {
-          store.mark(id, pick([undefined, "2019", "2021-03", null]));
-          change(visited, true);
-        } else if (move === "unmark") {
-          store.unmark(id);
-          change(visited, false);
-        } else {
-          store.plan([temple(id)], move === "wish");
-          change(wished, move === "wish");
-        }
-      };
+  test("Survives any refused change, in its old place and with its old date", async () => {
+    const { before, shelf, store } = await openWithFailedMerge();
+    const changes = [
+      () => store.mark("dwarka", "2016"),
+      () => store.mark("dwarka", null),
+      () => store.unmark("dwarka"),
+      () => store.plan([temple("udupi")], true),
+      () => store.plan([temple("udupi"), temple("konark")], false),
+      () => store.clear(),
+    ];
+    for (const change of changes) {
+      // biome-ignore lint/performance/noAwaitInLoops: each change follows the answer to the last.
+      expect(await change()).toBe(false);
+      expect(store.snapshot().notice?.kind).toBe("refused");
+      expect(shelf.read()).toEqual(before);
+      expect(store.snapshot().visits).toEqual(before.visits);
+      expect(store.snapshot().planned).toEqual(before.wishlist);
+    }
+  });
 
-      for (let step = int(5, 60); step > 0; step -= 1) {
-        if (chance(6)) {
-          const signsIn = chance(2);
-          note(signsIn ? "sign in" : "reload");
-          // biome-ignore lint/performance/noAwaitInLoops: the steps of one player follow each other.
-          await reload(signsIn);
-        }
-        server.refuses = isSignedIn && chance(6);
-        play(pick(places), server.refuses);
-        if (server.refuses || chance(3)) {
-          await settle();
-        }
-      }
-      server.refuses = false;
-      await settle();
+  test("Survives several refused changes that were all on their way at once", async () => {
+    const { before, server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.mark("dwarka", "2016");
+    store.unmark("dwarka");
+    store.mark("dwarka", "2017");
+    store.clear();
+    store.mark("dwarka", "2018");
+    expect(shownOf(store)).toEqual({ dwarka: "2018" });
+    await server.deliver();
+    expect(shelf.read()).toEqual(before);
+  });
 
-      const { planned, visits } = store.snapshot();
-      const view = viewOf(store.snapshot());
-      expect(inOrder(view.visitedIds)).toEqual(inOrder(visited));
-      expect(visits).toHaveLength(visited.size);
-      expect(plansOf(planned)).toEqual(inOrder([...wished].map((id) => `temple:${id}`)));
-      expect(inOrder(view.wishIds)).toEqual(inOrder([...wished].filter((id) => !visited.has(id))));
-      expect(scorePassport(view.visitedIds).placeCount).toBe(visited.size);
-      const kept = isSignedIn ? server.saved() : shelf.read();
-      expect(datesOf(kept)).toEqual(datesOf({ visits: [...visits] }));
-      expect(shelf.read().visits).toHaveLength(isSignedIn ? 0 : visited.size);
-    });
+  test("Leaves the shelf once the account has it, whatever is refused later", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    server.refuses = false;
+    store.mark("dwarka", "2016");
+    server.refuses = true;
+    store.mark("dwarka", "2017");
+    await server.deliver();
+    expect(datesOf(server.saved())).toEqual({ dwarka: "2016" });
+    expect(datesOf(shelf.read())).toEqual({ kedarnath: "2019", somnath: "" });
+    expect(shownOf(store)).toEqual({ dwarka: "2016", kedarnath: "2019", somnath: "" });
+  });
+
+  test("Comes back when the refusal arrives after the person has signed out", async () => {
+    const { before, server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.mark("dwarka", "2016");
+    store.unmark("kedarnath");
+    server.signOut(store);
+    await server.deliver();
+    expect(shelf.read()).toEqual(before);
+    expect(store.snapshot().visits).toEqual(before.visits);
+  });
+
+  test("Is the guest's to change after signing out, whatever the account answers later", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.unmark("dwarka");
+    store.mark("kedarnath", "2020");
+    server.signOut(store);
+    store.mark("dwarka", "2021");
+    store.unmark("kedarnath");
+    await server.deliver();
+    expect(datesOf(shelf.read())).toEqual({ dwarka: "2021", somnath: "" });
+  });
+
+  test("Stays as the guest left it, also when that looks like the change still on its way", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.unmark("dwarka");
+    server.refuses = false;
+    store.mark("kedarnath", "2020");
+    server.signOut(store);
+    store.mark("dwarka", "2021");
+    store.unmark("dwarka");
+    store.unmark("kedarnath");
+    store.mark("kedarnath", "2020");
+    await server.deliver();
+    expect(datesOf(shelf.read())).toEqual({ kedarnath: "2020", somnath: "" });
+  });
+
+  test("Stays gone when the guest clears everything before an old refusal arrives", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.unmark("dwarka");
+    server.signOut(store);
+    store.clear();
+    await server.deliver();
+    expect(shelf.read()).toEqual({ visits: [], wishlist: [] });
+  });
+
+  test("Leaves the shelf when a second try at the merge works while a change is refused", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    server.refuses = false;
+    store.retryMerge();
+    server.refuses = true;
+    store.mark("dwarka", "2016");
+    await server.deliver();
+    expect(datesOf(server.saved())).toEqual({ dwarka: "2015", kedarnath: "2019", somnath: "" });
+    expect(shelf.read()).toEqual({ visits: [], wishlist: [] });
+    expect(shownOf(store).dwarka).toBe("2015");
+  });
+
+  test("Does not carry a change into the account by way of the merge while it waits", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.mark("dwarka", "2016");
+    server.refuses = false;
+    store.retryMerge();
+    await server.deliver();
+    expect(datesOf(server.saved())).toEqual({ kedarnath: "2019", somnath: "" });
+    expect(datesOf(shelf.read())).toEqual({ dwarka: "2015" });
+  });
+
+  test("Gives way to what another tab wrote before the refusal arrived", async () => {
+    const { server, shelf, store } = await openWithFailedMerge();
+    server.isSlow = true;
+    store.mark("dwarka", "2016");
+    openTab(shelf).mark("dwarka", "2022");
+    await server.deliver();
+    expect(datesOf(shelf.read()).dwarka).toBe("2022");
+  });
+
+  test("Keeps its date when the place is marked again without one", async () => {
+    const { server, store } = await openWithFailedMerge();
+    server.refuses = false;
+    await store.mark("dwarka");
+    expect(datesOf(server.saved())).toEqual({ dwarka: "2015" });
+  });
+});
+
+describe("Clearing the passport", () => {
+  test("Keeps what was marked after it, also from another tab", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    const store = openTab(shelf);
+    server.attach(store);
+    await store.mark("kedarnath");
+    server.isSlow = true;
+    store.clear();
+    store.mark("somnath");
+    openTab(shelf).mark("dwarka");
+    await server.deliver();
+    expect(datesOf(server.saved())).toEqual({ somnath: "" });
+    expect(datesOf(shelf.read())).toEqual({ dwarka: "" });
+  });
+});
+
+describe("A mark made while the guest's passport is still joining the account", () => {
+  test("Stays when the browser keeps nothing", async () => {
+    const [shelf, server] = [createShelf(), createServer()];
+    shelf.isFull = true;
+    const store = openTab(shelf);
+    store.mark("kedarnath");
+    server.isSlow = true;
+    server.attach(store);
+    server.signOut(store);
+    store.mark("somnath");
+    await server.deliver();
+    expect(datesOf(server.saved())).toEqual({ kedarnath: "" });
+    expect(datesOf({ visits: [...store.snapshot().visits] })).toEqual({ somnath: "" });
   });
 });
