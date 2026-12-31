@@ -83,7 +83,9 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
     });
   }
   if (roll.chance(70)) {
-    events.push({ amountMinor, kind: "link_order", linkId, orderId });
+    // Now and then it names a link that is not ours, and only a payment says whose order it is.
+    const named = roll.chance(85) ? linkId : STRAY_LINKS[roll.below(STRAY_LINKS.length)];
+    events.push({ amountMinor, kind: "link_order", linkId: named, orderId });
   }
   for (let index = roll.below(4); index > 0; index -= 1) {
     // Sometimes the payment it names is never reported at all.
@@ -100,11 +102,17 @@ function orderEvents(roll: Dice, linkId: string, orderId: string): LinkEvent[] {
   return events;
 }
 
+const leavesLinkOut = (event: LinkEvent) => event.kind === "payment" && !event.linkId;
+
 /** The same notification again, now and then without an id the other copy had. */
 function repeat(roll: Dice, event: LinkEvent): LinkEvent {
   if (event.kind === "payment" && roll.chance(30)) {
     const { linkId: _linkId, ...rest } = event;
     return rest;
+  }
+  if (event.kind === "payment" && !event.linkId) {
+    // The first copy left the link out, and this one names it.
+    return { ...event, linkId: event.orderId.split("-o")[0] };
   }
   if (event.kind === "refund" && event.paymentId && roll.chance(30)) {
     const { orderId: _orderId, ...rest } = event;
@@ -125,7 +133,9 @@ function scenario(roll: Dice): Step[] {
     }
     return events;
   });
-  const repeats = once.filter(() => roll.chance(35)).map((event) => repeat(roll, event));
+  const repeats = once
+    .filter((event) => roll.chance(leavesLinkOut(event) ? 95 : 35))
+    .map((event) => repeat(roll, event));
   const steps = [...once, ...repeats].map((event): Step => ({ event, kind: "event" }));
   const edits = Array.from(
     { length: roll.chance(60) ? 1 + roll.below(3) : 0 },
@@ -332,6 +342,7 @@ async function office() {
 const seen = {
   bothCurrencies: 0,
   clampedRefunds: 0,
+  dollarsJoinedByRepeat: 0,
   joinedLater: 0,
   otherCurrency: 0,
   otherCurrencyTakenOff: 0,
@@ -360,6 +371,14 @@ function notice(heard: Heard, event: LinkEvent) {
   }
 }
 
+type LinkMoney = ReturnType<Heard["money"]>;
+
+/** A dollar payment that is heard of again never raises a link, whatever id it now names. */
+function neverRaised(before: LinkMoney, after: LinkMoney) {
+  expect(after.paid).toBeLessThanOrEqual(before.paid);
+  expect(after.received).toBeLessThanOrEqual(before.received);
+}
+
 async function run(seed: number) {
   const { finance, invoices, t } = await office();
   const heard = new Heard();
@@ -378,9 +397,19 @@ async function run(seed: number) {
       notice(heard, event);
       const before = heard.snapshot();
       const had = LINKS.map(({ linkId }) => heard.money(linkId));
+      const others = LINKS.map(({ linkId }) => heard.otherMoney(linkId)?.amountMinor);
+      const knownDollars =
+        event.kind === "payment" && event.currency !== "INR" && heard.payments.has(event.paymentId);
       heard.hear(event);
       const isRepeat = heard.snapshot() === before;
       seen.repeats += isRepeat ? 1 : 0;
+      if (knownDollars) {
+        LINKS.forEach(({ linkId }, index) => {
+          neverRaised(had[index], heard.money(linkId));
+          const joined = heard.otherMoney(linkId)?.amountMinor !== others[index];
+          seen.dollarsJoinedByRepeat += joined ? 1 : 0;
+        });
+      }
       LINKS.forEach(({ invoice, linkId }, index) => {
         // L3: exactly the change of this link, on top of what the invoice says now.
         const now = heard.money(linkId);

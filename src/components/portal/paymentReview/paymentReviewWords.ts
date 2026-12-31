@@ -118,8 +118,8 @@ export function paymentWords(row: PaymentRow) {
       };
     case "other_currency":
       return {
-        advice: `${IN_CASHFREE}, or type its value in rupees in as received on ${invoice} and mark this as checked.`,
-        what: `${amount} came in on a payment link, and invoices are in rupees. None of it is on ${invoice}.`,
+        advice: `Check the received amount of ${invoice} first: somebody may have typed the payment in already. If not, refund it in Cashfree, or type its value in rupees in as received. Then mark this as checked.`,
+        what: `${amount} came in on a payment link, and invoices are in rupees. The payment link has added none of it to ${invoice}.`,
       };
     case "other_currency_added":
       return {

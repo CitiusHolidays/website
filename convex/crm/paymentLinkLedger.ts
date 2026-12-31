@@ -139,7 +139,14 @@ const isSame = (one: Doc<"paymentLinks">["paidInOtherCurrency"], other: typeof o
 
 const isForeign = (fact: Fact) => fact.kind === "payment" && !inLinkCurrency(fact);
 
-/** Whether this news is about a payment in another currency, or about the order or refund of one. */
+/** A notice as it was kept: new, or one that came again, which can still add an id it had left out. */
+export interface KeptNotice {
+  changed: boolean;
+  fact: Fact;
+  isNew: boolean;
+}
+
+/** Whether a notice is about an order or payment that was paid in another currency. */
 function concernsForeign(facts: Fact[], { orderId, paymentId }: Fact) {
   return facts
     .filter(isForeign)
@@ -150,32 +157,49 @@ function concernsForeign(facts: Fact[], { orderId, paymentId }: Fact) {
     );
 }
 
+/** As the code before counted: a payment in another currency was dropped, and the bare number stood. */
+const countedBefore = (facts: Fact[]) =>
+  netPaymentLink(facts.filter((fact) => !isForeign(fact)).flatMap(moneyFact));
+
 /**
  * The money of a link. One that the code before counted as rupees keeps that wrong amount, because
- * staff may have put the invoice right by hand. Only news about that very payment takes it off:
- * not a notice that comes again, and not one about something else.
+ * staff may have put the invoice right by hand. It comes off with the first new notice about any
+ * payment on the link in another currency: that payment itself, its order or its refund. A notice
+ * that comes again does not take it off, and neither does one about rupees.
+ *
+ * Only a link that already had the wrong amount keeps it. So nothing here ever adds one, also not
+ * when a notice that comes again names the link for the first time.
  */
-function moneyOf(link: Doc<"paymentLinks">, facts: Fact[], news: Fact | null) {
+function moneyOf(link: Doc<"paymentLinks">, facts: Fact[], { changed, fact, isNew }: KeptNotice) {
   const money = netPaymentLink(facts.flatMap(moneyFact));
-  if (link.paidInOtherCurrency || !money.other || (news && concernsForeign(facts, news))) {
+  const isAboutForeign = concernsForeign(facts, fact);
+  if (link.paidInOtherCurrency || !money.other || (isNew && isAboutForeign)) {
     return money;
   }
-  const asCounted = netPaymentLink(facts.filter((fact) => !isForeign(fact)).flatMap(moneyFact));
-  return asCounted.paidMinor > money.paidMinor ? asCounted : money;
+  const asCounted = countedBefore(facts);
+  if (asCounted.paidMinor <= money.paidMinor) {
+    return money;
+  }
+  // What the link was worked out from last: these facts, or for news in rupees those without it.
+  const earlier = [facts];
+  if (changed && !isAboutForeign) {
+    earlier.push(
+      facts.filter(({ _id }) => _id !== fact._id),
+      facts.filter(({ orderId }) => orderId !== fact.orderId)
+    );
+  }
+  const hadMinor = link.receivedMinor + link.refundedMinor;
+  return earlier.some((known) => countedBefore(known).paidMinor === hadMinor) ? asCounted : money;
 }
 
 /**
  * Works the link's money out again from every fact and moves its invoice by the difference, in
  * this transaction. Running it twice changes nothing the second time. Returns whether it changed
- * anything. `news` is the fact that was not known before, or null for a notice that came again.
+ * anything. `kept` is the notice that this follows from.
  */
-export async function settleLink(
-  ctx: MutationCtx,
-  link: Doc<"paymentLinks">,
-  news: Doc<"paymentLinkFacts"> | null
-) {
+export async function settleLink(ctx: MutationCtx, link: Doc<"paymentLinks">, kept: KeptNotice) {
   const facts = await factsOfLink(ctx, link.linkId);
-  const money = moneyOf(link, facts, news);
+  const money = moneyOf(link, facts, kept);
   const refundedMinor = money.paidMinor - money.receivedMinor;
   const known = statusWithoutMoney(
     link,

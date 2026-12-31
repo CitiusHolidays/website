@@ -37,7 +37,7 @@ The list under **Payment links** shows whether it was paid:
 | Expired, not closed | Click **Cancel link**. It was checked after its end, and Cashfree had not closed it. Until it is closed, its amount cannot be asked for again |
 | Paid, not added yet | Nothing. A check found it paid, and the money is added when Cashfree's payment notice arrives |
 | Not known to Cashfree | Do not send it again. Click **Check status** once more after it expires, and it is closed here |
-| Paid in another currency | The customer paid it, but not in rupees, and none of it is on the invoice. Refund it in Cashfree and make a new link, or type its value in rupees in as received |
+| Paid in another currency | The customer paid it, but not in rupees, and the link added none of it to the invoice. Check the received amount first. Then refund it in Cashfree and make a new link, or type its value in rupees in as received |
 | Paid, Part refunded, Refunded | Nothing. The invoice is already changed |
 | Expired, Cancelled | Make a new link if the customer still has to pay |
 | Not created | The customer got nothing. Make a new link |
@@ -125,11 +125,11 @@ A refund that arrives before its payment waits and is counted when the payment c
 
 Links are asked for in rupees, like the invoice. A payment in another currency is never counted as rupees: not on the invoice, not as paid on the link, and in no total.
 
-- Only the payment's notification names the currency. The link's own does not, so when it comes first its amount is on the invoice at once, as for every payment. When the payment's notification then says another currency, the amount comes off again in the same transaction, the activity log says why, and the link goes back to where it stood before (`statusBeforeMoney`). Money from other links or typed in by staff stays.
+- Only the payment's notification names the currency. The link's own does not, so when it comes first its amount is on the invoice at once, as for every payment. When the payment's notification then says another currency, the amount comes off again in the same transaction, the activity log says why, and the link goes back to where it stood before (`statusBeforeMoney`). Money from other links stays, and so does what staff typed in on top. If staff had already corrected the received amount because of these dollars, the amount comes off their figure as well (825 becomes 726): nothing on record tells such a correction from another edit. So check the received amount first.
 - **Not covered:** if the payment's notification never comes, nothing here names the currency, and the link's amount stands as rupees.
 - The link keeps what was paid and what is left of it in `paidInOtherCurrency`. It does not count as open any more, so staff can make a new link. The customer is asked to contact us and not to pay again.
 - Payment review shows it once, as [Not in rupees](PAYMENT_REVIEW.md#what-is-on-it), until it is refunded or marked.
-- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off by itself, also after a correction by hand. A notification that only comes again changes nothing, and neither does one about something else, or **Check status**.
+- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off by itself, also after a correction by hand. So does the first notification of another payment on the link in another currency. A notification that only comes again changes nothing, also when it now names the link, and neither does one about rupees, or **Check status**.
 
 ### The invoice
 

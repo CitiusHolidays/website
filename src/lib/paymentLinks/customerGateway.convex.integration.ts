@@ -756,7 +756,7 @@ describe("once", () => {
     expect(await a.pay()).toMatchObject({ code: "link_out_of_date" });
     expect(await a.pay({ requestId: SECOND })).toMatchObject({ code: "link_out_of_date" });
     const checked = await a.staff.check(await a.onlyLink());
-    expect(checked.message).toContain("it is not on this one");
+    expect(checked.message).toContain("the link has added none of it here");
     expect(checked.message).not.toContain("is added when");
     const { links } = await a.staff.list();
     expect(links).toMatchObject([{ canCancel: false, paidInOtherCurrency: { currency: "USD" } }]);

@@ -23,7 +23,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Paid, no booking found | `unbookedPayments`: a payment for a website order (`cit_bk_`) that no booking has | a booking is paid with it or holds it as a case, or all of it is refunded |
 | Paid, not on its booking | the same, when a booking with that order was saved after the notice and does not have the payment | the same |
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
-| Not in rupees | a payment on one of our links in another currency. None of it is on the invoice | it is refunded |
+| Not in rupees | a payment on one of our links in another currency. The payment link has added none of it to the invoice; staff may have typed it in, so check the received amount first | it is refunded |
 | Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, which also takes the wrong amount off. Part of it refunded: the wrong amount comes off, and the rest is **Not in rupees** |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
 | Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |

@@ -143,9 +143,9 @@ export const recordCashfreeLinkEvent = mutation({
     for (const linkId of linkIds) {
       // biome-ignore lint/performance/noAwaitInLoops: two links can share an invoice, so each one settles on the amount the last left.
       const link = await linkByLinkId(ctx, linkId);
-      if (link) {
+      if (fact && link) {
         matched = true;
-        changed = (await settleLink(ctx, link, kept.isNew ? fact : null)) || changed;
+        changed = (await settleLink(ctx, link, { ...kept, fact })) || changed;
       }
     }
     if (!changed) {

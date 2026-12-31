@@ -455,10 +455,10 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Cancelled", "Was to stay open until"],
     [
       "Paid in another currency",
-      "USD 99 paid, not on this invoice",
-      "Refund it in Cashfree and send a new link, or type its value in rupees in as received.",
+      "USD 99 paid, not added by the link",
+      "Check the received amount first. Then refund the payment in Cashfree and send a new link, or type its value in rupees in as received.",
     ],
-    ["Refunded", "USD 99 paid, USD 99 refunded, not on this invoice"],
+    ["Refunded", "USD 99 paid, USD 99 refunded, not added by the link"],
   ];
   for (const [index, texts] of expected.entries()) {
     for (const text of texts) {

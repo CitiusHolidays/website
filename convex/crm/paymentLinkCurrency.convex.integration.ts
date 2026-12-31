@@ -355,6 +355,44 @@ describe("an invoice that the code before counted wrongly", () => {
     expect((await c.list()).rows).toMatchObject([{ kind: "other_currency_added" }]);
   });
 
+  test("a notice again that now names the link leaves it alone", async () => {
+    const c = await putRight();
+    // The first copy of the payment's notice had named no link.
+    await c.t.run(async (ctx) => {
+      for (const fact of await ctx.db.query("paymentLinkFacts").collect()) {
+        if (fact.kind === "payment") {
+          await ctx.db.patch("paymentLinkFacts", fact._id, { linkId: undefined });
+        }
+      }
+    });
+    const before = await whole(c);
+    await payment(c, "USD");
+    expect(await whole(c)).toEqual(before);
+    expect((await c.list()).rows).toMatchObject([{ checked: {}, kind: "other_currency_added" }]);
+  });
+
+  test("rupees that a repeat ties to the link are added, and nothing else moves", async () => {
+    const c = await putRight();
+    const rupees = {
+      amountMinor: 5000,
+      currency: "INR",
+      kind: "payment" as const,
+      orderId: "order-2",
+      paymentId: "p2",
+    };
+    await c.event(rupees);
+    expect(await now(c)).toMatchObject({ received: 825 });
+    await c.event({ ...rupees, linkId: c.mice.linkId });
+    expect(await now(c)).toMatchObject({ received: 875 });
+    expect((await c.list()).rows).toMatchObject([{ kind: "other_currency_added" }]);
+  });
+
+  test("a second dollar payment on another order takes the wrong amount off too", async () => {
+    const c = await countedBefore();
+    await payment(c, "USD", 5000, "p2", "order-2");
+    expect(await now(c)).toMatchObject({ other: { leftMinor: 14_900 }, received: 0 });
+  });
+
   test("a check of the link's status leaves it alone", async () => {
     const c = await putRight();
     const before = await whole(c);
@@ -381,6 +419,52 @@ describe("an invoice that the code before counted wrongly", () => {
     });
     expect((await c.list()).rows).toEqual([]);
   });
+});
+
+describe("a dollar payment that names our link only when it is heard of again", () => {
+  const euros = { amountMinor: 3000, currency: "EUR", kind: "payment", paymentId: "p2" } as const;
+
+  test.each([0, 50_000])("adds nothing, with INR %i paise on the link before", async (rupees) => {
+    const c = await company();
+    if (rupees > 0) {
+      await payment(c, "INR", rupees, "p1");
+    }
+    await c.event({ amountMinor: 4000, kind: "link_order", linkId: "not-ours", orderId: "o2" });
+    await c.event({ ...euros, orderId: "o2" });
+    await c.event({ ...euros, linkId: c.mice.linkId, orderId: "o2" });
+    expect(await now(c)).toMatchObject({ other: { leftMinor: 3000 }, received: rupees / 100 });
+  });
+
+  test("adds nothing to either of two links of ours that one order names", async () => {
+    const c = await company();
+    await c.event({
+      amountMinor: DOLLARS,
+      kind: "link_order",
+      linkId: c.mice.linkId,
+      orderId: ORDER,
+    });
+    const dollars = { ...euros, amountMinor: DOLLARS, currency: "USD", orderId: ORDER };
+    await c.event(dollars);
+    await c.event({ ...dollars, linkId: c.cement.linkId });
+    await c.event({ ...dollars, linkId: c.mice.linkId });
+    const received = await c.t.run(async (ctx) =>
+      (await ctx.db.query("invoices").collect()).map(({ receivedAmount }) => receivedAmount)
+    );
+    expect(received).toEqual([0, 0]);
+  });
+});
+
+test("staff who had typed in the value before the dollars were known read what is true", async () => {
+  const c = await company();
+  await orderNotice(c);
+  await c.as("Finance").mutation(api.crm.finance.updateInvoice, {
+    invoiceId: c.mice.invoiceId,
+    receivedAmount: 825,
+  });
+  await payment(c, "USD");
+  // Nothing on record tells their correction from any other edit, so the words must allow for it.
+  expect(await now(c)).toMatchObject({ received: 726 });
+  expect(kinds(await c.list())).toEqual(["other_currency"]);
 });
 
 describe("deleting an invoice with a link paid in dollars", () => {

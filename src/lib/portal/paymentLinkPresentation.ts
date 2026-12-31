@@ -75,9 +75,9 @@ const otherText = (minor: number, currency: string) =>
 
 /** What staff can do about it. Nothing adds such a payment to an invoice in rupees by itself. */
 export function otherCurrencyAdvice({ amountMinor, currency, leftMinor }: OtherCurrency) {
-  const paid = `The customer paid ${otherText(amountMinor, currency)} on this link, and invoices are in rupees, so it is not on this one.`;
+  const paid = `The customer paid ${otherText(amountMinor, currency)} on this link, and invoices are in rupees, so the link has added none of it here.`;
   return leftMinor > 0
-    ? `${paid} Refund it in Cashfree and send a new link, or type its value in rupees in as received.`
+    ? `${paid} Check the received amount first. Then refund the payment in Cashfree and send a new link, or type its value in rupees in as received.`
     : `${paid} All of it was refunded.`;
 }
 
@@ -141,7 +141,7 @@ export function moneyText(link: PaymentLinkFacts) {
   }
   const back = other.amountMinor - other.leftMinor;
   const refunded = back > 0 ? `, ${otherText(back, other.currency)} refunded` : "";
-  const paid = `${otherText(other.amountMinor, other.currency)} paid${refunded}, not on this invoice`;
+  const paid = `${otherText(other.amountMinor, other.currency)} paid${refunded}, not added by the link`;
   return rupees ? `${rupees}. ${paid}` : paid;
 }
 
