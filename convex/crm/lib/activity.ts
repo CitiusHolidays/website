@@ -1,4 +1,5 @@
 import type { MutationCtx } from "../../_generated/server";
+import type { NotificationEntityType } from "../notificationPaths";
 import { insertWithE2eOwnership } from "./e2eOwnership";
 import type { PortalAccess } from "./staffAccess";
 
@@ -6,7 +7,7 @@ export async function createActivity(
   ctx: MutationCtx,
   access: PortalAccess,
   input: {
-    entityType: string;
+    entityType: NotificationEntityType;
     entityId?: string;
     action: string;
     message: string;

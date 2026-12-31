@@ -101,6 +101,7 @@ describe("Every notice leads each of its readers to its record, or shows no arro
     expect(without.sort()).toEqual([
       "postTourFeedback",
       "productionTest",
+      "staffUser",
       "travelerFeedbackRequest",
     ]);
   });

@@ -184,6 +184,7 @@ const RECORD_DESTINATIONS = {
   query: queryDestinations,
   seatAllocation: opened("seat-allocation", "seat"),
   staffTravel: opened("travel-schedule", "trip"),
+  staffUser: nowhere,
   ticket: opened("tickets", "ticket"),
   // The id is the Tour Manager assignment; that page opens the assignment's Job Card.
   tourManager: (id) => [
@@ -194,7 +195,7 @@ const RECORD_DESTINATIONS = {
   visaRecord: opened("visa", "visa"),
 } as const satisfies Record<string, Destinations>;
 
-/** A notice can only be written about one of these, so a new kind needs its destination first. */
+/** Notices and activity rows are only written about these, so a new kind needs its destination first. */
 export type NotificationEntityType = keyof typeof RECORD_DESTINATIONS;
 
 export const NOTIFICATION_ENTITY_TYPES = Object.keys(RECORD_DESTINATIONS);
