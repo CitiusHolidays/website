@@ -11,7 +11,7 @@ const at = (days: PackDay[], clock: string, trip = TRIP) => {
     coming: coming.map(({ day }) => day),
     earlier: earlier.map(({ day }) => day),
     nextStop,
-    today: coming[today]?.day ?? null,
+    today: today < 0 ? null : coming[today].day,
   };
 };
 

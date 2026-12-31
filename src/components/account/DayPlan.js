@@ -177,22 +177,24 @@ export function DayPlan({
         isLead ? "border-[var(--account-gold-on-night)] border-t-8 pt-5" : ""
       }`}
     >
-      <Heading
-        className={
-          isLead
-            ? "mb-2 font-heading font-semibold text-2xl text-[var(--account-night)] leading-tight tracking-[-0.025em]"
-            : "sr-only"
-        }
-        id={headingId}
-      >
-        Day by day
-      </Heading>
-      {recordId ? (
-        <a className={`float-right lg:hidden ${PLAN_LINK}`} href={`#${recordId}`}>
-          Trip record
-          <ArrowDown aria-hidden="true" className="shrink-0" size={16} />
-        </a>
-      ) : null}
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-x-5">
+        <Heading
+          className={
+            isLead
+              ? "font-heading font-semibold text-2xl text-[var(--account-night)] leading-tight tracking-[-0.025em]"
+              : "sr-only"
+          }
+          id={headingId}
+        >
+          Day by day
+        </Heading>
+        {recordId ? (
+          <a className={`lg:hidden ${PLAN_LINK}`} href={`#${recordId}`}>
+            Trip record
+            <ArrowDown aria-hidden="true" className="shrink-0" size={16} />
+          </a>
+        ) : null}
+      </div>
       {earlier.length > 0 ? (
         <details className="group mb-3">
           <summary
@@ -205,12 +207,12 @@ export function DayPlan({
               size={16}
             />
           </summary>
-          <div className="clear-both">{rows(earlier, -1)}</div>
+          {rows(earlier, -1)}
         </details>
       ) : null}
-      {days.length > 0 ? <div className="clear-both">{rows(coming, today)}</div> : null}
+      {days.length > 0 ? rows(coming, today) : null}
       {planText ? (
-        <div className="clear-both max-w-[42rem] whitespace-pre-wrap pt-4 text-[var(--account-night)] leading-[1.7] [overflow-wrap:anywhere]">
+        <div className="max-w-[42rem] whitespace-pre-wrap pt-4 text-[var(--account-night)] leading-[1.7] [overflow-wrap:anywhere]">
           {planText}
         </div>
       ) : null}
