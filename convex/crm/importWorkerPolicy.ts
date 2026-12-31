@@ -16,6 +16,8 @@ export const SAME_NAME_GUESTS_MESSAGE =
   "Two or more guests on this Job Card have this name. Give the row the passport number saved for the right guest and import again, or change the guest on the Job Card.";
 
 /** The row brings a new number for a guest whom another row of the sheet has by their own. */
+export const LONGER_NAME_MESSAGE =
+  "This row may be a guest who is on the Job Card under a shorter or longer name: the birth date or phone is the same. If so, give that guest this name on the Job Card, then import again. If it is another person, add them on the Job Card.";
 export const GUEST_ON_ANOTHER_ROW_MESSAGE =
   "This row has the name of a guest whose own passport number is on another row of this sheet, so it may mean another person. Add that person to the Job Card with this passport number, then import again.";
 
@@ -144,6 +146,8 @@ export interface ImportBatchResult {
   accepted: number;
   batchId: string;
   created: number;
+  /** Those of `created` that a finished upload of the same sheet had added before this one. */
+  createdBefore?: number;
   errors: Array<{ id: string; kind: ImportFailureKind; message: string }>;
   failed: number;
   processed: number;
@@ -191,6 +195,7 @@ interface ImportBatchSummary {
   accepted: number;
   completed: boolean;
   created: number;
+  createdBefore?: number;
   failed: number;
   processed: number;
   remaining: number;
@@ -214,6 +219,9 @@ export function summarizeImportBatchResults(batchResults: ImportBatchResult[]) {
   for (const result of batchResults) {
     summary.accepted += result.accepted;
     summary.created += result.created;
+    if (result.createdBefore) {
+      summary.createdBefore = (summary.createdBefore ?? 0) + result.createdBefore;
+    }
     summary.updated += result.updated;
     summary.failed += result.failed;
     summary.processed += result.processed;

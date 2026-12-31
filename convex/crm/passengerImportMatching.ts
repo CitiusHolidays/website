@@ -6,6 +6,7 @@ import {
   GUEST_ON_ANOTHER_ROW_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
+  LONGER_NAME_MESSAGE,
   passportHashesOf,
   SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
@@ -425,12 +426,58 @@ async function mayMeanGuestOnAnotherRow(
   return checks.some(Boolean);
 }
 
+const NOT_NAME_TEXT = /[^\p{L}\p{N}]+/u;
+const nameWords = ({ fullName }: Pick<TravellerIdentity, "fullName">) =>
+  new Set(fullName.toLowerCase().split(NOT_NAME_TEXT).filter(Boolean));
+
+/** Whether one name is the other with more to it, such as a surname that was missing before. */
+function isLongerOrShorterName(left: Set<string>, right: Set<string>) {
+  const [short, long] = left.size < right.size ? [left, right] : [right, left];
+  return short.size > 0 && short.size < long.size && [...short].every((word) => long.has(word));
+}
+
+/** What a row means whose name nobody has, but which can be a guest under a part of it. */
+interface NameEdit {
+  match: Guest | null;
+  refusal?: string;
+}
+
+/**
+ * A guest saved with one name can get the rest of it in the next sheet. The same birth date and phone
+ * say that it is the same person. One of the two, with the other unknown, is not enough to change
+ * somebody, so staff are asked.
+ */
+async function editedNameOf(
+  index: GuestIndex,
+  row: PassengerImportRow,
+  free: readonly { guest: Guest; words: Set<string> }[]
+): Promise<NameEdit> {
+  const words = nameWords(row);
+  const alike = await Promise.all(
+    free
+      .filter((candidate) => isLongerOrShorterName(candidate.words, words))
+      .map(async ({ guest }) => ({ guest, ...(await likenessOf(index, row, guest)) }))
+  );
+  const possible = alike.filter(
+    ({ birthDate, hasOtherNumber, phone }) =>
+      !hasOtherNumber && birthDate !== false && phone !== false && (birthDate || phone)
+  );
+  const [only] = possible;
+  if (!only) {
+    return { match: null };
+  }
+  return possible.length === 1 && only.birthDate && only.phone
+    ? { match: only.guest }
+    : { match: null, refusal: LONGER_NAME_MESSAGE };
+}
+
 async function matchSheetRow(
   index: GuestIndex,
   row: PassengerImportRow,
   {
     candidate,
     conflictRowIds,
+    free,
     numberHolders,
     position,
     provenanceIncomplete,
@@ -440,6 +487,8 @@ async function matchSheetRow(
   }: {
     candidate: NamedCandidate;
     conflictRowIds?: ReadonlySet<string>;
+    /** Guests that no row of the sheet has by number, key or name. */
+    free: readonly { guest: Guest; words: Set<string> }[];
     numberHolders: Guest[];
     position: number;
     provenanceIncomplete: boolean;
@@ -472,12 +521,28 @@ async function matchSheetRow(
   if (named.length > 1) {
     return result(null, SAME_NAME_GUESTS_MESSAGE);
   }
-  if (named.length > 0 && named.every(({ _id }) => taken.has(_id))) {
+  if (named.length === 0) {
+    const edited = await editedNameOf(index, row, free);
+    return result(edited.match, edited.refusal);
+  }
+  if (named.every(({ _id }) => taken.has(_id))) {
     const mayMean = await mayMeanGuestOnAnotherRow(index, row, named, withNumberOnSheet);
     return result(null, mayMean ? GUEST_ON_ANOTHER_ROW_MESSAGE : undefined);
   }
   const isRows = meant && rivals.get(meant._id)?.position === position;
   return result(isRows ? meant : null);
+}
+
+/** Two rows that can both be one guest under a longer name are a question, not two updates. */
+function onceEach(matches: SheetRowMatch[]): SheetRowMatch[] {
+  const isEdit = ({ match, sameNameTravellerIds }: SheetRowMatch) =>
+    match !== null && !sameNameTravellerIds.includes(match._id);
+  const count = (id: Id<"travellers">) => matches.filter(({ match }) => match?._id === id).length;
+  return matches.map((row) =>
+    row.basis === "name" && row.match && isEdit(row) && count(row.match._id) > 1
+      ? { ...row, match: null, refusal: LONGER_NAME_MESSAGE }
+      : row
+  );
 }
 
 /**
@@ -537,12 +602,16 @@ export async function matchSheetRows(
     }
   }
   const rivals = await assignRivals(index, { byName, contenders, found, people, taken });
+  const free = [...index.byId.values()].flatMap((guest) =>
+    taken.has(guest._id) || contenders.has(guest._id) ? [] : [{ guest, words: nameWords(guest) }]
+  );
   const matches = await Promise.all(
     sheet.rows.map((row, offset) => {
       const position = rowOffset + offset;
       return matchSheetRow(index, row, {
         candidate: byName[position] ?? { meant: null, named: [] },
         conflictRowIds: sheet.conflictRowIds,
+        free,
         numberHolders: numberHolders[position] ?? [],
         position,
         provenanceIncomplete: sheet.provenanceIncomplete,
@@ -552,5 +621,5 @@ export async function matchSheetRows(
       });
     })
   );
-  return { guestsWithNumberOnSheet: [...withNumberOnSheet], matches };
+  return { guestsWithNumberOnSheet: [...withNumberOnSheet], matches: onceEach(matches) };
 }

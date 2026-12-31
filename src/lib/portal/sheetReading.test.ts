@@ -370,6 +370,93 @@ describe("Sheets as companies send them", () => {
   });
 });
 
+describe("Faults that staff met on the live site", () => {
+  const TEMPLATE = ["SURNAME", "GIVEN NAME", "Dealer Name", "Gender", "Passport Number"];
+
+  test("One odd gender does not stop the upload, and its row is named", async () => {
+    const { reading, rows } = await traveller({
+      "Master list": [
+        TEMPLATE,
+        ["Verma", "Asha", "D", "FEMLAE", "K1"],
+        ["Shah", "Ravi", "D", "Male", "K2"],
+      ],
+    });
+    expect(rows.map(({ gender }) => gender)).toEqual(["", "Male"]);
+    expect(reading.notes).toEqual([
+      "Gender, not understood and left out: “FEMLAE” (Master list row 2).",
+    ]);
+  });
+
+  test("People without a passport yet are not taken for one person", async () => {
+    const words = ["NA", "N/A", "-", "TBA", "applied", "Applied for"];
+    const { rows, skipped } = await traveller({
+      "Master list": [
+        TEMPLATE,
+        ...words.flatMap((word, index) => [
+          ["Verma", `A${index}`, "D", "", word],
+          ["Shah", `B${index}`, "D", "", word],
+        ]),
+      ],
+    });
+    expect([rows.length, skipped.length]).toEqual([12, 0]);
+    expect(new Set(rows.map(({ passport }) => passport.number))).toEqual(new Set([""]));
+  });
+
+  test("A small block of names above the list is not taken for its headings", async () => {
+    const { rows } = await traveller({
+      Guests: [
+        ["Surname", "Given Name"],
+        ["Contact", "Person"],
+        ["Sr", "Surname", "Given Name", "Passport Number", "Contact No"],
+        [1, "Verma", "Asha", "K1234567", "98765"],
+      ],
+    });
+    expect(rows.map(({ fullName, passport }) => [fullName, passport.number])).toEqual([
+      ["Verma Asha", "K1234567"],
+    ]);
+  });
+
+  test("Tells a tab of dropouts from a list without them", async () => {
+    const list = (name: string): WorkbookRow[] => [
+      ["Surname", "Given Name"],
+      ["Guest", name],
+    ];
+    const readTab = async (name: string) =>
+      (await traveller({ [name]: list("A") })).rows.length === 1;
+    const names = ["Final excl dropouts", "After cancellation", "Cancelled visas", "Sheet1"];
+    expect(await Promise.all(names.map(readTab))).toEqual([true, true, true, true]);
+    const gone = [
+      "Drop Out",
+      "Late Dropouts",
+      "Dropouts after 5 Feb",
+      "CANCELLED",
+      "Not travelling",
+    ];
+    expect(await Promise.all(gone.map(readTab))).toEqual([false, false, false, false, false]);
+    const { reading } = await traveller({
+      Delhi: list("A"),
+      "Drop Out": list("B"),
+      Mumbai: list("C"),
+    });
+    expect(reading.tabs.map(({ isRead, name, why }) => [name, isRead, why])).toEqual([
+      ["Delhi", true, ""],
+      ["Drop Out", false, "Its name says these are not going."],
+      ["Mumbai", false, "Another tab has the list."],
+    ]);
+  });
+
+  test("An issued visa is an approved one", async () => {
+    const { rows } = await traveller({
+      Guests: [
+        ["Surname", "Given Name", "Visa Satus / Valid Visa"],
+        ["Verma", "Asha", "Issued"],
+        ["Shah", "Ravi", "Self Visa"],
+      ],
+    });
+    expect(rows.map(({ visaStatus }) => visaStatus)).toEqual(["Approved", undefined]);
+  });
+});
+
 describe("What staff are asked and told", () => {
   test("“Name” alone can be a dealer, so staff say what it is", async () => {
     const { reading, reread, rows } = await traveller({

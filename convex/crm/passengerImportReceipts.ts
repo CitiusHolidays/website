@@ -2,6 +2,7 @@ import { ConvexError, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { importFailureValidator } from "../lib/importContractValidators";
+import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchRowCount } from "./importBatchPolicy";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { isOperationStalled } from "./operationTimePolicy";
@@ -172,10 +173,17 @@ export async function getPassengerImportBatchResultHandler(
   if (String(batch.jobCardId) !== String(jobCardId)) {
     throw new ConvexError("Passenger import batch belongs to a different Job Card");
   }
+  // The upload that is answered again after it was finished: its preview finds those guests on the
+  // Job Card, so this time they are not new.
+  const operation = args.replay
+    ? await ctx.db.get("passengerImportOperations", args.operationId)
+    : null;
+  const isRepeat = operation?.status === "completed" && batch.created > 0;
   return {
     accepted: batch.accepted,
     batchId: args.batchId,
     created: batch.created,
+    ...propertiesWhen(isRepeat, () => ({ createdBefore: batch.created })),
     errors: batch.errors.map((error) => ({
       ...error,
       kind: error.kind ?? ("terminal" as const),

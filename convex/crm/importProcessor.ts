@@ -9,6 +9,7 @@ import { scheduleCrmMetricSync } from "./financeMetricSync";
 import type { InternalPassengerImportRow } from "./importRows";
 import {
   classifyImportError,
+  mapWithConcurrency,
   passportHashesOf,
   publicImportErrorMessage,
   ROW_OUTSIDE_GROUP_MESSAGE,
@@ -134,6 +135,8 @@ export async function getOfficeVisibleJob(
   return job;
 }
 
+const GUEST_READS_AT_ONCE = 200;
+
 /** Only travellers the importer may see are matched, so a preview names nobody else. */
 export async function buildGuestIndex(
   ctx: QueryCtx,
@@ -145,7 +148,10 @@ export async function buildGuestIndex(
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .collect();
   const guests = onJob.filter((traveller) => travellerInGroupScope(scope, traveller));
-  const records = await Promise.all(guests.map(({ _id }) => passportDetailsOf(ctx, _id)));
+  // Convex refuses a function that has 1,000 reads open at once, and a Job Card can hold more guests.
+  const records = await mapWithConcurrency(guests, GUEST_READS_AT_ONCE, ({ _id }) =>
+    passportDetailsOf(ctx, _id)
+  );
   const index: GuestIndex = {
     byId: new Map(),
     byImportKey: new Map(),

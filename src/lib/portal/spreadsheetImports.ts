@@ -381,7 +381,7 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   if (key.includes("awaiting")) {
     return "Awaiting";
   }
-  if (key.includes("approved")) {
+  if (key.includes("approved") || key === "issued" || key === "visaissued") {
     return "Approved";
   }
   if (key.includes("rejected")) {
@@ -595,6 +595,17 @@ function passportStatusFromValidity(
   return passportNumber ? "Received" : undefined;
 }
 
+/** What people type where a value is still missing. */
+const PLACEHOLDER_RE = /^(n\s*\/?\s*a|nil|none|null|tb[acd]|-+|\.+|_+|\?+|x+)$/i;
+
+const NO_PASSPORT_YET_RE = /^(applied|pending|awaited|not available|under renewal|in process)\b/i;
+
+/** Several guests can have "NA" or "Applied" there, and that does not make them one person. */
+function passportNumberFromCell(value: WorkbookCellValue): string {
+  const number = clean(value);
+  return PLACEHOLDER_RE.test(number) || NO_PASSPORT_YET_RE.test(number) ? "" : number;
+}
+
 /** Only what the server takes; anything else is left out and named in the notes. */
 function genderFromCell(value: WorkbookCellValue): string {
   const gender = normalizeTravellerGender(value);
@@ -760,7 +771,7 @@ function templateRowBase({
   const nameParts = templateNameParts(row, headers);
   const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
-  const passportNumber = clean(cell("passportNumber"));
+  const passportNumber = passportNumberFromCell(cell("passportNumber"));
   const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
   const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
   const validForTravel = isPassportValidForTravel(cell("passportValid"));
@@ -881,9 +892,6 @@ const PEOPLE_RULES = {
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SHORT_YEAR_RE = /[./\-\s]\d{2}$/;
-/** What people type where a value is still missing. */
-const PLACEHOLDER_RE = /^(n\s*\/?\s*a|nil|none|null|tb[acd]|-+|\.+|_+|\?+|x+)$/i;
-const NO_PASSPORT_YET_RE = /^(applied|pending|awaited|not available|under renewal|in process)\b/i;
 const MONTH_FIRST_RE = /mm\W*dd/i;
 const HAS_DIGIT_RE = /\d/;
 const YES_RE = /^(y|yes|ok|going|willing|confirm(ed)?)$/i;
@@ -1499,7 +1507,7 @@ function parsePassengerDataRow({
 
   const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
-  const passportNumber = clean(cell("passportNumber"));
+  const passportNumber = passportNumberFromCell(cell("passportNumber"));
   const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
   const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
   const baseImportKey = passengerImportKey({ contactNo, dateOfBirth, fullName });

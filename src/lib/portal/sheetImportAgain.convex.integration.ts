@@ -1,0 +1,113 @@
+import { describe, expect, test } from "vitest";
+import { decryptPassportDetails } from "../../../convex/lib/encryption";
+import {
+  installImportEncryptionKey,
+  passportsOf,
+  setup,
+  travellersOf,
+} from "../../../test-helpers/passengerImportHarness";
+import { importSheet } from "../../../test-helpers/passengerImportSheets";
+import { combinePassengerImportBatchResults } from "./passengerImportClient";
+
+installImportEncryptionKey();
+
+const HEADINGS = [
+  "SURNAME",
+  "GIVEN NAME",
+  "Date of Birth As per passport",
+  "Contact Number",
+  "Passport Number",
+];
+const row = (surname: string, given: string, born: string, phone: string, number = "") => [
+  surname,
+  given,
+  born,
+  phone,
+  number,
+];
+const MEERA = row("", "MEERA", "12-Aug-1974", "9000000001");
+
+describe("A sheet that is edited and uploaded again", () => {
+  test.each([
+    ["another phone", row("", "MEERA", "12-Aug-1974", "9000000002")],
+    ["another birth date", row("", "MEERA", "13-Aug-1974", "9000000001")],
+    ["no birth date", row("", "MEERA", "", "9000000001")],
+    ["a passport number", row("", "MEERA", "12-Aug-1974", "9000000001", "Z7654321")],
+    ["a surname", row("IYER", "MEERA", "12-Aug-1974", "9000000001")],
+    ["a surname and a passport number", row("IYER", "MEERA", "12-Aug-1974", "9000000001", "Z1")],
+    ["a second given name", row("", "MEERA DEVI", "12-Aug-1974", "9000000001")],
+  ])("finds the guest with one name again: %s", async (_edit, edited) => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, MEERA);
+    const again = await importSheet(f, "traveller", HEADINGS, edited);
+    expect(again.previewed).toEqual(["update"]);
+    expect(again.saved).toEqual(["updated"]);
+    expect(await travellersOf(f)).toHaveLength(1);
+  });
+
+  test("asks when only the phone says that a longer name is the same guest", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, row("", "MEERA", "", "9000000001"));
+    const again = await importSheet(
+      f,
+      "traveller",
+      HEADINGS,
+      row("IYER", "MEERA", "", "9000000001")
+    );
+    expect(again.previewed).toEqual(["refuse"]);
+    expect(again.messages[0]).toContain("under a shorter or longer name");
+    expect(await travellersOf(f)).toHaveLength(1);
+  });
+
+  test("adds a relative who shares a phone and part of the name but not the birth date", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, MEERA);
+    const again = await importSheet(
+      f,
+      "traveller",
+      HEADINGS,
+      MEERA,
+      row("IYER", "MEERA", "02-Mar-2001", "9000000001")
+    );
+    expect(again.previewed).toEqual(["update", "create"]);
+    expect(await travellersOf(f)).toHaveLength(2);
+  });
+
+  test("says that it updated the guests, as its preview did", async () => {
+    const f = await setup();
+    const first = await importSheet(f, "traveller", HEADINGS, MEERA);
+    expect(first.result).toMatchObject({ created: 1, updated: 0 });
+    const again = await importSheet(f, "traveller", HEADINGS, MEERA);
+    expect(again.previewed).toEqual(["update"]);
+    expect(combinePassengerImportBatchResults([again.result], 1)).toMatchObject({
+      created: 0,
+      updated: 1,
+    });
+  });
+});
+
+describe("What a traveller master adds to a guest", () => {
+  const headings = ["SURNAME", "GIVEN NAME", "Passport Number", "Place of Issue", "Email id"];
+  const person = (email: string) => ["IYER", "MEERA", "Z7654321", "MUMBAI", email];
+
+  test("an email only where none is saved, and never from another sheet", async () => {
+    const f = await setup();
+    const emails = async () => (await travellersOf(f)).map(({ email }) => email);
+    await importSheet(f, "passport", headings, person("passport@example.test"));
+    expect(await emails()).toEqual([undefined]);
+    await importSheet(f, "traveller", headings, person("Meera@Example.test"));
+    expect(await emails()).toEqual(["meera@example.test"]);
+    await importSheet(f, "traveller", headings, person("other@example.test"));
+    expect(await emails()).toEqual(["meera@example.test"]);
+  });
+
+  test("the place of issue of the passport", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", headings, person(""));
+    const [saved] = await passportsOf(f);
+    expect(decryptPassportDetails(saved?.encryptedPayload ?? "")).toMatchObject({
+      number: "Z7654321",
+      placeOfIssue: "MUMBAI",
+    });
+  });
+});

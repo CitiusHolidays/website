@@ -123,6 +123,11 @@ const hasText = (row: WorkbookRow) => row.some((cell) => cellText(cell) !== "");
 const NOT_GOING_TAB =
   /drop\W*(ped|ping)?\W*outs?|\bdropped|cancel|\bnot\W+(travel|going|coming|confirm|willing|interested)|\bunable\b|no\W?show|withdr|declin|regret|refus|\bremoved|\bdeleted|backed\W*out|wait\W*(ing)?\W*list/i;
 
+/** "Final excl dropouts" and "After cancellation" are who is left; "Cancelled visas" is about visas. */
+const STILL_GOING_TAB =
+  /\b(excl\w*|without|w\/o|minus|less|except|after|post)\b.*(drop|cancel|not|no\W?show|withdr)|\b(visas?|passports?|tickets?)\b/i;
+const isNotGoingTab = (name: string) => NOT_GOING_TAB.test(name) && !STILL_GOING_TAB.test(name);
+
 /** The keys a heading is looked up by: as it stands first, then without the words around it. */
 function lookupKeys(heading: string): string[] {
   const whole = headingKey(heading);
@@ -498,7 +503,7 @@ export function planTabs(
     planTab(index, workbook, name, choices?.get(name))
   );
   const isHidden = ({ name }: TabPlan) => workbook.hiddenSheets?.includes(name) ?? false;
-  const isOff = (plan: TabPlan) => isHidden(plan) || NOT_GOING_TAB.test(plan.name);
+  const isOff = (plan: TabPlan) => isHidden(plan) || isNotGoingTab(plan.name);
   const hasTemplate = (plan: TabPlan) => plan.rows.some(rules.hasTemplateHeadings);
   const rank = (plan: TabPlan) =>
     (isList(index, plan) ? 4 : 0) +
@@ -531,7 +536,7 @@ function whyNotRead({ name, rowCount }: TabPlan, isAList: boolean, isHidden: boo
   if (rowCount === 0) {
     return "It has no rows under its headings.";
   }
-  if (NOT_GOING_TAB.test(name)) {
+  if (isNotGoingTab(name)) {
     return "Its name says these are not going.";
   }
   if (isHidden) {

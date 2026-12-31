@@ -69,6 +69,7 @@ export const passengerImportBatchResultValidator = v.object({
   accepted: v.number(),
   batchId: v.string(),
   created: v.number(),
+  createdBefore: v.optional(v.number()),
   errors: v.array(importErrorResultValidator),
   failed: v.number(),
   processed: v.number(),
@@ -691,7 +692,8 @@ export async function commitPassengerImportRowHandler(
     if (match.importKey) {
       matchIndex.byImportKey.set(match.importKey, match);
     }
-    if (fitsByNameParts(args.row, match)) {
+    // What the preview decided is what is saved, also for a guest whose name gets another part.
+    if (decision?.action === "update" || fitsByNameParts(args.row, match)) {
       matchIndex.byImportKey.set(args.row.importKey, match);
     }
     matchIndex.byNormalizedName.set(fullNameKey(match), match);

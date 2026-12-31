@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { Select } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
+import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
 import { formatCount } from "@/lib/countMessage";
 import type {
@@ -23,6 +24,10 @@ function columnLetters(index: number): string {
   return index < LETTERS ? last : `${columnLetters(Math.floor(index / LETTERS) - 1)}${last}`;
 }
 const columnName = ({ heading, index }: SheetColumn) => heading || `Column ${columnLetters(index)}`;
+
+const SAMPLE_LENGTH = 24;
+const shortText = (text: string) =>
+  text.length > SAMPLE_LENGTH ? `${text.slice(0, SAMPLE_LENGTH)}…` : text;
 
 interface MatchColumnsProps {
   fields: SheetReading["fields"];
@@ -92,7 +97,7 @@ function MatchColumns({ fields, onChoose, onDone, tab }: MatchColumnsProps) {
             </div>
             <StaffSelect
               aria-labelledby={`${id}-${column.index}`}
-              className="portal-field"
+              className={`${inputVariants({ surface: "staff" })} portal-field`}
               onValueChange={(value: string) => setField(column.index, value)}
               options={options}
               value={columns.get(column.index) ?? ""}
@@ -131,7 +136,12 @@ function ReadTab({
   const isAsked = tab.questions.length > 0;
   const isOpen = isAsked || (opened ?? tab.suggestsMatching);
   const used = usedColumns(tab, fields);
-  const leftOut = tab.columns.filter(({ field }) => !field).map(columnName);
+  const leftOut = tab.columns
+    .filter(({ field }) => !field)
+    .map((column) => {
+      const [sample] = column.samples;
+      return sample ? `${columnName(column)} (${shortText(sample)})` : columnName(column);
+    });
   const close = () => {
     setOpened(false);
     toggleRef.current?.focus();
