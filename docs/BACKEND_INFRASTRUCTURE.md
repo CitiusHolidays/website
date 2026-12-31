@@ -205,7 +205,7 @@ target-bound operations and require an explicitly identified non-production depl
 
 1. `POST /api/create-order` validates auth + trip via Convex query, creates a Cashfree order, then writes pending booking in Convex (server-only, one booking per order, for exactly the order amount).
 2. `POST /api/verify-payment` asks Cashfree for the order's payments and refunds and calls a Convex mutation to idempotently confirm the booking and decrement seats only when a successful payment, not refunded in full, matches what the booking owes. Nothing the browser says about the payment is trusted.
-3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Its address must be [added in Cashfree's dashboard](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on) before new orders are switched on. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)).
+3. `POST /api/webhooks/cashfree` verifies the signature over the raw body, then replays payment and refund events into Convex. Its address must be [added in Cashfree's dashboard](BOOKING_PAYMENT_TRANSITIONS.md#before-new-orders-are-switched-on) before new orders are switched on. Booking orders have ids that start with `cit_bk_`; every other payment belongs to a payment link ([`PAYMENT_LINKS.md`](PAYMENT_LINKS.md)). A customer paying their own invoice opens such a link too ([`CUSTOMER_PAYMENTS.md`](CUSTOMER_PAYMENTS.md)).
 
 New orders and new payment links each have a [Live Feature Control](OPERATIONAL_CONTROLS.md) that
 is off until an Admin switches it on. Checking a payment and the webhook run whatever the controls
