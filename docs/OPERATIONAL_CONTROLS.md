@@ -14,7 +14,7 @@ Preview result, and a Production result are separate evidence.
 
 ## Live Feature Controls
 
-The catalog contains 43 independently recoverable controls:
+The catalog contains 44 independently recoverable controls:
 
 - public Sacred Bharat / 001 availability;
 - inbound CRM intake, Sales bell, Sales email, and `info@citius.in` mailbox email;
@@ -24,6 +24,8 @@ The catalog contains 43 independently recoverable controls:
 - new Cashfree orders (not verification, webhooks, or in-flight completion), off by default;
 - new Cashfree payment links for invoices (links already sent stay payable and their payments are
   still recorded), off by default;
+- customers seeing and paying their own invoices (payments already started stay payable and are
+  still recorded), off by default; see [Customer payments](CUSTOMER_PAYMENTS.md);
 - customer booking emails (confirmation, tax-invoice-ready and refund); pausing them never
   affects payment completion or invoice issue — see
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
@@ -60,7 +62,7 @@ and Test Lab runs that name them stay readable but cannot be undone or run again
 
 ### Switching Cashfree on
 
-Both Cashfree controls resolve to off before activation, without a stored state, at normal
+All three Cashfree controls resolve to off before activation, without a stored state, at normal
 behavior, and when their state is expired or corrupt. Only an Admin's own Apply turns one on. On a
 target whose control plane was activated before these controls existed, run
 `migrateOperationalControlCatalog` first: Apply refuses a control that has no stored state yet.

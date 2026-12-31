@@ -47,6 +47,7 @@ export const OPERATIONAL_CONTROL_KEYS = [
   "notifications.crm_bell",
   "payments.cashfree_new_order",
   "payments.cashfree_payment_links",
+  "payments.customer_invoice_payments",
   "public.sacred_bharat_001",
 ] as const;
 
