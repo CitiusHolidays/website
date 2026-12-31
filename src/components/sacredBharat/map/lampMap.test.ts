@@ -63,19 +63,19 @@ afterEach(() => {
 });
 
 /** Runs the frames that were asked for, until the map rests. */
-function letItRest() {
+function letItRest(frameMs = 16) {
   let time = 1000;
   let frames = 0;
   while (frameCallbacks.length > 0 && frames < 2000) {
     const waiting = frameCallbacks;
     frameCallbacks = [];
-    time += 16;
+    time += frameMs;
     frames += 1;
     for (const callback of waiting) {
       callback(time);
     }
   }
-  return frames;
+  return { frames, lasted: time - 1000 };
 }
 
 function openMap(kind: LampDrawing["kind"] = "still", rise = false) {
@@ -153,6 +153,20 @@ describe("The map of lamps", () => {
     expect(frames.at(-1)?.lamps.filter(({ glow }) => glow === 1)).toHaveLength(visited.length);
     expect(map.stats().isDrawing).toBe(false);
     map.stop();
+  });
+
+  test("Lights all lamps as soon on a slow device as on a quick one", () => {
+    wantsLessMotion = false;
+    const visited = SITES.slice(0, 40).map(({ id }) => id);
+    for (const frameMs of [16, 250]) {
+      const { drawing, map } = openMap("3d", true);
+      map.paintWith(drawing);
+      map.update(stateWith({ lit: new Set(visited) }));
+      const { lasted } = letItRest(frameMs);
+      expect(map.litPlaces()).toHaveLength(visited.length);
+      expect(lasted).toBeLessThan(9000);
+      map.stop();
+    }
   });
 
   test("Keeps the marked places lit when the live scene takes over from the still picture", () => {

@@ -26,6 +26,7 @@ const DEFAULT_MIN_RADIUS = 3.6;
 const RESTLESS_MS = 4800;
 const SETTLING_MS = 2500;
 const LONGEST_FRAME_MS = 50;
+const FIRST_FRAME_MS = 16;
 const LIGHT_UP_MS = 210;
 const GO_OUT_MS = 110;
 const FLIGHT_MS = 620;
@@ -247,7 +248,8 @@ export function createLampMap(
       restless = isActive ? RESTLESS_MS : Math.max(0, restless - elapsed);
     }
     const share = Math.min(1, restless / SETTLING_MS);
-    clock += (elapsed / 1000) * share;
+    // The water does not jump after a long frame.
+    clock += (Math.min(elapsed, LONGEST_FRAME_MS) / 1000) * share;
     return state.lit.size > 0 ? share : 0;
   };
 
@@ -294,14 +296,17 @@ export function createLampMap(
     });
   };
 
-  /** How long since the frame before, as it was and as the scene should feel it. */
+  /**
+   * How long since the frame before. Lamps and rests go by the real time, however slow the device.
+   * The first frame after a rest has none before it, and counts as a quick one.
+   */
   const tick = (now: number | null) => {
     if (now === null) {
       return { elapsed: 0, sinceLast: 0 };
     }
     const sinceLast = lastFrameAt ? Math.max(0, now - lastFrameAt) : 0;
     lastFrameAt = now;
-    return { elapsed: clamp(1, sinceLast || 16, LONGEST_FRAME_MS), sinceLast };
+    return { elapsed: sinceLast || FIRST_FRAME_MS, sinceLast };
   };
   /** A map at rest, out of sight or in a hidden tab asks for no more frames. */
   const goOn = (isActive: boolean, motion: number) => {

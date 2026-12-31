@@ -127,7 +127,10 @@ function Hero({
   );
   const isEmpty = passport.isOpen && score.placeCount === 0;
   return (
-    <section className={styles.hero} data-map-stage="">
+    <section
+      className={`${styles.hero} ${score.placeCount === 0 ? styles.opening : ""}`}
+      data-map-stage=""
+    >
       <SacredMap isLive padding={isPhone ? 8 : 24} places={SITES} rise state={mapState} />
       <GameMenu current={PASSPORT} />
       <div className={`${styles.heroGrid} ${styles.withMenu}`}>
