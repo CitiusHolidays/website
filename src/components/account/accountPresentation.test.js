@@ -37,7 +37,10 @@ describe("Customer account presentation helpers", () => {
       const machineZone = process.env.TZ;
       process.env.TZ = zone;
       try {
-        expect(new Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
+        // macOS still calls Asia/Kolkata by its old name.
+        expect([zone, zone.replace("Kolkata", "Calcutta")]).toContain(
+          new Intl.DateTimeFormat().resolvedOptions().timeZone
+        );
         for (const time of ["00:10", "09:00", "13:00", "23:50"]) {
           const labelOn = (day) =>
             getDepartureLabel("2027-03-01", Date.parse(`${day}T${time}+05:30`));
