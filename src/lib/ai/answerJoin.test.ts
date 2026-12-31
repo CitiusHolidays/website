@@ -28,6 +28,12 @@ describe("The rest of an answer that was cut off", () => {
       ["Go in", " May. It is dry."],
       ["", " is dry.", ""],
     ],
+    [
+      "a long repeat that starts inside a word",
+      "Citius plans calm trips across India.",
+      ["ans calm trips across India. Ask us."],
+      [" Ask us.", ""],
+    ],
     ["an end that was said before", "The team knows. Ask the", ["team"], ["", " team"]],
   ])("%s", (_name, before, deltas, added) => {
     expect(pieces(before, deltas)).toEqual(added);

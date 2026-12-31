@@ -145,7 +145,7 @@ describe("An answer in the browser", () => {
       half("never asked for"),
     ]);
     expect(await answer).toMatchObject({
-      parts: [{ text: "Ladakh is best in June, when the passes are " }],
+      parts: [{ text: "Ladakh is best in June, when the passes are" }],
       terminalState: "interrupted",
     });
     expect(questions.map(({ requestsLeft }) => requestsLeft)).toEqual([3, 2, 1]);

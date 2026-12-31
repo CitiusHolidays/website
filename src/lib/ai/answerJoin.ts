@@ -2,6 +2,9 @@ const WORD_CHARACTER_PATTERN = /[\p{L}\p{M}\p{N}]/u;
 const ENDS_IN_A_WORD_PATTERN = /\S$/u;
 const STARTS_A_WORD_PATTERN = /^[^\s.,;:!?।)]/u;
 
+/** This much said again is no accident, even when it starts in the middle of a word. */
+const CERTAIN_REPEAT = 20;
+
 function isWordEdge(text: string, index: number): boolean {
   return !(
     WORD_CHARACTER_PATTERN.test(text.charAt(index - 1)) &&
@@ -10,11 +13,12 @@ function isWordEdge(text: string, index: number): boolean {
 }
 
 /** What `rest` adds to `before`, without the words at its start that `before` already ends with. */
-export function newWords(before: string, rest: string): string {
+function newWords(before: string, rest: string): string {
   const opening = rest.trimStart();
   for (let size = Math.min(opening.length, before.length); size > 0; size -= 1) {
     const repeats = before.endsWith(opening.slice(0, size));
-    if (repeats && isWordEdge(before, before.length - size) && isWordEdge(opening, size)) {
+    const startsWell = size >= CERTAIN_REPEAT || isWordEdge(before, before.length - size);
+    if (repeats && startsWell && isWordEdge(opening, size)) {
       return opening.slice(size);
     }
   }

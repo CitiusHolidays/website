@@ -15,8 +15,7 @@ const LOST: AnswerEnd = { kind: "lost" };
 
 /** How long a dropped line may take to come back before the visitor is asked what to do. */
 const LONGEST_OUTAGE_MS = 30_000;
-const KNOCK_PATIENCE_MS = 3000;
-const KNOCK_PAUSE_MS = 500;
+const KNOCK_EVERY_MS = 600;
 /**
  * A dead line often says nothing at all. These are longer than the server itself ever stays silent
  * (`runtimePolicy.ts`), with room for the security check before the first word.
@@ -175,22 +174,26 @@ export async function streamAnswer({
     return answerEnd;
   };
 
+  /** Knocks again and again without waiting for an answer: after an outage old lines stay dead. */
   const siteIsBack = async (): Promise<boolean> => {
     const giveUpAt = screen.now() + LONGEST_OUTAGE_MS;
-    while (screen.now() < giveUpAt) {
-      const knocking = childOf(signal);
-      // biome-ignore lint/performance/noAwaitInLoops: Each try waits for the one before it.
-      const isBack = await Promise.race([
-        knock(knocking.signal),
-        screen.wait(KNOCK_PATIENCE_MS, knocking.signal).then(() => false),
-      ]);
-      knocking.abort();
-      if (isBack || signal.aborted) {
-        return isBack;
-      }
-      await screen.wait(KNOCK_PAUSE_MS, signal);
+    const knocking = childOf(signal);
+    let isBack = false;
+    const heard = new Promise<void>((resolve) => {
+      knocking.signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+    while (screen.now() < giveUpAt && !knocking.signal.aborted) {
+      knock(knocking.signal).then((answered) => {
+        if (answered && !knocking.signal.aborted) {
+          isBack = true;
+          knocking.abort();
+        }
+      });
+      // biome-ignore lint/performance/noAwaitInLoops: One knock after another.
+      await Promise.race([heard, screen.wait(KNOCK_EVERY_MS, knocking.signal)]);
     }
-    return false;
+    knocking.abort();
+    return isBack;
   };
 
   const answerWhole = async () => {
@@ -199,10 +202,13 @@ export async function streamAnswer({
       status = RECONNECTING_STATUS;
       show("generating");
       // biome-ignore lint/performance/noAwaitInLoops: The rest is asked for once the line is back.
-      if (!(await siteIsBack()) || signal.aborted) {
+      if (!(await siteIsBack())) {
         break;
       }
       answerEnd = await ask();
+    }
+    if (answerEnd.kind === "lost") {
+      reveal.keepWholeWords();
     }
     await reveal.finish();
     if (answerEnd.kind === "failed") {
