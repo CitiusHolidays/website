@@ -37,7 +37,22 @@ export const kailashTestimonials = [
   },
 ];
 
+/** Mount Kailash first, since the route goes around it; then the stops in the order yatris reach them. */
 export const sacredSites = [
+  {
+    description:
+      "Rising 6,638 meters into the Tibetan sky, Mount Kailash is sacred to four religions — Hinduism, Buddhism, Jainism, and Bon. No human has ever summited this peak; it remains a sacred space accessible only through the 53-kilometer kora (circumambulation).",
+    elevation: "6,638m (peak)",
+    id: "kailash",
+    image: {
+      alt: "Mount Kailash — sacred peak",
+      src: "/gallery/spiritual/golden-kailash.webp",
+    },
+    location: "Tibet",
+    name: "Mount Kailash",
+    significance:
+      "The abode of Lord Shiva, untouched by human climbers, circumambulated by devotees for millennia seeking liberation.",
+  },
   {
     description:
       "The Pashupatinath Temple complex, located on the banks of the Bagmati River, is the oldest Hindu temple in Kathmandu. For Kailash yatris, this is the spiritual commencement point — seeking Lord Shiva's blessings before embarking on the journey to his abode.",
@@ -68,17 +83,17 @@ export const sacredSites = [
   },
   {
     description:
-      "Rising 6,638 meters into the Tibetan sky, Mount Kailash is sacred to four religions — Hinduism, Buddhism, Jainism, and Bon. No human has ever summited this peak; it remains a sacred space accessible only through the 53-kilometer kora (circumambulation).",
-    elevation: "6,638m (peak)",
-    id: "kailash",
+      "Yama Dwar, the 'Gate of Yama' (the God of Death), marks the symbolic start of the inner journey. Here, yatris ritually 'die' to their old selves before beginning the Parikrama. Beyond this gate, the external world fades and the inner journey intensifies.",
+    elevation: "4,700m",
+    id: "yamadwar",
     image: {
-      alt: "Mount Kailash — sacred peak",
-      src: "/gallery/spiritual/golden-kailash.webp",
+      alt: "Yama Dwar — gateway to the Kailash Kora",
+      src: "/gallery/spiritual/yam-dwar.webp",
     },
-    location: "Tibet",
-    name: "Mount Kailash",
+    location: "Kailash Kora Start",
+    name: "Yama Dwar",
     significance:
-      "The abode of Lord Shiva, untouched by human climbers, circumambulated by devotees for millennia seeking liberation.",
+      "The Gate of the God of Death — symbolically leaving behind the ego before beginning the sacred circumambulation.",
   },
   {
     description:
@@ -108,18 +123,26 @@ export const sacredSites = [
     significance:
       "The frozen lake associated with Goddess Parvati, representing the divine feminine energy of transformation.",
   },
-  {
-    description:
-      "Yama Dwar, the 'Gate of Yama' (the God of Death), marks the symbolic start of the inner journey. Here, yatris ritually 'die' to their old selves before beginning the Parikrama. Beyond this gate, the external world fades and the inner journey intensifies.",
-    elevation: "4,700m",
-    id: "yamadwar",
-    image: {
-      alt: "Yama Dwar — gateway to the Kailash Kora",
-      src: "/gallery/spiritual/yam-dwar.webp",
-    },
-    location: "Kailash Kora Start",
-    name: "Yama Dwar",
-    significance:
-      "The Gate of the God of Death — symbolically leaving behind the ego before beginning the sacred circumambulation.",
-  },
+];
+
+/**
+ * The 14-day route as its stated heights, in the order yatris reach them: the itinerary's altitudes
+ * (`kailashMansarovar.js`) and the elevations in `sacredSites`. `supportingContent.test.ts` holds it
+ * to both. Mount Kailash is not in it, because nobody climbs it.
+ */
+export const yatraProfile = [
+  { metres: 1400, place: "Kathmandu", siteId: "pashupatinath" },
+  { metres: 2500, place: "Kodari" },
+  { metres: 3750, place: "Nyalam" },
+  { metres: 4600, place: "Saga" },
+  { metres: 4590, place: "Lake Mansarovar", siteId: "mansarovar" },
+  { metres: 4670, place: "Darchen" },
+  { metres: 4700, place: "Yama Dwar", siteId: "yamadwar" },
+  { metres: 4900, place: "Dirapuk" },
+  { metres: 5650, place: "Drolma La Pass", siteId: "drolmala" },
+  { metres: 5400, place: "Gaurikunda", siteId: "gaurikunda" },
+  { metres: 4760, place: "Juthulpuk" },
+  { metres: 4600, place: "Saga" },
+  { metres: 3750, place: "Nyalam" },
+  { metres: 1400, place: "Kathmandu" },
 ];
