@@ -264,7 +264,11 @@ export function usePortalWorkspaceMutations() {
     args: Parameters<typeof commitPassengerImportBatch>[0],
     onBatchCompleted?: (progress: PassengerImportBatchProgress) => Promise<void> | void
   ) => {
-    const requests = await passengerImportCommitRequests(args.jobCardId, args.rows);
+    const requests = await passengerImportCommitRequests(
+      args.jobCardId,
+      args.rows,
+      crypto.randomUUID()
+    );
     const results = await runPassengerImportBatchSequence(
       requests,
       async (request) => await commitPassengerImportBatch(request),

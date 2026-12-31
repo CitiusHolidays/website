@@ -39,6 +39,20 @@ const row = (surname: string, given: string, born: string, phone: string, number
 ];
 const MEERA = row("", "MEERA", "12-Aug-1974", "9000000001");
 
+/** One press of the upload button: every request of the sheet, as the browser sends them. */
+async function upload(
+  f: Harness,
+  rows: ReturnType<typeof rowsOfSheet>,
+  uploadId: string,
+  person: Pick<Harness["ops"], "action"> = f.ops
+) {
+  const requests = await passengerImportCommitRequests(f.jobCardId, rows, uploadId);
+  const results = await runPassengerImportBatchSequence(requests, (request) =>
+    person.action(api.crm.importActions.commitPassengerImport, request)
+  );
+  return combinePassengerImportBatchResults(results, rows.length);
+}
+
 describe("A sheet that is edited and uploaded again", () => {
   test.each([
     ["another phone", row("", "MEERA", "12-Aug-1974", "9000000002")],
@@ -136,13 +150,18 @@ describe("A sheet that is edited and uploaded again", () => {
     expect(await travellersOf(f)).toHaveLength(2);
   });
 
-  test("says that it updated the guests, as its preview did", async () => {
+  test("a new upload finds the guests, and a retry of one upload says the same again", async () => {
     const f = await setup();
-    const first = await importSheet(f, "traveller", HEADINGS, MEERA);
-    expect(first.result).toMatchObject({ created: 1, updated: 0 });
-    const again = await importSheet(f, "traveller", HEADINGS, MEERA);
-    expect(again.previewed).toEqual(["update"]);
-    expect(again.result).toMatchObject({ created: 0, updated: 1 });
+    const rows = rowsOfSheet("traveller", HEADINGS, MEERA, row("RAO", "ISHA", "", "", "Z1"));
+    const counted = async (uploadId: string) => {
+      const { created, failed, updated } = await upload(f, rows, uploadId);
+      return { created, failed, updated };
+    };
+    expect(await counted("first")).toEqual({ created: 2, failed: 0, updated: 0 });
+    expect(await counted("first")).toEqual({ created: 2, failed: 0, updated: 0 });
+    expect(await counted("second")).toEqual({ created: 0, failed: 0, updated: 2 });
+    expect(await counted("second")).toEqual({ created: 0, failed: 0, updated: 2 });
+    expect(await travellersOf(f)).toHaveLength(2);
   });
 });
 
@@ -171,19 +190,15 @@ describe("Two staff and one sheet at the same moment", () => {
       row("RAO", `GUEST${at}`, "12-Aug-1990", "9000000001", at % 2 ? `Z${at}` : "")
     );
     const rows = rowsOfSheet("traveller", HEADINGS, ...people);
-    const requests = await passengerImportCommitRequests(f.jobCardId, rows);
-    const upload = async (person: typeof two) =>
-      combinePassengerImportBatchResults(
-        await runPassengerImportBatchSequence(requests, (request) =>
-          person.action(api.crm.importActions.commitPassengerImport, request)
-        ),
-        rows.length
-      );
-    const [one, other] = await Promise.all([upload(f.ops), upload(two)]);
+    const [one, other] = await Promise.all([upload(f, rows, "one"), upload(f, rows, "other", two)]);
     expect([one.failed, other.failed]).toEqual([0, 0]);
     expect(one.created + other.created).toBe(60);
     expect(await travellersOf(f)).toHaveLength(60);
-    expect(await upload(two)).toMatchObject({ created: 0, failed: 0, updated: 60 });
+    expect(await upload(f, rows, "later", two)).toMatchObject({
+      created: 0,
+      failed: 0,
+      updated: 60,
+    });
   });
 
   test("a detail that differs is still a conflict", async () => {
@@ -257,11 +272,7 @@ describe("A Job Card with more guests than one function may read", () => {
       row("NEW", `GUEST${at}`, "", "9000000001"),
     ]);
     const rows = rowsOfSheet("traveller", HEADINGS, ...people);
-    const requests = await passengerImportCommitRequests(f.jobCardId, rows);
-    const results = await runPassengerImportBatchSequence(requests, (request) =>
-      f.ops.action(api.crm.importActions.commitPassengerImport, request)
-    );
-    expect(combinePassengerImportBatchResults(results, rows.length)).toMatchObject({
+    expect(await upload(f, rows, "second")).toMatchObject({
       created: 50,
       failed: 0,
       updated: 50,
@@ -446,12 +457,14 @@ describe("A guest whose save was cut off", () => {
       ["SHAH", "KIRAN", "P2", ""],
       ["RAO", "MEERA", "P1", "B01"],
     ];
-    const counted = async () => {
-      const { result } = await importSheet(f, "traveller", headings, ...sheet);
-      return [result.created, result.updated, result.failed];
+    const rows = rowsOfSheet("traveller", headings, ...sheet);
+    const counted = async (uploadId: string) => {
+      const { created, failed, updated } = await upload(f, rows, uploadId);
+      return { created, failed, updated };
     };
-    expect(await counted()).toEqual([1, 0, 1]);
-    expect(await counted()).toEqual([0, 1, 1]);
+    expect(await counted("first")).toEqual({ created: 1, failed: 1, updated: 0 });
+    expect(await counted("second")).toEqual({ created: 0, failed: 1, updated: 1 });
+    expect(await counted("second")).toEqual({ created: 0, failed: 1, updated: 1 });
   });
 
   test("comes in once staff have put right what refused the row", async () => {

@@ -175,6 +175,7 @@ export const getPassengerImportBatchResult = internalQuery({
     jobCardId: v.id("jobCards"),
     operationId: v.id("passengerImportOperations"),
     replay: v.boolean(),
+    uploadId: v.optional(v.string()),
   },
   handler: getPassengerImportBatchResultHandler,
   returns: v.union(v.null(), passengerImportBatchResultValidator),
@@ -219,6 +220,7 @@ export const recordPassengerImportOperationBatch = internalMutation({
     batchIndex: v.number(),
     conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
+    createdBefore: v.optional(v.number()),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
     introducedPassports: v.optional(
@@ -230,6 +232,7 @@ export const recordPassengerImportOperationBatch = internalMutation({
     roomSummary: v.record(v.string(), v.number()),
     status: v.union(v.literal("completed"), v.literal("retryable")),
     updated: v.number(),
+    uploadId: v.optional(v.string()),
   },
   handler: recordPassengerImportOperationBatchHandler,
   returns: v.null(),

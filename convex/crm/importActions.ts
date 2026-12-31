@@ -134,6 +134,7 @@ export const commitPassengerImport = action({
         importKinds: v.array(v.string()),
         sourceDigest: v.string(),
         total: v.number(),
+        uploadId: v.optional(v.string()),
       })
     ),
     otherPassportNumbers: v.optional(v.array(v.string())),

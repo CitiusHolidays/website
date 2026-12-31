@@ -227,8 +227,7 @@ describe("two people and the same sheet", () => {
     expect(await send(office, sheetFor(w))).toMatchObject({ created: 0, failed: 1, updated: 4 });
     // What the office saved does not count as saved by the one with a group.
     const again = await send(w, sheetFor(w));
-    // Their own two guests from the first upload are found this time, not created.
-    expect(again).toMatchObject({ completed: false, created: 0, failed: 2, updated: 3 });
+    expect(again).toMatchObject({ completed: false, created: 2, failed: 2, updated: 1 });
     expect(again.rowResults.map(({ id }) => id).sort()).toEqual(["id-Lost", "id-Traveller B"]);
     expect((await saved(w)).people).toEqual([
       ["Traveller A", 1, 1],

@@ -983,6 +983,8 @@ export default defineSchema({
     conflictedRowIds: v.optional(v.array(v.string())),
     created: v.number(),
     createdAt: v.number(),
+    /** Those of `created` that were there before the upload named by `uploadId`. */
+    createdBefore: v.optional(v.number()),
     errorSummary: v.object({ retryable: v.number(), terminal: v.number() }),
     failed: v.number(),
     introducedPassports: v.optional(
@@ -997,6 +999,8 @@ export default defineSchema({
       v.union(v.literal("processing"), v.literal("completed"), v.literal("retryable"))
     ),
     updated: v.number(),
+    /** The press of the upload button that last wrote this batch. */
+    uploadId: v.optional(v.string()),
   })
     .index("by_operationId_batchIndex", ["operationId", "batchIndex"])
     .index("by_operationId_batchId", ["operationId", "batchId"])

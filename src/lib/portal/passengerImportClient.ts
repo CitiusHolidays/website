@@ -129,6 +129,8 @@ interface PassengerImportCommitRequest<JobCardId, Row> {
     importKinds: string[];
     sourceDigest: string;
     total: number;
+    /** One press of the upload button; a retry of it sends the same. */
+    uploadId?: string;
   };
   otherPassportNumbers: string[];
   otherRows: PassengerImportSheetMate[];
@@ -172,7 +174,7 @@ export async function passengerImportPreviewRequests<
 export async function passengerImportCommitRequests<
   JobCardId extends string,
   Row extends PassportNumberRow & PassengerImportCommitRow,
->(jobCardId: JobCardId, rows: readonly Row[]) {
+>(jobCardId: JobCardId, rows: readonly Row[], uploadId?: string) {
   const batches = passengerImportBatches(rows);
   if (batches.length === 0) {
     throw new Error("Passenger import requires at least one row");
@@ -192,6 +194,7 @@ export async function passengerImportCommitRequests<
         importKinds,
         sourceDigest,
         total: rows.length,
+        uploadId,
       },
       otherPassportNumbers: batch.otherPassportNumbers,
       otherRows: batch.otherRows,

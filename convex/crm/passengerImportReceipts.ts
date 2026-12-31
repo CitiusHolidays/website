@@ -144,6 +144,35 @@ export async function claimPassengerImportOperationBatchHandler(
 const receiptId = (batchId: string, operationId: Id<"passengerImportOperations">) =>
   `${batchId}:${operationId}`;
 
+/**
+ * How many of the guests a batch created were there before this upload. A request of the upload that
+ * wrote the batch is a retry, and so is one that names no upload: it gets that upload's own answer.
+ * A new upload of a finished sheet finds those guests, so it created none of them. An upload that goes
+ * on where another stopped counts the sheet as one.
+ */
+async function createdBeforeUpload(
+  ctx: QueryCtx,
+  args: { batchId: string; operationId: Id<"passengerImportOperations">; uploadId?: string },
+  created: number
+) {
+  if (!args.uploadId) {
+    return 0;
+  }
+  const [operation, batch] = await Promise.all([
+    ctx.db.get("passengerImportOperations", args.operationId),
+    ctx.db
+      .query("passengerImportOperationBatches")
+      .withIndex("by_operationId_batchId", (q) =>
+        q.eq("operationId", args.operationId).eq("batchId", args.batchId)
+      )
+      .first(),
+  ]);
+  if (batch?.uploadId === args.uploadId) {
+    return batch.createdBefore ?? 0;
+  }
+  return operation?.status === "running" ? 0 : created;
+}
+
 export async function getPassengerImportBatchResultHandler(
   ctx: QueryCtx,
   args: {
@@ -151,6 +180,7 @@ export async function getPassengerImportBatchResultHandler(
     jobCardId: Id<"jobCards">;
     operationId: Id<"passengerImportOperations">;
     replay: boolean;
+    uploadId?: string;
   }
 ) {
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
@@ -173,15 +203,12 @@ export async function getPassengerImportBatchResultHandler(
   if (String(batch.jobCardId) !== String(jobCardId)) {
     throw new ConvexError("Passenger import batch belongs to a different Job Card");
   }
-  // The upload that is answered again after it was finished: its preview finds those guests on the
-  // Job Card, so this time they are not new.
-  const operation = await ctx.db.get("passengerImportOperations", args.operationId);
-  const isRepeat = operation !== null && operation.status !== "running" && batch.created > 0;
+  const createdBefore = await createdBeforeUpload(ctx, args, batch.created);
   return {
     accepted: batch.accepted,
     batchId: args.batchId,
     created: batch.created,
-    ...propertiesWhen(isRepeat, () => ({ createdBefore: batch.created })),
+    ...propertiesWhen(createdBefore, () => ({ createdBefore })),
     errors: batch.errors.map((error) => ({
       ...error,
       kind: error.kind ?? ("terminal" as const),

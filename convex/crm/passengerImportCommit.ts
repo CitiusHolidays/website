@@ -50,6 +50,7 @@ import type {
 } from "./passengerImportRows";
 
 const SOURCE_DIGEST_PATTERN = /^[0-9a-f]{64}$/i;
+const UPLOAD_ID_PATTERN = /^[\w-]{1,64}$/;
 const ACTIVE_BATCH_RETRY_INTERVAL_MS = 250;
 const ACTIVE_BATCH_RETRY_LIMIT = 80;
 /** A merge is asked for again only when someone changes the same passport in between. */
@@ -92,6 +93,8 @@ interface PassengerImportOperationManifest {
   importKinds: string[];
   sourceDigest: string;
   total: number;
+  /** One press of the upload button; a retry of it sends the same. */
+  uploadId?: string;
 }
 
 export interface PassengerImportCommitArgs {
@@ -166,7 +169,8 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
   if (!args.operation) {
     return;
   }
-  const { batchIndex, batchTotal, complete, importKinds, sourceDigest, total } = args.operation;
+  const { batchIndex, batchTotal, complete, importKinds, sourceDigest, total, uploadId } =
+    args.operation;
   const normalizedKinds = Array.from(new Set(importKinds.map(String))).sort();
   const normalizedKindSet = new Set(normalizedKinds);
   const valid =
@@ -178,6 +182,7 @@ function assertOperationManifest(args: PassengerImportCommitArgs, kinds: string[
     complete === (batchIndex === batchTotal - 1) &&
     args.rows.length === passengerImportBatchRowCount(total, batchIndex) &&
     SOURCE_DIGEST_PATTERN.test(sourceDigest) &&
+    (uploadId === undefined || UPLOAD_ID_PATTERN.test(uploadId)) &&
     kinds.every((kind) => normalizedKindSet.has(kind));
   if (!valid) {
     throw new ConvexError("Invalid passenger import operation manifest");
@@ -422,7 +427,8 @@ async function recordBatchResult(
   operationId: Id<"passengerImportOperations">,
   batchIndex: number,
   batch: InternalPassengerImportRow[],
-  result: ImportBatchResult
+  result: ImportBatchResult,
+  uploadId?: string
 ) {
   // SAFETY: the preceding guard restricts result.status to completed or retryable.
   const status = result.status as "completed" | "retryable";
@@ -453,6 +459,7 @@ async function recordBatchResult(
     batchIndex,
     conflictedRowIds,
     created: result.created,
+    createdBefore: result.createdBefore,
     errorSummary: result.errors.reduce(
       (counts, error) => {
         counts[error.kind] += 1;
@@ -469,6 +476,7 @@ async function recordBatchResult(
     roomSummary: result.roomSummary,
     status,
     updated: result.updated,
+    uploadId,
   });
 }
 
@@ -481,7 +489,8 @@ async function processClaimedBatch(
   batchId: string,
   batch: InternalPassengerImportRow[],
   otherRowsOfSheet: OtherRowsOfSheet,
-  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>
+  initialPnrSeats: Array<{ pnrCode: string; seatCount: number }>,
+  uploadId?: string
 ) {
   const claimBatch = async (attempt: number): Promise<PassengerImportBatchClaim> => {
     const claim: PassengerImportBatchClaim = await ctx.runMutation(
@@ -499,13 +508,11 @@ async function processClaimedBatch(
     if (attempt >= ACTIVE_BATCH_RETRY_LIMIT) {
       throw new ConvexError("Passenger import batch is still processing");
     }
-    hasWaited = true;
     await new Promise<void>((resolve) => setTimeout(resolve, ACTIVE_BATCH_RETRY_INTERVAL_MS));
     return claimBatch(attempt + 1);
   };
-  let hasWaited = false;
   const claim = await claimBatch(1);
-  const stored: StoredPassengerImportBatch =
+  const earlier: StoredPassengerImportBatch =
     claim.mode === "process"
       ? null
       : await ctx.runQuery(internal.crm.imports.getPassengerImportBatchResult, {
@@ -513,9 +520,8 @@ async function processClaimedBatch(
           jobCardId,
           operationId,
           replay: claim.mode === "replay",
+          uploadId,
         });
-  // Two requests at one moment are one upload, so the one that waited says what the other did.
-  const earlier = stored && hasWaited ? { ...stored, createdBefore: undefined } : stored;
   // No row that failed is taken for a saved one: the report gets those again, too.
   const failedBefore = (errors: ImportBatchResult["errors"]) =>
     errors.flatMap(({ id, message }) => {
@@ -586,7 +592,7 @@ async function processClaimedBatch(
     );
   }
   result.status = result.remaining > 0 ? "retryable" : "completed";
-  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result);
+  await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result, uploadId);
   return result;
 }
 
@@ -685,7 +691,8 @@ export async function commitPassengerImportAction(
       batchId,
       batch,
       otherRowsOfSheet,
-      initialPnrSeats
+      initialPnrSeats,
+      manifest?.uploadId
     );
     batchResults.push(result);
   }

@@ -171,9 +171,8 @@ describe("uploading the same sheet again", () => {
     expect(first.result).toMatchObject({ created: 2, updated: 0 });
     const before = await travellersOf(f);
     expect((await importSheet(f, "traveller", HEADER, ...rows)).result).toMatchObject({
-      // They are on the Job Card already, so this upload created nobody.
-      created: 0,
-      updated: 2,
+      created: 2,
+      updated: 0,
     });
     expect(await travellersOf(f)).toEqual(before);
   });
