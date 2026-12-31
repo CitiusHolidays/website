@@ -119,25 +119,57 @@ const openPaymentValidator = v.object({
   url: v.string(),
 });
 
-/** The link as a page the customer can pay on now, or null. Never one for more than is due. */
-function openPayment(
-  link: Doc<"paymentLinks">,
+/**
+ * The one rule for what a customer may be asked for: everything still open on the invoice, the
+ * page in question included, never adds up to more than is due. A link that was paid counts until
+ * its notice moves the invoice, so its money is not asked for a second time. Every page passes
+ * here before the customer gets it, whoever made it and however they get to it.
+ */
+function asksTooMuch(open: Doc<"paymentLinks">[], dueMinor: number, newPageMinor = 0) {
+  const asked = open.reduce((sum, { amountMinor }) => sum + amountMinor, newPageMinor);
+  return asked > dueMinor;
+}
+
+/** The pages among an invoice's open links that the customer can be given now. */
+function openPayments(
+  open: Doc<"paymentLinks">[],
   dueMinor: number,
   now: number
-): Infer<typeof openPaymentValidator> | null {
-  return link.status === "active" &&
-    link.url &&
-    link.amountMinor <= dueMinor &&
-    link.expiresAt > now
-    ? {
-        amountMinor: link.amountMinor,
-        expiresAt: new Date(link.expiresAt).toISOString(),
-        madeBy: madeBy(link),
-        paymentId: link._id,
-        url: link.url,
-      }
-    : null;
+): Infer<typeof openPaymentValidator>[] {
+  if (asksTooMuch(open, dueMinor)) {
+    return [];
+  }
+  return open.flatMap((link) =>
+    link.status === "active" && link.url && link.expiresAt > now
+      ? {
+          amountMinor: link.amountMinor,
+          expiresAt: new Date(link.expiresAt).toISOString(),
+          madeBy: madeBy(link),
+          paymentId: link._id,
+          url: link.url,
+        }
+      : []
+  );
 }
+
+/**
+ * Whether an open link has to be closed at Cashfree: a customer's own page once the open links ask
+ * for too much, and any link past its end. A link staff sent is theirs to cancel before that.
+ */
+function mustClose(
+  link: Doc<"paymentLinks">,
+  open: Doc<"paymentLinks">[],
+  dueMinor: number,
+  now: number
+) {
+  return (
+    link.expiresAt <= now ||
+    (link.customerEntitlementId !== undefined && asksTooMuch(open, dueMinor))
+  );
+}
+
+const oldestFirst = (left: Doc<"paymentLinks">, right: Doc<"paymentLinks">) =>
+  left.createdAt - right.createdAt;
 
 const invoiceValidator = v.object({
   currency: v.literal("INR"),
@@ -189,9 +221,7 @@ export const listMyInvoices = query({
             dueMinor,
             id: invoice._id,
             invoiceNumber: invoice.invoiceNumber,
-            openPayments: open
-              .sort((left, right) => left.createdAt - right.createdAt)
-              .flatMap((link) => openPayment(link, dueMinor, now) ?? []),
+            openPayments: openPayments(open.sort(oldestFirst), dueMinor, now),
             receivedMinor: minorOf(invoice.receivedAmount),
             totalMinor: minorOf(invoice.expectedAmount),
           };
@@ -246,19 +276,23 @@ async function loadMyPayment(ctx: QueryCtx, rawId: string, now: number) {
   if (!(link && invoice && (await organizerOf(ctx, invoice.jobCardId)))) {
     return null;
   }
+  const dueMinor = minorOf(invoice.balanceAmount);
+  const open = await openLinksOf(ctx, invoice._id);
+  const page = openPayments(open, dueMinor, now).find(({ paymentId }) => paymentId === link._id);
   const payment = {
     amountMinor: link.amountMinor,
     currency: "INR" as const,
     expiresAt: new Date(link.expiresAt).toISOString(),
     invoiceId: link.invoiceId,
     madeBy: madeBy(link),
-    openUrl: openPayment(link, minorOf(invoice.balanceAmount), now)?.url ?? null,
+    openUrl: page?.url ?? null,
     paidMinor: link.receivedMinor + link.refundedMinor,
     paymentId: link._id,
     refundedMinor: link.refundedMinor,
     state: paymentState(link.status),
   };
-  return { link, payment };
+  const isOpen = open.some(({ _id }) => _id === link._id);
+  return { link, mustClose: isOpen && mustClose(link, open, dueMinor, now), payment };
 }
 
 /**
@@ -286,6 +320,7 @@ export const getMyPaymentForCheck = query({
     const facts = await factsOfLink(ctx, found.link.linkId);
     return {
       linkId: found.link.linkId,
+      mustClose: found.mustClose,
       orderIds: [...new Set(facts.flatMap(({ orderId }) => orderId ?? []))],
       payment: found.payment,
     };
@@ -293,6 +328,8 @@ export const getMyPaymentForCheck = query({
   returns: v.union(
     v.object({
       linkId: v.string(),
+      /** Its page must not be paid any more: close it at Cashfree. */
+      mustClose: v.boolean(),
       /** Cashfree's orders behind the link, where its refunds are. */
       orderIds: v.array(v.string()),
       payment: v.object(paymentFields),
@@ -356,16 +393,6 @@ async function isSameCustomerLink(
   );
 }
 
-/** What became of the link this very request made, when it can no longer be paid. */
-function assertRequestIsOpen(own: Doc<"paymentLinks">, invoiceId: Id<"invoices">) {
-  if (own.invoiceId === invoiceId && (own.status === "paid" || own.status === "part_refunded")) {
-    refuse("already_paid", own._id);
-  }
-  if (own.invoiceId !== invoiceId || !(own.status === "active" || own.status === "creating")) {
-    refuse("request_used");
-  }
-}
-
 /** The caller's invoice, or the same refusal for every reason they may not have it. */
 async function loadMyInvoice(ctx: QueryCtx, rawInvoiceId: string) {
   const invoiceId = ctx.db.normalizeId("invoices", rawInvoiceId);
@@ -381,12 +408,39 @@ const knownLinkFields = {
   id: v.id("paymentLinks"),
   linkId: v.string(),
 };
+/** An earlier link that has to be cleared up before the customer gets a page. */
+const settleValidator = v.object({
+  ...knownLinkFields,
+  /** Close it at Cashfree if it can still be paid. */
+  cancelIfOpen: v.boolean(),
+});
 const knownLink = (link: Doc<"paymentLinks">) => ({
   amountMinor: link.amountMinor,
   expiresAt: link.expiresAt,
   id: link._id,
   linkId: link.linkId,
 });
+
+/** The customer's own page for all that is due, when an earlier try to have it made broke off. */
+async function findOwnRetry(
+  ctx: QueryCtx,
+  open: Doc<"paymentLinks">[],
+  entitlement: Entitlement,
+  identityIds: string[],
+  same: { dueMinor: number; purpose: string; serverSecret: string }
+) {
+  const link = open.find(
+    ({ customerEntitlementId, status }) =>
+      status === "creating" && customerEntitlementId === entitlement._id
+  );
+  if (!link) {
+    return;
+  }
+  const contact = await callerContact(ctx, identityIds);
+  return (await isSameCustomerLink(link, entitlement, contact, same))
+    ? { contact, link }
+    : undefined;
+}
 
 /** The next request to Cashfree for a link of the customer's own: the same one for every retry. */
 function createStep(link: Doc<"paymentLinks">, contact: Contact) {
@@ -402,14 +456,101 @@ function createStep(link: Doc<"paymentLinks">, contact: Contact) {
 }
 
 /**
+ * What has to happen to earlier links before a page may be given, if anything. `checked` holds
+ * the open links that Cashfree has just called unpaid. `page` is the one the customer would get.
+ */
+function linksToSettle(
+  open: Doc<"paymentLinks">[],
+  page: Doc<"paymentLinks"> | undefined,
+  { checked, dueMinor, now }: { checked: Set<string>; dueMinor: number; now: number }
+) {
+  const closing = open.filter((link) => mustClose(link, open, dueMinor, now));
+  const unknown = open.filter(
+    (link) => link !== page && !(link.status === "active" && checked.has(link._id))
+  );
+  return (closing.length > 0 ? closing : unknown).map((link) => ({
+    ...knownLink(link),
+    cancelIfOpen: closing.length > 0,
+  }));
+}
+
+/** What the link this very request made says, before anything else is looked at. */
+function assertRequestIsUnpaid(own: Doc<"paymentLinks"> | null, invoiceId: Id<"invoices">) {
+  if (own && own.invoiceId !== invoiceId) {
+    refuse("request_used");
+  }
+  if (own?.status === "paid" || own?.status === "part_refunded") {
+    refuse("already_paid", own._id);
+  }
+}
+
+/** Writes down a new page for all that is due, before Cashfree hears of it. */
+async function writeNewPage(
+  ctx: MutationCtx,
+  serverSecret: string,
+  {
+    clientRequestId,
+    dueMinor,
+    entitlement,
+    identityIds,
+    invoice,
+    purpose,
+  }: {
+    clientRequestId: string;
+    dueMinor: number;
+    entitlement: Entitlement;
+    identityIds: string[];
+    invoice: Doc<"invoices">;
+    purpose: string;
+  }
+) {
+  const now = Date.now();
+  const contact = await callerContact(ctx, identityIds);
+  await assertTriesLeft(ctx, invoice._id, now);
+  const id = await insertLink(
+    ctx,
+    { createdByName: `${contact.name} (customer)`, customerEntitlementId: entitlement._id },
+    invoice,
+    {
+      expiresInMs: CUSTOMER_LINK_MS,
+      kept: {
+        amountMinor: dueMinor,
+        clientRequestId,
+        customerName: contact.name,
+        emailHint: undefined,
+        notifyEmail: false,
+        notifySms: false,
+        phoneEnding: contact.phone.slice(-4),
+        purpose,
+      },
+      recipientDigest: await paymentLinkRecipientDigest(serverSecret, {
+        ...contact,
+        clientRequestId,
+      }),
+    },
+    now
+  );
+  const link = await ctx.db.get("paymentLinks", id);
+  return link ? createStep(link, contact) : refuse("unavailable");
+}
+
+/**
  * Server-only, for the signed-in customer: what to do next so that they can pay what is due.
  * `open` is a page that is there already, a staff link included. `create` is one to ask Cashfree
- * for, written down here first. `settle` is an earlier link that has to be cleared up before
- * anything more is asked for: the route asks Cashfree about it, closes it if it is still open, and
- * calls again. New money is asked for only when no other link is open, for the whole balance.
+ * for, written down here first. `settle` names earlier links to clear up before that: the route
+ * asks Cashfree about them, closes those that must not be paid any more, and calls again with the
+ * ones it found unpaid in `checkedIds`.
+ *
+ * Both kinds of page come out of the same two checks: no other link of the invoice is in doubt,
+ * and nothing asks for too much (asksTooMuch).
  */
 export const prepareMyPayment = mutation({
-  args: { invoiceId: v.string(), requestId: v.string(), serverSecret: v.string() },
+  args: {
+    checkedIds: v.optional(v.array(v.id("paymentLinks"))),
+    invoiceId: v.string(),
+    requestId: v.string(),
+    serverSecret: v.string(),
+  },
   handler: async (ctx: MutationCtx, args) => {
     assertPaymentMutationSecret(args.serverSecret);
     if (!REQUEST_ID.test(args.requestId)) {
@@ -426,82 +567,65 @@ export const prepareMyPayment = mutation({
       .query("paymentLinks")
       .withIndex("by_clientRequestId", (q) => q.eq("clientRequestId", clientRequestId))
       .unique();
-    if (own) {
-      assertRequestIsOpen(own, invoice._id);
-    }
+    assertRequestIsUnpaid(own, invoice._id);
     const dueMinor = minorOf(invoice.balanceAmount);
-    const open = (await openLinksOf(ctx, invoice._id)).sort((left, right) =>
-      // The page this request made comes first, then the oldest.
-      left._id === own?._id ? -1 : left.createdAt - right.createdAt
+    // The page this request made comes first, then the oldest.
+    const isOwn = ({ _id }: Doc<"paymentLinks">) => Number(_id === own?._id);
+    const open = (await openLinksOf(ctx, invoice._id)).sort(
+      (left, right) => isOwn(right) - isOwn(left) || oldestFirst(left, right)
     );
+    const settling = { checked: new Set<string>(args.checkedIds), dueMinor, now };
     if (dueMinor < MIN_DUE_MINOR) {
-      refuse("nothing_due");
+      // The customer's own pages go first: one of them may still be on a screen.
+      const links = linksToSettle(
+        open.filter(({ customerEntitlementId }) => customerEntitlementId),
+        undefined,
+        settling
+      );
+      return links.length > 0 ? { kind: "settle" as const, links } : refuse("nothing_due");
     }
-    for (const link of open) {
-      const page = openPayment(link, dueMinor, now);
-      if (page) {
-        return { kind: "open" as const, link: knownLink(link), madeBy: page.madeBy, url: page.url };
-      }
+    const pageOf = ({ _id }: Doc<"paymentLinks">) =>
+      openPayments(open, dueMinor, now).find(({ paymentId }) => paymentId === _id);
+    const ready = open.find(pageOf);
+    const purpose = `Invoice ${invoice.invoiceNumber}`;
+    const retry = ready
+      ? undefined
+      : await findOwnRetry(ctx, open, entitlement, identityIds, {
+          dueMinor,
+          purpose,
+          serverSecret: args.serverSecret,
+        });
+    const links = linksToSettle(open, ready ?? retry?.link, settling);
+    if (links.length > 0) {
+      return { kind: "settle" as const, links };
     }
-    const ended = open.find(({ expiresAt }) => expiresAt <= now);
-    if (ended) {
-      return { cancelIfOpen: true, kind: "settle" as const, link: knownLink(ended) };
+    if (own && !open.some(isOwn)) {
+      refuse("request_used");
     }
-    if (
-      open.some(
-        ({ amountMinor, customerEntitlementId }) => amountMinor > dueMinor && !customerEntitlementId
-      )
-    ) {
-      // Staff asked for more than is due now, and see so on the invoice. Their link is theirs to
-      // cancel, and paying it would be paying too much.
+    if (asksTooMuch(open, dueMinor, ready || retry ? 0 : dueMinor)) {
+      // Only links from staff are left. Together they ask for more than is due now, and staff see
+      // so on the invoice.
       refuse("link_out_of_date");
     }
-    const contact = await callerContact(ctx, identityIds);
-    const purpose = `Invoice ${invoice.invoiceNumber}`;
-    const [waiting] = open;
-    if (waiting) {
-      const same = { dueMinor, purpose, serverSecret: args.serverSecret };
-      if (
-        waiting.status !== "creating" ||
-        !(await isSameCustomerLink(waiting, entitlement, contact, same))
-      ) {
-        // An open page of the customer's own that asks for more than is due now goes. One that
-        // Cashfree has not confirmed yet is only looked up: it may be staff's.
-        const cancelIfOpen = waiting.status === "active";
-        return { cancelIfOpen, kind: "settle" as const, link: knownLink(waiting) };
-      }
-      await ctx.db.patch("paymentLinks", waiting._id, {
-        createAttempts: waiting.createAttempts + 1,
+    const page = ready && pageOf(ready);
+    if (ready && page) {
+      return { kind: "open" as const, link: knownLink(ready), madeBy: page.madeBy, url: page.url };
+    }
+    if (retry) {
+      await ctx.db.patch("paymentLinks", retry.link._id, {
+        createAttempts: retry.link.createAttempts + 1,
         lastAttemptAt: now,
       });
-      return createStep(waiting, contact);
+      return createStep(retry.link, retry.contact);
     }
-    await assertTriesLeft(ctx, invoice._id, now);
-    const id = await insertLink(
-      ctx,
-      { createdByName: `${contact.name} (customer)`, customerEntitlementId: entitlement._id },
+    return await writeNewPage(ctx, args.serverSecret, {
+      clientRequestId,
+      dueMinor,
+      entitlement,
+      identityIds,
       invoice,
-      {
-        expiresInMs: CUSTOMER_LINK_MS,
-        kept: {
-          amountMinor: dueMinor,
-          clientRequestId,
-          customerName: contact.name,
-          emailHint: undefined,
-          notifyEmail: false,
-          notifySms: false,
-          phoneEnding: contact.phone.slice(-4),
-          purpose,
-        },
-        recipientDigest: await paymentLinkRecipientDigest(args.serverSecret, {
-          ...contact,
-          clientRequestId,
-        }),
-      },
-      now
-    );
-    const link = await ctx.db.get("paymentLinks", id);
-    return link ? createStep(link, contact) : refuse("unavailable");
+      purpose,
+    });
   },
   returns: v.union(
     v.object({
@@ -520,11 +644,6 @@ export const prepareMyPayment = mutation({
       madeBy: madeByValidator,
       url: v.string(),
     }),
-    v.object({
-      /** Close it at Cashfree if it can still be paid. */
-      cancelIfOpen: v.boolean(),
-      kind: v.literal("settle"),
-      link: v.object(knownLinkFields),
-    })
+    v.object({ kind: v.literal("settle"), links: v.array(settleValidator) })
   ),
 });

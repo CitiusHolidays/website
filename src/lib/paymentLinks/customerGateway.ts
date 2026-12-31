@@ -38,7 +38,7 @@ const BODY_LIMIT_BYTES = 1024;
 const BEARER = /^Bearer\s+(\S+)$/i;
 /** How Convex answers a token it does not accept: expired, or not one of ours. */
 const TOKEN_REFUSED = /"code":\s*"(?:InvalidAuthHeader|NoAuthProvider|Unauthenticated)"/;
-/** Each round clears up one earlier link. An invoice hardly ever has more than one. */
+/** Each round settles what the one before it found. Two or three do, unless others press too. */
 const MAX_ROUNDS = 8;
 
 /**
@@ -163,8 +163,11 @@ async function giveOpenPage(session: LinkSession, { link, madeBy, url }: StepOf<
   return { link, madeBy, url };
 }
 
-/** Closes a page that must not be paid any more. A payment that got there first wins. */
-async function closePage(session: LinkSession, link: KnownLink) {
+/** Closes a page that must not be paid any more, and says what became of it. */
+async function closePage(
+  session: LinkSession,
+  link: KnownLink
+): Promise<"closed" | "paid" | "unknown"> {
   const reply = await cancelLink(session.call, link.linkId)
     .then((answered) => readCashfreeLink(answered, link))
     .catch(() => null);
@@ -172,37 +175,77 @@ async function closePage(session: LinkSession, link: KnownLink) {
     ? { kind: "found", link: reply }
     : await lookUpLink(session.call, link);
   if (wasPaid(lookup)) {
-    throw new Refused("payment_processing", link.id);
+    // The payment got there first.
+    return "paid";
   }
   if (lookup.kind !== "found" || lookup.link.status === "ACTIVE") {
-    throw new Refused("payment_unconfirmed");
+    return "unknown";
   }
   await save("cancel", link, () => recordFound(session, link, lookup.link));
+  return "closed";
 }
 
-/** Finds out what became of an earlier link, so that its money is not asked for twice. */
+/**
+ * Finds out what became of one earlier link. Returns whether it is still open and unpaid; a link
+ * that was paid, or that nobody can say anything about, ends the request.
+ */
 async function settleEarlierLink(
   session: LinkSession,
-  { cancelIfOpen, link }: StepOf<"settle">
-): Promise<void> {
-  const lookup = await lookUpLink(session.call, link);
+  link: StepOf<"settle">["links"][number],
+  lookup: LinkLookup
+) {
   if (lookup.kind === "no_answer") {
     throw new Refused("payment_unconfirmed");
   }
   if (lookup.kind === "missing") {
-    const status = await save("check", link, () => recordNotCreated(session, link, "not_found"));
-    if (status === "active" || status === "creating") {
+    const now = await save("check", link, () => recordNotCreated(session, link, "not_found"));
+    if (now === "creating") {
       throw new Refused("payment_unconfirmed");
     }
-    return;
+    if (now === "active") {
+      // As in giveOpenPage: nobody here would hear of a payment on it.
+      throw new Refused("link_out_of_date");
+    }
+    return false;
   }
   await save("check", link, () => recordFound(session, link, lookup.link));
-  if (wasPaid(lookup)) {
-    throw new Refused("payment_processing", link.id);
+  if (lookup.link.status !== "ACTIVE") {
+    return false;
   }
-  if (cancelIfOpen && lookup.link.status === "ACTIVE") {
-    await closePage(session, link);
+  if (!link.cancelIfOpen) {
+    return true;
   }
+  const outcome = await closePage(session, link);
+  if (outcome !== "closed") {
+    throw outcome === "paid"
+      ? new Refused("payment_processing", link.id)
+      : new Refused("payment_unconfirmed");
+  }
+  return false;
+}
+
+/** Clears up the earlier links. Returns the ones that are open, and that Cashfree calls unpaid. */
+async function settleEarlierLinks(session: LinkSession, { links }: StepOf<"settle">) {
+  const asked = await Promise.all(
+    links.map(async (link) => ({ link, lookup: await lookUpLink(session.call, link) }))
+  );
+  // Before anything else is said or done: a payment that is on its way settles the question.
+  const paid = asked.find(({ lookup }) => wasPaid(lookup));
+  if (paid) {
+    throw new Refused("payment_processing", paid.link.id);
+  }
+  // All of them are settled before one that could not be ends the request.
+  const settled = await Promise.allSettled(
+    asked.map(async ({ link, lookup }) =>
+      (await settleEarlierLink(session, link, lookup)) ? [link.id] : []
+    )
+  );
+  return settled.flatMap((result) => {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    return result.value;
+  });
 }
 
 /** Asks Cashfree for a new page. Null when it turns out to be closed already. */
@@ -245,15 +288,16 @@ async function pay(session: LinkSession, request: Request) {
   }
   const { invoiceId, requestId } = body;
   const { send, serverSecret, transport } = session;
+  let checkedIds: KnownLink["id"][] = [];
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: each round starts from what the last one settled.
     const step = await send(
       api.customerPayments.prepareMyPayment,
-      { invoiceId, requestId, serverSecret },
+      { checkedIds, invoiceId, requestId, serverSecret },
       transport
     );
     if (step.kind === "settle") {
-      await settleEarlierLink(session, step);
+      checkedIds = [...checkedIds, ...(await settleEarlierLinks(session, step))];
       continue;
     }
     const page =
@@ -286,6 +330,41 @@ const PAYMENT_MESSAGES = {
     "We have not received your payment yet. If you have just paid, please wait a few minutes before you try again.",
 } as const;
 
+/**
+ * What Cashfree says of a payment our record still has open. One it has closed is written down, and
+ * one that must not be paid any more is closed. The page's address goes out only while Cashfree
+ * has nothing against it.
+ */
+async function lookAtOpenPayment(
+  session: LinkSession,
+  link: KnownLink,
+  mustClose: boolean
+): Promise<{ canPay: boolean; state: "failed" | "processing" | "waiting" }> {
+  const lookup = await lookUpLink(session.call, link);
+  if (wasPaid(lookup)) {
+    return { canPay: false, state: "processing" };
+  }
+  if (lookup.kind !== "found") {
+    return { canPay: lookup.kind === "no_answer", state: "waiting" };
+  }
+  await save("check", link, () => recordFound(session, link, lookup.link));
+  if (lookup.link.status !== "ACTIVE") {
+    return { canPay: false, state: "failed" };
+  }
+  if (!mustClose) {
+    return { canPay: true, state: "waiting" };
+  }
+  const outcome = await closePage(session, link);
+  const states = { closed: "failed", paid: "processing", unknown: "waiting" } as const;
+  return { canPay: false, state: states[outcome] };
+}
+
+/** Money can still turn up on a page our record has as closed. */
+async function lookAtClosedPayment(session: LinkSession, link: KnownLink) {
+  const paid = wasPaid(await lookUpLink(session.call, link));
+  return { canPay: false, state: paid ? ("processing" as const) : ("failed" as const) };
+}
+
 /** Refunds that were started and have not come back yet. Null when Cashfree does not say. */
 async function pendingRefundMinor({ call }: LinkSession, orderId: string) {
   try {
@@ -312,15 +391,18 @@ async function describePayment(session: LinkSession, paymentId: string) {
   if (!found) {
     throw new Refused("not_found");
   }
-  const { linkId, orderIds, payment } = found;
+  const { linkId, mustClose, orderIds, payment } = found;
   if (payment.state === "waiting" || payment.state === "failed") {
-    const lookup = await lookUpLink(session.call, { amountMinor: payment.amountMinor, linkId });
-    const state = wasPaid(lookup) ? ("processing" as const) : payment.state;
+    const link = { amountMinor: payment.amountMinor, id: payment.paymentId, linkId };
+    const { canPay, state } =
+      payment.state === "waiting"
+        ? await lookAtOpenPayment(session, link, mustClose)
+        : await lookAtClosedPayment(session, link);
     return {
       payment: {
         ...payment,
         message: PAYMENT_MESSAGES[state],
-        openUrl: state === "waiting" ? payment.openUrl : null,
+        openUrl: canPay ? payment.openUrl : null,
         refundPendingMinor: 0,
         state,
       },

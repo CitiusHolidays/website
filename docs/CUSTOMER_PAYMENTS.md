@@ -65,7 +65,7 @@ The two reads in Convex take the caller's Convex sign-in, like every other custo
 ]
 ```
 
-Every amount is whole paise: `15000000` is INR 1,50,000. `dueDate` is a day or `null`. `madeBy` is `citius` for a link staff sent and `customer` for a page the customer opened. `openPayments` holds only pages that can be paid now, oldest first. Use Pay instead of opening them directly: it asks Cashfree first whether the page was paid already.
+Every amount is whole paise: `15000000` is INR 1,50,000. `dueDate` is a day or `null`. `madeBy` is `citius` for a link staff sent and `customer` for a page the customer opened. `openPayments` holds only pages that can be paid now, oldest first. It is empty when the open links together ask for more than is due. Use Pay instead of opening them directly: it asks Cashfree first whether the page was paid already.
 
 ## Paying
 
@@ -91,14 +91,26 @@ Every amount is whole paise: `15000000` is INR 1,50,000. `dueDate` is a day or `
 
 Which page it is:
 
-1. A page for this invoice that is already open, for no more than is due. That can be a link staff sent for part of the money. Show `amountMinor` before opening it.
+1. A page for this invoice that is already open. That can be a link staff sent for part of the money. Show `amountMinor` before opening it.
 2. Otherwise a new page for everything that is due. It is never made while another one could still be paid.
+
+One rule holds for both (`asksTooMuch` in `convex/customerPayments.ts`): all open links of the invoice together, with this page, ask for no more than is due. Before any page is given, Cashfree is asked about every other open link. If one was paid and its notice is still on the way, the answer is `payment_processing`. If one cannot be settled, it is `payment_unconfirmed`. If links from staff together ask for too much, it is `link_out_of_date`, also when each of them alone would fit.
 
 After a part payment, press Pay again for the rest. While a staff link for a part is open, the customer gets that one, and staff can ask for no more than the rest.
 
 **The same `requestId` is safe to send again** after any failure, a lost answer or a double press: it gives the same page. Two tabs with two ids get the same page too. Make a new id only when the customer presses Pay anew, or when the code is `request_used`.
 
-A page the customer opened stays open for 24 hours. PROVISIONAL: `CUSTOMER_LINK_MS` in `convex/customerPayments.ts`. If less is due by then, for example because staff wrote down a bank transfer, the next Pay closes that page and opens one for the new amount.
+A page the customer opened stays open for 24 hours. PROVISIONAL: `CUSTOMER_LINK_MS` in `convex/customerPayments.ts`.
+
+### When staff type in money by hand
+
+A page that is open at that moment does not close by itself. If the open links now ask for more than is due:
+
+- **The customer's own page** is closed at Cashfree the next time we hear from them: when they press Pay, before they are told that nothing is due, or when their screen asks what became of that page. Reading the invoices closes nothing, but no longer shows the page. Pay closes nothing while the switch is off.
+- **If we do not hear from them, the page can be paid until its end, up to 24 hours after they opened it.** Someone who goes back to an old tab with Cashfree's page and pays there pays the old amount.
+- **A link from staff** stays open until staff cancel it or it ends, up to 30 days. It is not handed out in the meantime.
+
+Staff see today's amber line on the invoice, which asks them to click **Cancel link**, and the customer's page in the list as made by "<name> (customer)". So whoever types in a transfer should cancel the open links there and then. That closes the page at once.
 
 ## What became of it
 
@@ -125,15 +137,15 @@ A page the customer opened stays open for 24 hours. PROVISIONAL: `CUSTOMER_LINK_
 
 | `state` | When | What the customer is told |
 | --- | --- | --- |
-| `waiting` | No payment is known. `openUrl` is set while the page can be paid | We have not received your payment yet. If you have just paid, please wait a few minutes before you try again. |
+| `waiting` | No payment is known. `openUrl` is set only while the page may be paid: not once Cashfree has closed it, and not when the open links ask for more than is due | We have not received your payment yet. If you have just paid, please wait a few minutes before you try again. |
 | `processing` | Cashfree has the payment, but its signed notice has not come, so the invoice has not moved yet | Your payment has gone through and is being added to your invoice. Please do not pay again. |
 | `paid` | The money is on the invoice | We have received your payment. |
 | `paid`, `refundPendingMinor` above 0 | A refund was started and has not gone through | We have received your payment. A refund has been started, but the money has not been returned yet. |
 | `part_refunded` | Cashfree says part of it went back | We have received your payment, and part of it has been refunded. |
 | `refunded` | Cashfree says all of it went back | Your payment has been refunded. |
-| `failed` | The page closed unpaid: it ran out, was cancelled or was never made | No payment was received, and this payment page is closed. |
+| `failed` | The page closed unpaid: it ran out, was cancelled or was never made, by our record or by what Cashfree says now | No payment was received, and this payment page is closed. |
 
-`paid`, `part_refunded` and `refunded` come only from our own record, which only Cashfree's signed notices change. `processing` and `refundPendingMinor` are what Cashfree answers at that moment. If it does not answer, the record stands alone.
+`paid`, `part_refunded` and `refunded` come only from our own record, which only Cashfree's signed notices change. `processing` and `refundPendingMinor` are what Cashfree answers at that moment. If it says that a page is closed, that is written down and the state is `failed`, also when its notice was lost. If it does not answer, the record stands alone.
 
 A try that the bank declines does not end the payment: the page stays open for another, so the state stays `waiting`. A refund that fails leaves the state as it was.
 
@@ -157,7 +169,7 @@ Every refusal is `{ "code": "…", "error": "words for the customer" }`. Branch 
 | `payment_processing` | 409 | A payment for this invoice went through, and its notice is on the way | Show that payment. Do not offer to pay |
 | `payment_unconfirmed` | 409 | An earlier page may or may not exist | Send the same id again in two minutes |
 | `request_used` | 409 | The page of this `requestId` is closed | Offer Pay again, with a new id |
-| `link_out_of_date` | 409 | An open staff link asks for more than is due, or Cashfree does not know it. Staff have to cancel it | Ask the customer to contact us |
+| `link_out_of_date` | 409 | Open staff links together ask for more than is due, or Cashfree does not know it. Staff have to cancel it | Ask the customer to contact us |
 | `too_many_tries` | 429 | Five refused pages in a day, or 60 links on the invoice | Ask the customer to contact us |
 | `provider_refused` | 502 | Cashfree does not accept the details or the amount | Ask the customer to contact us |
 | `provider_unavailable` | 503 | Cashfree is busy or did not answer. The customer was given no page, so nothing was charged | Send the same id again |
@@ -171,16 +183,28 @@ Every refusal is `{ "code": "…", "error": "words for the customer" }`. Branch 
 - Before an earlier link is replaced or handed out again, Cashfree is asked about it. If it was paid, the answer is `payment_processing`, also after its end and however late the notice is.
 - The invoice moves only by signed notices, each stored once ([Money](PAYMENT_LINKS.md#money)).
 
-What this cannot rule out: a customer pays a page at the same moment as staff write down a bank transfer for the same money, or a bank completes a payment that was still pending when its page ran out. The invoice then shows more received than expected, and staff refund the difference.
+What this cannot rule out:
+
+- a customer pays a page that was already open when staff typed in a transfer for the same money, at any time until that page is closed ([above](#when-staff-type-in-money-by-hand));
+- a bank completes a payment that was still pending when its page was closed or ran out.
+
+The invoice then shows more received than expected, and staff refund the difference.
 
 ## Setting it up
 
 The same settings and Cashfree set-up as [payment links](PAYMENT_LINKS.md#setting-it-up). `bun run env:preflight` names a missing setting. The page at `/account/payments` has to exist before the switch goes on. PROVISIONAL: its path is `RETURN_PATH` in `src/lib/paymentLinks/customerGateway.ts`.
 
+### Going back
+
+Once a customer has opened a page, never go back by redeploying an older version. The older schema refuses a `paymentLinks` row that holds `customerEntitlementId`, whatever the switch says. Undo this with a new commit that keeps that schema field. To stop customer payments, switch the control off; that needs no deploy.
+
+### What only the test mode can show
+
 Only Cashfree's test mode can show:
 
 - whether a link accepts `return_url` on a customer's phone and in the app's browser as its docs say;
 - the largest amount a link takes on this account, since many invoices are above the usual UPI limit;
+- whether cancelling a link stops a payment that is already under way at the bank;
 - how soon `GET /links/<id>` says `PAID` after a payment;
 - what `/orders/<id>/refunds` answers for an order without refunds. Anything but a list is read as "nothing known", never as a refund;
 - how Convex words its refusal of an expired app token. The three codes in `TOKEN_REFUSED` are read as `signed_out`; any other wording would give `unavailable`.

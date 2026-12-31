@@ -13,7 +13,7 @@ import {
   type FakeRefundStatus,
   type LinkFault,
 } from "@/lib/cashfree/fakeCashfreeLinks.fixture";
-import type { JsonObject } from "@/lib/jsonValue";
+import { isJsonObject, type JsonObject } from "@/lib/jsonValue";
 import { handlePayInvoice, handlePaymentStatus } from "./customerGateway";
 import {
   handleCancelPaymentLink,
@@ -247,6 +247,9 @@ async function agency() {
     as,
     cashfree,
     deps,
+    fail: (): never => {
+      throw new Error("The test expected a link");
+    },
     ids,
     onlyLink: async () => {
       const [link, ...more] = await t.run((ctx) => ctx.db.query("paymentLinks").collect());
@@ -682,6 +685,127 @@ describe("once", () => {
   });
 });
 
+describe("staff type in money by hand while pages are open", () => {
+  /** Two staff links for half each, and a bank transfer that covers one of them. */
+  async function halfTransferred() {
+    const a = await agency();
+    await a.staff.link(75_000);
+    vi.advanceTimersByTime(1000);
+    await a.staff.link(75_000);
+    await a.staff.edit({ receivedAmount: RECEIVED + 75_000 });
+    const [older = "", newer = ""] = a.cashfree.payable().map(({ id }) => id);
+    return { a, newer, older };
+  }
+  const shown = async (a: Agency) => {
+    const [invoice] =
+      (await a.as("asha").query(api.customerPayments.listMyInvoices, {
+        journeyId: a.ids.confirmedOfferId,
+        referenceNow: Date.now(),
+      })) ?? [];
+    return invoice?.openPayments;
+  };
+
+  test("two staff links for more than is due together: neither is handed out or shown", async () => {
+    const { a } = await halfTransferred();
+    expect(await a.pay()).toMatchObject({ code: "link_out_of_date", http: 409 });
+    expect(await shown(a)).toEqual([]);
+    const { links } = await a.state();
+    for (const link of links) {
+      // biome-ignore lint/performance/noAwaitInLoops: one link after the other.
+      expect((await a.status(link._id)).payment).toMatchObject({ openUrl: null });
+    }
+    // Staff's links are theirs to cancel. Once one is gone, the other is right again.
+    expect(a.cashfree.payable()).toHaveLength(2);
+    await a.staff.cancel(links[0]?._id ?? a.fail());
+    expect((await a.pay()).payment).toMatchObject({ amountMinor: 7_500_000, madeBy: "citius" });
+    expect(await shown(a)).toHaveLength(1);
+  });
+
+  test.each(["older", "newer"] as const)(
+    "the %s of them is paid and its notice is late: the other is not handed out",
+    async (which) => {
+      const { a, ...links } = await halfTransferred();
+      a.cashfree.pay(links[which]);
+      expect(await a.pay()).toMatchObject({ code: "payment_processing", http: 409 });
+      await deliver(a, links[which]);
+      expect((await a.state()).invoice.receivedAmount).toBe(AGREED);
+      expect(await a.pay({ requestId: SECOND })).toMatchObject({ code: "nothing_due" });
+    }
+  );
+
+  test("another open link that Cashfree does not answer for: no page yet", async () => {
+    const a = await agency();
+    await a.staff.link(50_000);
+    await a.staff.link(50_000);
+    a.cashfree.faults.push("request_lost");
+    expect(await a.pay()).toMatchObject({ code: "payment_unconfirmed", http: 409 });
+    expect((await a.pay()).payment).toMatchObject({ amountMinor: 5_000_000 });
+  });
+
+  test("a new page is not asked for beside a link that is still being made", async () => {
+    const a = await agency();
+    a.cashfree.faults.push("answer_lost", "request_lost");
+    await a.pay();
+    // Staff raise the price and send a link for the difference, then take the raise back.
+    await a.staff.edit({ expectedAmount: AGREED + 50_000 });
+    expect(await a.staff.link(50_000)).toMatchObject({ http: 200 });
+    await a.staff.edit({ expectedAmount: AGREED });
+    const reply = await a.pay();
+    expect(a.cashfree.payable().reduce((sum, { amount }) => sum + amount, 0)).toBeLessThanOrEqual(
+      DUE
+    );
+    expect(reply.code ?? reply.payment?.madeBy).toBe("request_used");
+    expect((await a.pay({ requestId: SECOND })).payment).toMatchObject({
+      amountMinor: 5_000_000,
+      madeBy: "citius",
+    });
+  });
+
+  test.each<[string, number]>([
+    ["everything", AGREED],
+    ["a part", RECEIVED + 50_000],
+  ])("%s by hand: pressing Pay closes the customer's old page first", async (_label, received) => {
+    const a = await agency();
+    const old = await a.pay();
+    await a.staff.edit({ receivedAmount: received });
+    vi.advanceTimersByTime(5 * 60 * MINUTE);
+    const reply = await a.pay({ requestId: SECOND });
+    expect(a.cashfree.status(a.cashfree.link(linkIdOf(old)))).toBe("CANCELLED");
+    expect(reply.code ?? reply.payment?.amountMinor).toBe(
+      received === AGREED ? "nothing_due" : 10_000_000
+    );
+    expect((await a.staff.list()).links.map(({ status }) => status)).toContain("cancelled");
+  });
+
+  test("the same press again after everything came by hand: nothing is due, and the page is closed", async () => {
+    const a = await agency();
+    await a.pay();
+    await a.staff.edit({ receivedAmount: AGREED });
+    expect(await a.pay()).toMatchObject({ code: "nothing_due", http: 409 });
+    expect(a.cashfree.payable()).toEqual([]);
+  });
+
+  test("asking what became of a page that asks too much closes it", async () => {
+    const a = await agency();
+    const reply = await a.pay();
+    await a.staff.edit({ receivedAmount: AGREED });
+    expect((await a.status(reply.payment?.paymentId ?? "")).payment).toMatchObject({
+      openUrl: null,
+      state: "failed",
+    });
+    expect(a.cashfree.payable()).toEqual([]);
+  });
+
+  test("the old page was paid before it could be closed: the customer hears so", async () => {
+    const a = await agency();
+    const reply = await a.pay();
+    await a.staff.edit({ receivedAmount: AGREED });
+    a.cashfree.pay(linkIdOf(reply));
+    expect(await a.pay({ requestId: SECOND })).toMatchObject({ code: "payment_processing" });
+    expect((await a.status(reply.payment?.paymentId ?? "")).payment?.state).toBe("processing");
+  });
+});
+
 describe("what the customer is told", () => {
   test("waiting, going through, paid, refund started, refunded", async () => {
     const a = await agency();
@@ -714,6 +838,29 @@ describe("what the customer is told", () => {
       state: "refunded",
     });
     expect((await a.state()).invoice.balanceAmount).toBe(DUE);
+  });
+
+  test("Cashfree closed the page and its notice was lost: failed, without an address", async () => {
+    for (const close of ["cancelled", "over"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: one agency after the other.
+      const a = await agency();
+      const reply = await a.pay();
+      const link = a.cashfree.link(linkIdOf(reply));
+      if (close === "cancelled") {
+        link.cancelled = true;
+      } else {
+        // Its clock and ours need not agree.
+        link.expiresAt = Date.now() - 1;
+      }
+      expect((await a.status(reply.payment?.paymentId ?? "")).payment).toMatchObject({
+        message: "No payment was received, and this payment page is closed.",
+        openUrl: null,
+        state: "failed",
+      });
+      expect((await a.state()).links[0]?.status).toBe(
+        close === "cancelled" ? "cancelled" : "expired"
+      );
+    }
   });
 
   test("a page that closed unpaid, and a payment that got there all the same", async () => {
@@ -877,6 +1024,10 @@ class Recount {
     this.received = Math.max(0, this.received + this.kept(linkId) - before);
   }
 
+  hasHeard(linkId: string) {
+    return this.entry(linkId).paid > 0;
+  }
+
   paid(linkId: string, minor: number) {
     this.change(linkId, () => {
       this.entry(linkId).paid = minor;
@@ -913,6 +1064,21 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
   const minor = (rupees: number) => Math.round(rupees * 100);
   const due = () => Math.max(0, expected - recount.received);
   const asked = () => a.cashfree.payable().reduce((sum, link) => sum + minor(link.amount), 0);
+  /** Paid at Cashfree, while our own records do not know it yet. */
+  const unheard = () =>
+    [...a.cashfree.links.values()]
+      .filter(({ id, paymentId }) => paymentId && !recount.hasHeard(id))
+      .reduce((sum, link) => sum + minor(link.amount), 0);
+  /** Whoever changed the invoice before: with this page, no more than is due can come in. */
+  const expectHandedOutRightly = () => {
+    note(edited ? "handed out after an edit" : "handed out");
+    expect(asked() + unheard()).toBeLessThanOrEqual(due());
+  };
+  /** Pages the customer opened themselves. Staff links have no return address. */
+  const customerPages = () =>
+    a.cashfree
+      .payable()
+      .filter(({ body }) => isJsonObject(body.link_meta) && Boolean(body.link_meta.return_url));
   const anyLink = () => {
     const links = [...a.cashfree.links.values()];
     return links[pick(links.length || 1)];
@@ -926,13 +1092,33 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
     note(reply.code ?? `page by ${reply.payment?.madeBy}`);
     if (reply.payment) {
       expect(reply.payment.amountMinor).toBeLessThanOrEqual(due());
-      if (reply.payment.madeBy === "customer" && !edited) {
-        expect(asked()).toBeLessThanOrEqual(due());
-      }
+      expectHandedOutRightly();
       // The customer goes on to pay, or does not.
       if (pick(3) > 0 && a.cashfree.payable().some(({ id }) => id === linkIdOf(reply))) {
         settle(linkIdOf(reply));
       }
+    }
+    if (reply.payment || reply.code === "nothing_due" || reply.code === "link_out_of_date") {
+      // We had contact, so no page of the customer's own asks for too much any more.
+      const own = customerPages().reduce((sum, link) => sum + minor(link.amount), 0);
+      expect(own).toBeLessThanOrEqual(due());
+    }
+  };
+  /** A tab left open: the customer pays what is on the screen, whatever we know by now. */
+  const oldTabPays = () => {
+    const [page] = customerPages();
+    if (page) {
+      settle(page.id);
+    }
+    return Promise.resolve();
+  };
+  const looksAtInvoices = async () => {
+    const invoices = await a.as("asha").query(api.customerPayments.listMyInvoices, {
+      journeyId: a.ids.confirmedOfferId,
+      referenceNow: Date.now(),
+    });
+    if (invoices?.[0]?.openPayments.length) {
+      expectHandedOutRightly();
     }
   };
   const settle = (linkId: string) => {
@@ -965,7 +1151,10 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
   };
   const staffLink = async () => {
     const before = asked();
-    const reply = await a.staff.link(1000 * (1 + pick(150)));
+    // Often half of what is due, so that two links stand open side by side.
+    const half = Math.floor(due() / 200);
+    const amount = pick(2) === 0 && half > 0 ? half : 1000 * (1 + pick(150));
+    const reply = await a.staff.link(amount);
     note(reply.http === 200 ? "staff link" : "staff link refused");
     if (reply.http === 200 && before <= due()) {
       expect(asked()).toBeLessThanOrEqual(due());
@@ -981,10 +1170,14 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
   const staffEdits = async () => {
     edited = true;
     note("staff edit");
-    if (pick(2) === 0) {
-      const receivedAmount = 10_000 * pick(26);
-      await a.staff.edit({ receivedAmount });
-      recount.received = minor(receivedAmount);
+    const kind = pick(4);
+    if (kind < 3) {
+      // A bank transfer: for everything, for one of the open links, or any other sum.
+      const [first] = a.cashfree.payable();
+      const transfers = [due(), minor(first?.amount ?? 10_000), 1_000_000 * pick(26)];
+      const typed = (recount.received + (transfers[kind] ?? 0)) / 100;
+      await a.staff.edit({ receivedAmount: typed });
+      recount.received = minor(typed);
     } else {
       const expectedAmount = 100_000 + 10_000 * pick(26);
       await a.staff.edit({ expectedAmount });
@@ -999,6 +1192,9 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
     }
     const { payment } = await a.status(row._id);
     note(`told ${payment?.state}`);
+    if (payment?.openUrl) {
+      expectHandedOutRightly();
+    }
     const link = a.cashfree.links.get(row.linkId);
     const back = (link?.refunds ?? [])
       .filter(({ status }) => status === "SUCCESS")
@@ -1028,6 +1224,8 @@ async function randomInvoice(seed: number, seen: Map<string, number>) {
     }),
     staffLink,
     staffLink,
+    oldTabPays,
+    looksAtInvoices,
     staffLooks,
     staffLooks,
     seed % 2 === 0 ? staffEdits : told,
@@ -1112,6 +1310,8 @@ describe("random orders of staff link, pay, retry, notice, expire, cancel, refun
 
   test("the random orders really reached what they are here for", () => {
     for (const situation of [
+      "handed out",
+      "handed out after an edit",
       "page by citius",
       "page by customer",
       "already_paid",
