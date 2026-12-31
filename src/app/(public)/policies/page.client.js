@@ -435,7 +435,7 @@ function PolicyPage({ activeTab }) {
                 aria-controls="policy-document"
                 aria-current={activeTab === tab.id ? "page" : undefined}
                 className={`group relative flex items-center gap-3 py-6 transition-colors duration-300 ${
-                  activeTab === tab.id ? "text-citius-blue" : "text-gray-400 hover:text-gray-600"
+                  activeTab === tab.id ? "text-citius-blue" : "text-gray-600 hover:text-gray-900"
                 }`}
                 href={tab.href}
                 key={tab.id}
