@@ -21,8 +21,8 @@ import { SACRED_PASSPORT_LINK } from "./sacredPassportLink";
 
 const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2";
-// The whole row of the page the visitor is on is filled.
-const ACTIVE_FILL = "bg-white/12 text-white";
+// The whole row of the page the visitor is on turns white, as "Let's Talk" is in the header.
+const ACTIVE_FILL = "bg-white text-public-night";
 const OFFICES = getPublicOffices("contact");
 
 function isActiveRoute(pathname, href) {
@@ -284,7 +284,7 @@ export function HeaderMobileMenu({
                   Spiritual Trails
                   <ChevronDownIcon
                     aria-hidden="true"
-                    className="text-white/60 transition-transform duration-200 group-open/trails:rotate-180 motion-reduce:transition-none"
+                    className="text-current opacity-60 transition-transform duration-200 group-open/trails:rotate-180 motion-reduce:transition-none"
                     size={20}
                   />
                 </summary>
