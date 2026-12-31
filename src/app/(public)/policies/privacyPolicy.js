@@ -100,8 +100,8 @@ export const privacyPolicy = {
         {
           list: [
             "If you fill in a feedback form after a trip: your comments, your name if you give it, and any photos you add. If you send feedback from our app, we add the name and email address from your traveller record. We remove location and camera details from the photos.",
-            "If you play the Sacred Bharat quiz: your answers, your score and whether you share the result. We do not ask for your name. Your browser keeps two random codes, and we store only scrambled copies of them. We also keep a scrambled copy of your IP address to stop abuse.",
-            "If you used an earlier version of Sacred Bharat while signed in, we still hold what you saved then: your display name, bio and home city, the temples you visited or saved, your notes and your groups. No page of our website shows this today.",
+            "If you use the sacred places passport: the places you mark, the dates you add and your trip list. Until you sign in, they stay in your browser and are not sent to us. When you sign in, we save them to your account. Your name appears on the leaderboard only if you choose to join. Others then see the name you type, your points and how many places you have visited, but not which ones. You can leave the leaderboard at any time.",
+            "If you used an earlier version of Sacred Bharat while signed in, we still hold what you saved then. The temples you visited or saved are now in your passport. Your display name, bio, home city, notes and groups are not shown on any page of our website today.",
             "If you use our event photo booth: your photo stays on your device and is not sent to us. We count how often the booth is used, without names or photos.",
           ],
           title: "Feedback, Sacred Bharat and the photo booth",
@@ -144,6 +144,7 @@ export const privacyPolicy = {
       heading: "6. AI chat",
       list: [
         "Citius Concierge, the chat on our website, uses AI models to write its replies. What you type goes to a service called OpenRouter, which passes it to the company that runs the model: Z.ai, NVIDIA, Google or OpenAI.",
+        "If you ask for a route idea in the sacred places passport, the place you chose goes to the same service. The other places in your passport do not.",
         "These companies may keep what you send under their own terms.",
         "Please do not type passport, payment or other sensitive details into the chat. If you want us to contact you, use the contact form in the chat. We do not attach the conversation to your enquiry.",
         "We do not store your conversation on our servers. Your browser keeps it until you close the tab.",
@@ -248,7 +249,7 @@ export const privacyPolicy = {
           list: [
             "Files our staff delete from a trip record can be restored for 14 days and are then permanently deleted.",
             "Temporary passenger list exports expire after 15 minutes and are then deleted.",
-            "AI chat usage records and Sacred Bharat quiz events: 30 days.",
+            "AI chat usage records and records of the earlier Sacred Bharat quiz: 30 days.",
             "The scrambled IP address we use to stop abuse of the photo booth: 1 day.",
             "You are signed out after 30 days without using your account. Email verification and password reset links expire after 1 hour.",
             "Sign-in links for our app expire after 10 minutes, and trip invites after 30 days.",
@@ -317,7 +318,7 @@ export const privacyPolicy = {
       heading: "15. Cookies and similar technologies",
       list: [
         "Sign-in cookies keep you signed in. Your account does not work without them.",
-        "Your browser also stores your Citius Concierge conversation until you close the tab, the random codes for the Sacred Bharat quiz, and layout settings for our staff.",
+        "Your browser also stores your Citius Concierge conversation until you close the tab, your sacred places passport until you sign in, any change to it that is not saved to your account yet, and layout settings for our staff.",
         "We use Vercel Analytics and Speed Insights to count page views and measure speed. We do not use them on our feedback form or on the pages that open app invites and sign-in links.",
         "We do not use advertising cookies or tracking pixels.",
       ],
