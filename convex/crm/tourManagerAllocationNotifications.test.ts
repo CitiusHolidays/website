@@ -363,6 +363,46 @@ describe("Tour Manager allocation notifications", () => {
     });
   });
 
+  test("A change of the office's own notes tells nobody, a change of the reporting note does", async () => {
+    const fixture = makeTourManagerCtx({
+      tourManagerAssignments: [
+        {
+          _id: "tourManagerAssignments_1",
+          callingStatus: "Pending",
+          createdAt: 1200,
+          createdBy: "auth_ops_head",
+          email: "tour.manager@example.com",
+          jobCardId: "jobCards_1",
+          languages: [],
+          name: "Tour Manager",
+          notes: "Speaks Gujarati",
+          reportingInstructions: "Counter 4 at six",
+          staffId: "staff_tm",
+          status: "Assigned",
+          updatedAt: 1200,
+        },
+      ],
+    });
+    const { ctx, tables } = fixture;
+    const update = (args: Omit<Parameters<typeof updateTourManagerForTest>[1], "tourManagerId">) =>
+      updateTourManagerForTest(
+        // SAFETY: This test controls the asserted value at the framework boundary below.
+        fromAny<never, unknown>(ctx),
+        { ...args, tourManagerId: "tourManagerAssignments_1" },
+        // SAFETY: This test controls the asserted value at the framework boundary below.
+        fromAny<never, unknown>(opsHeadAccess)
+      );
+    await update({ notes: "Knows the hotel", seen: { notes: "Speaks Gujarati" } });
+    expect(tables.tourManagerAssignments[0]).toMatchObject({ notes: "Knows the hotel" });
+    expect(tables.notifications ?? []).toEqual([]);
+    expect(fixture.scheduledEmails).toEqual([]);
+    await update({
+      reportingInstructions: "Counter 5",
+      seen: { reportingInstructions: "Counter 4 at six" },
+    });
+    expect(fixture.scheduledEmails).toHaveLength(1);
+  });
+
   test("Rejects a Travel Batch that does not belong to the selected Job Card", async () => {
     const { ctx } = makeTourManagerCtx();
 

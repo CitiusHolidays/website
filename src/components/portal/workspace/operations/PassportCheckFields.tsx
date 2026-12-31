@@ -41,7 +41,11 @@ function LastDecision({ details }: { details: PassportCheck }) {
   );
 }
 
-function CheckNotices({ details }: { details: PassportCheck }) {
+function CheckNotices({
+  details,
+  hasPicture,
+  isBeingRead = false,
+}: Pick<PassportCheckFieldsProps, "details" | "hasPicture" | "isBeingRead">) {
   const { detailsUnreadable, duplicateTraveller, fields, warnings } = details;
   const empty = !Object.values(fields).some(Boolean);
   const several = hasSeveralPassports(warnings);
@@ -50,8 +54,11 @@ function CheckNotices({ details }: { details: PassportCheck }) {
       <LastDecision details={details} />
       {detailsUnreadable ? (
         <FormNote tone="danger">
-          The details saved for this traveller cannot be read any more. Type them again from the
-          scan. Your decision replaces what was saved.
+          The details saved for this traveller cannot be read any more.{" "}
+          {hasPicture
+            ? "Type them again from the scan."
+            : "Upload the passport, or type them from the passport itself."}{" "}
+          Your decision replaces what was saved.
         </FormNote>
       ) : null}
       {duplicateTraveller ? (
@@ -66,9 +73,10 @@ function CheckNotices({ details }: { details: PassportCheck }) {
           {details.fullName} only.
         </FormNote>
       ) : null}
-      {empty && !(detailsUnreadable || several) ? (
+      {empty && !(detailsUnreadable || several || isBeingRead) ? (
         <FormNote>
-          No details are saved for this scan yet. Type them as the passport prints them.
+          {hasPicture ? "No details are saved for this scan yet." : "No details are saved yet."}{" "}
+          Type them as the passport prints them.
         </FormNote>
       ) : null}
     </>
@@ -119,9 +127,61 @@ interface PassportCheckFieldsProps {
   draft: PassportDraft;
   earlier?: Partial<PassportDraft>;
   formId: string;
+  /** False while there is nothing to compare with yet. */
+  hasPicture: boolean;
+  /** A picture uploaded here is being read, or was: the window says so itself. */
+  isBeingRead?: boolean;
   onChange: (name: PassportFieldName, value: string) => void;
   /** Every field a verified passport needs has to be there. A correction may lack some. */
   verifying: boolean;
+}
+
+interface PassportFieldInputsProps
+  extends Pick<PassportCheckFieldsProps, "draft" | "earlier" | "formId" | "onChange"> {
+  /** Fields that speak against the traveller this passport may belong to. */
+  differing?: readonly PassportFieldName[];
+  required: boolean;
+  warnings: PassportCheck["warnings"];
+}
+
+/** Every field of a passport to type in, a doubtful one marked. */
+export function PassportFieldInputs({
+  differing = [],
+  draft,
+  earlier,
+  formId,
+  onChange,
+  required: allRequired,
+  warnings,
+}: PassportFieldInputsProps) {
+  return PASSPORT_FIELDS.map((field) => {
+    const { kind, label, name, required } = field;
+    const doubtful = fieldWarnings(name, warnings).length > 0 || differing.includes(name);
+    const shared = {
+      fieldKey: name,
+      help: fieldLines(field, { draft, earlier, warnings }).join(" "),
+      id: passportFieldId(formId, name),
+      label,
+      onChange: (value: string) => onChange(name, value),
+      required: allRequired && required,
+      value: draft[name],
+    };
+    return (
+      <div
+        className={
+          doubtful
+            ? "-m-2 min-w-0 rounded-md bg-portal-attention-soft p-2 ring-1 ring-portal-attention-line"
+            : "min-w-0"
+        }
+        data-doubtful={doubtful || undefined}
+        key={name}
+      >
+        {kind === "sex" ? <Select {...shared} options={sexOptions(draft[name])} /> : null}
+        {kind === "date" ? <FullDateInput {...shared} /> : null}
+        {kind === "text" ? <Input {...shared} {...PLAIN_TEXT} /> : null}
+      </div>
+    );
+  });
 }
 
 /** The passport's fields, each with what to compare under it. */
@@ -130,6 +190,8 @@ export function PassportCheckFields({
   draft,
   earlier,
   formId,
+  hasPicture,
+  isBeingRead,
   onChange,
   verifying,
 }: PassportCheckFieldsProps) {
@@ -137,41 +199,21 @@ export function PassportCheckFields({
   const flagged = fieldsToLookAt(draft, warnings);
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <CheckNotices details={details} />
+      <CheckNotices details={details} hasPicture={hasPicture} isBeingRead={isBeingRead} />
       <TravellerName details={details} />
       {flagged.length > 0 ? (
         <p className="col-span-full font-medium text-brand-dark text-sm">
           Look at these first: {flagged.map(({ label }) => label.toLowerCase()).join(", ")}.
         </p>
       ) : null}
-      {PASSPORT_FIELDS.map((field) => {
-        const { kind, label, name, required } = field;
-        const doubtful = fieldWarnings(name, warnings).length > 0;
-        const shared = {
-          fieldKey: name,
-          help: fieldLines(field, { draft, earlier, warnings }).join(" "),
-          id: passportFieldId(formId, name),
-          label,
-          onChange: (value: string) => onChange(name, value),
-          required: verifying && required,
-          value: draft[name],
-        };
-        return (
-          <div
-            className={
-              doubtful
-                ? "-m-2 min-w-0 rounded-md bg-portal-attention-soft p-2 ring-1 ring-portal-attention-line"
-                : "min-w-0"
-            }
-            data-doubtful={doubtful || undefined}
-            key={name}
-          >
-            {kind === "sex" ? <Select {...shared} options={sexOptions(draft[name])} /> : null}
-            {kind === "date" ? <FullDateInput {...shared} /> : null}
-            {kind === "text" ? <Input {...shared} {...PLAIN_TEXT} /> : null}
-          </div>
-        );
-      })}
+      <PassportFieldInputs
+        draft={draft}
+        earlier={earlier}
+        formId={formId}
+        onChange={onChange}
+        required={verifying}
+        warnings={warnings}
+      />
     </div>
   );
 }
@@ -183,11 +225,12 @@ const PLAIN_TEXT = { autoComplete: "off", maxLength: 80, spellCheck: false };
 export function PassportCheckFacts({
   details,
   draft,
-}: Pick<PassportCheckFieldsProps, "details" | "draft">) {
+  hasPicture,
+}: Pick<PassportCheckFieldsProps, "details" | "draft" | "hasPicture">) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <FormNote>You can look at these details, but not change them or decide the check.</FormNote>
-      <CheckNotices details={details} />
+      <CheckNotices details={details} hasPicture={hasPicture} />
       <TravellerName details={details} />
       {PASSPORT_FIELDS.map((field) => (
         <FormFact

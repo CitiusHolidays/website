@@ -1,9 +1,16 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { workbookArrayBufferFromSheets } from "../../../src/lib/portal/workbookAdapter";
 import { test } from "../../fixtures/portalTest";
 import { fillPortalDate } from "../../helpers/date";
-import { openRowMenu } from "../../helpers/records";
 import { selectOptionByMatchingLabel } from "../../helpers/select";
-import { openPage, recordDrawer, workspaceMain, workspaceOf } from "../../helpers/workspacePages";
+import {
+  openPage,
+  openRow,
+  recordDrawer,
+  recordRowNamed,
+  workspaceMain,
+  workspaceOf,
+} from "../../helpers/workspacePages";
 
 const pageOf = (role: Parameters<typeof workspaceOf>[0], href: string) => {
   const { pages } = workspaceOf(role);
@@ -38,37 +45,126 @@ test("admin: today's office and its setup open", async ({ openAs }) => {
   await expect(main.getByText("Journey Office").first()).toBeVisible();
 });
 
-test("operations: checks a passport's details and marks them verified", async ({ openAs }) => {
+test("operations: compares a passport with its picture and says that it matches", async ({
+  openAs,
+}) => {
   const page = await openAs("operations");
-  await openPage(page, pageOf("operations", "/portal/passport"));
+  const people = "/portal/operations/people";
+  await openPage(page, pageOf("operations", people));
+  const person = recordRowNamed(page, "Open Journey Traveller");
+  await openRow(page, people, person);
+  const panel = recordDrawer(page);
+  await panel.getByRole("button", { exact: true, name: "Compare" }).click();
+  await expect(panel.getByLabel("Passport number")).toHaveValue("Z0000000");
+  await expect(panel.getByLabel("Passport scan")).toBeVisible();
+  await expect(panel.getByText("could not be drawn")).toHaveCount(0);
+
+  await panel.getByRole("button", { exact: true, name: "Needs a correction" }).click();
+  await expect(panel.getByRole("button", { exact: true, name: "Send back" })).toBeVisible();
+  // The panel's own Back is an arrow above; this one is beside Send back.
+  await panel.getByRole("button", { exact: true, name: "Back" }).last().click();
+
+  await fillPortalDate(panel.getByLabel("Date of birth"), "1990-05-04");
+  await fillPortalDate(panel.getByLabel("Issue date"), "2022-06-20");
+  await panel.getByLabel("Place of issue").fill("Pune");
+  await selectOptionByMatchingLabel(panel.getByLabel("Sex"), "F (female)");
+  await panel.getByRole("button", { exact: true, name: "It matches" }).click();
+  await expect(page.getByText("Journey Traveller is compared.")).toBeVisible();
+  await openPage(page, pageOf("operations", people));
   const row = workspaceMain(page).locator("tr").filter({ hasText: "Journey Traveller" });
-  const menu = await openRowMenu(row, "Journey Traveller");
-  await menu.getByRole("menuitem", { exact: true, name: "Check details" }).click();
-  const check = page.getByRole("dialog", { name: "Check passport: Journey Traveller" });
-  await expect(check.getByLabel("Passport number")).toHaveValue("Z0000000");
-  await expect(check.getByLabel("Passport scan")).toBeVisible();
-  await expect(check.getByText("could not be drawn")).toHaveCount(0);
-
-  await check.getByRole("button", { exact: true, name: "Needs correction" }).click();
-  await expect(check.getByRole("button", { name: "Save as needs correction" })).toBeVisible();
-  await check.getByRole("button", { exact: true, name: "Back" }).click();
-
-  await fillPortalDate(check.getByLabel("Date of birth"), "1990-05-04");
-  await fillPortalDate(check.getByLabel("Issue date"), "2022-06-20");
-  await check.getByLabel("Place of issue").fill("Pune");
-  await selectOptionByMatchingLabel(check.getByLabel("Sex"), "F (female)");
-  await check.getByRole("button", { name: "Mark verified" }).click();
-  await expect(check.getByText("Journey Traveller is marked verified.")).toBeVisible();
-  await check.getByRole("button", { exact: true, name: "Close" }).last().click();
-  await expect(check).toHaveCount(0);
-  await expect(row.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(row.getByText("Compared", { exact: true })).toBeVisible();
 });
 
-test("operations: reads passports from Google Drive", async ({ openAs }) => {
+/** The made-up company's trip, opened from the list of trips as a person would. */
+async function openTrip(page: Page) {
+  await page.goto("/portal/operations/trips");
+  await workspaceMain(page)
+    .getByRole("link", { name: /^Journey Textiles/ })
+    .click();
+  await expect(page).toHaveURL(/\/portal\/operations\/trip\//);
+  await expect(
+    workspaceMain(page).getByRole("heading", { exact: true, level: 1, name: "Journey Textiles" })
+  ).toBeVisible();
+}
+
+test("operations: a person and a hotel can be added to a trip", async ({ openAs }) => {
   const page = await openAs("operations");
-  await openPage(page, pageOf("operations", "/portal/passport"));
-  await page.getByRole("button", { name: "Read passports from Google Drive" }).click();
-  await expect(page.getByRole("dialog").getByRole("heading").first()).toBeVisible();
+  await openTrip(page);
+  const panel = recordDrawer(page);
+  await workspaceMain(page).getByRole("button", { name: "Add a person" }).click();
+  await expect(panel.getByRole("heading", { exact: true, name: "Add a person" })).toBeVisible();
+  await expect(panel.getByLabel("Given names")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+
+  const hotels = "/portal/operations/hotels";
+  await openPage(page, pageOf("operations", hotels));
+  await openRow(page, hotels, recordRowNamed(page, "Open Journey Textiles"));
+  await panel.getByRole("button", { exact: true, name: "Add a hotel" }).click();
+  await expect(panel.getByRole("heading", { exact: true, name: "Add a hotel" })).toBeVisible();
+  await expect(panel.getByRole("textbox", { name: /^Hotel\b/ })).toHaveValue("");
+});
+
+test("operations: every sheet of a trip can be read in and downloaded", async ({ openAs }) => {
+  const page = await openAs("operations");
+  await openTrip(page);
+  await workspaceMain(page).getByRole("button", { exact: true, name: "Sheets" }).click();
+  const panel = recordDrawer(page);
+  for (const name of [
+    "Traveller list",
+    "Passenger list",
+    "Passport sheet",
+    "Visa sheet",
+    "Rooming list",
+    "Insurance sheet",
+    "Passports to put right",
+  ]) {
+    await expect(
+      panel.getByRole("button", { exact: true, name: `Download ${name}` }),
+      name
+    ).toBeEnabled();
+  }
+  const reader = panel.getByRole("region", { name: "Bring a sheet in" });
+  const sheet = await workbookArrayBufferFromSheets({
+    Sheet1: [
+      ["Name", "Meal", "Hub"],
+      ["Made Up Guest", "Veg", "Mumbai"],
+    ],
+  });
+  await reader.locator('input[type="file"]').setInputFiles({
+    buffer: Buffer.from(sheet),
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    name: "guests.xlsx",
+  });
+  // "Name" can be anybody's name, so it asks. Once that is said, it knows how many people there are.
+  await expect(reader).toContainText("This looks like a traveller list, 1 row.");
+  await reader.getByRole("combobox", { exact: true, name: "Name" }).click();
+  await page.getByRole("option", { exact: true, name: "Full name" }).click();
+  await reader.getByRole("button", { name: "Use these columns" }).click();
+  await expect(reader).toContainText("This looks like a traveller list, 1 person.");
+  // Every kind can still be chosen by hand. Nothing is saved here.
+  const kind = reader.getByRole("combobox", { name: /Not right\? It is/ });
+  for (const label of [
+    "A passenger list",
+    "A passport sheet",
+    "A visa sheet",
+    "A rooming list",
+    "A traveller list",
+  ]) {
+    await selectOptionByMatchingLabel(kind, label);
+    await expect(kind).toContainText(label);
+    await expect(reader.getByRole("button", { exact: true, name: "Save" })).toBeVisible();
+  }
+});
+
+test("leave-head: a trip says who leads it", async ({ openAs }) => {
+  const page = await openAs("leave-head");
+  await openTrip(page);
+  const [trip] = new URL(page.url()).pathname.split("/").slice(-1);
+  await page.goto(`/portal/operations/trip/${trip}?thing=tourManager.${trip}`);
+  const panel = recordDrawer(page);
+  await expect(panel.getByRole("heading", { name: / leads this trip$/ })).toBeVisible();
+  await expect(panel.getByRole("button", { exact: true, name: "Save the note" })).toBeVisible();
 });
 
 test("finance: makes, copies, checks and cancels a payment link", async ({ openAs }) => {

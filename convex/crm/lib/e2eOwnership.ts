@@ -4,6 +4,8 @@ import type { MutationCtx } from "../../_generated/server";
 import { authorizedCustomerIdentityIds } from "../../lib/customerIdentityAccess";
 import type { RuntimeValue } from "../../lib/runtimeValues";
 import { hasOwnKey, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
+import { hasStaffNotes, keepStaffValues } from "../staffValues";
+import { syncTravellerCounts } from "../tripCounts";
 
 type InsertValue<TableName extends TableNames> = WithoutSystemFields<Doc<TableName>>;
 type PatchValue<TableName extends TableNames> = Partial<InsertValue<TableName>>;
@@ -75,6 +77,7 @@ export const E2E_CLEANUP_TABLE_ORDER = {
   travellerChecklists: 90,
   travellers: 70,
   tripContacts: 90,
+  tripPassportFolders: 90,
   tripPhotos: 90,
   userProfiles: 20,
   vendors: 90,
@@ -329,6 +332,15 @@ async function recordPatchedStorageIds<TableName extends TableNames>(
   }
 }
 
+/** Every traveller write that goes through this file also moves the trip's saved numbers. */
+async function countIfTraveller(ctx: MutationCtx, tableName: TableNames, documentId: string) {
+  const travellerId =
+    tableName === "travellers" ? ctx.db.normalizeId("travellers", documentId) : null;
+  if (travellerId) {
+    await syncTravellerCounts(ctx, travellerId);
+  }
+}
+
 /**
  * Atomically records inserts made by an authenticated E2E actor. Production
  * users and internal workers take the ordinary insert path with no ledger IO.
@@ -340,12 +352,39 @@ export async function insertWithE2eOwnership<TableName extends TableNames>(
   actor?: E2eOwnershipActor
 ) {
   const documentId = await ctx.db.insert(tableName, value);
+  await countIfTraveller(ctx, tableName, documentId);
   const runId = await activeRun(ctx, actor);
   if (!runId) {
     return documentId;
   }
   await recordOwnership(ctx, runId, tableName, documentId, value);
   return documentId;
+}
+
+/** A traveller write that brings `importedValues` keeps the marks of what staff set themselves. */
+async function withStaffValues<TableName extends TableNames>(
+  ctx: MutationCtx,
+  tableName: TableName,
+  documentId: Id<TableName>,
+  value: PatchValue<TableName>
+) {
+  const travellerId =
+    tableName === "travellers" && "importedValues" in value
+      ? ctx.db.normalizeId("travellers", documentId)
+      : null;
+  const traveller = travellerId && (await ctx.db.get("travellers", travellerId));
+  if (!traveller) {
+    return value;
+  }
+  const visa = hasStaffNotes(traveller)
+    ? await ctx.db
+        .query("visaRecords")
+        .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+        .first()
+    : null;
+  // SAFETY: the table's name says that the patch is a traveller's.
+  const patch = value as PatchValue<"travellers">;
+  return await keepStaffValues(traveller, patch, visa?.notes?.trim() ?? "");
 }
 
 export async function patchWithE2eOwnership<TableName extends TableNames>(
@@ -365,8 +404,10 @@ export async function patchWithE2eOwnership<TableName extends TableNames>(
   }
   // Convex's distributive generic loses the TableName relationship inside this
   // wrapper; callers retain the table-specific PatchValue contract above.
+  const written = await withStaffValues(ctx, tableName, documentId, value);
   // SAFETY: callers provide a table-correlated Id and PatchValue; Convex's distributive generic loses that relation.
-  await ctx.db.patch(tableName, documentId, value as never);
+  await ctx.db.patch(tableName, documentId, written as never);
+  await countIfTraveller(ctx, tableName, documentId);
 }
 
 export async function insertE2eFixtureWithOwnership<TableName extends TableNames>(
@@ -377,6 +418,7 @@ export async function insertE2eFixtureWithOwnership<TableName extends TableNames
 ) {
   const run = await runDocument(ctx, runId);
   const documentId = await ctx.db.insert(tableName, value);
+  await countIfTraveller(ctx, tableName, documentId);
   await recordOwnership(ctx, run._id, tableName, documentId, value);
   return documentId;
 }
@@ -398,4 +440,5 @@ export async function patchE2eFixtureWithOwnership<TableName extends TableNames>
   await recordOriginalValue(ctx, run._id, tableName, documentId, document);
   // SAFETY: callers provide a table-correlated Id and PatchValue; Convex's distributive generic loses that relation.
   await ctx.db.patch(tableName, documentId, value as never);
+  await countIfTraveller(ctx, tableName, documentId);
 }

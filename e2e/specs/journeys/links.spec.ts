@@ -10,6 +10,7 @@ import {
   openPage,
   openRow,
   recordDrawer,
+  recordRowNamed,
   recordRows,
   type WorkspacePage,
   workspaceMain,
@@ -72,8 +73,9 @@ test("admin: a form left open does not come back, and its own link opens it agai
 });
 
 const JOB_CARD = "/portal/job-cards/…";
+const TRIP = "/portal/operations/trip/…";
 const QUERY = "/portal/queries?open=query&id=…";
-/** What a Job Card sends its readers to, each narrowed to that Job Card. */
+/** The lists a Job Card sends its readers to, each narrowed to that Job Card. */
 const jobCardLists = (...lists: readonly string[]) =>
   lists.map((list) => `/portal/${list}${list.includes("?") ? "&" : "?"}jc=…`);
 
@@ -91,12 +93,11 @@ const LINKED_RECORDS = [
   },
   { href: "/portal/queries", reaches: [JOB_CARD], role: "contracting", row: "Open Q-0001" },
   {
-    href: "/portal/travellers",
-    reaches: [JOB_CARD],
+    href: "/portal/operations/people",
+    reaches: [TRIP],
     role: "operations",
     row: "Open Journey Traveller",
   },
-  { href: "/portal/visa", reaches: [JOB_CARD], role: "operations", row: "Open Journey Traveller" },
   {
     href: "/portal/tickets",
     reaches: [JOB_CARD],
@@ -105,14 +106,18 @@ const LINKED_RECORDS = [
   },
   { href: "/portal/seat-allocation", reaches: [JOB_CARD], role: "ticketing", row: "Open seat 12A" },
   {
-    href: "/portal/tour-managers",
-    reaches: [JOB_CARD],
+    href: "/portal/operations/hotels",
+    reaches: [TRIP],
     role: "leave-head",
-    row: "Open Journey Tour Manager",
+    row: "Open Journey Textiles",
   },
   {
     href: "/portal/job-cards",
-    reaches: jobCardLists("passport", "visa", "tickets", "finance"),
+    reaches: [
+      ...jobCardLists("tickets", "finance"),
+      `${TRIP}?thing=passports.…`,
+      `${TRIP}?thing=visas.…`,
+    ],
     role: "leave-head",
     row: "Open JC/ES/001/",
   },
@@ -123,13 +128,7 @@ for (const { href, reaches, role, row } of LINKED_RECORDS) {
     const page = await openAs(role, { saveData: true });
     const { pages } = workspaceOf(role);
     await openPage(page, pages.find((candidate) => candidate.href === href) ?? pages[0]);
-    await openRow(
-      page,
-      href,
-      recordRows(page)
-        .and(page.locator(`[aria-label^="${row}"]`))
-        .first()
-    );
+    await openRow(page, href, recordRowNamed(page, row));
     const record = hasRecordPages(href) ? workspaceMain(page) : recordDrawer(page);
     const pressed = await pressEveryLink(page, record, pages);
     expect(pressed, "where its links lead").toEqual(expect.arrayContaining([...reaches]));

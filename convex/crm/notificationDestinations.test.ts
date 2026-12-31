@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { canAccessPage, getPermissionsForRoles } from "../../src/lib/portal/permissions.js";
 import { canAccessPortalRoute, PORTAL_ROUTES } from "../../src/lib/portal/portalRouteManifest";
+import { hasOwnKey } from "../../src/lib/runtimeValues";
 import {
   NOTICE_CASES as cases,
   EVERY_READER as EVERYBODY,
@@ -28,8 +29,28 @@ function accessOf(reader: Reader) {
   return { allowed: true, externalTourManager: external, permissions, roles } satisfies PageAccess;
 }
 
+/** Records whose own page became a panel of the Operations area, and what a reader needs beside its page. */
+const IN_OPERATIONS = {
+  "external-tour-managers": { page: "operations-managers" },
+  hotels: { page: "operations-hotels" },
+  passport: { closedToExternal: true, page: "operations-people", permission: "view:visa" },
+  travellers: { page: "operations-people" },
+  visa: { page: "operations-people", permission: "view:visa" },
+} satisfies Partial<
+  Record<RecordPage, { closedToExternal?: boolean; page: string; permission?: string }>
+>;
+
 /** The rule the page itself uses, for the shared list pages and for those with a page of their own. */
 function pageIsOpen(page: RecordPage, access: ReturnType<typeof accessOf>) {
+  if (hasOwnKey(IN_OPERATIONS, page)) {
+    const now: { closedToExternal?: boolean; page: string; permission?: string } =
+      IN_OPERATIONS[page];
+    return (
+      canAccessPage(access, now.page) &&
+      (!now.permission || access.permissions.includes(now.permission)) &&
+      !(now.closedToExternal && access.externalTourManager)
+    );
+  }
   return page in PORTAL_ROUTES
     ? canAccessPortalRoute({
         access,
@@ -114,4 +135,17 @@ test("A notice title in the server's code that is not in the list above fails he
   // Two titles end in the decision that was made; the list has each of them written out.
   const unknown = [...written].filter((title) => !(known.has(title) || title.includes("${")));
   expect(unknown).toEqual([]);
+});
+
+test("The notice of a passport drop leads to the trip, and any other of the Job Card to the Job Card", () => {
+  const record = { entityId: "job1", entityType: "jobCard" };
+  const operations = { allowed: true, permissions: ["view:jobCards", "view:travellers"] };
+  const drop = { ...record, title: "JC-0001-ES: 1 passport read, 1 needs you" };
+  expect(recordHrefFor(drop, operations)).toBe("/portal/operations/trip/job1");
+  expect(recordHrefFor(drop, { allowed: true, permissions: ["view:jobCards"] })).toBe(
+    "/portal/job-cards/job1"
+  );
+  expect(recordHrefFor({ ...record, title: "Job Card opened" }, operations)).toBe(
+    "/portal/job-cards/job1"
+  );
 });

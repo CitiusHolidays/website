@@ -26,7 +26,6 @@ export type PortalDataDependency =
   | "expenses"
   | "financeOverview"
   | "flightItinerary"
-  | "hotels"
   | "invoices"
   | "jobCardDeletionOperations"
   | "jobCards"
@@ -41,17 +40,13 @@ export type PortalDataDependency =
   | "team"
   | "tickets"
   | "ticketDashboard"
-  | "tourManagers"
-  | "travellers"
-  | "travellersWithoutVisa"
-  | "visas";
+  | "travellers";
 
 export type PortalPaginationKey =
   | "activity"
   | "approvals"
   | "expenses"
   | "flightOperations"
-  | "hotelOperations"
   | "invoices"
   | "jobCards"
   | "leaves"
@@ -60,18 +55,13 @@ export type PortalPaginationKey =
   | "seats"
   | "staff"
   | "team"
-  | "tickets"
-  | "tourManagers"
-  | "travellers"
-  | "visas";
+  | "tickets";
 
 export interface PortalPaginationControl {
   canLoadMore?: boolean;
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
-  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
-  wholeList?: "limited" | "loading";
 }
 
 export interface PortalRouteDefinition {
@@ -183,15 +173,6 @@ export const PORTAL_ROUTES = {
     subtitle: "Work with PNRs, routes, fares, seats, and airline records.",
     title: "Flights & PNR",
   },
-  hotels: {
-    component: "HotelRoomingView",
-    dependencies: ["hotels", "travellers", "jobCards"],
-    family: "operations",
-    paginationKey: "hotelOperations",
-    permission: P.VIEW_OPERATIONS,
-    subtitle: "Record hotels, rooms, guest instructions, and ground plans.",
-    title: "Hotel / Rooming List",
-  },
   "inbound-leads": {
     component: "InboundLeadsView",
     dependencies: [],
@@ -216,15 +197,6 @@ export const PORTAL_ROUTES = {
     permission: P.REQUEST_LEAVE,
     subtitle: "Clock in and out, and see whether today's check met your office's rule.",
     title: "Office check-in",
-  },
-  passport: {
-    component: "PassportDocumentsView",
-    dependencies: ["travellers", "jobCards"],
-    family: "operations",
-    paginationKey: "travellers",
-    permission: P.VIEW_VISA,
-    subtitle: "Upload and review encrypted Traveller passport scans.",
-    title: "Passport Documents",
   },
   pipeline: {
     component: "PipelineView",
@@ -304,33 +276,6 @@ export const PORTAL_ROUTES = {
     permission: P.VIEW_TICKETING,
     subtitle: "Track issues, reissues, cancellations, corrections, and refunds.",
     title: "All Tickets",
-  },
-  "tour-managers": {
-    component: "TourManagersView",
-    dependencies: ["tourManagers", "jobCards"],
-    family: "operations",
-    paginationKey: "tourManagers",
-    permission: P.VIEW_TOUR_MANAGERS,
-    subtitle: "Assign Tour Managers and review availability, calls, and active tours.",
-    title: "Tour Managers",
-  },
-  travellers: {
-    component: "TravellersView",
-    dependencies: ["travellers", "jobCards"],
-    family: "operations",
-    paginationKey: "travellers",
-    permission: P.VIEW_TRAVELLERS,
-    subtitle: "Review Traveller contact, rooming, visa, ticket, meal, and calling details.",
-    title: "Traveller Master Sheet",
-  },
-  visa: {
-    component: "VisaTrackingView",
-    dependencies: ["visas", "jobCards"],
-    family: "operations",
-    paginationKey: "visas",
-    permission: P.VIEW_VISA,
-    subtitle: "Track checklists, appointments, submissions, decisions, and re-applications.",
-    title: "Visa Tracking",
   },
 } as const satisfies Record<string, PortalRouteDefinition>;
 

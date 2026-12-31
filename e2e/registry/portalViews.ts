@@ -1,4 +1,4 @@
-/** Exact planned action-by-role cells, keyed by the application route view ID. */
+/** Exact planned action-by-role cells, keyed by the page ID of the menu. */
 export const PORTAL_E2E_MATRIX = {
   "accounts-job-cards": { cells: [{ action: "workflow", role: "accounts" }] },
   activity: { cells: [{ action: "readOnly", role: "admin" }] },
@@ -25,7 +25,6 @@ export const PORTAL_E2E_MATRIX = {
   expenses: { cells: [{ action: "create", role: "finance" }] },
   finance: { cells: [{ action: "smoke", role: "finance" }] },
   flights: { cells: [{ action: "smoke", role: "ticketing" }] },
-  hotels: { cells: [{ action: "smoke", role: "operations" }] },
   "inbound-leads": { cells: [{ action: "readOnly", role: "sales" }] },
   "job-cards": { cells: [{ action: "readOnly", role: "operations" }] },
   "office-check-in": {
@@ -35,7 +34,17 @@ export const PORTAL_E2E_MATRIX = {
       { action: "configureRule", role: "admin" },
     ],
   },
-  passport: { cells: [{ action: "uploadModal", role: "operations" }] },
+  operations: { cells: [{ action: "smoke", role: "operations" }] },
+  "operations-hotels": { cells: [{ action: "smoke", role: "operations" }] },
+  "operations-managers": { cells: [{ action: "smoke", role: "operations" }] },
+  "operations-people": {
+    cells: [
+      { action: "create", role: "operations" },
+      { action: "edit", role: "operations" },
+      { action: "delete", role: "operations" },
+      { action: "passportUpload", role: "operations" },
+    ],
+  },
   pipeline: {
     cells: [
       { action: "workflow", role: "sales" },
@@ -76,15 +85,6 @@ export const PORTAL_E2E_MATRIX = {
   },
   ticketing: { cells: [{ action: "smoke", role: "ticketing" }] },
   tickets: { cells: [{ action: "edit", role: "ticketing" }] },
-  "tour-managers": { cells: [{ action: "smoke", role: "operations" }] },
-  travellers: {
-    cells: [
-      { action: "create", role: "operations" },
-      { action: "edit", role: "operations" },
-      { action: "delete", role: "operations" },
-    ],
-  },
-  visa: { cells: [{ action: "smoke", role: "operations" }] },
 } as const;
 
 export type PortalE2eViewId = keyof typeof PORTAL_E2E_MATRIX;
@@ -149,7 +149,7 @@ const PORTAL_E2E_COVERED_CELLS: readonly PortalE2eCoveredCell[] = [
     spec: "e2e/specs/critical-path.spec.ts",
     testId: "crm-critical-09",
     testTitle: "[crm-critical-09] Operations creates and edits traveller",
-    viewId: "travellers",
+    viewId: "operations-people",
   },
   {
     action: "edit",
@@ -157,7 +157,7 @@ const PORTAL_E2E_COVERED_CELLS: readonly PortalE2eCoveredCell[] = [
     spec: "e2e/specs/critical-path.spec.ts",
     testId: "crm-critical-09",
     testTitle: "[crm-critical-09] Operations creates and edits traveller",
-    viewId: "travellers",
+    viewId: "operations-people",
   },
   {
     action: "delete",
@@ -165,7 +165,7 @@ const PORTAL_E2E_COVERED_CELLS: readonly PortalE2eCoveredCell[] = [
     spec: "e2e/specs/critical-path.spec.ts",
     testId: "crm-critical-10",
     testTitle: "[crm-critical-10] Destructive delete requires hold-to-confirm",
-    viewId: "travellers",
+    viewId: "operations-people",
   },
   {
     action: "create",
@@ -184,12 +184,12 @@ const PORTAL_E2E_COVERED_CELLS: readonly PortalE2eCoveredCell[] = [
     viewId: "employees-on-leave",
   },
   {
-    action: "uploadModal",
+    action: "passportUpload",
     role: "operations",
     spec: "e2e/specs/passport-modal.spec.ts",
     testId: "passport-upload-modal",
-    testTitle: "[passport-upload-modal] Operations opens passport upload modal and cancels",
-    viewId: "passport",
+    testTitle: "[passport-upload-modal] Operations opens a person without a passport and closes",
+    viewId: "operations-people",
   },
   {
     action: "openCreateModal",

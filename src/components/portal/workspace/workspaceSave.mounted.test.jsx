@@ -8,7 +8,7 @@ import { getPermissionsForRoles } from "@/lib/portal/permissions";
 import { questionIsIn, until } from "../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citius.test/portal/travellers?jc=job-two",
+  url: "https://citius.test/portal/tickets?jc=job-two",
 });
 const noop = () => undefined;
 const calls = [];
@@ -54,7 +54,7 @@ beforeAll(async () => {
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = clearTimeout;
   mock.module("next/navigation", () => ({
-    usePathname: () => "/portal/travellers",
+    usePathname: () => "/portal/tickets",
     useRouter: () => ({ prefetch: noop, push: noop, replace: noop }),
   }));
   mock.module("convex/react", () => ({
@@ -103,7 +103,7 @@ async function mount() {
     return here ? <Workspace /> : null;
   }
   function Workspace() {
-    model = usePortalWorkspaceState("travellers", new URLSearchParams(window.location.search));
+    model = usePortalWorkspaceState("tickets", new URLSearchParams(window.location.search));
     onRender(model);
     return null;
   }

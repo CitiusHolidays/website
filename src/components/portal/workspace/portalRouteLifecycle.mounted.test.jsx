@@ -63,7 +63,6 @@ const PAGINATION = {
   approvals: {},
   expenses: {},
   flightOperations: {},
-  hotelOperations: {},
   invoices: {},
   jobCards: {},
   leaves: {},
@@ -78,9 +77,6 @@ const PAGINATION = {
   staff: {},
   team: {},
   tickets: {},
-  tourManagers: {},
-  travellers: {},
-  visas: {},
 };
 
 describe("Mounted portal route lifecycle", () => {

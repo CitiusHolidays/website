@@ -275,7 +275,10 @@ export async function handleGetCommandCenter(
           salesStatus: linkedQuery.salesStatus,
         }
       : null,
-    rooming: rooming.map((entry) => ({ id: entry._id })),
+    // Somebody staff keep out of the rooms has a row without one.
+    rooming: rooming
+      .filter((entry) => entry.roomNumber || !entry.placedBy)
+      .map((entry) => ({ id: entry._id })),
     tickets: tickets.map((ticket) => ({ ticketStatus: ticket.ticketStatus })),
     travellers: travellers
       .filter((traveller) => travellerInGroupScope(travellerScope, traveller))

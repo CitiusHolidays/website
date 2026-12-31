@@ -36,8 +36,6 @@ import {
   proposalListArguments,
   queryListFilters,
   ticketListArguments,
-  travellerListArguments,
-  visaListArguments,
 } from "@/components/portal/workspace/workspaceListArguments";
 import { buildFigureHref, buildUrgentViewAllHref } from "@/lib/portal/dashboardLinks";
 import { resolveDashboardPersona, resolveHomeRows } from "@/lib/portal/dashboardPersona";
@@ -150,15 +148,28 @@ const LISTS = {
   "/portal/employees-on-leave": { rows: "leaves", source: "leaves", view: "employees-on-leave" },
   "/portal/finance": { rows: "invoices", source: "invoices", view: "finance" },
   "/portal/flights": { rows: "pnrs", source: "pnrs", view: "flights" },
-  "/portal/hotels": { rows: "roomingTravellers", source: "travellers", view: "hotels" },
   "/portal/job-cards": { rows: "jobCards", source: "jobCards", view: "job-cards" },
   "/portal/pipeline": { rows: "queries", source: "queries", view: "pipeline" },
   "/portal/proposals": { rows: "proposals", source: "proposals", view: "proposals" },
   "/portal/queries": { rows: "queries", source: "queries", view: "queries" },
   "/portal/tickets": { rows: "allTickets", source: "tickets", view: "tickets" },
-  "/portal/travellers": { rows: "travellers", source: "travellers", view: "travellers" },
-  "/portal/visa": { rows: "visas", source: "visas", view: "visa" },
 } as const;
+
+/**
+ * Addresses of the lists before the Operations area. Each goes on to People, which holds everybody and
+ * filters by the same rule. What the number counts is checked against the server's own list of it.
+ */
+const OLD_LISTS = {
+  "/portal/travellers": "travellers",
+  "/portal/visa": "visas",
+} as const;
+
+/** What an old address asks its list for. */
+const oldListArguments = ({ dateBounds, jobCardFilter, listFilters }: ListRequest) => ({
+  ...dateBounds,
+  jobCardId: jobCardFilter || undefined,
+  show: listFilters.show,
+});
 
 /** By name, as the values come from an address: the server refuses any that it does not know. */
 const listNamed = (name: string) =>
@@ -184,13 +195,37 @@ const LIST_READS = {
   proposals: { argumentsOf: proposalListArguments, name: "crm/proposals:listPage" },
   queries: { argumentsOf: queryListFilters, name: "crm/queries:listPage" },
   tickets: { argumentsOf: ticketListArguments, name: "crm/ticketing:listTickets" },
-  travellers: { argumentsOf: travellerListArguments, name: "crm/travellers:listPage" },
-  visas: { argumentsOf: visaListArguments, name: "crm/visa:list" },
+  travellers: { argumentsOf: oldListArguments, name: "crm/travellers:listPage" },
+  visas: { argumentsOf: oldListArguments, name: "crm/visa:list" },
 };
 type ListSource = keyof typeof LIST_READS;
 
+async function openOldList(
+  person: Person,
+  source: (typeof OLD_LISTS)[keyof typeof OLD_LISTS],
+  searchParams: URLSearchParams
+) {
+  const { dateRange, jobCardFilter, listFilters, search } = parseUrlFilterState(searchParams);
+  const rows = await readAll(
+    pageReader(person, source, {
+      access: null,
+      dateBounds: buildDateBounds(dateRange),
+      jobCardFilter,
+      listFilters,
+      normalizedSearch: search,
+      referenceDate: TODAY,
+      view: "",
+    })
+  );
+  return rows.map(({ id }) => id).sort(byText);
+}
+
 async function openList(person: Person, href: string) {
   const { pathname, searchParams } = new URL(href, "https://portal.test");
+  const oldList = Object.entries(OLD_LISTS).find(([path]) => path === pathname)?.[1];
+  if (oldList) {
+    return await openOldList(person, oldList, searchParams);
+  }
   const list = Object.entries(LISTS).find(([path]) => path === pathname)?.[1];
   if (!list) {
     throw new Error(`No list at ${pathname}`);
@@ -207,7 +242,6 @@ async function openList(person: Person, href: string) {
       jobCardFilter,
       listFilters,
       normalizedSearch: search,
-      passportReferenceDate: TODAY,
       pnrListOpen: searchParams.get("tab") === "pnrs",
       referenceDate: TODAY,
       view: list.view,
@@ -223,7 +257,7 @@ async function openList(person: Person, href: string) {
     referenceDate: TODAY,
     search,
     view: list.view,
-    [list.source === "travellers" ? "travellersWithPassportExpiry" : list.source]: loaded,
+    [list.source]: loaded,
   } as Parameters<typeof buildPortalWorkspaceRows>[0]);
   // The board has no list of its own: it filters the cards of each column by the page's filters.
   const shown =
@@ -246,7 +280,6 @@ const EMPTY_ROWS = {
   approvals: [],
   expenses: [],
   flightItinerary: [],
-  hotels: [],
   invoices: [],
   jobCards: [],
   leaves: [],
@@ -259,9 +292,6 @@ const EMPTY_ROWS = {
   staff: [],
   team: [],
   tickets: [],
-  tourManagers: [],
-  travellersWithPassportExpiry: [],
-  visas: [],
 };
 
 const byText = (left: string, right: string) => left.localeCompare(right);

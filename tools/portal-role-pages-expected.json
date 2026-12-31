@@ -17,10 +17,11 @@
       "ticketing",
       "finance",
       "job-cards",
-      "travellers",
+      "operations",
+      "operations-people",
       "settings",
       "team",
-      "external-tour-managers",
+      "operations-managers",
       "recovery"
     ]
   },
@@ -44,7 +45,7 @@
       "ticketing",
       "finance",
       "settings",
-      "external-tour-managers"
+      "operations-managers"
     ]
   },
   "Contracting": {
@@ -67,7 +68,7 @@
       "finance",
       "settings",
       "team",
-      "external-tour-managers",
+      "operations-managers",
       "recovery"
     ]
   },
@@ -92,7 +93,7 @@
       "ticketing",
       "finance",
       "settings",
-      "external-tour-managers"
+      "operations-managers"
     ]
   },
   "Accounts Head": {
@@ -116,7 +117,7 @@
       "contracting",
       "ticketing",
       "settings",
-      "external-tour-managers"
+      "operations-managers"
     ]
   },
   "Accounts": {
@@ -140,7 +141,7 @@
       "ticketing",
       "settings",
       "team",
-      "external-tour-managers"
+      "operations-managers"
     ]
   },
   "Operations": {
@@ -148,18 +149,16 @@
       "post-tour-feedback",
       "dashboard",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
-      "hotels",
+      "operations",
+      "operations-people",
+      "operations-hotels",
       "destination-pages",
-      "tour-managers",
+      "operations-managers",
       "ticketing",
       "flights",
       "expenses",
       "employees-on-leave",
       "travel-schedule",
-      "external-tour-managers",
       "activity",
       "office-check-in",
       "recovery"
@@ -182,21 +181,19 @@
       "proposals",
       "accounts-job-cards",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
-      "hotels",
+      "operations",
+      "operations-people",
+      "operations-hotels",
       "destination-pages",
       "ticketing",
       "flights",
-      "tour-managers",
+      "operations-managers",
       "expenses",
       "finance",
       "team",
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "external-tour-managers",
       "office-check-in",
       "recovery"
     ],
@@ -211,16 +208,16 @@
       "queries",
       "proposals",
       "job-cards",
-      "travellers",
+      "operations",
+      "operations-people",
       "ticketing",
       "flights",
       "tickets",
       "seat-allocation",
-      "tour-managers",
+      "operations-managers",
       "expenses",
       "employees-on-leave",
       "travel-schedule",
-      "external-tour-managers",
       "activity",
       "office-check-in",
       "recovery"
@@ -240,18 +237,18 @@
       "queries",
       "proposals",
       "job-cards",
-      "travellers",
+      "operations",
+      "operations-people",
       "ticketing",
       "flights",
       "tickets",
       "seat-allocation",
-      "tour-managers",
+      "operations-managers",
       "expenses",
       "team",
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "external-tour-managers",
       "office-check-in",
       "recovery"
     ],
@@ -267,15 +264,13 @@
       "post-tour-feedback",
       "dashboard",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
+      "operations",
+      "operations-people",
       "ticketing",
-      "tour-managers",
+      "operations-managers",
       "expenses",
       "employees-on-leave",
       "travel-schedule",
-      "external-tour-managers",
       "activity",
       "office-check-in"
     ],
@@ -308,7 +303,7 @@
       "ticketing",
       "settings",
       "team",
-      "external-tour-managers",
+      "operations-managers",
       "recovery"
     ]
   },
@@ -322,16 +317,15 @@
       "proposals",
       "accounts-job-cards",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
-      "hotels",
+      "operations",
+      "operations-people",
+      "operations-hotels",
       "destination-pages",
       "ticketing",
       "flights",
       "seat-allocation",
       "tickets",
-      "tour-managers",
+      "operations-managers",
       "finance",
       "expenses",
       "approvals",
@@ -341,7 +335,6 @@
       "settings",
       "activity",
       "travel-schedule",
-      "external-tour-managers",
       "office-check-in",
       "recovery"
     ],
@@ -359,7 +352,7 @@
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "external-tour-managers",
+      "operations-managers",
       "office-check-in",
       "recovery"
     ],
@@ -383,7 +376,7 @@
       "queries",
       "contracting",
       "ticketing",
-      "external-tour-managers"
+      "operations-managers"
     ]
   },
   "Sales Cement": {
@@ -406,7 +399,7 @@
       "job-cards",
       "settings",
       "team",
-      "external-tour-managers",
+      "operations-managers",
       "recovery"
     ]
   },
@@ -430,7 +423,7 @@
       "finance",
       "settings",
       "team",
-      "external-tour-managers",
+      "operations-managers",
       "recovery"
     ]
   },
@@ -439,18 +432,16 @@
       "post-tour-feedback",
       "dashboard",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
-      "hotels",
+      "operations",
+      "operations-people",
+      "operations-hotels",
       "destination-pages",
-      "tour-managers",
+      "operations-managers",
       "ticketing",
       "flights",
       "expenses",
       "employees-on-leave",
       "travel-schedule",
-      "external-tour-managers",
       "activity",
       "office-check-in",
       "recovery"
@@ -473,16 +464,15 @@
       "proposals",
       "accounts-job-cards",
       "job-cards",
-      "travellers",
-      "passport",
-      "visa",
-      "hotels",
+      "operations",
+      "operations-people",
+      "operations-hotels",
       "destination-pages",
       "ticketing",
       "flights",
       "seat-allocation",
       "tickets",
-      "tour-managers",
+      "operations-managers",
       "finance",
       "expenses",
       "approvals",
@@ -491,7 +481,6 @@
       "employees-on-leave",
       "activity",
       "travel-schedule",
-      "external-tour-managers",
       "office-check-in",
       "recovery"
     ],

@@ -4,15 +4,7 @@ import { isCalendarMonth } from "./travelCalendar";
 const FILTER_PARAM_PREFIX = "f_";
 /** The calendar view of Sales Queries; `month` belongs to it. */
 export const QUERY_CALENDAR_TAB = "calendar";
-const KEPT_TABS = new Set([
-  "hotels",
-  "invoices",
-  "rooming",
-  "room-count",
-  "schedule",
-  "pnrs",
-  QUERY_CALENDAR_TAB,
-]);
+const KEPT_TABS = new Set(["invoices", "schedule", "pnrs", QUERY_CALENDAR_TAB]);
 /** Links that open a form. Those that open a record are in `RECORD_KINDS`. */
 const FORM_DEEP_LINKS = new Set([
   "assignContracting",

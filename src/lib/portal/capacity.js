@@ -1,3 +1,5 @@
+import { isVisaComplete } from "./workflow.js";
+
 const CAPACITY_THRESHOLDS = {
   busy: 6,
   overloaded: 10,
@@ -29,7 +31,6 @@ export function buildStaffCapacityRows({
     "Reissue Required",
     "Refund Pending",
   ]);
-  const clearedVisaStatuses = new Set(["Approved", "Not Required"]);
   return staff.map((member) => {
     const staffId = String(member.id ?? member._id);
     const activeSalesQueries = queries.filter(
@@ -53,7 +54,7 @@ export function buildStaffCapacityRows({
     const financeItems =
       invoices.filter((row) => (row.balanceAmount ?? 0) > 0).length +
       approvals.filter((row) => row.status === "Pending").length;
-    const visaBlockers = visas.filter((row) => !clearedVisaStatuses.has(row.status)).length;
+    const visaBlockers = visas.filter((row) => !isVisaComplete(row.status)).length;
     const load =
       activeSalesQueries +
       activeContractingQueries +

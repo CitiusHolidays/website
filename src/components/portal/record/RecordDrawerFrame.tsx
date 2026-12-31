@@ -251,7 +251,7 @@ export function RecordDrawerFrame({
         covered={covered}
         finalFocus={finalFocus}
         instant={instant}
-        onRequestClose={close}
+        onRequestClose={() => close()}
         open={Boolean(current) && allowed && record !== null}
         popupRef={popupRef}
         titleId={titleId}

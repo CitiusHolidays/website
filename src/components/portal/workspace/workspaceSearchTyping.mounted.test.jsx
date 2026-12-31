@@ -7,7 +7,7 @@ import { act, useEffect } from "react";
 const DELAY = 150;
 const WORD_DELAY = 90;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citius.test/portal/travellers",
+  url: "https://citius.test/portal/proposals",
 });
 const noop = () => undefined;
 const mutation = async () => "saved";
@@ -17,13 +17,13 @@ const createSavedView = (input) => {
   return Promise.resolve("saved");
 };
 
-function traveller(id, fullName, extra = {}) {
-  return { callingStatus: "Called", fullName, id, ...extra };
+function proposal(id, clientName, extra = {}) {
+  return { clientName, id, status: "Sent", ...extra };
 }
-const TRAVELLERS = [
-  traveller("t-asha", "Asha Rao"),
-  traveller("t-bela", "Bela Kapoor"),
-  traveller("t-keral", "Kerala Nair", { callingStatus: "Pending" }),
+const PROPOSALS = [
+  proposal("t-asha", "Asha Rao"),
+  proposal("t-bela", "Bela Kapoor"),
+  proposal("t-keral", "Kerala Nair", { status: "Draft" }),
 ];
 
 /** The server: each new search waits until the test answers it. */
@@ -35,10 +35,7 @@ const server = {
     this.answered = new Map();
     this.listSearches = [];
     this.readiness = true;
-    this.trips = new Map();
   },
-  /** Job Cards whose people come a page at a time, as the real list gives them. */
-  trips: new Map(),
 };
 const LOADING = { loadMore: noop, results: [], status: "LoadingFirstPage" };
 const READY = new Map(
@@ -52,66 +49,23 @@ function answer(args) {
   const term = (args.search ?? "").toLowerCase();
   return {
     loadMore: noop,
-    results: TRAVELLERS.filter(
+    results: PROPOSALS.filter(
       (row) =>
-        row.fullName.toLowerCase().includes(term) &&
-        (!args.callingStatus || row.callingStatus === args.callingStatus)
+        row.clientName.toLowerCase().includes(term) && (!args.status || row.status === args.status)
     ),
     status: "Exhausted",
   };
 }
 
-const guestOf = (jobCardId, index) =>
-  traveller(
-    `${jobCardId}-${index + 1}`,
-    `Guest ${jobCardId} ${String(index + 1).padStart(4, "0")}`,
-    {
-      callingStatus: index % 2 === 0 ? "Called" : "Pending",
-      jobCardId,
-    }
-  );
-
-/** One reading of a trip: `loadMore` only asks, and `deliver` lets the page that was asked for arrive. */
-function openTrip(size, { callingStatus, jobCardId, search = "" }) {
-  const people = Array.from({ length: size }, (_, index) => guestOf(jobCardId, index)).filter(
-    (row) =>
-      (!callingStatus || row.callingStatus === callingStatus) &&
-      row.fullName.toLowerCase().includes(search.toLowerCase())
-  );
-  const trip = { asked: 50, loads: [], page: LOADING };
-  const loadMore = (count) => {
-    trip.asked = count;
-    trip.loads.push(count);
-    trip.page = { ...trip.page, status: "LoadingMore" };
-  };
-  trip.deliver = () => {
-    const readTo = trip.page.results.length + trip.asked;
-    const results = people.slice(0, readTo);
-    trip.asked = 0;
-    trip.page = {
-      loadMore,
-      results,
-      // As the real server does: a full page never says that it was the last one.
-      status: readTo <= people.length ? "CanLoadMore" : "Exhausted",
-    };
-  };
-  return trip;
-}
-
 function useMockPaginatedQuery(reference, args) {
-  if (getFunctionName(reference) !== "crm/travellers:listPage" || args === "skip") {
+  if (getFunctionName(reference) !== "crm/proposals:listPage" || args === "skip") {
     return LOADING;
   }
   const key = JSON.stringify(args);
   if (server.listSearches.at(-1)?.key !== key) {
     server.listSearches.push({ args, key });
   }
-  const size = server.trips.get(args.jobCardId);
-  if (size !== undefined && !server.answered.has(key)) {
-    server.answered.set(key, openTrip(size, args));
-  }
-  const answered = server.answered.get(key);
-  return answered?.page ?? answered ?? LOADING;
+  return server.answered.get(key) ?? LOADING;
 }
 
 beforeAll(() => {
@@ -144,7 +98,7 @@ beforeAll(() => {
     removeListener: noop,
   });
   mock.module("next/navigation", () => ({
-    usePathname: () => "/portal/travellers",
+    usePathname: () => "/portal/proposals",
     useRouter: () => ({ prefetch: noop, push: noop, replace: noop }),
   }));
   mock.module("convex/react", () => ({
@@ -167,7 +121,7 @@ afterAll(() => {
   dom.window.close();
 });
 
-async function mountWorkspace(initialUrl = "/portal/travellers") {
+async function mountWorkspace(initialUrl = "/portal/proposals") {
   server.reset();
   savedViewInputs.length = 0;
   window.history.replaceState(null, "", initialUrl);
@@ -180,15 +134,13 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
   const { PortalWorkspaceHeader } = await import(
     "@/components/portal/workspace/PortalWorkspaceHeader"
   );
-  const { TravellersView } = await import(
-    "@/components/portal/workspace/operations/TravellersView"
-  );
+  const { ProposalsView } = await import("@/components/portal/workspace/ProposalsView");
   const { PORTAL_PERMISSIONS: P } = await import("@/lib/portal/constants");
   const defaultAccess = {
     allowed: true,
     email: "asha@citius.test",
-    permissions: [P.VIEW_TRAVELLERS, P.MANAGE_TRAVELLERS],
-    roles: ["Operations"],
+    permissions: [P.VIEW_PROPOSALS, P.MANAGE_PROPOSALS],
+    roles: ["Contracting Head"],
   };
   const container = document.createElement("div");
   document.body.append(container);
@@ -197,7 +149,7 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
     access: defaultAccess,
     model: null,
     params: window.location.search,
-    view: "travellers",
+    view: "proposals",
   };
   const urlWrites = [];
   const nativeReplace = window.history.replaceState;
@@ -216,11 +168,10 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
     return (
       <PortalFilterActionsProvider
         clearAllFilters={header.clearAllFilters}
-        pagination={model.route.pagination}
         rowsUpdating={header.rowsUpdating}
       >
         <PortalWorkspaceHeader workspace={header} />
-        {current.view === "travellers" ? <TravellersView {...model.route.content.props} /> : null}
+        {current.view === "proposals" ? <ProposalsView {...model.route.content.props} /> : null}
       </PortalFilterActionsProvider>
     );
   }
@@ -251,11 +202,6 @@ async function mountWorkspace(initialUrl = "/portal/travellers") {
     },
     container,
     defaultAccess,
-    /** The next page of the list on screen arrives. */
-    deliver: () => {
-      server.answered.get(server.listSearches.at(-1).key).deliver();
-      return render();
-    },
     input,
     key: (init) =>
       act(() => {
@@ -311,14 +257,6 @@ async function typeWord(workspace, word, pause = 60) {
   }
 }
 
-const checkboxes = (container) => [
-  ...container.querySelectorAll('[role="checkbox"][aria-label^="Select "]'),
-];
-const isDisabled = (control) =>
-  control.hasAttribute("disabled") ||
-  control.hasAttribute("data-disabled") ||
-  control.getAttribute("aria-disabled") === "true";
-
 describe("Typing in the page search", () => {
   test("A six-letter word sends one list query and one URL update", () =>
     withWorkspace(async (workspace) => {
@@ -328,7 +266,7 @@ describe("Typing in the page search", () => {
       expect({
         queries: workspace.searches().slice(1),
         urls: workspace.urlWrites,
-      }).toEqual({ queries: ["Kerala"], urls: ["/portal/travellers?q=Kerala"] });
+      }).toEqual({ queries: ["Kerala"], urls: ["/portal/proposals?q=Kerala"] });
       await workspace.wait(5000);
       expect(workspace.urlWrites).toHaveLength(1);
     }));
@@ -429,11 +367,9 @@ describe("Typing in the page search", () => {
   test("Another filter takes the pending text with it", () =>
     withWorkspace(async (workspace) => {
       await workspace.type("Asha");
-      await act(() =>
-        workspace.model().chrome.header.setListFilterValue("callingStatus", "Called")
-      );
+      await act(() => workspace.model().chrome.header.setListFilterValue("status", "Sent"));
       await workspace.wait(1000);
-      expect(workspace.urlWrites).toEqual(["/portal/travellers?q=Asha&f_callingStatus=Called"]);
+      expect(workspace.urlWrites).toEqual(["/portal/proposals?q=Asha&f_status=Sent"]);
       expect(workspace.searches()).toEqual(["", "Asha"]);
     }));
 
@@ -479,7 +415,7 @@ describe("What wins over pending text", () => {
   test("A link to another search", () =>
     withWorkspace(async (workspace) => {
       await workspace.type("Asha");
-      await workspace.navigate("/portal/travellers?q=Bela");
+      await workspace.navigate("/portal/proposals?q=Bela");
       await workspace.wait(1000);
       expect(workspace.input().value).toBe("Bela");
       expect(window.location.search).toBe("?q=Bela");
@@ -488,8 +424,8 @@ describe("What wins over pending text", () => {
 
   test.each(["back", "forward"])("Browser %s between entries with the same filters", (direction) =>
     withWorkspace(async (workspace) => {
-      window.history.pushState(null, "", "/portal/travellers?q=Bela#one");
-      window.history.pushState(null, "", "/portal/travellers?q=Bela#two");
+      window.history.pushState(null, "", "/portal/proposals?q=Bela#one");
+      window.history.pushState(null, "", "/portal/proposals?q=Bela#two");
       await workspace.rendersUrl();
       const go = async (step) => {
         jest.useRealTimers();
@@ -552,32 +488,23 @@ describe("What wins over pending text", () => {
       expect(workspace.input().value).toBe("Asha");
       await workspace.wait();
       expect(window.location.search).toBe("?q=Asha");
-    }, "/portal/travellers?q=As&open=jobCard&id=jc-1"));
+    }, "/portal/proposals?q=As&open=jobCard&id=jc-1"));
 });
 
 describe("Rows while a new search loads", () => {
-  test("The previous rows stay, marked as updating, and cannot be selected", () =>
+  test("The previous rows stay, marked as updating", () =>
     withWorkspace(async (workspace) => {
-      await act(() => checkboxes(workspace.container)[1].click());
-      expect(workspace.text()).toContain("1 traveller selected");
       await workspace.type("Kerala");
       await workspace.wait();
       expect(workspace.text()).toContain("Asha Rao");
       expect(workspace.text()).toContain("3 records · updating");
       expect(workspace.model().chrome.header.rowsUpdating).toBe(true);
       expect(workspace.container.querySelectorAll('[aria-busy="true"]').length).toBeGreaterThan(0);
-      const controls = [
-        ...checkboxes(workspace.container),
-        workspace.container.querySelector('[data-testid="portal-bulk-delete-hold"]'),
-      ];
-      expect(controls.length).toBeGreaterThan(2);
-      expect(controls.map(isDisabled)).not.toContain(false);
       await workspace.answer();
       expect(workspace.text()).toContain("Kerala Nair");
       expect(workspace.text()).not.toContain("Asha Rao");
       expect(workspace.text()).toContain("1 record");
       expect(workspace.text()).not.toContain("updating");
-      expect(checkboxes(workspace.container).map(isDisabled)).not.toContain(true);
     }));
 
   test("Typing on before the answer keeps the last loaded rows", () =>
@@ -621,7 +548,7 @@ describe("Rows while a new search loads", () => {
   test.each([
     ["viewer", { email: "bela@citius.test" }],
     ["role", { roles: ["Ticketing"] }],
-    ["permissions", { permissions: ["view:travellers"] }],
+    ["permissions", { permissions: ["view:proposals"] }],
     ["access", { permissions: [] }],
   ])("Rows are not kept when the %s changes", (_label, change) =>
     withWorkspace(async (workspace) => {
@@ -639,8 +566,7 @@ describe("Rows while a new search loads", () => {
 
 describe("Rows while a new filter loads", () => {
   const FILTERS = [
-    ["list filter", (header) => header.setListFilterValue("callingStatus", "Pending")],
-    ["Job Card", (header) => header.setJobCardFilterWithUrl("jc-1")],
+    ["list filter", (header) => header.setListFilterValue("status", "Draft")],
     ["period", (header) => header.setDateRangeWithUrl({ from: "2026-01-01", to: "2026-01-31" })],
   ];
   const filterBy = (workspace, change = FILTERS[0][1]) =>
@@ -650,14 +576,11 @@ describe("Rows while a new filter loads", () => {
     withWorkspace(async (workspace) => {
       await filterBy(workspace, change);
       expect(server.listSearches).toHaveLength(2);
-      for (const { fullName } of TRAVELLERS) {
-        expect(workspace.text()).toContain(fullName);
+      for (const { clientName } of PROPOSALS) {
+        expect(workspace.text()).toContain(clientName);
       }
       expect(workspace.text()).toContain("3 records · updating");
       expect(workspace.model().chrome.header.rowsUpdating).toBe(true);
-      const boxes = checkboxes(workspace.container);
-      expect(boxes.length).toBeGreaterThan(2);
-      expect(boxes.map(isDisabled)).not.toContain(false);
     })
   );
 
@@ -668,7 +591,7 @@ describe("Rows while a new filter loads", () => {
       expect(workspace.text()).toContain("Kerala Nair");
       expect(workspace.text()).not.toContain("Asha Rao");
       expect(workspace.model().chrome.header.rowsUpdating).toBe(false);
-      await filterBy(workspace, (header) => header.setListFilterValue("callingStatus", "Refused"));
+      await filterBy(workspace, (header) => header.setListFilterValue("status", "Refused"));
       expect(workspace.text()).toContain("Kerala Nair");
       await workspace.answer();
       expect(workspace.text()).not.toContain("Kerala Nair");
@@ -678,7 +601,7 @@ describe("Rows while a new filter loads", () => {
   test.each([
     ["viewer", { email: "bela@citius.test" }],
     ["role", { roles: ["Ticketing"] }],
-    ["permissions", { permissions: ["view:travellers"] }],
+    ["permissions", { permissions: ["view:proposals"] }],
     ["access", { permissions: [] }],
   ])("They go at once when the %s changes, and do not come back", (_label, change) =>
     withWorkspace(async (workspace) => {
@@ -696,11 +619,11 @@ describe("Rows while a new filter loads", () => {
     withWorkspace(async (workspace) => {
       await filterBy(workspace);
       expect(workspace.model().chrome.header.rowsUpdating).toBe(true);
-      window.history.pushState(null, "", "/portal/passport");
-      await workspace.render({ params: "", view: "passport" });
-      expect(workspace.model().record.filteredPassportTravellers).toBeUndefined();
+      window.history.pushState(null, "", "/portal/tickets");
+      await workspace.render({ params: "", view: "tickets" });
+      expect(workspace.text()).not.toContain("Asha Rao");
       expect(workspace.model().chrome.header.rowsUpdating).toBe(false);
-    }, "/portal/travellers?f_callingStatus=Called"));
+    }, "/portal/proposals?f_status=Sent"));
 });
 
 describe("The search-preparing notice", () => {
@@ -728,167 +651,5 @@ describe("The search-preparing notice", () => {
       expect(workspace.text()).toContain(NOTICE);
       expect(workspace.text()).not.toContain("Asha Rao");
       expect(workspace.searches()).toEqual([""]);
-    }));
-});
-
-describe("The travellers of one Job Card", () => {
-  const openTripList = (workspace, jobCardId, size) => {
-    server.trips.set(jobCardId, size);
-    return act(() => workspace.model().chrome.header.setJobCardFilterWithUrl(jobCardId));
-  };
-  const tripOnScreen = () => server.answered.get(server.listSearches.at(-1).key);
-  const deliverAll = async (workspace) => {
-    while (tripOnScreen().asked > 0) {
-      // biome-ignore lint/performance/noAwaitInLoops: one page is asked for once the last is here.
-      await workspace.deliver();
-    }
-  };
-  const press = (workspace, name) =>
-    act(() =>
-      [...workspace.container.querySelectorAll("button")]
-        .find((button) => (button.getAttribute("aria-label") ?? button.textContent.trim()) === name)
-        .click()
-    );
-
-  test("608 people are all read without a press, and the count is never a false total", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-608", 608);
-      await workspace.deliver();
-      expect(workspace.text()).toContain("50 so far, still loading");
-      expect(workspace.text()).toContain("1–25, still loading the rest");
-      expect(workspace.text()).toContain("still loading the rest");
-      expect(workspace.text()).not.toContain("of 50");
-      await deliverAll(workspace);
-      expect(tripOnScreen().loads).toEqual([100, 100, 100, 100, 100, 100]);
-      expect(workspace.text()).toContain("608 records");
-      expect(workspace.text()).toContain("1–25 of 608");
-      expect(workspace.text()).toContain("of 608 travellers");
-      expect(workspace.text()).not.toContain("still loading");
-      expect(workspace.text()).not.toContain("so far");
-    }));
-
-  test("Over 2,000 it stops, says that there are more, and loads them when asked", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-big", 2100);
-      await deliverAll(workspace);
-      expect(workspace.model().route.pagination.loadedCount).toBe(2000);
-      expect(workspace.text()).toContain("First 2,000 loaded, there are more");
-      expect(workspace.text()).toContain("1–25 of the first 2,000. There are more");
-      await act(() => workspace.model().route.pagination.loadMore());
-      await deliverAll(workspace);
-      expect(workspace.model().route.pagination.loadedCount).toBe(2050);
-      expect(workspace.text()).toContain("1–25 of the first 2,050. There are more");
-    }));
-
-  test("Another Job Card chosen while loading shows its own people only", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-one", 608);
-      await workspace.deliver();
-      await workspace.deliver();
-      const first = tripOnScreen();
-      await openTripList(workspace, "jc-two", 130);
-      expect(workspace.model().chrome.header.rowsUpdating).toBe(true);
-      expect(checkboxes(workspace.container).map(isDisabled)).not.toContain(false);
-      // The first trip's page was on its way, and arrives after the choice.
-      first.deliver();
-      await workspace.deliver();
-      await deliverAll(workspace);
-      expect(workspace.text()).toContain("1–25 of 130");
-      expect(workspace.text()).not.toContain("Guest jc-one");
-      expect(first.loads).toHaveLength(2);
-    }));
-
-  test("A filter chosen while loading counts only whom it finds, all of them", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-608", 608);
-      await workspace.deliver();
-      await act(() =>
-        workspace.model().chrome.header.setListFilterValue("callingStatus", "Pending")
-      );
-      await deliverAll(workspace);
-      expect(workspace.text()).toContain("1–25 of 304");
-    }));
-
-  test("Ticking all takes the rows on the page, and stays with them while others load", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-608", 608);
-      await workspace.deliver();
-      await press(workspace, "Next page");
-      expect(workspace.text()).toContain("26–50, still loading");
-      await act(() =>
-        workspace.container.querySelector('[aria-label="Select all visible rows"]').click()
-      );
-      expect(workspace.text()).toContain("25 travellers selected");
-      await deliverAll(workspace);
-      expect(workspace.text()).toContain("26–50 of 608");
-      expect(workspace.text()).toContain("25 travellers selected");
-    }));
-
-  test("Exactly 2,000 people read 2,000, not that there are more", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-2000", 2000);
-      await deliverAll(workspace);
-      expect(workspace.text()).toContain("2,000 records");
-      expect(workspace.text()).toContain("1–25 of 2,000");
-      expect(workspace.text()).not.toContain("there are more");
-    }));
-
-  test("Whoever is ticked is ticked on the page or named beside Delete, whatever moved the rows", () =>
-    withWorkspace(async (workspace) => {
-      const tickPage = () =>
-        act(() =>
-          workspace.container.querySelector('[aria-label="Select all visible rows"]').click()
-        );
-      const onPage = () =>
-        checkboxes(workspace.container)
-          .filter((box) => box.dataset.rowId && box.getAttribute("aria-checked") === "true")
-          .map((box) => box.getAttribute("aria-label").replace("Select ", ""));
-      const named = () =>
-        workspace.container
-          .querySelector('[aria-label="Selected, not on this page"]')
-          ?.textContent.split(": ")[1]
-          .split(", ") ?? [];
-      await openTripList(workspace, "jc-608", 608);
-      await workspace.deliver();
-      await press(workspace, "Traveller");
-      await press(workspace, "Traveller");
-      await tickPage();
-      const ticked = onPage();
-      expect(ticked).toHaveLength(25);
-      expect(named()).toEqual([]);
-      // The rows that arrive sort before the ticked ones and push them off the page.
-      await deliverAll(workspace);
-      expect(onPage()).toEqual([]);
-      expect(named()).toEqual(ticked);
-      expect(workspace.text()).toContain("25 travellers selected");
-      await press(workspace, "Next page");
-      await tickPage();
-      expect(onPage()).toHaveLength(25);
-      expect(named()).toEqual(ticked);
-      await press(workspace, "Clear");
-      expect(named()).toEqual([]);
-      expect(workspace.text()).not.toContain("selected,");
-    }));
-
-  test("A sorted page stays the page it is while the rest arrives", () =>
-    withWorkspace(async (workspace) => {
-      await openTripList(workspace, "jc-608", 608);
-      await workspace.deliver();
-      await press(workspace, "Traveller");
-      await press(workspace, "Traveller");
-      await press(workspace, "Next page");
-      await deliverAll(workspace);
-      expect(workspace.text()).toContain("26–50 of 608");
-    }));
-
-  test("The whole traveller list, without a Job Card, still loads page by page", () =>
-    withWorkspace(async (workspace) => {
-      server.trips.set(undefined, 608);
-      await act(() =>
-        workspace.model().chrome.header.setListFilterValue("callingStatus", "Called")
-      );
-      await deliverAll(workspace);
-      expect(tripOnScreen().loads).toEqual([]);
-      expect(workspace.text()).toContain("1–25 of 50 found so far");
     }));
 });

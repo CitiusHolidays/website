@@ -17,7 +17,6 @@ const ENTITY_MODAL_SECTION_META = {
   assignTicketingOwner: { description: "Choose the Ticketing SPOC for this record." },
   expense: { description: "Record the amount, payment method, date, and supporting file." },
   expenseReject: { description: "The claimant can correct it and submit it again." },
-  hotel: { description: "Add the property, city, dates, and room details." },
   invoice: { description: "Add the invoice number, amount, due date, and status." },
   jobCard: { description: "Open or update the Job Card for this confirmed Query." },
   leave_create: {
@@ -44,11 +43,8 @@ const ENTITY_MODAL_SECTION_META = {
     description: "Update staff access, reporting lines, leave settings, and alert roles.",
   },
   ticket: { description: "Add the ticket, Traveller, PNR, fare, and issue status." },
-  tourManager: { description: "Assign a Tour Manager, dates, and reporting instructions." },
   travelBatch: { description: "Set dates, pax, owners, and status for this series." },
   traveller: { description: "Add Traveller identity, rooming, meal, and travel details." },
-  visa: { description: "Update the Traveller's visa status and notes." },
-  visa_create: { description: "Link a new visa record to the Traveller and Job Card." },
 };
 
 export function getEntityModalSectionMeta(modal) {

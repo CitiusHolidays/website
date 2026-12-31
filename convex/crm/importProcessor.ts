@@ -40,8 +40,11 @@ import {
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { stillNotRecorded } from "./lib/notRecordedFields";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import { passportFieldNames, passportFieldWords } from "./lib/passportFields";
+import { passportCopies } from "./lib/passportThere";
+import { writtenRoom } from "./lib/roomText";
 import { normalizeEmail } from "./lib/staffAccess";
 import {
   fullNameKey,
@@ -104,8 +107,10 @@ export interface TravellerDoc {
   _id: Id<"travellers">;
   email?: string;
   fullName: string;
+  hotelAllocation?: string;
   importKey?: string;
   jobCardId: Id<"jobCards">;
+  notRecordedFields?: Doc<"travellers">["notRecordedFields"];
   travelBatchId?: Id<"travelBatches">;
   visaStatus?: string;
   [key: string]: RuntimeValue;
@@ -927,7 +932,11 @@ function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRo
   }
 }
 
-function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
+function addRoomingFields(
+  patch: RuntimeObject,
+  row: InternalPassengerImportRow,
+  match: TravellerDoc | null
+) {
   const resolved = resolveTravellerRoomFields(row.roomType, row.hotelAllocation ?? row.roomType);
   if (resolved.roomType) {
     patch.roomType = resolved.roomType;
@@ -938,7 +947,13 @@ function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow)
   if (includeText(row.specialRequests)) {
     patch.specialRequests = row.specialRequests.trim();
   }
-  if (resolved.hotelAllocation !== undefined) {
+  const keepsRoom =
+    match !== null &&
+    writtenRoom(match) !== null &&
+    writtenRoom({ hotelAllocation: resolved.hotelAllocation }) === null;
+  if (keepsRoom) {
+    // The sheet names a kind of room. That takes nobody out of the room they have.
+  } else if (resolved.hotelAllocation !== undefined) {
     patch.hotelAllocation = resolved.hotelAllocation;
   } else if (includeText(row.hotelAllocation)) {
     patch.hotelAllocation = row.hotelAllocation.trim();
@@ -973,14 +988,15 @@ function addVisaFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
 function addKindSpecificTravellerFields(
   patch: RuntimeObject,
   row: InternalPassengerImportRow,
-  importKind: string
+  importKind: string,
+  match: TravellerDoc | null
 ) {
   if (importKind === "passenger" || importKind === "traveller") {
     addPassengerFields(patch, row);
     return;
   }
   if (importKind === "rooming") {
-    addRoomingFields(patch, row);
+    addRoomingFields(patch, row, match);
     return;
   }
   if (importKind === "passport") {
@@ -1113,20 +1129,22 @@ function travellerPatchForImport(
     patch.travelBatchReference = travelBatch?.batchReference ?? "";
   }
   addImportSourceFields(patch, row);
-  addKindSpecificTravellerFields(patch, row, importKind);
-  // A rooming sheet gives its room type as the allocation, which is no reason to lose a hotel's name.
-  if (
-    match?.hotelAllocation &&
-    !resolveRoomCategory(match.hotelAllocation) &&
-    resolveRoomCategory(String(patch.hotelAllocation ?? ""))
-  ) {
-    patch.hotelAllocation = match.hotelAllocation;
-  }
+  addKindSpecificTravellerFields(patch, row, importKind, match);
   Object.assign(patch, importedEmail(row, match?.email));
   if (match && (importKind === "passenger" || (importKind === "visa" && !row.visaStatus))) {
     patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
   }
   Object.assign(patch, guardianFieldsForImport(row, job, now, travelBatch));
+  if (match?.notRecordedFields) {
+    // What the sheet says is recorded now (ADR 0023).
+    patch.notRecordedFields = stillNotRecorded(match, {
+      foodPreference: row.foodPreference,
+      guestType: row.guestType,
+      paymentType: row.paymentType,
+      roomType: row.roomType,
+      visaRequired: row.visaStatus ? true : undefined,
+    });
+  }
   const saved: RuntimeObject = { ...match, ...patch };
   patch.listSearchText = buildTravellerListSearchText(saved, {
     jobCode: job.jobCode,
@@ -1156,7 +1174,8 @@ function travellerCreateDefaults(
     arrivingEarly: false,
     biometricAppointmentDate: trimmed(row.biometricAppointmentDate),
     callingStatus: "Pending" as const,
-    cancellation: false,
+    // Somebody marked so on our own traveller list, who is not on this Job Card any more.
+    cancellation: row.notTravelling ?? false,
     contactNo: savedPhone(row.contactNo ?? ""),
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
@@ -1535,6 +1554,11 @@ async function saveImportedPassport(
     );
     await keepNumberBefore(ctx, existing._id, existing, plan.details);
   }
+  // What the saved details say. Details that stay as they are keep their picture and its scan.
+  const copies =
+    "details" in plan
+      ? await passportCopies({ ...plan.details, storageId: existing?.storageId })
+      : null;
   await patchWithE2eOwnership(
     ctx,
     "travellers",
@@ -1542,10 +1566,11 @@ async function saveImportedPassport(
     {
       ...propertiesWhen(saved, () => ({
         passportCheckStatus: "pending",
+        ...copies?.marks,
         passportExpiryDate: saved?.expiryDate,
       })),
       // Details without a number are no passport yet, so the status stays.
-      ...propertiesWhen(!("details" in plan) || plan.details.passportNumberHash, () => ({
+      ...propertiesWhen(copies?.isThere ?? true, () => ({
         passportStatus: "Received",
       })),
       updatedAt: now,

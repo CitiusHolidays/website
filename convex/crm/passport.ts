@@ -19,6 +19,8 @@ import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
+import { syncTravellerCounts } from "./tripCounts";
+import { copyUploadToTrip, forgetTripPassports } from "./tripPassportErase";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
 export async function requirePassportTraveller(
@@ -95,6 +97,10 @@ export const savePassportMetadata = internalMutation({
       args.travellerId,
       PERMISSIONS.MANAGE_VISA
     );
+    if (existing?.storageId === args.storageId) {
+      // Sent twice: the first one saved it.
+      return { displacedStorageId: null };
+    }
     const typed = {
       encryptedPayload: args.encryptedPayload,
       expiryDate: normalizePassportExpiryDate(args.expiryDate),
@@ -125,6 +131,7 @@ export const savePassportMetadata = internalMutation({
       warnings: plan.kind === "unreadable" ? undefined : plan.warnings,
     });
     await scheduleDocumentPreviewPreparation(ctx, "passport", String(traveller._id));
+    await copyUploadToTrip(ctx, traveller, args.mimeType);
 
     return { displacedStorageId };
   },
@@ -149,11 +156,14 @@ export const deletePassportMetadata = internalMutation({
       await ctx.db.delete("passportDetails", existing._id);
       await forgetKeptOf(ctx, [existing._id]);
       await forgetScannedDetails(ctx, { guestLeaves: false, passports: [existing], traveller });
+      await forgetTripPassports(ctx, { passports: [existing], traveller });
     }
     await patchPassportTraveller(ctx, traveller._id, {
       hasPassportScan: false,
       passportCheckStatus: undefined,
+      passportDetailsOnly: undefined,
       passportExpiryDate: undefined,
+      passportPictureMissing: undefined,
       passportStatus: "Pending",
       updatedAt: Date.now(),
     });
@@ -211,6 +221,7 @@ export const backfillPassportExpiryDate = internalMutation({
     });
     if (passport) {
       await ctx.db.patch("travellers", passport.travellerId, { passportExpiryDate: expiryDate });
+      await syncTravellerCounts(ctx, passport.travellerId);
       await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
     }
     return null;

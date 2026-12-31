@@ -19,13 +19,9 @@ export const LIST_BODIES = {
   expenses: { columnCount: 8 },
   "inbound-leads": { columnCount: 4 },
   "job-cards": { columnCount: 9 },
-  passport: { columnCount: 7 },
   "payment-review": { columnCount: 6 },
   proposals: { columnCount: 7 },
   "seat-allocation": { columnCount: 7 },
   team: { columnCount: 7 },
   tickets: { columnCount: 8 },
-  "tour-managers": { columnCount: 8, figures: true },
-  travellers: { columnCount: 9 },
-  visa: { columnCount: 8 },
 } satisfies Record<string, ListBody>;

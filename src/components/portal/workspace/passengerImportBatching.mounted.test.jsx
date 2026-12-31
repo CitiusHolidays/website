@@ -6,6 +6,7 @@ import { act } from "react";
 const PREVIEW = "crm/importActions:previewPassengerImport";
 const COMMIT = "crm/importActions:commitPassengerImport";
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
+const UPLOAD_ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const calls = [];
 let previewAnswer = () => ({ roomSummary: {}, rows: [] });
 let commitAnswer = (args) => ({
@@ -204,7 +205,7 @@ describe("The workspace mutation hook's passenger import batching", () => {
         sourceDigest: expect.stringMatching(DIGEST_PATTERN),
         total: 51,
         // One press of the button, which every batch of it names.
-        uploadId: expect.any(String),
+        uploadId: expect.stringMatching(UPLOAD_ID_PATTERN),
       },
       {
         batchIndex: 1,
@@ -214,18 +215,57 @@ describe("The workspace mutation hook's passenger import batching", () => {
         sourceDigest: expect.stringMatching(DIGEST_PATTERN),
         total: 51,
         // One press of the button, which every batch of it names.
-        uploadId: expect.any(String),
+        uploadId: expect.stringMatching(UPLOAD_ID_PATTERN),
       },
     ]);
     expect(commitCalls[0].args.operation.sourceDigest).toBe(
       commitCalls[1].args.operation.sourceDigest
     );
+    expect(commitCalls[0].args.operation.uploadId).toBe(commitCalls[1].args.operation.uploadId);
     expect(commitCalls.flatMap(({ args }) => args.rows)).toEqual(rows);
     expect(progress).toEqual([
       { batchTotal: 2, completedBatches: 1 },
       { batchTotal: 2, completedBatches: 2 },
     ]);
     expect(result).toMatchObject({ completed: true, created: 51, total: 51 });
+  });
+
+  test("Names every group the Job Card does not have, once, with its guests over all batches", async () => {
+    const workspace = await openHook();
+    previewAnswer = (args) => ({
+      groupsNotFound: [
+        { guests: args.rows.length, name: "Series 9" },
+        ...(args.rows.length === 1 ? [{ guests: 1, name: "Series 12" }] : []),
+      ],
+      groupsOnJobCard: ["Series 1"],
+      roomSummary: {},
+      rows: [],
+    });
+    const result = await workspace.previewPassengerImport({
+      jobCardId: "jobCards_1",
+      rows: rowsOf(51),
+    });
+    expect(result.groupsNotFound).toEqual([
+      { guests: 51, name: "Series 9" },
+      { guests: 1, name: "Series 12" },
+    ]);
+    expect(result.groupsOnJobCard).toEqual(["Series 1"]);
+  });
+
+  test("Sends what the person uploading chose, each choice with the batch of its row", async () => {
+    const workspace = await openHook();
+    const first = { takeSheet: { roomType: "seen-1" } };
+    const last = { addRemoved: true };
+    await workspace.commitPassengerImport({
+      choices: { "row-0": first, "row-50": last },
+      jobCardId: "jobCards_1",
+      rows: rowsOf(51),
+    });
+    const commitCalls = calls.filter(({ name }) => name === COMMIT);
+    expect(commitCalls.map(({ args }) => args.choices)).toEqual([
+      { "row-0": first },
+      { "row-50": last },
+    ]);
   });
 
   test("Sends one batch whole when the sheet fits, without client refusal text", async () => {

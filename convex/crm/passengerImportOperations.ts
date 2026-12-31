@@ -11,6 +11,7 @@ import { passengerImportBatchRowCount } from "./importBatchPolicy";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, type PortalAccess, requireStaff } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { closeSameSheet, noteSheetUnderWay } from "./openImports";
 import { isOperationStalled } from "./operationTimePolicy";
 import { receiptBatchStatus } from "./passengerImportReceipts";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
@@ -61,10 +62,11 @@ export async function beginPassengerImportOperationHandler(
     if (!isSameManifest(existing)) {
       throw new ConvexError("Passenger import source manifest conflicts with its receipt");
     }
+    await noteSheetUnderWay(ctx, existing);
     return existing._id;
   }
   const now = Date.now();
-  return await insertWithE2eOwnership(
+  const operationId = await insertWithE2eOwnership(
     ctx,
     "passengerImportOperations",
     {
@@ -91,6 +93,11 @@ export async function beginPassengerImportOperationHandler(
     },
     { authUserId: initiatedBy }
   );
+  const started = await ctx.db.get("passengerImportOperations", operationId);
+  if (started) {
+    await noteSheetUnderWay(ctx, started);
+  }
+  return operationId;
 }
 
 export interface IntroducedPassport {
@@ -300,12 +307,17 @@ export async function completePassengerImportOperationHandler(
     args.operationId,
     {
       completedAt: Date.now(),
+      // Rows that failed only for now are not in: choosing the sheet again brings them.
+      openState: operation.remaining > 0 ? "stopped" : undefined,
       status: operation.failed > 0 || operation.remaining > 0 ? "partial" : "completed",
       terminalBatches,
       updatedAt: Date.now(),
     },
     { authUserId: operation.initiatedBy }
   );
+  if (operation.remaining === 0) {
+    await closeSameSheet(ctx, operation);
+  }
   return true;
 }
 

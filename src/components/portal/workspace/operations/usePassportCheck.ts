@@ -1,5 +1,5 @@
 import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { useEffect, useRef, useState } from "react";
 import type { PassportCheckStatus } from "@/lib/portal/passportCheck";
 import type { PortalPassportTravellerRow } from "../portalViewTypes";
@@ -11,13 +11,26 @@ import {
   type PassportDraft,
   waitingForCheck,
 } from "./passportCheckPresentation";
-import { loadPassportScan, type PassportScanFile } from "./passportCheckScan";
+import { loadDrivePicture, loadPassportScan, type PassportScanFile } from "./passportCheckScan";
+import { sendPassportPicture } from "./sendPassportPicture";
 
 export type PassportCheckScan =
   | { file: PassportScanFile; objectUrl: string; status: "ready" }
   | { message: string; status: "failed" }
+  /** There is no picture to show, and another try would not find one. */
+  | { message: string; status: "missing" }
   | { status: "loading" }
   | { status: "none" };
+
+/** Whether there is a picture to compare with, on screen or on its way. */
+export const hasPicture = ({ status }: PassportCheckScan) =>
+  status !== "none" && status !== "missing";
+
+/** What the reader made of a picture that was uploaded in this window. */
+export type PictureReading =
+  | { fields: PassportCheck["fields"]; status: "read"; warnings: PassportCheck["warnings"] }
+  | { status: "reading" }
+  | { status: "unread" };
 
 /** One press of Check details, from the wait for the server to the decision. */
 export interface PassportCheckOpening {
@@ -30,6 +43,8 @@ export interface PassportCheckOpening {
   error: string;
   /** Tells one press from the next, also for the same traveller. */
   id: number;
+  /** Set once a picture was uploaded here. */
+  reading: PictureReading | null;
   scan: PassportCheckScan;
   traveller: { fullName: string; id: string };
 }
@@ -56,6 +71,8 @@ function endScan(work: ScanWork | null) {
  */
 export function usePassportCheck(travellers: readonly PortalPassportTravellerRow[] | undefined) {
   const openPassportCheck = useMutation(api.crm.passportCheck.openPassportCheck);
+  const getPicture = useAction(api.crm.tripPassportActions.getPicture);
+  const readPicture = useAction(api.crm.tripPassportActions.readTravellerPicture);
   const [opening, setOpening] = useState<PassportCheckOpening | null>(null);
   /** Where the list stood at the first press, and who was opened since. */
   const [round, setRound] = useState<{ order: string[]; seen: Set<string> }>({
@@ -84,13 +101,20 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     return work;
   };
 
-  const showScan = async (id: number, travellerId: string, work: ScanWork) => {
+  const showScan = async (
+    id: number,
+    { hasScan, travellerId }: Pick<PassportCheck, "hasScan" | "travellerId">,
+    work: ScanWork
+  ) => {
     update(id, { scan: { status: "loading" } });
-    const answer = await loadPassportScan(travellerId, work.controller.signal).catch(() => null);
+    const answer = await (hasScan
+      ? loadPassportScan(travellerId, work.controller.signal)
+      : loadDrivePicture(() => getPicture({ of: { kind: "traveller", travellerId } }))
+    ).catch(() => null);
     if (!answer || work.controller.signal.aborted) {
       return;
     }
-    if (answer.status === "failed") {
+    if (answer.status !== "ready") {
       update(id, { scan: answer });
       return;
     }
@@ -112,6 +136,7 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
       earlier,
       error: "",
       id,
+      reading: null,
       scan: NO_SCAN,
       traveller: { fullName: traveller.fullName, id: traveller.id },
     });
@@ -127,9 +152,45 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     }
     // The list can still have the name from before a change; the window has the one that is decided on.
     update(id, { details, traveller: { fullName: details.fullName, id: traveller.id } });
-    if (details.hasScan) {
-      await showScan(id, traveller.id, work);
+    if (details.hasScan || details.driveFileId) {
+      await showScan(id, details, work);
     }
+  };
+
+  /**
+   * Keeps a picture for the traveller on screen, shows it, and has it read. The window stays open
+   * and so does everything typed: only what is blank is filled in. Returns what went wrong.
+   */
+  const addPicture = async (file: File) => {
+    if (!opening) {
+      return "";
+    }
+    const { id, traveller } = opening;
+    const problem = await sendPassportPicture(file, traveller.id);
+    if (problem || lastIdRef.current !== id) {
+      return problem;
+    }
+    let details: PassportCheck;
+    try {
+      // The picture is a change of the passport, so the decision has to name the new revision.
+      details = await openPassportCheck({ travellerId: traveller.id });
+    } catch (error) {
+      return openProblem(error);
+    }
+    if (lastIdRef.current !== id) {
+      return "";
+    }
+    update(id, { details, reading: { status: "reading" } });
+    const read = readPicture({ travellerId: traveller.id }).catch(() => null);
+    await showScan(id, details, startWork());
+    const answer = await read;
+    update(id, {
+      reading:
+        answer?.status === "read"
+          ? { fields: answer.fields, status: "read", warnings: answer.warnings }
+          : { status: "unread" },
+    });
+    return "";
   };
 
   const start = (row: PortalPassportTravellerRow) => {
@@ -156,8 +217,8 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     }
   };
   const retryScan = async () => {
-    if (opening) {
-      await showScan(opening.id, opening.traveller.id, startWork());
+    if (opening?.details) {
+      await showScan(opening.id, opening.details, startWork());
     }
   };
   const failScan = (message: string) => {
@@ -175,10 +236,12 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
   const close = () => {
     endScan(scanWorkRef.current);
     scanWorkRef.current = null;
+    lastIdRef.current += 1;
     setOpening(null);
   };
 
   return {
+    addPicture,
     close,
     failScan,
     finish,
@@ -191,5 +254,3 @@ export function usePassportCheck(travellers: readonly PortalPassportTravellerRow
     waitingCount: waiting.length,
   };
 }
-
-export type PassportCheckRun = ReturnType<typeof usePassportCheck>;

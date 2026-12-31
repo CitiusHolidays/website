@@ -294,12 +294,8 @@ The portal UI labels the query option as Travel in Series. Backend fields, table
 
 A job card can have multiple travel batches. A travel batch can scope travellers, flight groups, and tour manager assignment. Tour manager calling board rows must filter by the traveller's batch when a job card is split.
 
-The Tour Managers screen reads its calling board and its three figures from
-`crm/callingBoard:forTourManagers`. They cover the travellers of the Tour Managers listed on the
-screen: an assignment that names a batch brings that batch, one that names none brings the whole Job
-Card, and nobody is counted twice. The caller's own Job Card and group scope still decides which
-travellers come back. Counting stops at 2,000 travellers; the figures then read "2,000+" and the
-screen asks for one Job Card.
+Whether a person was called stands on the person in Operations ("Welcome call"). `crm/callingBoard:forTourManagers`
+still answers with the board of the page before it, and no screen of the portal asks for it any more.
 
 Import behavior:
 
@@ -325,7 +321,7 @@ Admin can archive/restore the structured report without changing legacy note or
 traveller-feedback permissions. No new approval stage is added.
 
 
-Traveller master and aligned lists filter by Job Card. They are not unscoped all-passenger views.
+The table of people stands on a trip, and over all trips that have not ended under **People**.
 
 A Tour Manager reached only through their assignment sees the travellers of their assigned Travel
 Batches (the whole Job Card when the assignment has no batch) and no passport scans in the
@@ -334,17 +330,19 @@ groups: see "Writing with a one-group grant" in [roles and access](PORTAL_ROLES_
 Card's **Field updates** panel for Operations. See [the field API](CITIUS_CONNECT_FIELD_API.md).
 
 A traveller can be recorded as a Minor and linked to up to two Guardians: adult travellers on the
-same Job Card. Operations set the age group and guardians in the traveller editor; the Travellers
-list shows the guardians on a minor and the minors a guardian covers, naming only travellers the
-reader can already see. See [ADR 0018](adr/0018-link-minors-to-a-guardian-traveller.md).
+same Job Card. Operations set the age group and guardians in the person's panel, or for every child of a trip under **Children**. Names are shown only of travellers
+the reader can already see. See [ADR 0018](adr/0018-link-minors-to-a-guardian-traveller.md).
 
 On a minor, Operations also set or clear **Parental consent received** in the same editor section,
 with the same permission as editing the traveller, and an optional note of up to 500 characters.
 The server records who set it and when, keeps that stamp on later saves, clears the mark when the
 traveller stops being a minor, and writes each set or clear to the activity log without the note.
-The Travellers list and mobile card show "Consent received" or "Consent pending" on minors only.
+A child without a guardian on the trip or without consent is a need of the trip.
 
 Traveller master includes gender (`Male` or `Female`) and passport expiry. Passport expiry display should use the same resolved date as exports, with critical/warning countdowns when expiry blocks or nears blocking travel relative to job start.
+
+What each departing group still needs and by when, the to-do list across trips, and rooms that fill
+themselves are described in [Operations](OPERATIONS_TRIP_STEPS.md).
 
 Linked-entity selects in portal forms should autofill dependent fields such as job card, traveller, PNR, query, visa, and related records.
 
@@ -482,9 +480,9 @@ the whole value. A proposal's itinerary is in its record and behind **Columns**.
 
 The primary action for the current workflow remains visible. Secondary actions use an anchored
 **More** dropdown, not a modal. Query rows keep Sales Decision or the relevant workflow action
-visible; Edit query, Reference Itinerary, Assign teams, and Delete live under More. Traveller,
-Ticketing, Flights, Hotel/Rooming, Passport, and Visa keep their create action visible and place
-secondary import/export actions under the toolbar More menu. An open approval keeps Approve visible,
+visible; Edit query, Reference Itinerary, Assign teams, and Delete live under More. Ticketing and
+Flights keep their create action visible and place secondary import/export actions under the toolbar
+More menu. The other sheets of a trip are on its page in [Operations](#operations), under **Sheets**. An open approval keeps Approve visible,
 on the Approvals page and on the home; Request Details and Reject live under More.
 
 Shared data tables show 25 loaded rows per page. Selection can span pages; the visible select-all
@@ -543,25 +541,56 @@ A record from a list opens beside it: from 1024px over the right part of the lis
 
 To add a kind, give it an entry in `RECORD_KINDS`, `recordNames.ts`, `recordKinds.tsx` and `recordPreviews.ts`.
 
-## Passport Documents
+## Operations
 
-Every traveller of the list has two separate states. **Passport Scan Status** says whether the passport came in. **Details Check** says whether a person has compared its details with it: Not checked, Verified or Correction required. Only the last is amber, because someone has to act on it.
+One area at `/portal/operations`: **To do**, **Trips** and **Calendar** are three views of the same trips.
+People, Hotels and Tour managers are pages beside them. Every sentence, mark, count and due day comes from
+`src/lib/portal/tripNeeds.ts`, which puts the steps of `crm/tripSteps:listTrips` into words. Never work one
+out in a view. The server side is in [Operations trip steps](OPERATIONS_TRIP_STEPS.md) and
+[Trip passports](TRIP_PASSPORTS.md).
 
-- Details Check, its filter and **Check details** show only to people who may open the scan. The server's answer for the row decides, and a blank one shows nothing.
-- Not checked (`pending` in the code and the API) shows as soon as the CRM stores a scan or any details, whichever fields are among them. A traveller marked Received by hand or by a sheet, with neither, shows no check. The server tells the two apart (`travellerPassportCheck`), and the column, the filter and **Check next traveller** all use its answer. Details without a scan or an expiry date saved before the server told them apart show no check until they change. **Check details** is offered for every passport that came in (`src/lib/portal/passportCheck.ts`).
+- The layout holds the trips, so changing the view or the page reads nothing again. The first visit opens To
+  do, later ones the last view chosen, kept on that computer. "My trips" are those whose Operations owner is
+  that person.
+- A thing opens in the side panel, wider where it has a picture or a table, and as a sheet on a phone. On To
+  do it stands beside the list from 1024px. Its address is `?thing=<kind>.<trip>.<id>`. Back closes one
+  panel, X closes all. Only yes or no questions stand in the middle.
+- Leaving typed text asks "Leave without saving what you typed?". After a passport is settled or compared the
+  next one of the trip opens.
+- Each departing group of a trip in series is a line of its own, because it has its own dates.
+- People without the right to change travellers see no To do, no hotels, no passport words or pictures and no
+  fields: `TripReader` in `tripNeeds.ts` and `LOOKING` in `ThingPanel.tsx`. The server refuses the rest.
+- With Google Drive not connected, or the automatic passports or rooms switched off, the page says so, and
+  everything by hand goes on.
+- Undo stands on a room move and on "Not travelling". A whole automatic change of rooms is taken back after a
+  question.
+- A sheet is read and made on the trip, under **Sheets**. `panels/SheetReader.tsx` is the one place that knows
+  the reader.
+- Old addresses (`/portal/travellers`, `passport`, `visa`, `hotels`, `tour-managers`, `external-tour-managers`),
+  in bookmarks, bells and emails, open the same record or page here (`OldOperationsAddress.tsx`).
 
-**Check details** is under More in the row and in the open record. It opens one window: the scan beside the fields from 1024px, and above them on a smaller screen. The viewer is the one of Decrypt & View.
+### Comparing a passport
 
-- A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be compared with the scan, because nothing else on the passport confirms them.
-- A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year: the usual date field completes "05" to 2005, and here that would decide a birth in 1905 wrongly.
-- **Mark verified** needs every field but the place of birth. **Needs correction** needs a reason from the list and may leave fields empty. An expired passport says so and can still be verified. A birth or issue date after today in India is refused either way.
-- A decided passport says who decided and when, also after that person was removed from the staff.
-- Control or Command with Enter decides. Enter alone in a field does nothing. After a decision the focus is on **Check next traveller**, which goes through the waiting travellers loaded in the list, in the order they had at the first press.
-- A decision counts only for the details and the name in the window. When the passport or the traveller's name changed meanwhile, the window says which, what was typed stays, and **Open it again** shows it beside the new details, under the name as it is now. Closing asks first when something was typed.
-- Someone who may look but not decide gets the details as text.
-- Each opening writes an access record, so the window opens only on a press and never tries again by itself. The details and the scan live in the open window alone and go when it closes, after a decision and on the way to the next traveller.
+Whether a passport came in and whether a person compared it are two things: Missing, Not compared, Compared or
+To correct. The server decides who may open one.
 
-**Read passports from Google Drive** reads the name and the other details of every passport in a Job Card's folder. The window shows which details were read and which are in doubt, never a value. Applying a name also saves that passport's details as Not checked. A traveller who already had details keeps them, and the row says so. Once a passport is deleted, the rows that held it bring no details back: upload or type them, or replace the file in Drive and read the names again. The same goes for the rows of a deleted traveller, also when a row is then applied to somebody else. A row that was only suggested for the traveller and holds another passport number keeps its details, so after a wrong passport is deleted the traveller's own row still brings theirs. The scan itself stays in Drive, so in place of a scan its check has the link **Open the scan in Google Drive**. Drive decides whether the person's own Google account may open it. Once a scan is uploaded, the check shows that one.
+- **Compare** shows the picture beside the fields from 1024px and above them on a smaller screen, and goes on
+  to the next passport of the trip after each one.
+- A field that was read with a doubt says why under it. Place of birth and place of issue always ask to be
+  compared with the picture, because nothing else on the passport confirms them.
+- A date is typed as DD/MM/YYYY and repeated with the month as a word. It needs all four digits of its year.
+- **It matches** needs every field but the place of birth. **Needs a correction** needs a reason and may leave
+  fields empty. An expired passport says so and can still match. A birth or issue date after today in India is
+  refused either way.
+- Control or Command with Enter says that it matches. Enter alone in a field does nothing.
+- A decision counts only for the details and the name on screen. When either changed meanwhile, the panel says
+  which, what was typed stays, and **Open it again** shows it beside the new details.
+- Each opening writes an access record and counts on the passport download limit, so a passport opens on a
+  press only. That limit is 30 a minute, and comparing takes two for each passport.
+- With no picture, that side says why and takes an upload. The upload is read at once and fills in blank
+  fields only.
+
+**Trip passports** ([ADR 0023](adr/0023-a-trips-passports-by-themselves.md), off until an Admin switches on `files.trip_passports`) need no window for a clear passport. Every Job Card has a Google Drive folder of its own. Passports dropped on the trip or put into that folder are read by themselves: a clear one completes or creates its traveller, Not checked, and the rest wait with a reason in plain words. One bell tells the person who dropped them, and the trip's Operations owner, when a drop is finished. What the screens call is in [`TRIP_PASSPORTS.md`](TRIP_PASSPORTS.md).
 
 ## Forms
 

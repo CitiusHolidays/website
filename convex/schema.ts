@@ -9,6 +9,7 @@ import {
 } from "./crm/lib/passportCheckRules";
 import { otherCurrencyValidator, paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
+import { tripCountFields, tripCountKeyValidator } from "./crm/lib/travellerCounting";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
 import {
   passportDetailWarningValidator,
@@ -25,6 +26,8 @@ import {
   ticketingScopeValidator,
   travelTypeValidator,
 } from "./crm/queryValidators";
+import { roomChangeValidator, roomPlacedByValidator } from "./crm/roomPlaceValidators";
+import { travellerNotRecordedFieldValidator, tripPassportTables } from "./crm/tripPassportTables";
 import { bookingInvoiceFields } from "./lib/bookingInvoiceValidators";
 import { legacyPaymentMismatchValidator, paymentCaseValidator } from "./lib/bookingPaymentHold";
 import { customerPhoneTables } from "./lib/customerPhoneTables";
@@ -63,6 +66,7 @@ const bookingStatus = v.union(
 
 const visaStatus = v.union(
   v.literal("Not Required"),
+  v.literal("Visa on Arrival"),
   v.literal("Not Started"),
   v.literal("Checklist Shared"),
   v.literal("Documents Pending"),
@@ -994,6 +998,8 @@ export default defineSchema({
     initiatedBy: v.string(),
     initiatedByStaffId: v.optional(v.id("staffUsers")),
     jobCardId: v.id("jobCards"),
+    /** Set while the sheet is not wholly in (`crm/openImports`); absent on imports from before. */
+    openState: v.optional(v.union(v.literal("under_way"), v.literal("stopped"))),
     processed: v.number(),
     provenanceTracked: v.optional(v.boolean()),
     remaining: v.number(),
@@ -1008,6 +1014,8 @@ export default defineSchema({
   })
     .index("by_initiatedBy_updatedAt", ["initiatedBy", "updatedAt"])
     .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_openState", ["jobCardId", "openState"])
+    .index("by_openState", ["openState"])
     .index("by_initiatedBy_jobCardId_sourceDigest", ["initiatedBy", "jobCardId", "sourceDigest"]),
 
   passengerImportOperationBatches: defineTable({
@@ -1934,6 +1942,11 @@ export default defineSchema({
     travelBatchSummaries: v.optional(v.array(travelBatchSummaryTransitionValidator)),
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
+    /**
+     * When its end last came earlier, or was set (`tripEndMark`): the passport clean up waits 14 days,
+     * because it may be a typing mistake. Absent on rows from before.
+     */
+    tripEndMovedAt: v.optional(v.number()),
     updatedAt: v.number(),
     visaCostPerPax: v.optional(v.number()),
   })
@@ -2575,12 +2588,45 @@ export default defineSchema({
     .index("by_jobCardId_and_status", ["jobCardId", "status"])
     .index("by_jobCardId_and_startedAt", ["jobCardId", "startedAt"]),
   passportNameScanTempDocs: defineTable(passportNameScanTables.passportNameScanTempDocs)
+    .index("by_driveFileId", ["driveFileId"])
     .index("by_runId", ["runId"])
     .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
       "accountEmail",
       "exhausted",
       "nextAttemptAt",
     ]),
+
+  // Trip passports (ADR 0023): the Job Card's Drive folder, the drops into it and each file until a
+  // traveller has it. Purged with the folder 90 days after the trip.
+  tripPassportDriveDeletions: defineTable(tripPassportTables.tripPassportDriveDeletions)
+    .index("by_driveFileId", ["driveFileId"])
+    .index("by_accountEmail_and_exhausted_and_nextAttemptAt", [
+      "accountEmail",
+      "exhausted",
+      "nextAttemptAt",
+    ]),
+  tripPassportDrops: defineTable(tripPassportTables.tripPassportDrops)
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_createdBy_and_clientDropId", ["createdBy", "clientDropId"])
+    .index("by_sealedAt_and_lastActivityAt", ["sealedAt", "lastActivityAt"]),
+  tripPassportFiles: defineTable(tripPassportTables.tripPassportFiles)
+    .index("by_dropId", ["dropId"])
+    .index("by_dueAt", ["dueAt"])
+    .index("by_driveFileId", ["driveFileId"])
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_contentHash", ["jobCardId", "contentHash"])
+    .index("by_jobCardId_and_status", ["jobCardId", "status"])
+    .index("by_storageId", ["storageId"])
+    .index("by_travellerId", ["travellerId"]),
+  tripPassportFolders: defineTable(tripPassportTables.tripPassportFolders)
+    .index("by_folderId", ["folderId"])
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_nextAttemptAt", ["nextAttemptAt"])
+    .index("by_accountEmail_and_status", ["accountEmail", "status"]),
+  tripPassportLanes: defineTable(tripPassportTables.tripPassportLanes).index("by_lane", ["lane"]),
+  tripPassportTrips: defineTable(tripPassportTables.tripPassportTrips).index("by_jobCardId", [
+    "jobCardId",
+  ]),
 
   paymentTerms: defineTable({
     createdAt: v.number(),
@@ -3184,12 +3230,18 @@ export default defineSchema({
   roomingListEntries: defineTable({
     createdAt: v.number(),
     createdBy: v.string(),
+    /** One child on an extra bed in the room of a parent or guardian. */
+    extraBed: v.optional(v.boolean()),
     hotelId: v.optional(v.id("hotels")),
     jobCardId: v.id("jobCards"),
     notes: v.optional(v.string()),
+    /** Who chose the room. By staff without a room: staff keep this person out of the rooms. */
+    placedBy: v.optional(roomPlacedByValidator),
     roomNumber: v.optional(v.string()),
     roomType,
     sharingWith: v.optional(v.string()),
+    /** The travel batch the room was given in. In another batch it is no room any more. */
+    travelBatchId: v.optional(v.id("travelBatches")),
     travellerId: v.optional(v.id("travellers")),
     updatedAt: v.number(),
   })
@@ -3748,6 +3800,8 @@ export default defineSchema({
     tourManagerName: v.optional(v.string()),
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
+    /** When its end last came earlier, or was set (`tripEndMark`). Absent on rows from before. */
+    tripEndMovedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_jobCardId", ["jobCardId"])
@@ -3824,6 +3878,9 @@ export default defineSchema({
     marketingConsentNote: v.optional(v.string()),
     marketingConsentRecordedAt: v.optional(v.number()),
     marketingConsentRecordedBy: v.optional(v.string()),
+    // Required fields nobody has told us yet: a traveller made from a passport holds a stand-in there
+    // (ADR 0023). A field leaves the list as soon as somebody sets it.
+    notRecordedFields: v.optional(v.array(travellerNotRecordedFieldValidator)),
     // Operations' "Parental consent received" mark on a minor (ADR 0018). Present only while
     // isMinor is true; receivedAt is server time. recordedByStaffId is absent only for a
     // break-glass Admin session that has no staff record.
@@ -3838,11 +3895,27 @@ export default defineSchema({
     // A copy of the passport check for lists: "pending" once a scan or details are stored. It goes
     // with the passport. Older rows may have none; `travellerPassportCheck` reads those.
     passportCheckStatus: v.optional(passportCheckStatusValidator),
+    /**
+     * Details are saved, such as a birth date from a sheet, but no passport number, picture or scan:
+     * no passport counts as added (`holdsPassport`). Absent in every other case.
+     */
+    passportDetailsOnly: v.optional(v.boolean()),
     passportExpiryDate: v.optional(v.string()),
+    /** The number is there without a picture, so To do asks for the picture. Absent in every other case. */
+    passportPictureMissing: v.optional(v.boolean()),
+    /**
+     * The CRM read this passport by itself. As long as `at` is the traveller's `updatedAt`, no staff
+     * member changed them since, and no reminder goes out about it (`lib/untouchedByStaff`).
+     */
+    passportReadByItself: v.optional(v.object({ added: v.boolean(), at: v.number() })),
     passportStatus: v.optional(v.string()),
     paymentType,
     // Set when crm/retention/travellers has anonymised the record (3 years after the trip).
     retentionAnonymisedAt: v.optional(v.number()),
+    /** A mark of the people staff confirmed in one room with this person (`crm/rooms:confirmRoom`). */
+    roomLookedAt: v.optional(v.string()),
+    /** Staff put people in one room whom nothing recorded joins: To do asks them to look. */
+    roomToLookAt: v.optional(v.boolean()),
     roomType,
     secondGuardianTravellerId: v.optional(v.id("travellers")),
     sourceDealerCode: v.optional(v.string()),
@@ -3871,6 +3944,8 @@ export default defineSchema({
     .index("by_hotelAllocation_and_createdAt", ["hotelAllocation", "createdAt"])
     .index("by_travelBatchId", ["travelBatchId"])
     .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"])
+    .index("by_jobCardId_and_passportExpiryDate", ["jobCardId", "passportExpiryDate"])
+    .index("by_jobCardId_and_hotelAllocation", ["jobCardId", "hotelAllocation"])
     .index("by_jobCardId_importKey", ["jobCardId", "importKey"])
     .index("by_firstGuardianTravellerId", ["firstGuardianTravellerId"])
     .index("by_secondGuardianTravellerId", ["secondGuardianTravellerId"])
@@ -3960,4 +4035,91 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
+
+  // --- Operations: deadlines, to-do list and automatic rooms (crm/tripSteps, crm/tripCounts) ---
+  /** Saved numbers per departing group: a travel batch, or the people of a trip without one. */
+  tripCounts: defineTable({
+    ...tripCountFields,
+    /**
+     * Everybody of the trip is in the numbers. Absent on a trip from before the numbers existed,
+     * until its first recount: they then hold only who changed since, and are never shown. False while
+     * a large trip is counted in pages.
+     */
+    isComplete: v.optional(v.boolean()),
+    jobCardId: v.id("jobCards"),
+    /** Passport expiry dates near enough to matter to a trip, of everybody who travels, sorted. */
+    nearExpiries: v.optional(v.array(v.string())),
+    travelBatchId: v.optional(v.id("travelBatches")),
+    updatedAt: v.number(),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"]),
+
+  /** What each traveller was last counted as, so a change moves only the difference. */
+  travellerCountMarks: defineTable({
+    counted: v.array(tripCountKeyValidator),
+    jobCardId: v.id("jobCards"),
+    nearExpiry: v.optional(v.string()),
+    roomFacts: v.string(),
+    /** Their text for a room, where it could be the name of a hotel (`lib/hotelText`). */
+    roomText: v.optional(v.string()),
+    /** The name of the hotel that stood in the place of the room the CRM wrote. It comes back with an undo. */
+    textBeforeRoom: v.optional(v.string()),
+    travelBatchId: v.optional(v.id("travelBatches")),
+    travellerId: v.id("travellers"),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_travellerId", ["travellerId"]),
+
+  /** People of a group who share one text for a room that could be a hotel's name (`crm/hotelTexts`). */
+  tripRoomTexts: defineTable({
+    jobCardId: v.id("jobCards"),
+    key: v.string(),
+    people: v.number(),
+    travelBatchId: v.optional(v.id("travelBatches")),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_key_and_travelBatchId", ["jobCardId", "key", "travelBatchId"])
+    .index("by_jobCardId_and_people", ["jobCardId", "people"]),
+
+  /** A trip whose rooms have to be looked at again soon. One row, however many changes. */
+  roomFillRequests: defineTable({
+    askedAt: v.number(),
+    dueAt: v.number(),
+    jobCardId: v.id("jobCards"),
+  }).index("by_jobCardId", ["jobCardId"]),
+
+  /** Whether the rooms of a trip fill by themselves, or wait for a button (`crm/roomFillStart`). */
+  roomFillStarts: defineTable({
+    decidedAt: v.number(),
+    jobCardId: v.id("jobCards"),
+    state: v.union(v.literal("asked"), v.literal("new"), v.literal("waits")),
+  }).index("by_jobCardId", ["jobCardId"]),
+
+  /** One automatic change of a trip's rooms: who moved, so it can be undone. */
+  roomFillRuns: defineTable({
+    /**
+     * Not the CRM but somebody of the staff, who gave everybody without a room one of their own. Such a
+     * change belongs to one group (absent: the people without a batch) and is no filling.
+     */
+    byStaff: v.optional(
+      v.object({ name: v.string(), travelBatchId: v.optional(v.id("travelBatches")) })
+    ),
+    changes: v.array(roomChangeValidator),
+    createdAt: v.number(),
+    /** More parts of this change are to come: until when nothing else fills the trip. */
+    fillingUntil: v.optional(v.number()),
+    /** Somebody pressed the button of a trip that waited: undone, it is all as before the press. */
+    isFirst: v.optional(v.boolean()),
+    /** Saved in parts, so it has no undo unless it is the first filling. */
+    isLarge: v.optional(v.boolean()),
+    jobCardId: v.id("jobCards"),
+    /** The first filling is undone in parts: until when the button waits for them. */
+    undoingUntil: v.optional(v.number()),
+    undoneAt: v.optional(v.number()),
+    undoneByName: v.optional(v.string()),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"]),
+  // --- end of Operations ---
 });

@@ -158,12 +158,3 @@ export function Panel({ title, subtitle = "", children, className = "", action }
     </section>
   );
 }
-
-export function DashboardSectionHeading({ title, detail }: { detail?: string; title: string }) {
-  return (
-    <div className="flex flex-wrap items-end justify-between gap-2">
-      <h3 className="font-heading font-semibold text-base text-brand-dark">{title}</h3>
-      {detail ? <p className="text-brand-muted text-xs">{detail}</p> : null}
-    </div>
-  );
-}

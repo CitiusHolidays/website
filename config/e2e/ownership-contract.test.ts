@@ -19,6 +19,8 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   // The Google Drive connection and Passport Name Scan write only after an Admin connects a real
   // Google account (ADR 0021); browser E2E deployments have none, so they refuse before inserting.
   "convex/crm/googleDriveConnection.ts",
+  // Saved numbers of a trip, made from its travellers and deleted with its Job Card.
+  "convex/crm/hotelTexts.ts",
   "convex/crm/inboundQueryIntents.ts",
   "convex/crm/invoiceCommands.ts",
   "convex/crm/jobCardChecklistCommands.ts",
@@ -49,14 +51,32 @@ const REVIEWED_NON_E2E_INSERT_OWNERS = [
   "convex/crm/proposalAttachments.ts",
   "convex/crm/proposalLinkProjection.ts",
   "convex/crm/queryCommercialProjection.ts",
+  // Written by the automatic rooms, whose switch browser E2E runs never turn on.
+  "convex/crm/roomFill.ts",
+  // One short-lived row per trip; its own run deletes it, and only while automatic rooms are on.
+  "convex/crm/roomFillRequests.ts",
+  // One row per trip, deleted with its Job Card, and only written while automatic rooms are on.
+  "convex/crm/roomFillStart.ts",
+  // A room place belongs to a traveller and goes with it, and with the Job Card (`jobCardDeletion.ts`).
+  "convex/crm/roomPlaces.ts",
+  // A room each, given by staff: one row per press, deleted with its Job Card (`jobCardDeletion.ts`).
+  "convex/crm/rooms.ts",
   "convex/crm/savedViews.ts",
   "convex/crm/seatCommands.ts",
   "convex/crm/settings.ts",
   "convex/crm/staff.ts",
   "convex/crm/tableLayouts.ts",
-  "convex/crm/travellerImportPause.ts",
-  // A layout belongs to a person or a role, like a saved view, and holds no record of a run.
   // Its marks last a request, and hold nothing of a run: no one's record.
+  "convex/crm/travellerImportPause.ts",
+  // Numbers derived from the travellers: cleaning up a traveller takes them out again.
+  "convex/crm/tripCounts.ts",
+  // Trip passports take files in only while their switch is on (ADR 0023). It is off by default, and
+  // browser E2E runs never turn it on. A Job Card's folder row is written either way, and owned.
+  "convex/crm/tripPassportErase.ts",
+  "convex/crm/tripPassportFlow.ts",
+  "convex/crm/tripPassportFolders.ts",
+  "convex/crm/tripPassportState.ts",
+  "convex/crm/tripPassports.ts",
   "convex/crm/visa.ts",
   // Recovery only reads the limits of a reminder run from here; the runs are a scheduled job.
   "convex/crm/workflowNudgeRun.ts",

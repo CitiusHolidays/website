@@ -9,7 +9,10 @@ const SALES = ["admin", "sales", "sales-cement"] as const;
 const TEAM_HEADS = ["admin", "leave-head"] as const;
 const LEAVE_OFFICE: readonly E2eRoleProfileKey[] = ["admin", "hr"];
 
-/** The main button of each page that makes a new record, and the roles that have it. */
+/**
+ * The main button of each page that makes a new record, and the roles that have it. A person, a hotel and
+ * the tour manager of a trip are added on the trip; newScreens.spec.ts opens those forms.
+ */
 export const NEW_BUTTONS: readonly {
   button: string;
   /** The heading of the form it opens. */
@@ -40,14 +43,6 @@ export const NEW_BUTTONS: readonly {
     href: "/portal/seat-allocation",
     roles: TICKETING,
   },
-  { button: "Add Traveller", form: "Add Traveller", href: "/portal/travellers", roles: OPERATIONS },
-  {
-    button: "Create Visa Record",
-    form: "Create Visa Record",
-    href: "/portal/visa",
-    roles: OPERATIONS,
-  },
-  { button: "Add Hotel", form: "Add Hotel", href: "/portal/hotels", roles: OPERATIONS },
   {
     button: "Add a destination",
     form: "Add a destination",
@@ -55,15 +50,9 @@ export const NEW_BUTTONS: readonly {
     roles: OPERATIONS,
   },
   {
-    button: "Add profile",
-    form: "Add external tour manager",
-    href: "/portal/external-tour-managers",
-    roles: ["admin", "leave-head"],
-  },
-  {
-    button: "Add Tour Manager",
-    form: "Add Tour Manager",
-    href: "/portal/tour-managers",
+    button: "Add someone",
+    form: "Add a tour manager",
+    href: "/portal/operations/managers",
     roles: ["admin", "leave-head"],
   },
   {
@@ -110,6 +99,7 @@ export async function expectFormOpen(page: Page, heading: string) {
 export async function openNewForm(page: Page, { button, form }: { button: string; form: string }) {
   await page
     .getByTestId("portal-list-toolbar-actions")
+    .or(page.locator("#portal-main .ops-head"))
     .getByRole("button", { exact: true, name: button })
     .filter({ visible: true })
     .click();

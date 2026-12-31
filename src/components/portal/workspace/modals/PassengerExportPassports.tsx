@@ -86,14 +86,12 @@ export function PassengerExportCounts({
   );
 }
 
-/** The passport choice, with what it means for this sheet; only the meaning for a sheet without one. */
+/** The passport choice, with what it means for the sheet. */
 export function PassengerExportContent({
-  hasChoice,
   line,
   onChoose,
   verifiedPassportsOnly,
 }: {
-  hasChoice: boolean;
   line: ExportLine;
   onChoose: (verifiedPassportsOnly: boolean) => void;
   verifiedPassportsOnly: boolean;
@@ -101,16 +99,14 @@ export function PassengerExportContent({
   const lineId = useId();
   return (
     <div className="min-w-0">
-      {hasChoice ? (
-        <Checkbox
-          aria-describedby={lineId}
-          checked={verifiedPassportsOnly}
-          className="min-h-11 gap-3 text-brand-dark text-sm"
-          onCheckedChange={onChoose}
-        >
-          Verified passports only
-        </Checkbox>
-      ) : null}
+      <Checkbox
+        aria-describedby={lineId}
+        checked={verifiedPassportsOnly}
+        className="min-h-11 gap-3 text-brand-dark text-sm"
+        onCheckedChange={onChoose}
+      >
+        Verified passports only
+      </Checkbox>
       <p
         aria-live="polite"
         className={

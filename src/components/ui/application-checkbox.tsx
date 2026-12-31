@@ -22,7 +22,7 @@ export interface CheckboxProps
   controlClassName?: string;
   indicatorClassName?: string;
   inputRef?: Ref<HTMLInputElement>;
-  onCheckedChange?: (checked: boolean) => void;
+  onCheckedChange?: (checked: boolean, details: { event: Event }) => void;
 }
 
 export function Checkbox({

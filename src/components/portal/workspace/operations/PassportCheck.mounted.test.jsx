@@ -1,14 +1,15 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { act } from "react";
-import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
-import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
+import { act, useState } from "react";
+import { aMoment, dialogIsGone, dialogIsIn, until } from "../../portalTestWaits";
 import { findButton, installPortalDom, typeInto } from "../officeCheckIn/officeCheckInTestHarness";
 
 // The specimen passport of the ICAO standard. No real traveller is in these tests.
 const dom = installPortalDom("https://citius.test/portal/passport");
 const OPEN = "crm/passportCheck:openPassportCheck";
+const PICTURE = "crm/tripPassportActions:getPicture";
+const READ = "crm/tripPassportActions:readTravellerPicture";
 const DECIDE = "crm/passportCheckActions:decidePassportCheck";
 const STALE =
   "This passport changed while you were checking it. Open it again and check the new details.";
@@ -94,6 +95,9 @@ const send = (reference) => async (args) => {
   return value;
 };
 mock.module("convex/react", () => ({ useAction: send, useMutation: send }));
+mock.module("@/lib/auth-client", () => ({
+  authClient: { convex: { token: async () => ({ data: { token: "convex-token" } }) } },
+}));
 mock.module("next/dynamic", () => ({
   default: () => (props) => {
     const { fileName, kind, objectUrl, onController, onError } = props;
@@ -119,6 +123,8 @@ const file = () =>
   });
 
 beforeAll(async () => {
+  // Bun's navigator does not say, and a screen that is offline says so instead of "Loading".
+  Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
   URL.createObjectURL = () => {
     addresses.made.push(`blob:scan-${addresses.made.length + 1}`);
     return addresses.made.at(-1);
@@ -129,7 +135,7 @@ beforeAll(async () => {
     import("motion/react"),
     import("@/components/portal/PortalConfirmDialog"),
     import("@/components/portal/PortalToast"),
-    import("./PassportDocumentsView"),
+    import("../../operations/panels/ComparePanel"),
   ]);
   [{ createRoot }] = loaded;
   modules = Object.assign({}, ...loaded.slice(1));
@@ -141,6 +147,7 @@ beforeEach(() => {
   addresses.freed = [];
   addresses.made = [];
   logged.length = 0;
+  said.length = 0;
   globalThis.fetch = (url) => {
     server.fetched.push(String(url));
     return Promise.resolve(file());
@@ -163,40 +170,48 @@ afterAll(() => {
   dom.window.close();
 });
 
-const nothing = async () => undefined;
+/** The side panel takes the focus when it opens. */
+const takeFocus = (panel) => panel?.focus();
+/** What the panel hands on once a passport is decided. */
+const said = [];
+/** Rows with one button each, and the passport that was pressed. */
+function CheckList({ travellers = ROWS }) {
+  const { CompareOne } = modules;
+  const [person, setPerson] = useState(null);
+  const goOn = (message) => {
+    said.push(message);
+    setPerson(null);
+  };
+  return (
+    <>
+      {travellers.map((one) => (
+        <button key={one.id} onClick={() => setPerson(one)} type="button">
+          Check {one.fullName}
+        </button>
+      ))}
+      {person ? (
+        <div ref={takeFocus} role="dialog" tabIndex={-1}>
+          <CompareOne key={person.id} left={1} onNext={goOn} person={person} />
+          <button onClick={() => setPerson(null)} type="button">
+            Close
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
 async function openList(props = {}) {
-  const {
-    domAnimation,
-    LazyMotion,
-    PassportDocumentsView,
-    PortalConfirmProvider,
-    PortalToastProvider,
-  } = modules;
+  const { domAnimation, LazyMotion, PortalConfirmProvider, PortalToastProvider } = modules;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const permissions = [P.VIEW_VISA, P.MANAGE_VISA];
   const show = (more) =>
     act(async () =>
       root.render(
         <LazyMotion features={domAnimation}>
           <PortalToastProvider>
             <PortalConfirmProvider>
-              <PassportDocumentsView
-                canViewPassportScans
-                deleteItem={nothing}
-                deleteSelected={nothing}
-                encryptAndStorePassport={nothing}
-                generateUploadUrl={nothing}
-                getPassportDocument={nothing}
-                has={(permission) => permissions.includes(permission)}
-                removeManyTravellers={nothing}
-                removePassport={nothing}
-                removeTraveller={nothing}
-                travellers={ROWS}
-                {...props}
-                {...more}
-              />
+              <CheckList {...props} {...more} />
             </PortalConfirmProvider>
           </PortalToastProvider>
         </LazyMotion>
@@ -232,24 +247,11 @@ const key = (init, target = document.activeElement) =>
     await new Promise((resolve) => setTimeout(resolve, 5));
   });
 
-const menuOf = (container, name) =>
-  container.querySelector(`tbody button[aria-label="More actions for ${name}"]`);
-async function openMenu(container, name) {
-  await act(() => {
-    menuOf(container, name).focus();
-    menuOf(container, name).dispatchEvent(
-      new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })
-    );
-  });
-  await until(() => document.querySelector('[role="menuitem"]'));
-  return [...document.querySelectorAll('[role="menuitem"]')];
-}
+const opener = (container, name) => findButton(container, `Check ${name}`);
 /** Opens a traveller's check from the row, as a person does. */
 async function check(name = "Anna Maria Eriksson") {
   const page = await openList();
-  const [item] = await openMenu(page.container, name);
-  expect(item.textContent).toBe("Check details");
-  await act(async () => item.click());
+  await act(async () => opener(page.container, name).click());
   await until(dialogIsIn);
   return page;
 }
@@ -267,70 +269,6 @@ async function choose(control, option) {
     found.click();
   });
 }
-
-describe("The list", () => {
-  const cellOf = (container, name) =>
-    [...container.querySelectorAll("tbody tr")].find((one) => one.textContent.includes(name));
-
-  test("Each traveller shows the check apart from the scan, and none where nothing came in", async () => {
-    const { container } = await openList({
-      travellers: [
-        ...ROWS,
-        row("t-5", "Ed Eriksson", { passportCheckStatus: "correction_required" }),
-        row("t-6", "Flo Eriksson", { passportCheckStatus: "" }),
-        row("t-7", "Gus Eriksson", { hasPassportScan: false, passportCheckStatus: "none" }),
-        row("t-8", "Hal Eriksson", { hasPassportScan: false }),
-      ],
-    });
-    const heads = [...container.querySelectorAll("thead th")].map((one) => one.textContent);
-    const at = heads.findIndex((one) => one.includes("Details Check"));
-    expect(heads[at - 1]).toContain("Passport Scan Status");
-    const shown = (name) => cellOf(container, name).children[at];
-    const badge = (name) => shown(name).querySelector('[data-slot="portal-badge"]');
-    expect(badge("Anna Maria").textContent).toBe("Not checked");
-    expect(badge("Cy").textContent).toBe("Verified");
-    expect(badge("Ed").textContent).toBe("Correction required");
-    // Amber means that someone has to act: only a correction does.
-    const amber = ["Anna Maria", "Cy", "Ed"].filter((name) =>
-      badge(name).className.includes("attention")
-    );
-    expect(amber).toEqual(["Ed"]);
-    // Nothing came in, not theirs to see, and marked Received by hand with nothing to check.
-    expect([badge("Di"), badge("Flo"), badge("Gus")]).toEqual([null, null, null]);
-    // Details from Google Drive wait for a check, with no scan stored here and no expiry date read.
-    // Whether the passport came in is another column, with its own word.
-    expect(cellOf(container, "Di").children[at - 1].textContent).toBe("Pending");
-    expect(badge("Hal").textContent).toBe("Not checked");
-    const items = await openMenu(container, "Flo Eriksson");
-    expect(items.map((item) => item.textContent)).toEqual(["Delete Document"]);
-  });
-
-  test("Someone who cannot open a scan sees no check and no way to one", async () => {
-    const { container } = await openList({ canViewPassportScans: false, has: () => false });
-    expect(container.textContent).not.toContain("Details Check");
-    expect(container.querySelector('[aria-label^="More actions"]')).toBeNull();
-  });
-
-  test("Nothing is opened until the person presses, and then once", async () => {
-    const page = await openList();
-    const [item] = await openMenu(page.container, "Anna Maria Eriksson");
-    await act(() => {
-      for (const kind of ["pointerover", "mouseover", "mousemove"]) {
-        item.dispatchEvent(new MouseEvent(kind, { bubbles: true }));
-      }
-      item.focus();
-    });
-    await page.show({ travellers: [...ROWS] });
-    expect([server.calls, server.fetched]).toEqual([[], []]);
-    const [again] = document.querySelectorAll('[role="menuitem"]');
-    await act(async () => again.click());
-    await until(dialogIsIn);
-    await page.show({ travellers: [...ROWS] });
-    await aMoment();
-    expect(server.calls).toEqual([{ args: { travellerId: "t-1" }, name: OPEN }]);
-    expect(server.fetched).toEqual(["/api/portal/files/passport/t-1?mode=preview"]);
-  });
-});
 
 describe("The check", () => {
   test("The scan stands beside every field, each with its label and what to compare", async () => {
@@ -381,7 +319,7 @@ describe("The check", () => {
     expect(text()).toContain("Look at these first: issue date.");
   });
 
-  test("The keyboard verifies one passport and opens the next, without the list", async () => {
+  test("The keyboard says that a passport matches, and its details are gone at once", async () => {
     server.answers[OPEN] = ({ travellerId }) => ({
       ...DETAILS,
       fullName: ROWS.find(({ id }) => id === travellerId).fullName,
@@ -392,7 +330,7 @@ describe("The check", () => {
     await key({ key: "Enter" });
     expect(calls(DECIDE)).toEqual([]);
     await key({ ctrlKey: true, key: "Enter" });
-    await until(() => findButton(dialog(), "Check next traveller"));
+    await until(() => said.length === 1);
     expect(calls(DECIDE)).toEqual([
       {
         decision: "verified",
@@ -403,59 +341,30 @@ describe("The check", () => {
         travellerId: "t-1",
       },
     ]);
-    expect(text()).toContain("Anna Maria Eriksson is marked verified.");
-    expect(dialog().innerHTML).not.toContain("L898902C3");
+    expect(said).toEqual(["Anna Maria Eriksson is compared."]);
+    expect(document.documentElement.outerHTML).not.toContain("L898902C3");
     expect(addresses.freed).toEqual(addresses.made);
-    // The list has moved on, and with a filter the decided traveller is gone from it.
-    await page.show({ travellers: ROWS.filter(({ id }) => id !== "t-1") });
-    expect(text()).toContain("Next: Bo Eriksson. 2 more passports in this list wait for a check.");
-    expect(document.activeElement).toBe(findButton(dialog(), "Check next traveller"));
-    await press("Check next traveller");
-    await until(() => field("Passport number"));
-    expect(text()).toContain("Check passport: Bo Eriksson");
+    // The command key of a Mac does the same.
+    await act(async () => opener(page.container, "Bo Eriksson").click());
+    await until(() => dialog() && field("Passport number"));
     await key({ key: "Enter", metaKey: true });
-    await until(() => findButton(dialog(), "Check next traveller"));
-    // After the last row it goes on from the first.
-    expect(text()).toContain(
-      "Next: Zero Eriksson. 1 more passport in this list waits for a check."
-    );
-    await press("Check next traveller");
-    await until(() => field("Passport number"));
-    await key({ ctrlKey: true, key: "Enter" });
-    await until(() => text().includes("No one else loaded in this list waits for a check."));
-    expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement.textContent).toBe("Close");
-    expect(calls(OPEN).map(({ travellerId }) => travellerId)).toEqual(["t-1", "t-2", "t-0"]);
-  });
-
-  test("The next traveller can be one whose details came without an expiry date, never one marked by hand", async () => {
-    const page = await openList({
-      travellers: [
-        row("t-1", "Anna Maria Eriksson"),
-        row("t-7", "Gus Eriksson", { hasPassportScan: false, passportCheckStatus: "none" }),
-        row("t-8", "Hal Eriksson", { hasPassportScan: false }),
-      ],
-    });
-    const [item] = await openMenu(page.container, "Anna Maria Eriksson");
-    await act(async () => item.click());
-    await until(dialogIsIn);
-    await press("Mark verified");
-    expect(text()).toContain("Next: Hal Eriksson. 1 more passport in this list waits for a check.");
+    await until(() => said.length === 2);
+    expect(calls(OPEN).map(({ travellerId }) => travellerId)).toEqual(["t-1", "t-2"]);
   });
 
   test("A correction needs a reason from the list, and may lack fields", async () => {
     await check();
     await type("Place of issue", "");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE)).toEqual([]);
     expect(text()).toContain("Enter Place of issue.");
-    await press("Needs correction");
+    await press("Needs a correction");
     await until(() => field("What needs correcting") === document.activeElement);
-    await press("Save as needs correction");
+    await press("Send back");
     expect(text()).toContain("Choose what needs correcting.");
     expect(calls(DECIDE)).toEqual([]);
     await choose(field("What needs correcting"), "A page is missing");
-    await press("Save as needs correction");
+    await press("Send back");
     const { placeOfIssue: _left, ...rest } = FIELDS;
     expect(calls(DECIDE)).toEqual([
       {
@@ -467,7 +376,7 @@ describe("The check", () => {
         travellerId: "t-1",
       },
     ]);
-    expect(text()).toContain("Anna Maria Eriksson is marked as needing a correction.");
+    expect(said).toEqual(["Anna Maria Eriksson waits under To correct."]);
   });
 
   test("A date that was cleared or is half typed is never sent as it was", async () => {
@@ -508,11 +417,11 @@ describe("The check", () => {
       // Leaving the field for the button does not fill the year in either.
       await type(label, short);
       await act(async () => field(label).focus());
-      await act(async () => findButton(dialog(), "Mark verified").focus());
-      await press("Mark verified");
+      await act(async () => findButton(dialog(), "It matches").focus());
+      await press("It matches");
       expect([calls(DECIDE), field(label).value]).toEqual([[], short]);
       await type(label, full);
-      await press("Mark verified");
+      await press("It matches");
       expect(calls(DECIDE).map(({ fields }) => fields)).toEqual([{ ...FIELDS, ...sent }]);
     }
   );
@@ -520,11 +429,11 @@ describe("The check", () => {
   test("A day from the calendar needs no typing", async () => {
     await check();
     await type("Issue date", "16/04/05");
-    await act(async () => findButton(dialog(), "Mark verified").focus());
+    await act(async () => findButton(dialog(), "It matches").focus());
     const calendar = field("Issue date").parentElement.querySelector('input[type="date"]');
     await act(async () => typeInto(dom, calendar, "2005-04-17"));
     expect(field("Issue date").value).toBe("17/04/2005");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE)[0].fields.issueDate).toBe("2005-04-17");
   });
 
@@ -532,11 +441,11 @@ describe("The check", () => {
     server.answers[OPEN] = { ...DETAILS, fields: { ...FIELDS, issueDate: "April 2024" } };
     await check();
     expect(linesOf(field("Issue date"))).toContain("“April 2024” is not a full date.");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE)).toEqual([]);
-    await press("Needs correction");
+    await press("Needs a correction");
     await choose(field("What needs correcting"), "The scan is not clear enough");
-    await press("Save as needs correction");
+    await press("Send back");
     expect(calls(DECIDE)[0].fields.issueDate).toBe("April 2024");
   });
 
@@ -548,27 +457,19 @@ describe("The check", () => {
     await check();
     expect(linesOf(field("Expiry date"))).toContain("“2030-02-31” is not a full date.");
     expect(linesOf(field("Expiry date"))).not.toContain("3 March 2030");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE)).toEqual([]);
     expect(linesOf(field("Expiry date"))).toContain(
       "Type it as DD/MM/YYYY, with all four digits of the year."
     );
   });
 
-  test("Closing drops the details everywhere, and typed changes are asked about first", async () => {
+  test("Closing drops the details everywhere", async () => {
     const { container } = await check();
     await until(() => dialog().querySelector('[data-testid="viewer"]'));
     await type("Passport number", "L898902C4");
-    await key({ key: "Escape" });
-    await until(questionIsIn);
-    await act(async () => findButton(document, "Keep editing").click());
-    await until(dialogIsIn);
-    expect(field("Passport number").value).toBe("L898902C4");
     await press("Close");
-    await until(questionIsIn);
-    await act(async () => findButton(document, "Discard changes").click());
     await until(dialogIsGone);
-    await until(() => document.activeElement === menuOf(container, "Anna Maria Eriksson"));
     const kept = [
       document.documentElement.outerHTML,
       window.location.href,
@@ -581,8 +482,7 @@ describe("The check", () => {
     }
     expect(addresses.freed).toEqual(addresses.made);
     // Opened again, it starts from what the server has.
-    const [item] = await openMenu(container, "Anna Maria Eriksson");
-    await act(async () => item.click());
+    await act(async () => opener(container, "Anna Maria Eriksson").click());
     await until(() => dialog() && field("Passport number"));
     expect(field("Passport number").value).toBe("L898902C3");
     expect(calls(OPEN)).toHaveLength(2);
@@ -605,18 +505,24 @@ describe("The check", () => {
 });
 
 describe("What can stand in the way", () => {
-  test("Nothing came in yet", async () => {
-    server.answers[OPEN] = { ...DETAILS, fields: {}, hasScan: false, revision: 0 };
+  test("Nothing came in yet, for someone who may only look", async () => {
+    server.answers[OPEN] = {
+      ...DETAILS,
+      canDecide: false,
+      fields: {},
+      hasScan: false,
+      revision: 0,
+    };
     await check();
     expect(text()).toContain("This traveller has no passport scan or details to check yet.");
-    expect([findButton(dialog(), "Mark verified"), server.fetched]).toEqual([undefined, []]);
-    expect(findButton(dialog(), "Check next traveller")).toBeDefined();
+    expect([findButton(dialog(), "It matches"), server.fetched]).toEqual([undefined, []]);
   });
 
   test("Details without a scan, and a scan without details", async () => {
     server.answers[OPEN] = { ...DETAILS, hasScan: false };
     await check();
-    expect(text()).toContain("No scan is on file in the CRM.");
+    expect(text()).toContain("The CRM has no picture of this passport yet.");
+    expect(field("Upload the passport")).toBeDefined();
     expect(dialog().querySelector("a")).toBeNull();
     expect(field("Passport number").value).toBe("L898902C3");
     await unmount();
@@ -633,23 +539,109 @@ describe("What can stand in the way", () => {
   test.each([
     ["who decides", true],
     ["who may only look", false],
-  ])(
-    "Details read from Google Drive lead someone %s to their scan there",
-    async (_who, canDecide) => {
-      server.answers[OPEN] = { ...DETAILS, canDecide, driveFileId: "file/1?x", hasScan: false };
-      await check();
-      const pane = dialog().querySelector('[aria-label="Passport scan"]');
-      const [link, ...others] = pane.querySelectorAll("a");
-      expect(others).toEqual([]);
-      expect(link.textContent).toBe("Open the scan in Google Drive (opens in a new tab)");
-      expect(link.href).toBe("https://drive.google.com/file/d/file%2F1%3Fx/view");
-      expect([link.target, link.rel]).toEqual(["_blank", "noopener noreferrer"]);
-      // Drive answers for itself: the pane only says so.
-      expect(pane.textContent).toContain("only if your Google account has access");
-      expect(server.fetched).toEqual([]);
-      expect(findButton(dialog(), "Mark verified") !== undefined).toBe(canDecide);
-    }
-  );
+  ])("A passport that only Google Drive has is shown to someone %s", async (_who, canDecide) => {
+    server.answers[OPEN] = { ...DETAILS, canDecide, driveFileId: "file/1?x", hasScan: false };
+    server.answers[PICTURE] = {
+      bytes: new Uint8Array([1, 2, 3]).buffer,
+      mimeType: "image/jpeg",
+      status: "picture",
+    };
+    await check();
+    await until(() => dialog().querySelector('[data-testid="viewer"]'));
+    expect(calls(PICTURE)).toEqual([{ of: { kind: "traveller", travellerId: "t-1" } }]);
+    // The server brings it: no Drive address reaches the page.
+    expect(dialog().innerHTML).not.toContain("drive.google.com");
+    expect(dialog().innerHTML).not.toContain("file/1");
+    expect(findButton(dialog(), "It matches") !== undefined).toBe(canDecide);
+  });
+
+  test.each([
+    ["gone_from_drive", "the file is no longer there"],
+    ["drive_off", "Google Drive is not connected"],
+    ["unreadable", "cannot be shown"],
+    ["none", "has no picture"],
+  ])("No picture (%s) says why, and offers the upload in its place", async (status, words) => {
+    server.answers[OPEN] = { ...DETAILS, driveFileId: "file-1", hasScan: false };
+    server.answers[PICTURE] = { status };
+    await check();
+    await until(() => text().includes(words));
+    expect(field("Upload the passport")).toBeDefined();
+    await unmount();
+    server.answers[OPEN] = { ...DETAILS, canDecide: false, driveFileId: "f", hasScan: false };
+    await check();
+    await until(() => text().includes(words));
+    expect(field("Upload the passport")).toBeUndefined();
+  });
+
+  test("Google Drive that does not answer is asked again on a press", async () => {
+    server.answers[OPEN] = { ...DETAILS, driveFileId: "file-1", hasScan: false };
+    server.answers[PICTURE] = { status: "drive_unavailable" };
+    await check();
+    await until(() => text().includes("Google Drive did not answer."));
+    await press("Load the scan again");
+    expect(calls(PICTURE)).toHaveLength(2);
+  });
+
+  test("An upload shows in its place and fills in the blanks, and what was typed stays", async () => {
+    server.answers[OPEN] = { ...DETAILS, fields: {}, hasScan: false, revision: 0 };
+    await check();
+    await type("Passport number", "TYPED123");
+    let read;
+    server.answers[READ] = () =>
+      new Promise((resolve) => {
+        read = resolve;
+      });
+    server.answers[OPEN] = { ...DETAILS, fields: {}, revision: 9 };
+    const input = field("Upload the passport");
+    const choosePicture = () =>
+      act(() => {
+        Object.defineProperty(input, "files", {
+          configurable: true,
+          value: [new File([new Uint8Array([255, 216, 255])], "Anna passport.jpg")],
+        });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return Promise.resolve();
+      });
+    const sent = [];
+    const answers = [
+      Response.json({ message: "Upload a JPEG, PNG, HEIC or PDF file." }, { status: 415 }),
+      Response.json({ stored: true }),
+    ];
+    globalThis.fetch = (url, init) => {
+      if (init?.method === "POST") {
+        sent.push({ headers: init.headers, url: String(url) });
+        return Promise.resolve(answers.shift());
+      }
+      return Promise.resolve(file());
+    };
+    await choosePicture();
+    await until(() => text().includes("Upload a JPEG, PNG, HEIC or PDF file."));
+    await choosePicture();
+    await until(() => dialog().querySelector('[data-testid="viewer"]'));
+    expect(text()).toContain("Reading the passport");
+    expect(sent[1].headers["X-Traveller-Id"]).toBe("t-1");
+    expect(JSON.stringify(sent)).not.toContain("Anna passport");
+    await act(() => {
+      read({
+        fields: FIELDS,
+        status: "read",
+        warnings: ["number_unconfirmed", "nationality_unconfirmed"],
+      });
+      return Promise.resolve();
+    });
+    await until(() => text().includes("the blank fields are filled in"));
+    expect(field("Passport number").value).toBe("TYPED123");
+    expect(field("Nationality").value).toBe("UTOPIAN");
+    // Only what was read is in doubt, and nobody is told to type what is there.
+    expect(field("Nationality").closest("[data-doubtful]")).not.toBeNull();
+    expect(field("Passport number").closest("[data-doubtful]")).toBeNull();
+    expect(text()).not.toContain("No details are saved");
+    await press("It matches");
+    expect(calls(DECIDE)[0]).toMatchObject({
+      fields: { ...FIELDS, number: "TYPED123" },
+      revision: 9,
+    });
+  });
 
   test("A scan stored in the CRM shows as before, with no way to Google Drive", async () => {
     await check();
@@ -661,7 +653,9 @@ describe("What can stand in the way", () => {
   test("Details that cannot be read are typed again", async () => {
     server.answers[OPEN] = { ...DETAILS, detailsUnreadable: true, fields: {}, hasScan: false };
     await check();
-    expect(text()).toContain("cannot be read any more. Type them again");
+    // With no scan there is nothing to type them from but the passport.
+    expect(text()).toContain("Upload the passport, or type them from the passport itself.");
+    expect(text()).not.toContain("from the scan");
     expect(field("Passport number").value).toBe("");
   });
 
@@ -674,18 +668,18 @@ describe("What can stand in the way", () => {
     };
     await check();
     expect(text()).toContain("Bo Eriksson on this Job Card has the same passport number.");
-    await press("Mark verified");
+    await press("It matches");
     const alerts = [...dialog().querySelectorAll('[role="alert"]')].map((one) => one.textContent);
     expect(alerts).toContain(refusal);
     expect(field("Passport number").value).toBe("L898902C3");
-    expect(findButton(dialog(), "Mark verified").disabled).toBe(false);
+    expect(findButton(dialog(), "It matches").disabled).toBe(false);
   });
 
   test("Changed while open: what was typed stays, and is shown beside the new details", async () => {
     server.answers[DECIDE] = new ConvexError(STALE);
     await check();
     await type("Passport number", "L898902C9");
-    await press("Mark verified");
+    await press("It matches");
     expect(text()).toContain(STALE);
     expect(text()).toContain("What you typed is still here");
     expect(field("Passport number").value).toBe("L898902C9");
@@ -697,7 +691,7 @@ describe("What can stand in the way", () => {
     expect(linesOf(field("Passport number"))).toContain("Before it changed, you had “L898902C9”.");
     expect(linesOf(field("Nationality"))).toBe("");
     expect(calls(OPEN)).toHaveLength(2);
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE).at(-1).revision).toBe(9);
   });
 
@@ -705,19 +699,19 @@ describe("What can stand in the way", () => {
     server.answers[DECIDE] = new ConvexError(NAME_CHANGED);
     await check();
     await type("Passport number", "L898902C9");
-    await press("Mark verified");
+    await press("It matches");
     expect(text()).toContain(NAME_CHANGED);
     expect(text()).toContain("What you typed is still here");
-    expect(findButton(dialog(), "Mark verified")).toBeUndefined();
+    expect(findButton(dialog(), "It matches")).toBeUndefined();
     const renamed = { ...SHOWN_NAME, fullName: "Anna Maria Lind", surname: "Lind" };
     server.answers[OPEN] = { ...DETAILS, ...renamed, revision: 9 };
     server.answers[DECIDE] = { revision: 10, status: "verified" };
     await press("Open it again");
-    await until(() => text().includes("Check passport: Anna Maria Lind"));
+    await until(() => text().includes("Anna Maria Lind"));
     expect(text()).not.toContain("Anna Maria Eriksson");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE).at(-1)).toMatchObject({ revision: 9, shownName: renamed });
-    expect(text()).toContain("Anna Maria Lind is marked verified.");
+    expect(said).toHaveLength(1);
   });
 
   test("Refused, too many at once, and no connection: each says so and opens nothing by itself", async () => {
@@ -750,8 +744,8 @@ describe("What can stand in the way", () => {
     expect(text()).toContain("12 August 1974");
     expect(text()).toContain("one place only");
     expect(dialog().querySelector("input, form")).toBeNull();
-    expect(findButton(dialog(), "Mark verified")).toBeUndefined();
-    expect(findButton(dialog(), "Needs correction")).toBeUndefined();
+    expect(findButton(dialog(), "It matches")).toBeUndefined();
+    expect(findButton(dialog(), "Needs a correction")).toBeUndefined();
   });
 
   test("A decided passport says who decided, when and why", async () => {
@@ -777,7 +771,7 @@ describe("What can stand in the way", () => {
     server.answers[OPEN] = { ...DETAILS, fields };
     await check();
     expect(linesOf(field("Expiry date"))).toContain("This passport has expired.");
-    await press("Mark verified");
+    await press("It matches");
     expect(calls(DECIDE)[0]).toMatchObject({ decision: "verified", fields });
   });
 
@@ -822,6 +816,6 @@ describe("What can stand in the way", () => {
     expect(calls(DECIDE)).toHaveLength(1);
     expect(findButton(dialog(), "Saving…").disabled).toBe(true);
     await act(async () => answer({ revision: 8, status: "verified" }));
-    expect(text()).toContain("is marked verified");
+    expect(said).toEqual(["Anna Maria Eriksson is compared."]);
   });
 });

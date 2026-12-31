@@ -138,7 +138,11 @@ _Avoid_: Inferring consent from a Guardian link, a matching email or Promotional
 
 **Passport Name Scan**:
 A staff-started read of one Job Card's Google Drive folder of passport scans that extracts each Traveller's surname, given names and other passport fields, through the CRM's own connected Google account and Drive's built-in OCR. It suggests a matching Traveller but never changes one: a person confirms each name before it is applied, and the other fields are then saved unchecked where the Traveller has none. It stores the names, and the other fields only encrypted, never OCR text, and is deleted 90 days after the trip ends (ADR 0021, ADR 0022).
-_Avoid_: Passport upload, passport scan storage, auto-applying names, calling a scanned field verified, creating Travellers from a scan
+_Avoid_: Passport upload, passport scan storage, auto-applying names, calling a scanned field verified, creating Travellers from a scan (a **Trip passport** does both, a Passport Name Scan never does)
+
+**Trip passport**:
+A passport file dropped on a Job Card or put into that Job Card's own Google Drive folder, which the CRM reads by itself. A clear one completes the Traveller it belongs to or creates one, and is Not checked until a person compares it with its picture. Anything doubtful waits for a person with a reason. It is deleted with its folder 90 days after the trip ends (ADR 0023).
+_Avoid_: Passport Name Scan (the scan a person starts), verified passport, passport import
 
 **Passport check**:
 A staff member's decision, after comparing a Traveller's name and passport fields with the document, that they match (verified) or need a correction. Without a decision it is pending. It goes back to pending whenever the scan, the fields or the Traveller's name change (ADR 0022).

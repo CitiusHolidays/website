@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/application-button";
 import { formatDisplayDateTime } from "@/lib/formatDate";
 import { formatConvexError } from "../workspace/portalWorkspaceListHelpers";
 import { Badge, Panel } from "../workspace/portalWorkspaceListUi";
+import { driveFileUrl, driveFolderUrl } from "./driveLinks";
 
 /**
  * Settings, Integrations: the CRM's one Google Drive connection (ADR 0021). An exact Admin
@@ -41,6 +42,8 @@ const CALLBACK_FAILURES = new Map([
     "The Google Drive connection changed while you were signing in, so that sign-in was not kept and Google is asked to remove its access. Start again once the page shows nothing pending.",
   ],
 ]);
+
+const LET_GO = "This server has let go of Google Drive. Other servers keep their access.";
 
 const STATE_BADGES = {
   connected: { label: "Connected", tone: "green" },
@@ -132,8 +135,8 @@ function ConnectionDetails({ status }: { status: ConnectionStatus }) {
       </dd>
       <dt className="text-brand-muted">Access</dt>
       <dd className="text-brand-dark">
-        Reads files in folders shared with this account; creates and deletes its own temporary text
-        copies.
+        Reads files in folders shared with this account; makes, changes and deletes only its own
+        files and folders.
       </dd>
     </dl>
   );
@@ -215,6 +218,72 @@ function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
   );
 }
 
+type LeftoverPassportsRow = ConnectionStatus["leftoverPassports"][number];
+
+/**
+ * Passports of trips the CRM is done with that only a person can delete (ADR 0023): somebody else
+ * put them into the trip's folder, so they belong to that person, or the account that has them is no
+ * longer connected. A trip's folder stays as long as such a file is in it.
+ */
+function LeftoverPassports({ status }: { status: ConnectionStatus }) {
+  const clearDeleted = useMutation(api.crm.tripPassportCleanup.clearDeletedByHand);
+  const toast = usePortalToast();
+  const { confirm } = usePortalConfirm();
+  if (status.leftoverPassports.length === 0) {
+    return null;
+  }
+  const handleCleared = async (row: LeftoverPassportsRow) => {
+    await confirm({
+      confirmLabel: "Clear the records",
+      message: `Have you deleted these passports in ${row.accountEmail}'s Drive? The CRM stops listing them and will not look for them again.`,
+      onConfirm: async () => {
+        const { cleared } = await clearDeleted({
+          accountEmail: row.accountEmail,
+          driveFileIds: row.files.map(({ driveFileId }) => driveFileId),
+        });
+        toast.success(`${cleared} ${cleared === 1 ? "record" : "records"} cleared from the list.`);
+      },
+      title: "Deleted in Drive?",
+    });
+  };
+  return (
+    <ul className="space-y-3 rounded-md border border-red-100 bg-red-50 p-3 text-red-700">
+      {status.leftoverPassports.map((row) => (
+        <li className="space-y-2" key={row.accountEmail}>
+          <p>
+            {row.connected
+              ? `Passports the CRM may not delete, because somebody else put them into a trip's folder in ${row.accountEmail}. Ask whoever added them to delete them, then say so here.`
+              : `Passports left in ${row.accountEmail}, which is not connected. Connect it again, or delete them in its Drive and say so here.`}
+          </p>
+          <ul className="list-disc pl-5">
+            {row.files.map(({ driveFileId, kind }, index) => (
+              <li key={driveFileId}>
+                <a
+                  className="underline"
+                  href={kind === "folder" ? driveFolderUrl(driveFileId) : driveFileUrl(driveFileId)}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {kind === "folder" ? "A trip's folder" : `Passport ${index + 1}`}
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {row.more ? <p>There are more. They show once these are cleared.</p> : null}
+          <Button
+            className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
+            onClick={() => handleCleared(row)}
+            type="button"
+          >
+            I&apos;ve deleted these in Drive
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PendingRevocations({ status }: { status: ConnectionStatus }) {
   const retryRevocations = useAction(api.crm.googleDriveConnectionActions.retryRevocations);
   const toast = usePortalToast();
@@ -225,8 +294,10 @@ function PendingRevocations({ status }: { status: ConnectionStatus }) {
   const handleRetry = async () => {
     setRetrying(true);
     try {
-      const { attempted, revoked } = await retryRevocations({});
-      if (attempted > 0 && revoked === attempted) {
+      const { attempted, letGo, revoked } = await retryRevocations({});
+      if (letGo) {
+        toast.success(LET_GO);
+      } else if (attempted > 0 && revoked === attempted) {
         toast.success("Google confirmed removing the CRM's access.");
       } else {
         toast.error("Google has not confirmed yet. The CRM keeps trying.");
@@ -289,12 +360,11 @@ function ConnectionActions({
         "Disconnect the CRM Google account? Passport name scans stop until an Admin connects again.",
       onConfirm: async () => {
         try {
-          const { revoked } = await disconnect({});
-          toast.success(
-            revoked
-              ? "Google Drive disconnected."
-              : "Disconnected. Google has not confirmed removing the CRM's access yet; the CRM keeps trying, and connecting waits for it."
-          );
+          const { letGo, revoked } = await disconnect({});
+          const done = revoked
+            ? "Google Drive disconnected."
+            : "Disconnected. Google has not confirmed removing the CRM's access yet; the CRM keeps trying, and connecting waits for it.";
+          toast.success(letGo ? LET_GO : done);
         } catch (err) {
           toast.error(formatConvexError(err, "Unable to disconnect Google Drive."));
         }
@@ -381,6 +451,7 @@ export function GoogleDriveConnectionPanel() {
         {status.accountEmail ? <ConnectionDetails status={status} /> : null}
         <ManualRevocations status={status} />
         <LeftoverTempDocs status={status} />
+        <LeftoverPassports status={status} />
         <PendingRevocations status={status} />
         <ConnectionActions canConnect={canConnect} canDisconnect={canDisconnect} />
       </div>

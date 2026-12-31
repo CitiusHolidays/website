@@ -42,21 +42,19 @@ const COMPANY_RECORDS = {
   ],
   // Finance and its own payer see an office expense, and who sees the Job Card sees the trip's.
   "/portal/expenses": [{ none: everyoneBut("accounts", "admin", "finance"), text: "F&B" }],
-  "/portal/external-tour-managers": [{ text: "Journey External Manager" }],
   "/portal/finance": [
     { readOnly: true, text: "Journey Textiles" },
     { tab: "Invoices", text: "JOURNEY-INVOICE" },
     { readOnly: true, tab: "Tour-wise P&L", text: "Journey Textiles" },
   ],
   "/portal/flights": [{ tab: "PNRs", text: "JRNY01" }],
-  "/portal/hotels": [
-    { readOnly: true, tab: "Room Count", text: "JC/ES/001" },
-    { tab: "Hotels", text: "Journey Hotel" },
-    { tab: "Rooming", text: "Journey Traveller" },
-  ],
   "/portal/inbound-leads": [{ text: "Journey Website Enquiry" }],
   "/portal/job-cards": [{ none: ["contracting-cement"], text: "JC/ES/001" }],
-  "/portal/passport": [{ text: "Journey Traveller" }],
+  // A trip opens on a page of its own, by a link that the button journeys follow.
+  "/portal/operations": [{ readOnly: true, text: "Journey Textiles" }],
+  "/portal/operations/hotels": [{ text: "Journey Hotel" }],
+  "/portal/operations/managers": [{ text: "Journey External Manager" }],
+  "/portal/operations/people": [{ text: "Journey Traveller" }],
   "/portal/pipeline": [{ cement: "E2E Cement Visible", text: "Journey Textiles" }],
   "/portal/post-tour-feedback": [{ none: ["sales", "hr", ...CEMENT], text: "JC/ES/001" }],
   "/portal/proposals": [{ none: CEMENT, text: "P-0001" }],
@@ -81,10 +79,7 @@ const COMPANY_RECORDS = {
   "/portal/team": [{ readOnly: true, text: "e2e-sales@citius-e2e.test" }],
   "/portal/ticketing": [{ text: "JOURNEY-TICKET" }],
   "/portal/tickets": [{ text: "JOURNEY-TICKET" }],
-  "/portal/tour-managers": [{ text: "Journey Tour Manager" }],
   "/portal/travel-schedule": [{ text: "E2E Contracting" }],
-  "/portal/travellers": [{ text: "Journey Traveller" }],
-  "/portal/visa": [{ text: "Journey Traveller" }],
 } satisfies Record<string, readonly CompanyRecord[]>;
 
 /** Pages that are not a list. The spec named beside each presses what they hold. */

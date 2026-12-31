@@ -61,6 +61,7 @@ interface PortalAccess {
   name?: string;
   permissions?: string[];
   roles?: string[];
+  staffId?: string;
 }
 
 interface PortalUser {

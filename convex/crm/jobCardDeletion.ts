@@ -17,6 +17,12 @@ const JOB_CARD_CASCADE_PAGE_SIZE = 32;
 
 const stageDefinitions = [
   ["travellers", "travellers", "traveller"],
+  ["travellerCountMarks", "travellerCountMarks", "travellerCountMark"],
+  ["tripCounts", "tripCounts", "tripCount"],
+  ["tripRoomTexts", "tripRoomTexts", "tripRoomText"],
+  ["roomFillRequests", "roomFillRequests", "roomFillRequest"],
+  ["roomFillRuns", "roomFillRuns", "roomFillRun"],
+  ["roomFillStarts", "roomFillStarts", "roomFillStart"],
   // The scan before its rows: without it, a step still under way records nothing more.
   ["passportNameScanRuns", "passportNameScanRuns", "passportNameScan"],
   ["passportNameScanResults", "passportNameScanResults", "passportNameScanResult"],

@@ -30,6 +30,7 @@ mock.module("@convex/_generated/api", () => ({
         retryRevocations: "retryRevocations",
         startConnection: "startConnection",
       },
+      tripPassportCleanup: { clearDeletedByHand: "clearDeletedByHand" },
     },
   },
 }));
@@ -106,6 +107,7 @@ async function mountPanel() {
 }
 
 const NOTHING_PENDING = {
+  leftoverPassports: [],
   leftoverTempDocs: [],
   manualRevocations: [],
   pendingRevocations: 0,
@@ -193,6 +195,19 @@ describe("GoogleDriveConnectionPanel", () => {
     await view.unmount();
   });
 
+  test("a server that is not live says that it let go, not that Google confirmed anything", async () => {
+    connectionStatus = { ...NOTHING_PENDING, pendingRevocations: 1, state: "revoke_pending" };
+    actionResults.set("retryRevocations", { attempted: 1, letGo: 1, revoked: 0 });
+    const view = await mountPanel();
+    await act(async () => findButton(view.container, "Retry removing access").click());
+    await flush();
+    expect(document.body.textContent).toContain(
+      "This server has let go of Google Drive. Other servers keep their access."
+    );
+    expect(document.body.textContent).not.toContain("has not confirmed yet");
+    await view.unmount();
+  });
+
   test("lists grants whose automatic revokes ran out, to revoke by hand at Google", async () => {
     connectionStatus = {
       ...NOTHING_PENDING,
@@ -258,6 +273,47 @@ describe("GoogleDriveConnectionPanel", () => {
     await flush();
     expect(actionCalls).toEqual([
       { args: { accountEmail: "old-drive@citius.example" }, reference: "clearLeftoverTempDocs" },
+    ]);
+    await view.unmount();
+  });
+
+  test("lists the passports only a person can delete, and clears them after a yes", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      leftoverPassports: [
+        {
+          accountEmail: "crm-drive@citius.example",
+          connected: true,
+          files: [
+            { driveFileId: "file/1", kind: "file" },
+            { driveFileId: "folder-1", kind: "folder" },
+          ],
+          more: false,
+        },
+      ],
+      state: "connected",
+    };
+    actionResults.set("clearDeletedByHand", { cleared: 2 });
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain("somebody else put them into a trip's folder");
+    const links = [...view.container.querySelectorAll("a")].map((link) => link.href);
+    expect(links).toEqual([
+      "https://drive.google.com/file/d/file%2F1/view",
+      "https://drive.google.com/drive/folders/folder-1",
+    ]);
+    await act(async () => findButton(view.container, "deleted these in Drive").click());
+    await flush();
+    expect(actionCalls).toEqual([]);
+    await act(async () => findButton(document.body, "Clear the records").click());
+    await flush();
+    expect(actionCalls).toEqual([
+      {
+        args: {
+          accountEmail: "crm-drive@citius.example",
+          driveFileIds: ["file/1", "folder-1"],
+        },
+        reference: "clearDeletedByHand",
+      },
     ]);
     await view.unmount();
   });

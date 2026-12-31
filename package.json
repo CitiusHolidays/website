@@ -125,6 +125,7 @@
     "dompurify": "3.5.2",
     "effect": "4.2.1",
     "exceljs": "^4.4.0",
+    "heic-decode": "2.1.0",
     "lucide-react": "^1.96.0",
     "motion": "15.0.3",
     "motion-plus": "file:./vendor/motion-plus-6.0.0.tgz",

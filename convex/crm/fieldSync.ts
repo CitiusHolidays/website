@@ -11,6 +11,7 @@ import {
   requireStaffSession,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { isTravelling } from "./lib/travellerCounting";
 import { boundedPaginationOptions, loadRowsByIdInBatches } from "./paginationPolicy";
 import {
   resolveTravellerGroupScope,
@@ -156,9 +157,6 @@ export async function loadScopedTravellers(
       (!travelBatchId || String(traveller.travelBatchId) === String(travelBatchId))
   );
 }
-
-export const isTravelling = (traveller: Doc<"travellers">) =>
-  !(traveller.cancellation || traveller.lastMinuteDrop);
 
 /** Keeps known ids in input order, once each. */
 export function knownIds(raw: readonly string[], known: ReadonlyMap<string, Id<"travellers">>) {

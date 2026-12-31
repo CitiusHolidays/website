@@ -11,7 +11,6 @@ let ApprovalsView;
 let ExpensesView;
 let PortalConfirmProvider;
 let PortalToastProvider;
-let TourManagersView;
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/approvals",
@@ -34,7 +33,6 @@ beforeAll(async () => {
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   ({ ApprovalsView } = await import("./admin/ApprovalsView"));
   ({ ExpensesView } = await import("./admin/ExpensesView"));
-  ({ TourManagersView } = await import("./operations/TourManagersView"));
   ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
 });
@@ -313,61 +311,6 @@ describe("a row decision that is being saved", () => {
     );
     expect(calls.map((call) => call.args.status)).toEqual(["Approved"]);
     await act(async () => calls[0].resolve());
-    await unmount();
-  });
-
-  test("a calling status is sent once and released on failure", async () => {
-    const { calls, mutation } = heldMutation();
-    const { container, unmount } = await mount(
-      <TourManagersView
-        assignments={[]}
-        callingBoard={{
-          complete: true,
-          everyTourManagerCounted: true,
-          rows: [
-            { callingStatus: "Pending", fullName: "Guest One", id: "trav-a", jobCode: "JC-1" },
-            { callingStatus: "Pending", fullName: "Guest Two", id: "trav-b", jobCode: "JC-1" },
-          ],
-          totals: { docsPending: 2, onboarded: 0, total: 2 },
-        }}
-        canAssign
-        deleteItem={noop}
-        deleteSelected={noopMutation}
-        has={allow}
-        openModal={noop}
-        removeManyTourManagers={noopMutation}
-        removeTourManager={noopMutation}
-        rows={[]}
-        updateCallingStatus={mutation}
-      />
-    );
-    await doublePress(buttonsIn(container, "Guest One", "Done")[0]);
-    expect(calls.map((call) => call.args)).toEqual([
-      { callingStatus: "Done", travellerId: "trav-a" },
-    ]);
-    // The three buttons keep their words, so none grows; the status says that it is being replaced.
-    const saysSaving = () =>
-      [...container.querySelectorAll("tbody tr, .portal-record-cards > div")]
-        .filter((record) => record.textContent.includes("Saving…"))
-        .every((record) => record.textContent.includes("Guest One"));
-    expect(container.textContent).toContain("Saving…");
-    expect(saysSaving()).toBe(true);
-    expect(buttonsIn(container, "Guest One", "Done")[0].disabled).toBe(true);
-    expect(buttonsIn(container, "Guest One", "No response")[0].disabled).toBe(true);
-    expect(buttonsIn(container, "Guest Two", "Done")[0].disabled).toBe(false);
-    expect(dimmed(container, ["Guest One", "Guest Two"])).toEqual(only("Guest One"));
-
-    await act(async () => calls[0].reject(refusal("Trip is closed")));
-    await untilShown("Trip is closed");
-    expect(document.body.textContent).toContain("Trip is closed");
-    expect(buttonsIn(container, "Guest One", "Done")[0].disabled).toBe(false);
-    expect(container.textContent).not.toContain("Saving…");
-    expect(dimmed(container, ["Guest One", "Guest Two"])).toEqual(NONE);
-
-    await doublePress(buttonsIn(container, "Guest One", "Done")[0]);
-    await act(async () => calls[1].reject(refusal("FORBIDDEN")));
-    await untilShown("You do not have access to change this. Ask Operations or an Admin.");
-    expect(document.body.textContent).not.toContain("FORBIDDEN");
     await unmount();
   });
 

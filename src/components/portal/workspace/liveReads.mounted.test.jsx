@@ -41,17 +41,6 @@ const PAGES = [
     ],
   ],
   ["tickets", "ticketing", ["crm.jobCards.listPage", "crm.ticketing.listTickets"]],
-  [
-    "hotels",
-    "operations",
-    [
-      "crm.jobCards.listPage",
-      "crm.ops.listHotels",
-      "crm.travellers.getRoomCountSummary",
-      "crm.travellers.listPage",
-    ],
-  ],
-  ["visa", "operations", ["crm.jobCards.listPage", "crm.visa.list"]],
 ];
 
 const TEAM_READ = /crm\.staff\.(listDirectory|listTeamOptions)/;
@@ -70,11 +59,6 @@ const single = {
   "crm/navShortcuts:list": () => ({ jobCards: [], proposals: [], queries: [], tickets: [] }),
   "crm/navShortcuts:workState": () => ({ byHref: {}, viewerKey: "staff-test" }),
   "crm/staff:getMyPortalAccess": () => access,
-  "crm/travellers:getRoomCountSummary": () => ({
-    complete: true,
-    roomTypes: [],
-    totalAssignments: 0,
-  }),
   "eventPhotoBooth:getMyAccess": () => ({
     canManage: false,
     canManageAssignments: false,

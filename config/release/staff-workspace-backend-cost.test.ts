@@ -33,8 +33,8 @@ describe("Staff Workspace backend-cost evidence", () => {
       },
       trialCount: 5,
     });
-    expect(baseline.samples).toHaveLength(16);
-    expect(baseline.p95Samples).toHaveLength(16);
+    expect(baseline.samples).toHaveLength(12);
+    expect(baseline.p95Samples).toHaveLength(12);
     expect(baseline.samples.every((sample) => sample.occRetries === 0)).toBe(true);
   });
 
@@ -65,23 +65,16 @@ describe("Staff Workspace backend-cost evidence", () => {
       parseStaffWorkspaceBackendCostBaseline({
         environment: "authenticated preview backend metrics",
         revision: "abcdef1",
-        samples: Array.from({ length: 16 }, (_, index) => ({
+        samples: Array.from({ length: 12 }, (_, index) => ({
           databaseIoReadBytes: 1,
           databaseRangesRead: 1,
           databaseReadBytes: 1,
           documentsRead: 1,
           executionMs: 1,
           occRetries: 0,
-          target: [
-            "queries",
-            "proposals",
-            "job-cards",
-            "contracting",
-            "finance",
-            "tickets",
-            "hotels",
-            "visa",
-          ][Math.floor(index / 2)],
+          target: ["queries", "proposals", "job-cards", "contracting", "finance", "tickets"][
+            Math.floor(index / 2)
+          ],
           warm: index % 2 === 1,
         })),
         schemaVersion: 2,

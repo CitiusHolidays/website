@@ -4,10 +4,12 @@ import {
   paginationResultValidator,
 } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
 import { operationalEffectReceiptFields } from "../lib/operationalEffectReceiptValidators";
+import { controlsToLookAt, keptTogetherProblem } from "./lib/controlsKeptTogether";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
 import {
   assertAvailableControl,
@@ -35,6 +37,7 @@ import {
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { requireStaff } from "./lib/staffAccess";
 import { boundedPaginationOptions } from "./paginationPolicy";
+import { AUTOMATIC_ROOMS_CONTROL } from "./roomFillStart";
 import {
   clearPresetsResultValidator,
   dropdownsResultValidator,
@@ -85,6 +88,7 @@ const DROPDOWNS = {
   travelType: ["Domestic Travel", "International Travel"],
   visaStatus: [
     "Not Required",
+    "Visa on Arrival",
     "Not Started",
     "Checklist Shared",
     "Documents Pending",
@@ -296,6 +300,37 @@ async function loadValidatedOperationalChangeRows(
   });
   return currentRows;
 }
+
+interface PlannedControlState {
+  expiresAt?: number;
+  key: string;
+  state: OperationalControlSnapshot["state"];
+}
+
+/** Why the controls may not stand as planned (`controlsKeptTogether`), or null when they may. */
+async function plannedStateProblem(ctx: MutationCtx, planned: PlannedControlState[], at: number) {
+  const byKey = new Map(planned.map((change) => [change.key, change]));
+  const keys = controlsToLookAt([...byKey.keys()]);
+  const rows = await Promise.all(
+    keys.map(async (key) => {
+      const current = await stateForMutation(ctx, key);
+      const change = byKey.get(key);
+      return current && change
+        ? [{ ...current, expiresAt: change.expiresAt, state: change.state }]
+        : [current].filter((row) => row !== null);
+    })
+  );
+  const states = new Map(
+    keys.map((key, index) => [
+      key,
+      inspectOperationalControlStateFromRows(rows[index] ?? [], key, at).resolution.enabled,
+    ])
+  );
+  return keptTogetherProblem((key) => states.get(key) ?? false);
+}
+
+const statesBefore = ({ changes }: Doc<"operationalControlChangeSets">): PlannedControlState[] =>
+  changes.map(({ before, key }) => ({ ...before, key }));
 
 async function currentStateForKey(
   ctx: Pick<QueryCtx | MutationCtx, "db">,
@@ -891,16 +926,104 @@ export const getOperationalControlTargetIdentity = query({
   }),
 });
 
+/** Which switches of the catalog have no row, with the row of an older one that stands for them. */
+async function controlsWithoutRow(ctx: Pick<QueryCtx, "db">) {
+  const rows = await ctx.db.query("operationalControlStates").collect();
+  const has = new Set(rows.map(({ key }) => key));
+  const retired = new Map<string, Doc<"operationalControlStates">>(
+    RETIRED_COARSE_OPERATIONAL_KEYS.flatMap((retiredKey) => {
+      const row = rows.find(({ key }) => key === retiredKey);
+      return row
+        ? LEGACY_OPERATIONAL_CONTROL_REPLACEMENTS[retiredKey].map((key) => [key, row] as const)
+        : [];
+    })
+  );
+  const missing = OPERATIONAL_CONTROL_CATALOG.filter(({ key }) => !has.has(key));
+  return { missing, retired, rows };
+}
+
+/**
+ * What the catalog setup would do, without a change: every switch that has no row, whether it counts
+ * as on today, and whether it would once it has one. Read it before `migrateOperationalControlCatalog`.
+ */
+export const inspectOperationalControlCatalog = internalQuery({
+  args: {
+    /** The time to judge by, `Date.now()`. */
+    at: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const { missing, retired, rows } = await controlsWithoutRow(ctx);
+    return {
+      missing: missing.map(({ key, standardEnabled }) => {
+        const old = retired.get(key);
+        const { enabled } = inspectOperationalControlStateFromRows(
+          old ? [{ ...old, key }] : [],
+          key,
+          args.at
+        ).resolution;
+        return { key, onAfter: old ? enabled : standardEnabled, onNow: enabled };
+      }),
+      rows: rows.length,
+    };
+  },
+  returns: v.object({
+    missing: v.array(
+      v.object({ key: operationalControlKeyValidator, onAfter: v.boolean(), onNow: v.boolean() })
+    ),
+    rows: v.number(),
+  }),
+});
+
+/** Refuses a setup that would add another switch than the operator named, or miss one of them. */
+function assertExpectedAdditions(missing: readonly string[], addKeys: readonly string[]) {
+  const [named, without] = [new Set(addKeys), new Set(missing)];
+  const surprises = missing.filter((key) => !named.has(key));
+  const present = addKeys.filter((key) => !without.has(key));
+  if (surprises.length > 0 || present.length > 0) {
+    throw new ConvexError(
+      [
+        "Nothing was changed.",
+        ...(surprises.length > 0
+          ? [`These switches have no row and were not named: ${surprises.join(", ")}.`]
+          : []),
+        ...(present.length > 0 ? [`These have a row already: ${present.join(", ")}.`] : []),
+      ].join(" ")
+    );
+  }
+}
+
+/** Refuses a setup unless each of these switches is off by exactly one plain row. */
+function assertStaysDisabled(
+  rows: readonly Doc<"operationalControlStates">[],
+  keepDisabled: readonly OperationalControlKey[]
+) {
+  const wrong = keepDisabled.filter((key) => {
+    const [row, ...more] = rows.filter((one) => one.key === key);
+    return !(row?.state === "disabled" && row.expiresAt === undefined && more.length === 0);
+  });
+  if (wrong.length > 0) {
+    throw new ConvexError(
+      `Nothing was changed. These have to be switched off, by one row without an end: ${wrong.join(", ")}.`
+    );
+  }
+}
+
 /**
  * Release-only catalog setup. This is intentionally internal so expanding the
- * live catalog cannot be mistaken for an everyday Admin operation.
+ * live catalog cannot be mistaken for an everyday Admin operation. A new row says "default", which is
+ * on for many switches where a missing row is off. So the operator names exactly the switches to add,
+ * and those that must stay switched off; when anything else is found, nothing is changed.
  */
 export const migrateOperationalControlCatalog = internalMutation({
   args: {
+    /** Every switch that has no row yet: `inspectOperationalControlCatalog` lists them. */
+    addKeys: v.array(operationalControlKeyValidator),
     commandId: v.string(),
     expectedTargetDeployment: v.string(),
     expectedTargetEnvironment: v.string(),
     expectedTargetRevision: v.string(),
+    /** Switches that must be off now, each by one row "disabled" without an end. */
+    keepDisabled: v.array(operationalControlKeyValidator),
     reason: v.string(),
   },
   handler: async (ctx, args) => {
@@ -922,6 +1045,12 @@ export const migrateOperationalControlCatalog = internalMutation({
         replayed: true,
       };
     }
+    const found = await controlsWithoutRow(ctx);
+    assertExpectedAdditions(
+      found.missing.map(({ key }) => key),
+      args.addKeys
+    );
+    assertStaysDisabled(found.rows, args.keepDisabled);
     const now = Date.now();
     const retiredRows = await Promise.all(
       RETIRED_COARSE_OPERATIONAL_KEYS.map(async (retiredKey) => ({
@@ -1036,6 +1165,10 @@ export const applyOperationalChangeSet = mutation({
     }
 
     const currentRows = await loadValidatedOperationalChangeRows(ctx, args.changes);
+    const problem = await plannedStateProblem(ctx, args.changes, now);
+    if (problem) {
+      throw new ConvexError(problem);
+    }
 
     const actorId = access.authUserId ?? String(access.staffId);
     const auditEventId = await ctx.db.insert("operationalControlAuditEvents", {
@@ -1084,6 +1217,14 @@ export const applyOperationalChangeSet = mutation({
         });
       })
     );
+    if (
+      currentRows.some(
+        ({ change }) => change.key === AUTOMATIC_ROOMS_CONTROL && change.state === "enabled"
+      )
+    ) {
+      // Trips that have people already are marked to wait for their button.
+      await ctx.scheduler.runAfter(0, internal.crm.roomFill.fillOpenTrips, {});
+    }
     if (restorationAt !== null) {
       const scheduledRestorationId = await ctx.scheduler.runAt(
         restorationAt,
@@ -1142,15 +1283,17 @@ export const restoreOperationalChangeSet = internalMutation({
           : null,
       }))
     );
+    const problem = await plannedStateProblem(ctx, statesBefore(changeSet), now);
     const conflict = currentRows.some(
       ({ change, current }) =>
         !current ||
         current.changeSetId !== changeSet._id ||
         current.revision !== change.appliedRevision
     );
-    if (conflict) {
-      const reason =
-        "Automatic restoration could not run because a newer or corrupt control state was found. No controls were changed.";
+    if (conflict || problem) {
+      const reason = conflict
+        ? "Automatic restoration could not run because a newer or corrupt control state was found. No controls were changed."
+        : `Automatic restoration did not run. ${problem} No controls were changed.`;
       const auditEventId = await ctx.db.insert("operationalControlAuditEvents", {
         action: "change_set_restoration_failed",
         actorId: "system",
@@ -1286,6 +1429,10 @@ export const undoOperationalChangeSet = mutation({
       throw new ConvexError("OPERATIONAL_CHANGE_SET_UNDO_UNAVAILABLE");
     }
     const now = Date.now();
+    const problem = await plannedStateProblem(ctx, statesBefore(changeSet), now);
+    if (problem) {
+      throw new ConvexError(problem);
+    }
     const actorId = access.authUserId ?? String(access.staffId);
     await Promise.all(
       currentRows.map(async ({ change, current }) => {

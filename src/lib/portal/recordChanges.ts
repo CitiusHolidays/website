@@ -99,7 +99,6 @@ interface OpenedForm {
   _saved?: CommandValues;
   entityId?: string;
   queryId?: string;
-  visaRecordId?: string;
 }
 
 /** Team fields that belong to the selected Query, never to the Query chosen before it. */
@@ -110,10 +109,6 @@ const TEAM_FIELDS = ["staffId", "ticketingScope", "ticketingStaffId"] as const;
  * changed it, which is what `shown` holds: a form can show a live record under what was typed.
  */
 export function changeForm<Form extends OpenedForm>(form: Form, shown: Form, patch: Partial<Form>) {
-  if (patch.visaRecordId !== undefined && patch.visaRecordId !== form.visaRecordId) {
-    // Another visa record in the same form. The patch holds its values: the person starts there.
-    return { ...form, ...patch, _opened: {}, _saved: {} };
-  }
   if (!form.entityId && patch.queryId !== undefined && patch.queryId !== form.queryId) {
     // Another Query in a new form: its team fields start from the chosen record (blank when the
     // patch has none), never from the previous Query. Earlier edits to them are forgotten.

@@ -1,4 +1,5 @@
 import { formatDisplayDate } from "../formatDate";
+import { isVisaComplete } from "./workflow.js";
 
 const SECTION_SPECS = [
   ["travellers", "Traveller master"],
@@ -47,7 +48,7 @@ export function buildJobCardCommandCenter(payload = {}) {
     section(
       "visas",
       "Visas",
-      visas.filter((row) => ["Approved", "Not Required"].includes(row.status)).length,
+      visas.filter((row) => isVisaComplete(row.status)).length,
       Math.max(visas.length, travellerTotal)
     ),
     section(

@@ -1,11 +1,12 @@
 "use client";
 
-import { Loader2, Minus, Plus, RotateCw, Scan } from "lucide-react";
+import { ImagePlus, Loader2, Minus, Plus, RotateCw, Scan } from "lucide-react";
 import dynamic from "next/dynamic";
-import { type ReactNode, useState } from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, useId, useState } from "react";
 import type { PreviewViewerController } from "@/components/portal/document-preview/DocumentPreviewRenderers";
+import { FileField } from "@/components/portal/PortalModalForm";
 import { Button } from "@/components/ui/application-button";
-import { driveFileUrl } from "./passportNameScanPresentation";
+import { PICTURE_TYPES } from "./sendPassportPicture";
 import type { PassportCheckScan } from "./usePassportCheck";
 
 function PaneNote({ children }: { children: ReactNode }) {
@@ -97,48 +98,87 @@ function ShownScan({
   );
 }
 
-/** The CRM stores no scan. Where the details were read from one in Google Drive, that one is offered. */
-function NoStoredScan({ driveFileId }: { driveFileId: string | null }) {
-  if (!driveFileId) {
-    return (
-      <PaneNote>
-        <p>
-          No scan is on file in the CRM. Compare the details with the passport itself or its file in
-          Google Drive, or upload the scan from the list first.
-        </p>
-      </PaneNote>
-    );
-  }
+interface UploadProps {
+  onUpload: (file: File) => Promise<string>;
+  /** What to say above the way to upload: why there is no picture. */
+  why: string;
+}
+
+/** The picture's own place, where there is none: choosing or dropping a file here puts one in it. */
+function PictureUpload({ onUpload, why }: UploadProps) {
+  const inputId = useId();
+  const [state, setState] = useState({ problem: "", sending: false });
+  const [isOver, setIsOver] = useState(false);
+  const send = async (file: File | undefined) => {
+    if (!file || state.sending) {
+      return;
+    }
+    setState({ problem: "", sending: true });
+    const problem = await onUpload(file);
+    setState({ problem, sending: false });
+  };
+  const drop = (event: DragEvent) => {
+    event.preventDefault();
+    setIsOver(false);
+    send(event.dataTransfer.files[0]);
+  };
+  const over = (event: DragEvent) => {
+    event.preventDefault();
+    setIsOver(true);
+  };
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Dropping is a second way in; the button inside does the same by keyboard.
+    <section
+      aria-label="Add the picture"
+      className={`m-4 grid min-h-60 place-items-center rounded-[var(--portal-surface-radius)] border-[1.5px] border-dashed p-6 text-center text-brand-muted text-sm lg:h-[calc(100%-2rem)] ${isOver ? "border-[var(--portal-accent)] bg-[var(--portal-accent-soft)]" : "border-[var(--portal-control-line)] bg-white"}`}
+      onDragLeave={() => setIsOver(false)}
+      onDragOver={over}
+      onDrop={drop}
+    >
+      <div className="max-w-sm space-y-3">
+        <ImagePlus aria-hidden="true" className="mx-auto text-brand-dark" size={28} />
+        <p className="font-semibold text-base text-brand-dark">No picture yet</p>
+        <p>{why} Drop it here. A phone photo is fine.</p>
+        <FileField
+          accept={PICTURE_TYPES}
+          help="JPEG, PNG, HEIC or PDF, up to 10 MB."
+          inputId={inputId}
+          label="Upload the passport"
+          onChange={(event: ChangeEvent<HTMLInputElement>) => send(event.target.files?.[0])}
+        />
+        {state.sending ? <p role="status">Uploading the passport…</p> : null}
+        {state.problem ? (
+          <p className="text-red-700" role="alert">
+            {state.problem}
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** No picture, and nothing this person may do about it here. */
+function NoPicture({ why }: { why: string }) {
   return (
     <PaneNote>
-      <div>
-        <p>These details were read from a scan in Google Drive.</p>
-        <a
-          className="inline-flex min-h-11 items-center text-citius-blue underline hover:text-citius-blue/80"
-          href={driveFileUrl(driveFileId)}
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          Open the scan in Google Drive
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
-        <p>Google Drive opens it only if your Google account has access.</p>
-      </div>
+      <p>{why}</p>
     </PaneNote>
   );
 }
 
+const NEVER_HAD_ONE = "The CRM has no picture of this passport yet.";
+
 const NOT_DRAWN = "This scan could not be drawn. Try again, or use Decrypt & View in the list.";
 
 interface ScanPaneProps {
-  /** The scan in Google Drive that the details were read from, when the CRM stores none. */
-  driveFileId: string | null;
   onFail: (message: string) => void;
   onRetry: () => void;
+  /** Absent for someone who may only look. */
+  onUpload?: (file: File) => Promise<string>;
   scan: PassportCheckScan;
 }
 
-function ScanContents({ driveFileId, onFail, onRetry, scan }: ScanPaneProps) {
+function ScanContents({ onFail, onRetry, onUpload, scan }: ScanPaneProps) {
   switch (scan.status) {
     case "ready":
       return <ShownScan key={scan.objectUrl} onFailed={() => onFail(NOT_DRAWN)} scan={scan} />;
@@ -159,14 +199,16 @@ function ScanContents({ driveFileId, onFail, onRetry, scan }: ScanPaneProps) {
       );
     case "loading":
       return <PaneLoading />;
-    default:
-      return <NoStoredScan driveFileId={driveFileId} />;
+    default: {
+      const why = scan.status === "missing" ? scan.message : NEVER_HAD_ONE;
+      return onUpload ? <PictureUpload onUpload={onUpload} why={why} /> : <NoPicture why={why} />;
+    }
   }
 }
 
 /** The passport scan of the check: beside the details on a wide screen, above them on a phone. */
 export function PassportCheckScanPane(props: ScanPaneProps) {
-  const empty = props.scan.status === "none";
+  const empty = props.scan.status === "none" || props.scan.status === "missing";
   return (
     <section
       aria-label="Passport scan"

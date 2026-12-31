@@ -40,10 +40,12 @@ interface RecordDrawerProps {
   finalFocus: () => HTMLElement | null;
   /** Opened by the keyboard or by an address: appears without sliding. */
   instant?: boolean;
-  onRequestClose: () => void;
+  onRequestClose: (byKey: boolean) => void;
   open: boolean;
   popupRef: RefObject<HTMLDivElement | null>;
   titleId: string;
+  /** Room for a picture or a table beside the details. */
+  wide?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function RecordDrawer({
   open,
   popupRef,
   titleId,
+  wide = false,
 }: RecordDrawerProps) {
   const besideList = useSyncExternalStore(subscribeToWidth, isBesideList, onServer);
   // A close by the keyboard is at once too: globals.css asks data-portal-input.
@@ -78,7 +81,7 @@ export function RecordDrawer({
         if (covered || (byKey && !escapeIsForTheDrawer(details.event, popupRef.current))) {
           return;
         }
-        onRequestClose();
+        onRequestClose(byKey);
       }}
       open={open}
     >
@@ -95,6 +98,7 @@ export function RecordDrawer({
           className={`portal-shell portal-record-drawer motion-reduce-spatial ${PORTAL_Z.recordDrawer}`}
           data-still={still || undefined}
           data-testid="portal-record-drawer"
+          data-wide={wide || undefined}
           finalFocus={() => finalFocus() ?? true}
           initialFocus={popupRef}
           onKeyDown={loopTab}

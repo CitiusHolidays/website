@@ -55,7 +55,9 @@ function buildCommittedReportRows(previewRows, batches, rowResults) {
       const committed = committedById.get(row.id);
       if (committed) {
         matchedIds.add(row.id);
-        return commitReportRow(committed, index);
+        // The server does not say where a row stood in the file; the preview does.
+        const { sourceRowNumber = row.sourceRowNumber } = committed;
+        return commitReportRow({ ...committed, sourceRowNumber }, index);
       }
       return {
         disposition: "replayed",
@@ -92,7 +94,7 @@ function buildCommittedReportRows(previewRows, batches, rowResults) {
     return {
       disposition: row.action === "update" ? "updated" : "created",
       message: "",
-      rowNumber: index + 1,
+      rowNumber: row.sourceRowNumber ?? index + 1,
       travellerName: row.travellerName ?? "",
     };
   });

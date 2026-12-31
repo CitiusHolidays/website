@@ -19,7 +19,7 @@ import {
  * what other journeys read, so each is left to the spec that savingButtons.ts names for it.
  */
 const WRITES =
-  /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Resend|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
+  /^(?:A room of their own$|All applied for$|All granted$|Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Enable|Finance approve|Give \d|Granted, |Mark |Move to|Not travelling$|Put them together$|Resend|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out|Travelling after all$)/i;
 /** A menu's lines that only copy text, or say why something is not possible. */
 const QUIET_LINES = /^(?:Copy|Retained)/;
 

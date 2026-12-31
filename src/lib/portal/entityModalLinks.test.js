@@ -3,7 +3,6 @@ import {
   applyFlightLink,
   applyJobCardLink,
   applyQueryLink,
-  applyStaffLink,
   linkedPnrOptions,
   linkedTravellerOptions,
   reconcileLinkedSelections,
@@ -114,21 +113,6 @@ describe("EntityModalLinks", () => {
       tourManagerName: "TM",
       travelEndDate: "2026-08-08",
       travelStartDate: "2026-08-01",
-    });
-  });
-
-  test("Keeps tour manager staff id and contact fields together", () => {
-    expect(
-      applyStaffLink(
-        "staff_1",
-        { email: "nisha@example.com", mobile: "9999999999", name: "Nisha Shah" },
-        "tourManager"
-      )
-    ).toEqual({
-      paidBy: "9999999999",
-      staffEmail: "nisha@example.com",
-      staffId: "staff_1",
-      tourManagerName: "Nisha Shah",
     });
   });
 

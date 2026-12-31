@@ -24,17 +24,14 @@ export type PortalWorkspaceForm = Partial<PortalFormState> & {
   entryPoint?: "jobCard" | "proposal" | "query";
   focusedDetailType?: "jobCard" | "proposal" | "query";
   proposalRevision?: number;
-  reportingInstructions?: string;
 };
 export type StateUpdate<T> = T | ((current: T) => T);
 
 export interface WorkspaceListRow {
   createdAt?: number | string;
   expenseDate?: number | string;
-  hotelAllocation?: string;
   id?: string;
   jobCardId?: null | string;
-  roomType?: string;
   updatedAt?: number | string;
 }
 

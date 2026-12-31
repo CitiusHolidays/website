@@ -5,9 +5,7 @@ import {
   applyPnrLink,
   applyProposalQueryLink,
   applyQueryLink,
-  applyStaffLink,
   applyTravellerLink,
-  applyVisaRecordLink,
   reconcileLinkedSelections,
   withoutLastLink,
 } from "@/lib/portal/entityModalLinks";
@@ -15,25 +13,12 @@ import {
 export function useEntityModalLinking({
   modal,
   form,
-  updateForm,
   patchForm,
   queries,
   jobCards,
   travellers,
-  travellersWithoutVisa,
   pnrs,
-  visas,
-  team,
 }) {
-  const handleStaffSelect = (field, staffId) => {
-    const member = team.find((entry) => entry.id === staffId);
-    if (field === "staffId") {
-      patchForm(applyStaffLink(staffId, member, modal));
-      return;
-    }
-    updateForm(field, staffId);
-  };
-
   const handleProposalQuerySelect = (queryIds) => {
     let nextQueryIds = [];
     if (Array.isArray(queryIds)) {
@@ -90,9 +75,7 @@ export function useEntityModalLinking({
   };
 
   const handleTravellerSelect = (travellerId) => {
-    const linkedTraveller =
-      travellers.find((traveller) => traveller.id === travellerId) ||
-      travellersWithoutVisa?.find((traveller) => traveller.id === travellerId);
+    const linkedTraveller = travellers.find((traveller) => traveller.id === travellerId);
     const patch = applyTravellerLink(form, linkedTraveller, modal);
     if (linkedTraveller?.jobCardId) {
       const linkedJob = jobCards.find((job) => job.id === linkedTraveller.jobCardId);
@@ -114,19 +97,11 @@ export function useEntityModalLinking({
     patchLinks(patch);
   };
 
-  const handleVisaRecordSelect = (visaRecordId) => {
-    const linkedVisa = visas.find((visa) => visa.id === visaRecordId);
-    patchForm(
-      linkedVisa ? applyVisaRecordLink(form, linkedVisa) : { visaRecordId: visaRecordId || "" }
-    );
-  };
   return {
     handleJobCardSelect,
     handleJobQuerySelect,
     handlePnrSelect,
     handleProposalQuerySelect,
-    handleStaffSelect,
     handleTravellerSelect,
-    handleVisaRecordSelect,
   };
 }

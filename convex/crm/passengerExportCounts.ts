@@ -32,6 +32,7 @@ export async function countPassengerExportPassportsAction(
     expiredOrTooClose: 0,
     noPassport: 0,
     notChecked: 0,
+    notTravelling: 0,
     total: 0,
     verified: 0,
   };
@@ -47,6 +48,7 @@ export async function countPassengerExportPassportsAction(
         numItems: PASSENGER_EXPORT_SOURCE_PAGE_SIZE,
       },
     });
+    counts.notTravelling += page.notTravelling;
     for (const guest of page.page) {
       const facts = passportFactsOf(guest);
       const state = passportTravelState(

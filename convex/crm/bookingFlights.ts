@@ -3,8 +3,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { flightDate } from "../lib/customerTripDetails";
 import { isOnBooking } from "../lib/travellerFlights";
-import { isTravelling } from "./fieldSync";
 import { PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
+import { isTravelling } from "./lib/travellerCounting";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import {
   assertInGroup,

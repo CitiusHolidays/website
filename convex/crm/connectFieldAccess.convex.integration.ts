@@ -1034,7 +1034,8 @@ describe("review fixes: passport data and exports", () => {
       paginationOpts: { cursor: null, numItems: 10 },
       verifiedPassportsOnly: false,
     });
-    expect(page.page).toHaveLength(5);
+    // Five people are on the trip, and one of them is not travelling.
+    expect(page.page).toHaveLength(4);
   });
 });
 

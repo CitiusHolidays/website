@@ -3,7 +3,6 @@ import {
   applyPnrLink,
   applyQueryLink,
   applyTravellerLink,
-  applyVisaRecordLink,
 } from "@/lib/portal/entityModalLinks";
 import { isCementScopedUser } from "@/lib/portal/permissions";
 import { proposalLinkedQueryIds } from "@/lib/portal/proposalLinks";
@@ -13,7 +12,6 @@ export const JOB_CARD_MODALS = new Set([
   "pnr",
   "ticket",
   "seat",
-  "hotel",
   "invoice",
   "expense",
 ]);
@@ -194,11 +192,9 @@ function applyInitialJobCardLink(next, type, jobCards, jobCardFilter) {
   }
 }
 
-function applyInitialTravellerLink(next, type, travellers, travellersWithoutVisa) {
-  if (next.travellerId && ["ticket", "seat", "visa_create"].includes(type)) {
-    const linkedTraveller =
-      travellers.find((traveller) => traveller.id === next.travellerId) ||
-      travellersWithoutVisa.find((traveller) => traveller.id === next.travellerId);
+function applyInitialTravellerLink(next, type, travellers) {
+  if (next.travellerId && ["ticket", "seat"].includes(type)) {
+    const linkedTraveller = travellers.find((traveller) => traveller.id === next.travellerId);
     if (linkedTraveller) {
       Object.assign(next, applyTravellerLink(next, linkedTraveller, type, { onlyEmpty: true }));
     }
@@ -210,15 +206,6 @@ function applyInitialPnrLink(next, type, pnrs) {
     const linkedPnr = pnrs.find((pnr) => pnr.id === next.pnrId);
     if (linkedPnr) {
       Object.assign(next, applyPnrLink(next, linkedPnr, type, { onlyEmpty: true }));
-    }
-  }
-}
-
-function applyInitialVisaLink(next, type, visas) {
-  if (next.visaRecordId && type === "visa") {
-    const linkedVisa = visas.find((visa) => visa.id === next.visaRecordId);
-    if (linkedVisa) {
-      Object.assign(next, applyVisaRecordLink(next, linkedVisa, { onlyEmpty: true }));
     }
   }
 }
@@ -254,9 +241,7 @@ export function createInitialModalForm({
   jobCards = [],
   jobCardFilter = "",
   travellers = [],
-  travellersWithoutVisa = [],
   pnrs = [],
-  visas = [],
   access,
 }) {
   const next = { ...initialForm, ...initial };
@@ -265,9 +250,8 @@ export function createInitialModalForm({
   if (!next.entityId) {
     applyInitialQueryLink(next, type, queries);
     applyInitialJobCardLink(next, type, jobCards, jobCardFilter);
-    applyInitialTravellerLink(next, type, travellers, travellersWithoutVisa);
+    applyInitialTravellerLink(next, type, travellers);
     applyInitialPnrLink(next, type, pnrs);
-    applyInitialVisaLink(next, type, visas);
   }
   applyInitialQueryDefaults(next, type, initial, access);
   applyInitialTeamAssignment(next, type, queries);

@@ -51,7 +51,5 @@ export type PortalSpreadsheetModalWorkspaceSlice = Pick<
   | "setPendingQueryFiles"
   | "submit"
   | "travellers"
-  | "travellersWithoutVisa"
   | "updateForm"
-  | "visas"
 >;

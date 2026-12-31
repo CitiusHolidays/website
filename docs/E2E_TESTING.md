@@ -280,16 +280,15 @@ until pricing is complete. These fixtures are forbidden in Production by the sha
 | View | Spec |
 |------|------|
 | `queries`, `proposals` | `e2e/specs/critical-path.spec.ts` |
-| `accounts-job-cards`, `travellers` | `e2e/specs/critical-path.spec.ts` |
+| `accounts-job-cards`, `operations-people` | `e2e/specs/critical-path.spec.ts` |
 | `tickets` | `e2e/specs/ticketing-row-edit.spec.ts` |
 | `expenses` | `e2e/specs/finance-expense.spec.ts` |
 | `employees-on-leave` | `e2e/specs/hr-leave.spec.ts` |
 | `settings` | `e2e/specs/admin-settings.spec.ts` |
-| `passport` | `e2e/specs/passport-modal.spec.ts` |
+| `operations-people`, a person without a passport | `e2e/specs/passport-modal.spec.ts` |
 
 The `@performance` spec covers Dashboard navigation to All Sales Queries, Proposals, Job Cards,
-Contracting, Finance, All Tickets, Hotel / Rooming, and Visa Tracking with least-privilege Staff
-roles. Each scenario records cold navigation and a warm navigation after its
+Contracting, Finance, and All Tickets with least-privilege Staff roles. Each scenario records cold navigation and a warm navigation after its
 tracked preload. The six budgeted metrics are application payload bytes, duplicate subscriptions,
 first-content time, logical subscriptions, route-ready time, and route-resource transfer bytes. It
 records only privacy-safe subscription names and aggregate numbers, attaches per-scenario JSON to

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { createFakeGoogleDrive } from "../../test-helpers/fakeGoogleDrive";
+import { createFakeGoogleDrive, stubServer } from "../../test-helpers/fakeGoogleDrive";
 import {
   addGuests,
   exportSheet,
@@ -62,6 +62,7 @@ test("a passport read from Google Drive and verified leaves nobody on the except
   vi.stubEnv("GOOGLE_DRIVE_CLIENT_ID", "synthetic-client-id");
   vi.stubEnv("GOOGLE_DRIVE_CLIENT_SECRET", "synthetic-client-secret");
   vi.stubEnv("CONVEX_SITE_URL", "https://synthetic.convex.site");
+  stubServer(vi.stubEnv);
   vi.stubEnv("SITE_URL", "https://crm.citius.test");
   const f = await setup();
   await f.t.run((ctx) =>

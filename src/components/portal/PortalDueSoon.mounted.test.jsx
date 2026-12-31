@@ -337,18 +337,15 @@ describe("When Due soon is read", () => {
     "createInvoice",
     "createJobCard",
     "createQuery",
-    "createTourManager",
     "moveSalesPipelineStageMutation",
     "removeInvoice",
     "removeJobCard",
     "removeJobCardCollaborator",
     "removeQuery",
-    "removeTourManager",
     "updateInvoice",
     "updateJobCard",
     "updateJobStatus",
     "updateQuery",
-    "updateTourManager",
   ])("Again after %s, and not when it was refused", async (name) => {
     const shell = await openWithRows();
     refuseSaves = true;

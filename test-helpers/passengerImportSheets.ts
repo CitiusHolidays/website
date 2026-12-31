@@ -57,7 +57,7 @@ export const takeSheet: Choose = ({ differences = [], isRemoved }) => ({
 
 /** Previews and commits a sheet, and says what each did with the rows. */
 export const importSheet = (
-  f: Harness,
+  f: Pick<Harness, "jobCardId" | "ops">,
   kind: PassengerKind,
   header: string[],
   ...cells: string[][]
@@ -65,13 +65,22 @@ export const importSheet = (
 
 /** The same, with what the person uploading chose for each row. */
 export async function importSheetChoosing(
-  f: Harness,
+  f: Pick<Harness, "jobCardId" | "ops">,
   choose: Choose,
   kind: PassengerKind,
   header: string[],
   ...cells: string[][]
 ) {
-  const args = { jobCardId: f.jobCardId, rows: rowsOfSheet(kind, header, ...cells) };
+  return await commitChoosing(f, choose, rowsOfSheet(kind, header, ...cells));
+}
+
+/** Previews and commits rows that were read already, with what was chosen for each. */
+export async function commitChoosing(
+  f: Pick<Harness, "jobCardId" | "ops">,
+  choose: Choose,
+  rows: ReturnType<typeof rowsOfSheet>
+) {
+  const args = { jobCardId: f.jobCardId, rows };
   const preview = await f.ops.action(api.crm.importActions.previewPassengerImport, args);
   expect(preview.rows).toHaveLength(args.rows.length);
   const result = await f.ops.action(api.crm.importActions.commitPassengerImport, {

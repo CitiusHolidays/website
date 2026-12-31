@@ -63,15 +63,6 @@ describe("The page after rows change", () => {
     expect(at(1, same(loaded), { loaded: next, shown: next })).toBe(1);
   });
 
-  test("a sorted page stays the page it is when a list reads its own rows", () => {
-    const loaded = ids(1, 60);
-    const input = { advance: false, keepsPage: true, pageIndex: 1, pageSize: 25 };
-    const previous = same(loaded);
-    const added = { loaded: [...loaded, "a-1"], shown: ["a-1", ...loaded] };
-    expect(pageAfterRowsChange({ ...input, next: added, previous })).toBe(1);
-    expect(pageAfterRowsChange({ ...input, next: same(["other"]), previous })).toBe(0);
-  });
-
   test("a sort that adds rows after the page on screen leaves it", () => {
     const loaded = ids(1, 75);
     const next = { loaded: [...loaded, "a-1"], shown: [...ids(1, 60), "a-1", ...ids(61, 75)] };

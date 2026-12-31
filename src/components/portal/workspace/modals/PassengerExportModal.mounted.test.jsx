@@ -4,7 +4,7 @@ import { act } from "react";
 import { dialogIsIn, until } from "../../portalTestWaits";
 import { findButton, installPortalDom } from "../officeCheckIn/officeCheckInTestHarness";
 
-const dom = installPortalDom("https://citius.test/portal/passport");
+const dom = installPortalDom("https://citius.test/portal/ticketing");
 const doNothing = () => undefined;
 const JOB_CARDS = [
   { clientName: "First client", id: "jobCards_1", jobCode: "JC-1" },
@@ -38,7 +38,7 @@ const NOBODY = {
 const COMMAND = "3f0a4f0e-6f1c-4c5e-9f39-0b1c2d3e4f5a";
 const lastRun = (over = {}) => ({
   commandId: COMMAND,
-  exportKind: "passport",
+  exportKind: "passenger",
   id: "passengerExportOperations_1",
   jobCardId: "jobCards_1",
   rowsProcessed: 40,
@@ -99,7 +99,7 @@ const startExport = (args) => {
 };
 
 /** Opens a window the way the workspace does; `showRuns` is the server's list changing under it. */
-async function openWindow(modal = "passportExport", operations = []) {
+async function openWindow(modal = "passengerExport", operations = []) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -168,7 +168,7 @@ describe("Verified passports only", () => {
     expect(started).toEqual([
       {
         commandId: undefined,
-        exportKind: "passport",
+        exportKind: "passenger",
         jobCardId: "jobCards_1",
         verifiedPassportsOnly: true,
       },
@@ -191,7 +191,7 @@ describe("Verified passports only", () => {
   });
 
   test("Off, with everyone counted and verified, warns of nothing that isn't there", async () => {
-    await openWindow("passportExport", [lastRun({ verifiedPassportsOnly: false })]);
+    await openWindow("passengerExport", [lastRun({ verifiedPassportsOnly: false })]);
     await toggleChoice();
     await choose("JC-1");
     await answer(asked[0], { ...NOBODY, noPassport: 2, total: 7, verified: 5 });
@@ -210,14 +210,9 @@ describe("Verified passports only", () => {
     expect(words()).toContain("Unverified passport details will be included.");
   });
 
-  test.each([
-    ["passengerExport", "passenger"],
-    ["travellerExport", "traveller"],
-    ["roomingExport", "rooming"],
-    ["visaExport", "visa"],
-    ["insuranceExport", "insurance"],
-  ])("%s offers the choice and counts by its own sheet's permission", async (modal, exportKind) => {
-    await openWindow(modal);
+  test("Offers the choice and counts by the ticketing sheet's permission", async () => {
+    const exportKind = "passenger";
+    await openWindow();
     await choose("JC-2");
     expect(asked.map(({ args, name }) => [name, args])).toEqual([
       ["crm/importActions:countPassengerExportPassports", { exportKind, jobCardId: "jobCards_2" }],
@@ -229,7 +224,7 @@ describe("Verified passports only", () => {
   });
 
   test("The ready file says which choice it was made with, whatever the box says now", async () => {
-    const { showRuns } = await openWindow("passportExport", [lastRun()]);
+    const { showRuns } = await openWindow("passengerExport", [lastRun()]);
     await choose("JC-1");
     expect(words()).toContain("40 rows are ready to download.");
     expect(words()).toContain("This file has verified passport details only.");
@@ -291,7 +286,7 @@ describe("Counts before exporting", () => {
     findButton(dialog(), "Try again").focus();
     await press("Try again");
     expect(document.activeElement.textContent).toContain("Passports on this Job Card");
-    expect(asked[1].args).toEqual({ exportKind: "passport", jobCardId: "jobCards_1" });
+    expect(asked[1].args).toEqual({ exportKind: "passenger", jobCardId: "jobCards_1" });
     await answer(asked[1], MIXED);
     expect(figures().Guests).toBe("40");
     expect(findButton(dialog(), "Try again")).toBeUndefined();
@@ -351,51 +346,6 @@ describe("Counts before exporting", () => {
     expect(words()).not.toContain("Every passport on this Job Card is verified.");
   });
 
-  test("Exceptions sheet counts that stop early with mixed groups give a floor", async () => {
-    await openWindow("passportExceptionsExport");
-    await choose("JC-1");
-    await answer(asked[0], {
-      ...MIXED,
-      complete: false,
-      correctionRequired: 100,
-      noPassport: 300,
-      notChecked: 600,
-      total: 5000,
-      verified: 4000,
-    });
-    expect(words()).toContain(
-      "The sheet will list at least 1000 guests counted so far who are not verified, and any verified passport with another problem."
-    );
-    expect(words()).not.toContain("The sheet will list the 1000 guests not verified");
-  });
-
-  test("Exceptions sheet counts that stop early with one not verified guest keep the singular", async () => {
-    await openWindow("passportExceptionsExport");
-    await choose("JC-1");
-    await answer(asked[0], {
-      ...NOBODY,
-      complete: false,
-      notChecked: 1,
-      total: 5000,
-      verified: 4999,
-    });
-    expect(words()).toContain(
-      "The sheet will list at least 1 guest counted so far who is not verified, and any verified passport with another problem."
-    );
-  });
-
-  test("Exceptions sheet counts that stop early with every counted passport verified allow for uncounted guests", async () => {
-    await openWindow("passportExceptionsExport");
-    await choose("JC-1");
-    await answer(asked[0], { ...NOBODY, complete: false, total: 5000, verified: 5000 });
-    expect(words()).toContain(
-      "The sheet will list any verified passport counted so far that still has a problem, and any guest not counted yet who needs work."
-    );
-    expect(words()).not.toContain(
-      "The sheet will list any verified passport that still has a problem."
-    );
-  });
-
   test("A Job Card without guests shows no choice line about a guest", async () => {
     await openWindow();
     await choose("JC-1");
@@ -405,15 +355,6 @@ describe("Counts before exporting", () => {
     expect(words()).not.toContain("A guest whose passport is not verified stays in");
   });
 
-  test("A Job Card without guests shows no exceptions list line", async () => {
-    await openWindow("passportExceptionsExport");
-    await choose("JC-1");
-    await answer(asked[0], NOBODY);
-    expect(words()).toContain("This Job Card has no guests, so the spreadsheet will list nobody.");
-    expect(words()).toContain("There are no guests to list.");
-    expect(words()).not.toContain("The sheet lists only guests whose passport still needs work");
-  });
-
   test("A count that stops before reaching any guest claims no guest or list", async () => {
     await openWindow();
     await choose("JC-1");
@@ -421,15 +362,6 @@ describe("Counts before exporting", () => {
     expect(words()).toContain("Only the first 0 guests were counted. The Job Card has more.");
     expect(words()).toContain("No guests counted so far.");
     expect(words()).not.toContain("A guest whose passport is not verified stays in");
-  });
-
-  test("An exceptions count that stops before reaching any guest claims no list", async () => {
-    await openWindow("passportExceptionsExport");
-    await choose("JC-1");
-    await answer(asked[0], { ...NOBODY, complete: false, total: 0 });
-    expect(words()).toContain("Only the first 0 guests were counted. The Job Card has more.");
-    expect(words()).toContain("No guests counted so far.");
-    expect(words()).not.toContain("The sheet lists only guests whose passport still needs work");
   });
 
   test("A Job Card without guests says so in place of a row of zeros", async () => {
@@ -463,7 +395,7 @@ describe("Retry", () => {
   ])(
     "A %s run is retried under its own command while the choice is the same",
     async (_name, state) => {
-      await openWindow("passportExport", [lastRun(state)]);
+      await openWindow("passengerExport", [lastRun(state)]);
       await choose("JC-1");
       await press("Retry Export");
       expect(started[0]).toMatchObject({ commandId: COMMAND, verifiedPassportsOnly: true });
@@ -471,7 +403,7 @@ describe("Retry", () => {
   );
 
   test("The other choice starts a new run, and says so, instead of being refused", async () => {
-    await openWindow("passportExport", [failed]);
+    await openWindow("passengerExport", [failed]);
     await choose("JC-1");
     expect(findButton(dialog(), "Retry Export")).toBeUndefined();
     expect(words()).toContain(
@@ -482,43 +414,5 @@ describe("Retry", () => {
     await toggleChoice();
     await press("Retry Export");
     expect(started[1]).toMatchObject({ commandId: COMMAND, verifiedPassportsOnly: false });
-  });
-});
-
-describe("The exceptions sheet", () => {
-  const listed = (over) =>
-    lastRun({ exportKind: "exceptions", verifiedPassportsOnly: false, ...over });
-
-  test("Has no choice, sends none, and says whom it will list", async () => {
-    await openWindow("passportExceptionsExport");
-    expect(words()).toContain("Export Passport Exceptions");
-    expect(checkbox()).toBeNull();
-    expect(words()).toContain("The sheet lists only guests whose passport still needs work");
-    await choose("JC-1");
-    await answer(asked[0], MIXED);
-    expect(words()).toContain("The sheet will list the 28 guests not verified");
-    await press("Generate Spreadsheet");
-    expect(started).toEqual([
-      {
-        commandId: undefined,
-        exportKind: "exceptions",
-        jobCardId: "jobCards_1",
-        verifiedPassportsOnly: undefined,
-      },
-    ]);
-  });
-
-  test("Counts guests, not rows, and says when nobody needs work", async () => {
-    const { showRuns } = await openWindow("passportExceptionsExport", [
-      listed({ rowsProcessed: 1 }),
-    ]);
-    await choose("JC-1");
-    expect(words()).toContain("1 guest needs passport work. The sheet is ready to download.");
-    expect(words()).not.toContain("passport details");
-    await showRuns([listed({ rowsProcessed: 0 })]);
-    expect(words()).toContain("Nobody on this Job Card needs passport work. The sheet says so.");
-    await showRuns([listed({ status: "failed" })]);
-    await press("Retry Export");
-    expect(started[0].commandId).toBe(COMMAND);
   });
 });

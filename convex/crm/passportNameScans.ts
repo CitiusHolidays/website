@@ -8,9 +8,11 @@ import {
   googleDriveConnectionState,
   MAX_AUTOMATIC_REVOKE_ATTEMPTS,
   nextRevokeAttemptAt,
+  tempDocsMadeHere,
 } from "./googleDriveConnection";
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { parseDriveFolderId } from "./lib/driveFolderLink";
+import { thisServer } from "./lib/driveServer";
 import { DRIVE_OCR_MIME_TYPES, MAX_OCR_SOURCE_BYTES } from "./lib/googleDriveApi";
 import { passportFieldNames } from "./lib/passportFields";
 import { checkPassportName } from "./lib/passportNameExtraction";
@@ -218,6 +220,13 @@ async function beginScan(
   }
   const folderBinding = await bindingForFolder(ctx, folderId);
   if (folderBinding && folderBinding.jobCardId !== job._id) {
+    throw new ConvexError(FOLDER_BOUND_ELSEWHERE);
+  }
+  const tripFolder = await ctx.db
+    .query("tripPassportFolders")
+    .withIndex("by_folderId", (q) => q.eq("folderId", folderId))
+    .first();
+  if (tripFolder && tripFolder.jobCardId !== job._id) {
     throw new ConvexError(FOLDER_BOUND_ELSEWHERE);
   }
   const jobBinding = await bindingForJobCard(ctx, job._id);
@@ -1242,10 +1251,44 @@ export const recordTempDoc = internalMutation({
       // Older than any scan step before the cleanup job may touch it.
       nextAttemptAt: now + TEMP_DOC_STALE_MS,
       runId: args.runId,
+      server: thisServer(),
     });
     return { current: (await currentRun(ctx, args, "scanning")) !== null, tempDocId };
   },
   returns: v.object({ current: v.boolean(), tempDocId: v.id("passportNameScanTempDocs") }),
+});
+
+/**
+ * Records temporary Docs found in Drive by their marks, for the cleanup job to delete. One that is
+ * recorded already keeps its record, with the tries it has had.
+ */
+export const recordFoundTempDocs = internalMutation({
+  args: { accountEmail: v.string(), driveFileIds: v.array(v.string()), generation: v.number() },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    await Promise.all(
+      args.driveFileIds.map(async (driveFileId) => {
+        const recorded = await ctx.db
+          .query("passportNameScanTempDocs")
+          .withIndex("by_driveFileId", (q) => q.eq("driveFileId", driveFileId))
+          .first();
+        if (!recorded) {
+          await ctx.db.insert("passportNameScanTempDocs", {
+            accountEmail: args.accountEmail,
+            attempts: 0,
+            createdAt: now,
+            driveFileId,
+            exhausted: false,
+            generation: args.generation,
+            nextAttemptAt: now,
+            server: thisServer(),
+          });
+        }
+      })
+    );
+    return null;
+  },
+  returns: v.null(),
 });
 
 /** Forgets temporary Docs Drive confirmed deleted (or already gone). Nothing else clears them. */
@@ -1311,15 +1354,16 @@ export const settleTempDocCleanup = internalMutation({
 export const leftoverTempDocsFor = internalQuery({
   args: { accountEmail: v.string(), limit: v.number(), now: v.number() },
   handler: async (ctx, args) => {
-    const stale = await ctx.db
-      .query("passportNameScanTempDocs")
-      .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
-        q
-          .eq("accountEmail", args.accountEmail)
-          .eq("exhausted", false)
-          .lte("nextAttemptAt", args.now)
-      )
-      .take(args.limit);
+    const stale = await tempDocsMadeHere(
+      ctx.db
+        .query("passportNameScanTempDocs")
+        .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
+          q
+            .eq("accountEmail", args.accountEmail)
+            .eq("exhausted", false)
+            .lte("nextAttemptAt", args.now)
+        )
+    ).take(args.limit);
     return stale.map((row) => ({ driveFileId: row.driveFileId, tempDocId: row._id }));
   },
   returns: v.array(

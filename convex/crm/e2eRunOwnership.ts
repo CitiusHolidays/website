@@ -10,6 +10,7 @@ import {
   deleteNotificationWithProjection,
 } from "./notificationUnreadProjection";
 import { erasePressReceiptsBatch } from "./officeCheckInRetention";
+import { syncTravellerCounts } from "./tripCounts";
 
 const RUN_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const CLEANUP_PAGE_MAX = 50;
@@ -341,6 +342,10 @@ export const cleanupPage = internalMutation({
           }
           // SAFETY: tableName and documentId were normalized as a correlated dynamic Convex table/ID pair.
           await ctx.db.delete(tableName as never, documentId as never);
+          if (tableName === "travellers") {
+            // SAFETY: documentId was normalized against travellers in this branch.
+            await syncTravellerCounts(ctx, documentId as Id<"travellers">);
+          }
         }
       }
       if (awaitingReceipts) {
@@ -401,6 +406,10 @@ export const cleanupPage = internalMutation({
             documentId as never,
             snapshot.originalValue as never
           );
+          if (tableName === "travellers") {
+            // SAFETY: documentId was normalized against travellers in this branch.
+            await syncTravellerCounts(ctx, documentId as Id<"travellers">);
+          }
         }
         await ctx.db.delete("e2eMutatedRecords", snapshot._id);
         restored += 1;

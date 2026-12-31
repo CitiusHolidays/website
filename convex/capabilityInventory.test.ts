@@ -21,7 +21,10 @@ const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
 const EXPECTED_CAPABILITY_HASH = "21605f94424e8d29a854f76ac2b2479421337123f1614f493ca78220ed429ec4";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
-const ADMIN_ONLY_CAPABILITIES = new Set(["crm/postTourReports.archive"]);
+const ADMIN_ONLY_CAPABILITIES = new Set([
+  "crm/postTourReports.archive",
+  "crm/tripPassportCleanup.clearDeletedByHand",
+]);
 
 const ADMIN_ONLY_MODULES = new Set([
   "crm/googleDriveConnection",

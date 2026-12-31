@@ -458,34 +458,27 @@ export const PORTAL_NAV_GROUPS = [
   {
     items: [
       {
-        href: "/portal/travellers",
-        label: "Traveller Master",
-        page: "travellers",
+        href: "/portal/operations",
+        label: "Trips",
+        page: "operations",
         permission: P.VIEW_TRAVELLERS,
       },
       {
-        href: "/portal/passport",
-        label: "Passport Documents",
-        page: "passport",
-        permission: P.VIEW_VISA,
+        href: "/portal/operations/people",
+        label: "People",
+        page: "operations-people",
+        permission: P.VIEW_TRAVELLERS,
       },
-      { href: "/portal/visa", label: "Visa Tracking", page: "visa", permission: P.VIEW_VISA },
       {
-        href: "/portal/hotels",
-        label: "Hotel / Rooming",
-        page: "hotels",
+        href: "/portal/operations/hotels",
+        label: "Hotels",
+        page: "operations-hotels",
         permission: P.VIEW_OPERATIONS,
       },
       {
-        href: "/portal/external-tour-managers",
-        label: "External tour managers",
-        page: "external-tour-managers",
-        permission: P.VIEW_TOUR_MANAGERS,
-      },
-      {
-        href: "/portal/tour-managers",
-        label: "Tour Managers",
-        page: "tour-managers",
+        href: "/portal/operations/managers",
+        label: "Tour managers",
+        page: "operations-managers",
         permission: P.VIEW_TOUR_MANAGERS,
       },
     ],
@@ -602,6 +595,7 @@ export const LOST_REASONS = ["Price", "Competition", "Not travelling", "Other"];
 
 export const VISA_STATUSES = [
   "Not Required",
+  "Visa on Arrival",
   "Not Started",
   "Checklist Shared",
   "Documents Pending",

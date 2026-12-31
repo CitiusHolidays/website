@@ -31,11 +31,9 @@ export function EntityModal({
   proposals = EMPTY_ARRAY,
   jobCards = EMPTY_ARRAY,
   travellers = EMPTY_ARRAY,
-  visas = EMPTY_ARRAY,
   pnrs = EMPTY_ARRAY,
   team = EMPTY_ARRAY,
   leaveBalances,
-  travellersWithoutVisa,
   pendingQueryFiles,
   setPendingQueryFiles,
   pendingProposalFiles,
@@ -83,7 +81,6 @@ export function EntityModal({
   ]);
   const accountsTeamOptions = teamSelectOptions(team, ["Accounts", "Accounts Head"]);
   const ticketingTeamOptions = teamSelectOptions(team, TICKETING_TEAM_ROLES);
-  const tourManagerOptions = teamSelectOptions(team, ["Tour Manager"]);
   const travellerOptions = withSavedLink(
     linkedTravellerOptions(travellers, form.jobCardId),
     form._savedTraveller,
@@ -134,11 +131,7 @@ export function EntityModal({
     pnrs,
     proposals,
     queries: linkableQueries,
-    team,
     travellers,
-    travellersWithoutVisa,
-    updateForm,
-    visas,
   });
 
   const title = getEntityModalTitle(modal, form, has, access);
@@ -188,9 +181,7 @@ export function EntityModal({
     form,
     handleJobCardSelect: linking.handleJobCardSelect,
     handlePnrSelect: linking.handlePnrSelect,
-    handleStaffSelect: linking.handleStaffSelect,
     handleTravellerSelect: linking.handleTravellerSelect,
-    handleVisaRecordSelect: linking.handleVisaRecordSelect,
     has,
     jobCards,
     leaveBalanceRows,
@@ -203,12 +194,9 @@ export function EntityModal({
     pnrs,
     setPendingExpenseProofFiles,
     team,
-    tourManagerOptions,
     travellerOptions,
     travellers,
-    travellersWithoutVisa,
     updateForm,
-    visas,
   };
 
   return (

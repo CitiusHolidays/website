@@ -1,14 +1,16 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
 import { isRuntimeNumber, isRuntimeString } from "../lib/runtimeValues";
 import { isDirectorOrAdmin, PERMISSIONS, requireStaff } from "./lib";
 import { publishWorkNotification } from "./lib/notifications";
+import { isVisaMissing } from "./lib/notRecordedFields";
+import { isAddedUntouched, isExpiryUntouched } from "./lib/untouchedByStaff";
 import { loadMetricTotals } from "./metricAggregates";
 import type { NotificationEntityType } from "./notificationPaths";
 import type { NotificationWorkKey } from "./notificationWorkAudience";
-import { classifyPassportExpiryUrgency } from "./passportExpiry";
+import { blocksDeparture } from "./passportExpiry";
 import {
   classifyStaleNudgeRunState,
   getNudgeRunRow,
@@ -25,7 +27,6 @@ import {
 } from "./workflowNudgeRun";
 
 const HOUR_MS = 60 * 60 * 1000;
-const VISA_READY_STATUSES = new Set(["Approved", "Not Required"]);
 const TICKET_ATTENTION_STATUSES = new Set([
   "Name Change Required",
   "Reissue Required",
@@ -70,8 +71,11 @@ interface QueryRiskRow extends NudgeRiskRow {
 
 interface TravellerRiskRow extends NudgeRiskRow {
   jobCardId: Id<"jobCards">;
+  notRecordedFields?: Doc<"travellers">["notRecordedFields"];
+  passportReadByItself?: Doc<"travellers">["passportReadByItself"];
   ticketStatus: string;
-  visaStatus: string;
+  updatedAt: number;
+  visaStatus: Doc<"travellers">["visaStatus"];
 }
 
 interface TicketRiskRow extends NudgeRiskRow {
@@ -503,7 +507,7 @@ async function collectTravellerRisks(
         if (
           enabledWorkflowRule(rules, "departure_14d_visa_not_ready") &&
           job.travelStartDate <= in14Days &&
-          !VISA_READY_STATUSES.has(traveller.visaStatus)
+          isVisaMissing(traveller)
         ) {
           travellerRisks.push({
             ...common,
@@ -515,7 +519,8 @@ async function collectTravellerRisks(
         if (
           enabledWorkflowRule(rules, "departure_14d_ticket_not_ready") &&
           job.travelStartDate <= in14Days &&
-          traveller.ticketStatus !== "Issued"
+          traveller.ticketStatus !== "Issued" &&
+          !isAddedUntouched(traveller)
         ) {
           travellerRisks.push({
             ...common,
@@ -524,14 +529,14 @@ async function collectTravellerRisks(
             title: "Ticket blockers before departure",
           });
         }
-        const passportUrgency = classifyPassportExpiryUrgency({
-          expiryDate: traveller.passportExpiryDate,
-          referenceDate: today,
-          travelDate: job.travelStartDate,
-        });
         if (
           enabledWorkflowRule(rules, "passport_expiry_blocks_departure") &&
-          ["critical", "expired"].includes(passportUrgency)
+          !isExpiryUntouched(traveller) &&
+          blocksDeparture({
+            expiryDate: traveller.passportExpiryDate,
+            referenceDate: today,
+            travelDate: job.travelStartDate,
+          })
         ) {
           travellerRisks.push({
             ...common,

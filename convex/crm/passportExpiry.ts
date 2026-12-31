@@ -46,6 +46,10 @@ export function classifyPassportExpiryUrgency({
   return "ok";
 }
 
+/** Expired, or not valid long enough after departure: what the reminder and To do are about. */
+export const blocksDeparture = (dates: Parameters<typeof classifyPassportExpiryUrgency>[0]) =>
+  ["critical", "expired"].includes(classifyPassportExpiryUrgency(dates));
+
 /** Strip encrypted passport sentinel values for display/export. */
 export function cleanPassportField(value?: string | null) {
   const text = String(value ?? "").trim();

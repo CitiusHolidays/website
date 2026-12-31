@@ -15,12 +15,10 @@ const PORTAL_VIEW_MODULES = {
   EventPhotoBoothView: () => import("./EventPhotoBoothView"),
   ExpensesView: () => import("./admin/ExpensesView"),
   FinanceView: () => import("./admin/FinanceView"),
-  HotelRoomingView: () => import("./operations/HotelRoomingView"),
   InboundLeadsView: () => import("./InboundLeadsView"),
   JobCardsView: () => import("./operations/JobCardsView"),
   LeaveView: () => import("./admin/LeaveView"),
   OfficeCheckInView: () => import("./officeCheckIn/OfficeCheckInView"),
-  PassportDocumentsView: () => import("./operations/PassportDocumentsView"),
   PipelineView: () => import("@/components/portal/pipeline/PipelineView"),
   PnrView: () => import("./ticketing/PnrView"),
   ProposalsView: () => import("./ProposalsView"),
@@ -31,9 +29,6 @@ const PORTAL_VIEW_MODULES = {
   TeamView: () => import("./admin/TeamView"),
   TicketDashboardView: () => import("./ticketing/TicketDashboardView"),
   TicketsView: () => import("./ticketing/TicketsView"),
-  TourManagersView: () => import("./operations/TourManagersView"),
-  TravellersView: () => import("./operations/TravellersView"),
-  VisaTrackingView: () => import("./operations/VisaTrackingView"),
 };
 
 export type PortalLazyViewKey = keyof typeof PORTAL_VIEW_MODULES;
@@ -83,17 +78,12 @@ export const EventPhotoBoothView = lazyView(
 );
 export const ExpensesView = lazyView(PORTAL_VIEW_MODULES.ExpensesView, "ExpensesView");
 export const FinanceView = lazyView(PORTAL_VIEW_MODULES.FinanceView, "FinanceView");
-export const HotelRoomingView = lazyView(PORTAL_VIEW_MODULES.HotelRoomingView, "HotelRoomingView");
 export const InboundLeadsView = lazyView(PORTAL_VIEW_MODULES.InboundLeadsView, "InboundLeadsView");
 export const JobCardsView = lazyView(PORTAL_VIEW_MODULES.JobCardsView, "JobCardsView");
 export const LeaveView = lazyView(PORTAL_VIEW_MODULES.LeaveView, "LeaveView");
 export const OfficeCheckInView = lazyView(
   PORTAL_VIEW_MODULES.OfficeCheckInView,
   "OfficeCheckInView"
-);
-export const PassportDocumentsView = lazyView(
-  PORTAL_VIEW_MODULES.PassportDocumentsView,
-  "PassportDocumentsView"
 );
 export const PipelineView = lazyView(PORTAL_VIEW_MODULES.PipelineView, "PipelineView");
 export const PnrView = lazyView(PORTAL_VIEW_MODULES.PnrView, "PnrView");
@@ -108,6 +98,3 @@ export const TicketDashboardView = lazyView(
   "TicketDashboardView"
 );
 export const TicketsView = lazyView(PORTAL_VIEW_MODULES.TicketsView, "TicketsView");
-export const TourManagersView = lazyView(PORTAL_VIEW_MODULES.TourManagersView, "TourManagersView");
-export const TravellersView = lazyView(PORTAL_VIEW_MODULES.TravellersView, "TravellersView");
-export const VisaTrackingView = lazyView(PORTAL_VIEW_MODULES.VisaTrackingView, "VisaTrackingView");

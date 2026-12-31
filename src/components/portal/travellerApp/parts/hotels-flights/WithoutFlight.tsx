@@ -111,7 +111,7 @@ function TravellersToHelp({
           {travellers.length === MAX_NAMES
             ? `The first ${MAX_NAMES} by name.`
             : "The others are in groups you do not look after."}{" "}
-          <WayLink href="/portal/travellers">See everyone in Traveller Master</WayLink>
+          <WayLink href="/portal/operations/people">See everyone under People</WayLink>
         </p>
       ) : null}
     </section>

@@ -17,6 +17,7 @@ import {
   travelerFeedbackPhoto,
   travelerFeedbackSubmit,
 } from "./crm/travelerFeedbackHttp";
+import { preflight, uploadForTraveller, uploadToTrip } from "./crm/tripPassportHttp";
 import { servePhoto } from "./crm/tripPhotos";
 import { sentWebhook } from "./customerPhoneWebhook";
 import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "./e2eDeploymentIdentity";
@@ -30,6 +31,10 @@ http.route({ handler: travelerFeedbackPhoto, method: "POST", path: "/traveler-fe
 http.route({ handler: appFeedbackPhoto, method: "POST", path: "/customer-app/feedback-photo" });
 
 http.route({ handler: uploadPart, method: "POST", path: "/upload-part" });
+http.route({ handler: uploadToTrip, method: "POST", path: "/portal/trip-passports" });
+http.route({ handler: preflight, method: "OPTIONS", path: "/portal/trip-passports" });
+http.route({ handler: uploadForTraveller, method: "POST", path: "/portal/traveller-passport" });
+http.route({ handler: preflight, method: "OPTIONS", path: "/portal/traveller-passport" });
 
 http.route({ handler: servePhoto, method: "GET", path: "/trip-photo" });
 http.route({ handler: uploadPhoto, method: "POST", path: "/post-tour-feedback/photo" });

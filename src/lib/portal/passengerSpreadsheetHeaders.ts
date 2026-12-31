@@ -71,7 +71,8 @@ export const TRAVELLER_MASTER_EXPORT_HEADERS = [
   "Parent/Guardian",
   "Parent/Guardian 2",
   "Parental consent",
-  "",
+  /** "Not travelling" for somebody who dropped out; the only sheet that still lists them. */
+  "Travelling",
 ];
 
 export const ROOMING_EXPORT_HEADERS = [
@@ -80,6 +81,7 @@ export const ROOMING_EXPORT_HEADERS = [
   "Gender",
   "SURNAME",
   "GIVEN NAME",
+  "ROOM",
   "ROOMING Category",
   "REMARKS",
   "Passport Number",
@@ -94,7 +96,6 @@ export const ROOMING_EXPORT_HEADERS = [
   "Airlines International",
   "Airlines Domestic ",
   "Travel Batch",
-  "",
 ];
 
 export const PASSPORT_EXPORT_HEADERS = [

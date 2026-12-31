@@ -1,6 +1,5 @@
 "use client";
 
-import { canViewPassengerKinds } from "@convex/crm/passengerKindPolicy";
 import { Download, MoreHorizontal, Plus, Upload } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";
 import { useState } from "react";
@@ -10,16 +9,13 @@ import { PipelineListHead } from "@/components/portal/pipeline/PipelineListHead"
 import type { PipelineMode } from "@/components/portal/pipeline/pipelineModel";
 import type { QueryListArgs } from "@/components/portal/pipeline/useColumnPages";
 import { usePortalFilterActions } from "@/components/portal/portalFilterActionsState";
-import {
-  jobCardFilterOptions,
-  withSelectedJobCard,
-} from "@/components/portal/workspace/portalOperationsHelpers";
+import { jobCardFilterOptions } from "@/components/portal/workspace/portalOperationsHelpers";
 import { Button } from "@/components/ui/application-button";
 import type { JsonObject } from "@/lib/jsonValue";
 import type { ListFilterDefinition } from "@/lib/portal/activeListFilters";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 import { viewHasPeriodFilter } from "@/lib/portal/listFilterConfig";
-import { canAssignTourManagers, canHeadAssignQueryTeams } from "@/lib/portal/permissions";
+import { canHeadAssignQueryTeams } from "@/lib/portal/permissions";
 import type { PortalDialogId } from "@/lib/portal/portalDialogs";
 import {
   type PortalRouteDefinition,
@@ -31,7 +27,6 @@ import type {
   PortalAccessSlice,
   PortalPaginationSlice,
   PortalPermissionChecker,
-  PortalRoomCountSummary,
 } from "./portalViewTypes";
 import { QueriesListHead } from "./stageBar/QueriesListHead";
 
@@ -84,15 +79,11 @@ export interface PortalWorkspaceHeaderSlice {
     queries: unknown[];
     seats: unknown[];
     tickets: unknown[];
-    tourManagers: unknown[];
-    travellers: Array<{ hotelAllocation?: string; roomType?: string }>;
-    visas: unknown[];
   };
   /** The list's filters for the board's columns; null while they may not be asked for yet. */
   pipelineFilters?: QueryListArgs | null;
   /** Which pipeline the board shows. */
   pipelineMode?: PipelineMode;
-  roomCountSummary?: PortalRoomCountSummary;
   rowsUpdating: boolean;
   search: string;
   searchInput: PortalSearchInput;
@@ -181,23 +172,6 @@ function ModalActionButton({
   );
 }
 
-const PASSPORT_LIST_ACTIONS = {
-  exportLabel: "Export Passport",
-  exportModal: "passportExport",
-  importLabel: "Import Passport",
-  importModal: "passportImport",
-} as const;
-
-/** Sheets of the passport list that are only exported, each for exactly the staff the server lets make it. */
-const PASSPORT_EXPORT_ONLY_SHEETS = [
-  { exportKind: "insurance", exportLabel: "Export Insurance", exportModal: "insuranceExport" },
-  {
-    exportKind: "exceptions",
-    exportLabel: "Export Passport Exceptions",
-    exportModal: "passportExceptionsExport",
-  },
-] as const;
-
 const HEADER_BULK_ACTIONS = {
   flights: {
     exportLabel: "Export Flights",
@@ -208,15 +182,6 @@ const HEADER_BULK_ACTIONS = {
     primaryLabel: "Add PNR",
     primaryModal: "pnr",
   },
-  hotels: {
-    exportLabel: "Export Rooming",
-    exportModal: "roomingExport",
-    importLabel: "Import Rooming",
-    importModal: "roomingImport",
-    menuLabel: "Hotels and rooming actions",
-    primaryLabel: "Add Hotel",
-    primaryModal: "hotel",
-  },
   ticketing: {
     exportLabel: "Export Passengers",
     exportModal: "passengerExport",
@@ -226,40 +191,13 @@ const HEADER_BULK_ACTIONS = {
     primaryLabel: "Issue Ticket",
     primaryModal: "ticket",
   },
-  travellers: {
-    exportLabel: "Export Traveller Master",
-    exportModal: "travellerExport",
-    importLabel: "Import Traveller Master",
-    importModal: "travellerImport",
-    menuLabel: "Traveller list actions",
-    primaryLabel: "Add Traveller",
-    primaryModal: "traveller",
-  },
-  visa: {
-    exportLabel: "Export Visa",
-    exportModal: "visaExport",
-    importLabel: "Import Visa",
-    importModal: "visaImport",
-    menuLabel: "Visa list actions",
-    primaryLabel: "Create Visa Record",
-    primaryModal: "visa_create",
-  },
 } as const;
 
 type HeaderBulkActionKind = keyof typeof HEADER_BULK_ACTIONS;
 
 function bulkActionKind(view: string, has: PortalPermissionChecker): HeaderBulkActionKind | null {
-  if (view === "travellers" && has(P.MANAGE_TRAVELLERS)) {
-    return "travellers";
-  }
   if ((view === "ticketing" || view === "flights") && has(P.MANAGE_TICKETING)) {
     return view;
-  }
-  if (view === "hotels" && has(P.MANAGE_OPERATIONS)) {
-    return "hotels";
-  }
-  if (view === "visa" && has(P.MANAGE_VISA)) {
-    return "visa";
   }
   return null;
 }
@@ -291,25 +229,6 @@ function exportAndImportActions(
       onClick: () => openModal(entry.importModal),
     },
   ];
-}
-
-/** The passport list creates nothing, so it has the menu alone, and none for staff who may use no line of it. */
-function PassportListActions({
-  access,
-  has,
-  openModal,
-}: {
-  access: PortalAccessSlice;
-  has: PortalPermissionChecker;
-  openModal: OpenModal;
-}) {
-  const actions = [
-    ...(has(P.MANAGE_VISA) ? exportAndImportActions(PASSPORT_LIST_ACTIONS, openModal) : []),
-    ...PASSPORT_EXPORT_ONLY_SHEETS.filter(({ exportKind }) =>
-      canViewPassengerKinds(access, [exportKind])
-    ).map((sheet) => exportAction(sheet, openModal)),
-  ];
-  return <HeaderMoreMenu actions={actions} label="Passport list actions" />;
 }
 
 function HeaderBulkActions({
@@ -353,7 +272,6 @@ function primaryHeaderAction(
     "seat-allocation": has(P.MANAGE_TICKETING) ? ["seat", "Add seat"] : false,
     settings: has(P.MANAGE_STAFF) ? ["staff", "Add Staff"] : false,
     tickets: has(P.MANAGE_TICKETING) ? ["ticket", "Issue Ticket"] : false,
-    "tour-managers": canAssignTourManagers(access) ? ["tourManager", "Add Tour Manager"] : false,
   } satisfies Record<string, false | [PortalDialogId, string]>;
   return hasOwnKey(actions, view) ? actions[view] : false;
 }
@@ -369,9 +287,6 @@ function HeaderActions({
   openModal: (modal: PortalDialogId, initial?: JsonObject) => void;
   view: string;
 }) {
-  if (view === "passport") {
-    return <PassportListActions access={access} has={has} openModal={openModal} />;
-  }
   const bulkKind = bulkActionKind(view, has);
   if (bulkKind) {
     return <HeaderBulkActions kind={bulkKind} openModal={openModal} />;
@@ -406,16 +321,11 @@ function filterSourceRowsFor({
     expenses: periodFiltered.expenses,
     finance: periodFiltered.invoices,
     flights: periodFiltered.pnrs,
-    hotels: periodFiltered.travellers.filter((row) => row.roomType || row.hotelAllocation),
     "job-cards": periodFiltered.jobCards,
-    passport: periodFiltered.travellers,
     proposals: periodFiltered.proposals,
     "seat-allocation": periodFiltered.seats,
     team,
     tickets: periodFiltered.tickets,
-    "tour-managers": periodFiltered.tourManagers,
-    travellers: periodFiltered.travellers,
-    visa: periodFiltered.visas,
   } satisfies Record<string, unknown[] | undefined>;
   return hasOwnKey(rowsByView, view) ? rowsByView[view] : periodFiltered.queries;
 }
@@ -431,7 +341,6 @@ function resultProps(workspace: PortalWorkspaceHeaderSlice) {
     resultCount: workspace.viewResultCount,
     resultsPartial: Boolean(pagination?.canLoadMore || pagination?.isLoadingMore),
     resultsUpdating: workspace.rowsUpdating,
-    resultsWholeList: pagination?.wholeList,
   };
 }
 
@@ -451,12 +360,7 @@ function toolbarProps(workspace: PortalWorkspaceHeaderSlice) {
     filtersActive: workspace.filtersActive,
     jobCardFilter: workspace.jobCardFilter,
     jobCardFilterOptions,
-    // `?jc=` may name a Job Card beyond the loaded page. Hotels' own summary knows its code.
-    jobCards: withSelectedJobCard(
-      workspace.jobCards,
-      workspace.jobCardFilter,
-      workspace.roomCountSummary?.jobBreakdown
-    ),
+    jobCards: workspace.jobCards,
     listFilterConfig: workspace.listFilterConfig,
     listFilters: workspace.listFilters,
     onClearAllFilters: workspace.clearAllFilters,

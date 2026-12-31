@@ -1,6 +1,6 @@
 # Staff Workspace performance and replay safety
 
-The Staff Workspace keeps eight representative commercial and operations routes bounded as CRM
+The Staff Workspace keeps six representative commercial and operations routes bounded as CRM
 data grows. The release contract covers both what a staff member sees while navigating and what
 happens when a browser or provider retries a command.
 
@@ -18,7 +18,7 @@ Authorization remains enforced at the data boundary and the authorized workspace
 shell only after the existing server checks succeed.
 
 Field FCP and LCP for Dashboard, Queries, Settings, Activity, Inbound Leads, Expenses, and Leave
-are tracked as a direct-entry investigation set even when a route is not yet part of the eight-route
+are tracked as a direct-entry investigation set even when a route is not yet part of the six-route
 authenticated navigation budget below. `/auth`, `/auth/connect`, and `/auth/guest` are measured as
 the same sign-in journey but remain outside the Staff Workspace data and authorization baseline.
 
@@ -71,10 +71,12 @@ Cold and warm navigation use separate route-ready and resource-transfer ceilings
 | Contracting | 100,000 bytes | 7 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
 | Finance | 180,000 bytes | 11 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
 | Tickets | 120,000 bytes | 8 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Hotels / Rooming | 180,000 bytes | 10 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
-| Visa Tracking | 180,000 bytes | 8 | 1,250 / 750 ms | 2,500 ms | 225,000 / 35,000 bytes |
 
 Every route has a duplicate-subscription limit of zero.
+
+Hotels / Rooming and Visa Tracking were measured until those pages moved into the Operations area. Its
+pages do not report their first content, so none of them is measured yet. To add one, let the page call
+`markPortalNavigationFirstContent` and give it a target, a budget and a scenario.
 
 ### Why the subscription limits are what they are
 
@@ -94,15 +96,12 @@ decide what is, and change while a page stays open. Each page adds its own:
 | Contracting | the list |
 | Finance | invoices, totals, outstanding, profit and loss; Job Cards for the filter and new invoices |
 | Tickets | the list; Job Cards for the travel date column and the filter |
-| Hotels / Rooming | hotels, rooming, room count; Job Cards for the room count and the filter |
-| Visa Tracking | the list; Job Cards for the filter |
 
 The earlier limits, 5 to 10, no longer matched the pages: the menu's reads had been added since and
 the browser check stopped before it could compare them. Before the limits were set again, these reads
 were taken off: Due soon on every page (now read now and then, see
-[Due soon](STAFF_WORKSPACE_DESIGN.md#due-soon)), the Queries list on Proposals and the travellers on
-Visa Tracking (only their forms use them, and load them), and the team on Contracting for people who
-cannot assign it. Raise a limit only for a read that must be live, and say here which one.
+[Due soon](STAFF_WORKSPACE_DESIGN.md#due-soon)), the Queries list on Proposals (only its form uses it, and loads it), and the team on
+Contracting for people who cannot assign it. Raise a limit only for a read that must be live, and say here which one.
 
 Candidate replacements are also compared with the last accepted baseline. Payload may increase by
 15% or 2,000 bytes, first content by 25% or 250 ms, logical subscriptions by 10% or one,
@@ -153,11 +152,10 @@ not a Production latency claim.
 | Contracting | 1,473 / 1,392 ms | 31 / 11 ms | 34,251 / 5,096 bytes | 5,243 | 6 | 0 |
 | Finance | 1,376 / 1,480 ms | 25 / 12 ms | 35,691 / 14,097 bytes | 1,257 | 9 | 0 |
 | Tickets | 1,387 / 1,476 ms | 263 / 12 ms | 36,572 / 18,956 bytes | 755 | 6 | 0 |
-| Hotels / Rooming | 1,462 / 1,447 ms | 39 / 15 ms | 50,422 / 18,977 bytes | 1,034 | 8 | 0 |
-| Visa Tracking | 1,353 / 1,423 ms | 34 / 12 ms | 41,129 / 18,978 bytes | 759 | 8 | 0 |
 
-All sixteen medians and sixteen p95 aggregates passed the fixed gates; every eligible median also
-passed its relative gate. The 80 raw cold/warm samples stayed within the fixed ceilings. Across the
+That run also measured Hotels / Rooming and Visa Tracking, whose rows were taken out with the pages. All of
+its medians and p95 aggregates passed the fixed gates; every eligible median also passed its relative
+gate. The 80 raw cold/warm samples stayed within the fixed ceilings. Across the
 p95 aggregates, first content peaked at 1,819 ms cold and 1,816 ms warm, route ready at 679 ms cold
 and 492 ms warm, and resource transfer at 52,496 bytes cold and 24,846 bytes warm. Duplicate
 subscriptions remained zero. Review confirmed that the
@@ -169,7 +167,7 @@ covered 202 ledgers and reported zero active actors, incomplete runs, owned or m
 import/export operations, batches, chunks, storage references, and synthetic travellers without
 exceeding the audit bound.
 
-An admissible replacement contains all sixteen median and p95 cold/warm samples, a canonical
+An admissible replacement contains all twelve median and p95 cold/warm samples, a canonical
 timestamp, the exact 40-character revision, browser/cache/fixture metadata, accepted-baseline
 comparison provenance, a target-wide zero-residual cleanup audit, and the approved non-production
 target binding. The parser validates every
@@ -206,7 +204,8 @@ The checked-in schema-v3 backend baseline was measured over five provider-bound 
 exact Preview binding and revision `d93b2c8cd8b710ef499f725244c5b3878f2df252`. Cold medians read
 between 6 and 34 documents and between 2,241 and 26,835 database I/O bytes; median execution time
 ranged from 40.211 to 162.173 ms. Every warm median reported zero document and database reads, with
-execution between 0.200 and 0.421 ms. All sixteen median and sixteen p95 aggregates had zero OCC
+execution between 0.200 and 0.421 ms. These ranges include the two routes taken out since. All median and
+p95 aggregates had zero OCC
 retries and passed the fixed gates; every eligible median also passed its relative gate. The
 privacy-safe baseline shares the 449-file source closure and hash
 `4414e4830fbc571f0716358dad68b2d6ebb4b7a4741f0625b4cf6375e42fcaf6`; changing any covered UI data
@@ -220,8 +219,6 @@ owner or representative reader makes both Staff baselines stale.
 | Contracting | 5,557 | 16 | 64.689 ms | 0.257 ms | 0 |
 | Finance | 9,266 | 25 | 162.173 ms | 0.395 ms | 0 |
 | Tickets | 16,338 | 25 | 93.855 ms | 0.231 ms | 0 |
-| Hotels / Rooming | 4,413 | 12 | 85.673 ms | 0.421 ms | 0 |
-| Visa Tracking | 2,241 | 6 | 40.211 ms | 0.316 ms | 0 |
 
 The p95 aggregates peaked at 26,835 database I/O bytes, 40 documents, 241.955 ms cold execution,
 and 0.658 ms warm execution, with zero OCC retries. Collection used five separately owned provider
@@ -323,8 +320,7 @@ bunx playwright test e2e/specs/staff-workspace-performance.spec.ts
 ```
 
 The spec covers Dashboard navigation to All Sales Queries, Proposals, Job Cards, Contracting,
-Finance, All Tickets, Hotel / Rooming, and Visa Tracking with a least-privilege Sales, Contracting,
-Operations, Finance, or Ticketing profile. It skips when `E2E_STAFF_PASSWORD` is absent.
+Finance, and All Tickets with a least-privilege Sales, Contracting, Operations, Finance, or Ticketing profile. It skips when `E2E_STAFF_PASSWORD` is absent.
 
 When a monitored source changes, capture fresh authenticated samples, update the baseline source
 hash and samples together, and run `bun run performance:check`. Do not widen a limit just to make a

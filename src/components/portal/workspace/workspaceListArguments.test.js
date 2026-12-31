@@ -2,32 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { travellerListArguments } from "./workspaceListArguments";
 
 describe("travellerListArguments", () => {
-  test("Sends the India reference date with the passport expiry filter", () => {
-    const args = travellerListArguments({
-      access: { permissions: ["view:visa"], roles: ["Admin"] },
-      dateBounds: {},
-      jobCardFilter: "",
-      listFilters: { passportExpiryUrgency: "expired" },
-      normalizedSearch: "",
-      passportReferenceDate: "2026-12-27",
+  test("A form lists the travellers of the chosen Job Card, whatever the page under it filters by", () => {
+    const page = {
+      access: null,
+      dateBounds: { createdAtFrom: 1, createdAtTo: 2 },
+      listFilters: { passportCheckStatus: "pending", status: "Issued" },
+      normalizedSearch: "rao",
       referenceDate: "2026-12-26",
-      view: "passport",
+      view: "tickets",
+    };
+    expect(travellerListArguments({ ...page, jobCardFilter: "job_1" })).toEqual({
+      jobCardId: "job_1",
     });
-    expect(args.passportExpiryUrgency).toBe("expired");
-    expect(args.passportReferenceDate).toBe("2026-12-27");
-  });
-
-  test("Falls back to referenceDate when the India reference date is omitted", () => {
-    const args = travellerListArguments({
-      access: { permissions: ["view:visa"], roles: ["Admin"] },
-      dateBounds: {},
-      jobCardFilter: "",
-      listFilters: { passportExpiryUrgency: "expired" },
-      normalizedSearch: "",
-      referenceDate: "2026-12-26",
-      view: "passport",
+    expect(travellerListArguments({ ...page, jobCardFilter: "" })).toEqual({
+      jobCardId: undefined,
     });
-    expect(args.passportExpiryUrgency).toBe("expired");
-    expect(args.passportReferenceDate).toBe("2026-12-26");
   });
 });

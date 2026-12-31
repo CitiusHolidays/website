@@ -305,6 +305,7 @@ export const __convexExportSurface = [
   crm_travellers.create,
   crm_travellers.update,
   crm_travellers.updateCallingStatus,
+  crm_travellers.updateMany,
   crm_travellers.remove,
   crm_travellers.removeMany,
   crm_visa.list,

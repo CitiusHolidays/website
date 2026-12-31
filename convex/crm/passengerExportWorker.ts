@@ -23,6 +23,7 @@ import {
   knownPassportFields,
   type PassportFields,
 } from "./lib/passportFields";
+import { roomKey, writtenRoom } from "./lib/roomText";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
 import {
   continuePassengerExportRef,
@@ -133,6 +134,7 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     guardianNames: row.guardianNames,
     hotelAllocation: row.hotelAllocation,
     isMinor: row.isMinor,
+    notTravelling: row.notTravelling,
     parentalConsentReceived: row.parentalConsentReceived,
     passport: {
       dateOfBirth: fields.dateOfBirth,
@@ -145,6 +147,7 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     },
     paymentType: row.paymentType,
     roomType: row.roomType,
+    roomTypeConfirmed: row.roomTypeConfirmed,
     sourceDealerCode: row.sourceDealerCode,
     sourceDealerName: row.sourceDealerName,
     sourceDescription: row.sourceDescription,
@@ -165,7 +168,6 @@ export function mapPassengerExportRow(row: PassengerExportSourceRow): PassengerE
     visa: row.visa,
     visaRequired: row.visaRequired,
     visaStatus: row.visaStatus,
-    willingToGo: row.cancellation || row.lastMinuteDrop ? "UNABLE TO GO" : "CONFIRMED",
   };
 }
 
@@ -233,6 +235,36 @@ export function passengerExportSourceOrder(
   return String(left.fullName).localeCompare(String(right.fullName));
 }
 
+const naturally = (left: string, right: string) =>
+  left.localeCompare(right, "en", { numeric: true });
+
+/**
+ * As a hotel reads it: each group's rooms in order, Room 2 before Room 10, the people of one room
+ * together, and who has no room yet at the end of their group.
+ */
+function roomOrder(left: PassengerExportSortableRow, right: PassengerExportSortableRow) {
+  const batch = naturally(left.travelBatchReference ?? "", right.travelBatchReference ?? "");
+  if (batch !== 0) {
+    return batch;
+  }
+  const [leftRoom, rightRoom] = [writtenRoom(left), writtenRoom(right)];
+  if (leftRoom && rightRoom) {
+    return (
+      naturally(roomKey(leftRoom), roomKey(rightRoom)) || passengerExportSourceOrder(left, right)
+    );
+  }
+  if (leftRoom || rightRoom) {
+    return leftRoom ? -1 : 1;
+  }
+  return passengerExportSourceOrder(left, right);
+}
+
+/** The order of the guests on this sheet: by room on the rooming list, as they came in elsewhere. */
+export const passengerExportOrder = (kind: PassengerExportKind) =>
+  kind === "rooming" ? roomOrder : passengerExportSourceOrder;
+
+type RowOrder = ReturnType<typeof passengerExportOrder>;
+
 export function serializePassengerExportChunk(rows: PassengerExportSortableRow[]) {
   const lines = rows.map((row) => JSON.stringify(row));
   if (lines.some((line) => Buffer.byteLength(line) > PASSENGER_EXPORT_MAX_ROW_BYTES)) {
@@ -265,7 +297,7 @@ async function writeLine(stream: ReturnType<typeof createWriteStream>, line: str
   }
 }
 
-async function mergeFileGroup(inputPaths: string[], outputPath: string) {
+async function mergeFileGroup(inputPaths: string[], outputPath: string, order: RowOrder) {
   const readers = inputPaths.map((path) => createInterface({ input: createReadStream(path) }));
   const iterators = readers.map((reader) => reader[Symbol.asyncIterator]());
   const current = await Promise.all(iterators.map((iterator) => iterator.next()));
@@ -278,7 +310,7 @@ async function mergeFileGroup(inputPaths: string[], outputPath: string) {
         continue;
       }
       const row = parseSortableRow(entry.value);
-      if (!selectedRow || passengerExportSourceOrder(row, selectedRow) < 0) {
+      if (!selectedRow || order(row, selectedRow) < 0) {
         selected = index;
         selectedRow = row;
       }
@@ -301,7 +333,11 @@ async function mergeFileGroup(inputPaths: string[], outputPath: string) {
   }
 }
 
-export async function mergePassengerExportChunkFiles(paths: string[], directory: string) {
+export async function mergePassengerExportChunkFiles(
+  paths: string[],
+  directory: string,
+  order: RowOrder = passengerExportSourceOrder
+) {
   if (paths.length === 0) {
     const empty = join(directory, "merged-empty.jsonl");
     await writeFile(empty, "");
@@ -322,7 +358,7 @@ export async function mergePassengerExportChunkFiles(paths: string[], directory:
     const next = await Promise.all(
       groups.map(async (group, index) => {
         const output = join(directory, `merge-${generation}-${index}.jsonl`);
-        await mergeFileGroup(group, output);
+        await mergeFileGroup(group, output, order);
         return output;
       })
     );
@@ -407,7 +443,11 @@ async function finalizePassengerExport(
     ) {
       throw new ConvexError("Passenger export source manifest is incomplete");
     }
-    const mergedPath = await mergePassengerExportChunkFiles(chunks.paths, directory);
+    const mergedPath = await mergePassengerExportChunkFiles(
+      chunks.paths,
+      directory,
+      passengerExportOrder(args.exportKind)
+    );
     const workbookPath = join(directory, "passenger-export.xlsx");
     const file = await writePassengerExportFile(
       args.exportKind,
@@ -495,7 +535,7 @@ async function processPassengerExportPages(
         ? mapPassportExceptionRow(row, today)
         : mapPassengerExportRow(row)
     )
-    .sort(passengerExportSourceOrder);
+    .sort(passengerExportOrder(args.exportKind));
   const storageId = await ctx.storage.store(
     new Blob([serializePassengerExportChunk(rows)], { type: "application/x-ndjson" })
   );

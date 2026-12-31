@@ -1,9 +1,6 @@
 import type { PortalAccessSnapshot } from "@/components/portal/PortalAccessContext";
-import { PASSPORT_CHECK_STATUSES } from "@/lib/portal/passportCheck";
 import { endOfDateOnly, parseDateOnly } from "@/lib/portal/periodFilter";
-import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import { queryHistoryScopeForView } from "@/lib/portal/queryHistory";
-import { propertiesWhen } from "../../../lib/runtimeValues";
 import type { ListFiltersState } from "./workspaceStateTypes";
 
 const TICKET_FILTER_STATUSES = [
@@ -15,23 +12,8 @@ const TICKET_FILTER_STATUSES = [
   "Refunded",
   "Reissue Required",
 ] as const;
-const PASSPORT_EXPIRY_URGENCIES = ["critical", "expired", "ok", "unknown", "warning"] as const;
-const ROOM_TYPES = ["Twin", "Single", "Double", "Triple", "Child with Bed", "Family Room"] as const;
 const TICKET_TYPES = ["FIT Ticket", "Group Ticket"] as const;
 const LEAVE_STATUSES = ["Rejected", "Pending", "Approved"] as const;
-const VISA_STATUSES = [
-  "Rejected",
-  "Checklist Shared",
-  "Approved",
-  "Not Required",
-  "Not Started",
-  "Documents Pending",
-  "Documents Verified",
-  "Appointment Scheduled",
-  "Submitted",
-  "Awaiting",
-  "Re-applied",
-] as const;
 
 export function matchingOption<const Options extends readonly string[]>(
   value: string | undefined,
@@ -52,11 +34,6 @@ export interface ListRequest {
   jobCardFilter: string;
   listFilters: ListFiltersState;
   normalizedSearch: string;
-  /**
-   * The India calendar day, YYYY-MM-DD, for the passport expiry filter.
-   * Falls back to referenceDate when omitted.
-   */
-  passportReferenceDate?: string;
   pnrListOpen?: boolean;
   /** The viewer's own day, YYYY-MM-DD. */
   referenceDate: string;
@@ -128,55 +105,9 @@ export function jobCardListArguments(context: ListRequest) {
     : {};
 }
 
-export function travellerListArguments(context: ListRequest) {
-  const isTravellerView = ["hotels", "passport", "travellers"].includes(context.view);
-  // The server refuses these two filters without Staff Workspace passport access.
-  const passportFiltersAllowed =
-    context.view === "passport" && canViewPassportScansInWorkspace(context.access);
-  return {
-    ...propertiesWhen(isTravellerView, () => context.dateBounds),
-    callingStatus:
-      context.view === "travellers" ? context.listFilters.callingStatus || undefined : undefined,
-    jobCardId: context.jobCardFilter || undefined,
-    passportCheckStatus: passportFiltersAllowed
-      ? matchingOption(context.listFilters.passportCheckStatus, PASSPORT_CHECK_STATUSES)
-      : undefined,
-    passportExpiryUrgency: passportFiltersAllowed
-      ? matchingOption(context.listFilters.passportExpiryUrgency, PASSPORT_EXPIRY_URGENCIES)
-      : undefined,
-    passportReferenceDate:
-      passportFiltersAllowed && context.listFilters.passportExpiryUrgency
-        ? (context.passportReferenceDate ?? context.referenceDate)
-        : undefined,
-    passportStatus:
-      context.view === "passport" ? context.listFilters.passportStatus || undefined : undefined,
-    roomType:
-      context.view === "hotels"
-        ? matchingOption(context.listFilters.roomType, ROOM_TYPES)
-        : undefined,
-    search: isTravellerView ? context.normalizedSearch || undefined : undefined,
-    show: shownSet(
-      context,
-      ["travellers"],
-      ["detailsMissing", "visaNotReady", "withoutHotel", "withoutPassport", "withoutTourManager"]
-    ),
-    ticketStatus:
-      context.view === "travellers" ? context.listFilters.ticketStatus || undefined : undefined,
-    visaStatus:
-      context.view === "travellers" ? context.listFilters.visaStatus || undefined : undefined,
-  };
-}
-
-export function visaListArguments(context: ListRequest) {
-  return {
-    ...pageDates(context, "visa"),
-    jobCardId: context.jobCardFilter || undefined,
-    show: shownSet(context, ["visa"], ["pending"]),
-    status:
-      context.view === "visa"
-        ? matchingOption(context.listFilters.status, VISA_STATUSES)
-        : undefined,
-  };
+/** Travellers are only listed for a form, so the filters of the page under it do not apply. */
+export function travellerListArguments({ jobCardFilter }: ListRequest) {
+  return { jobCardId: jobCardFilter || undefined };
 }
 
 export function pnrListArguments(context: ListRequest) {

@@ -4,6 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { normalizeEmail } from "./crm/lib/staffAccess";
+import { syncTravellerCounts } from "./crm/tripCounts";
 import { orderIdFields, paymentIdFields } from "./lib/bookingProviderIds";
 import { boundedMigrationLimit } from "./lib/migrationBatch";
 import { migrationRegistryState, startedMigrationRegistry } from "./lib/migrationRegistry";
@@ -301,6 +302,7 @@ async function migrateTravellerRoomType(
   }
   patch.updatedAt = now;
   await ctx.db.patch("travellers", row._id, patch);
+  await syncTravellerCounts(ctx, row._id);
   return {
     ...EMPTY_ROOM_TYPE_PAGE_COUNTS,
     legacyTravellerRoomTypes,

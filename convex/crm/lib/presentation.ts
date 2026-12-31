@@ -140,6 +140,8 @@ export async function deleteJobCardCascade(
       operationId,
       stage: "travellers",
     }),
+    // Its own passport folder and files, here and in Drive (ADR 0023).
+    ctx.scheduler.runAfter(0, internal.crm.tripPassportCleanup.eraseTripStep, { jobCardId }),
   ]);
   await markListSearchDirty(ctx, "jobCards", String(jobCardId));
   await scheduleCrmMetricSync(ctx, "jobCards", String(jobCardId));

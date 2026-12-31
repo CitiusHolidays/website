@@ -129,7 +129,7 @@ async function addTrip(
       updatedBy: "head",
     }),
   ]);
-  return { hotel, jobCardId, manager, visa };
+  return { hotel, jobCardId, manager, travellerId, visa };
 }
 
 async function setup() {
@@ -252,6 +252,22 @@ describe("a hotel, visa record or tour manager read by itself", () => {
       rowsOf(head, { hotel: manager, manager: visaId, visa: hotel } as never),
     ]);
     expect([...gone, ...swapped]).toEqual(Array.from({ length: 6 }, () => null));
+  });
+
+  test("a visa record is also found by its person, for the same people", async () => {
+    const { actor, ids, t } = await setup();
+    const of = (key: StaffKey, { travellerId }: { travellerId: string }) =>
+      actor(key).query(visa.getForTraveller, { travellerId });
+    expect(await of("head", ids.own)).toEqual(
+      await actor("head").query(visa.getListRow, { visaRecordId: ids.own.visa })
+    );
+    expect(await of("operations", ids.own)).toMatchObject({ notes: "Bank letter to come" });
+    // Another trip than their own, an address that names something else, and somebody without a record.
+    expect(await of("operations", ids.other)).toBeNull();
+    expect(await of("head", { travellerId: ids.own.hotel })).toBeNull();
+    await t.run((ctx) => ctx.db.delete("visaRecords", ids.own.visa));
+    expect(await of("head", ids.own)).toBeNull();
+    await expect(of("sales", ids.other)).rejects.toThrow("FORBIDDEN");
   });
 
   test("is refused to staff who may not open the list", async () => {

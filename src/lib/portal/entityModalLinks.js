@@ -134,11 +134,6 @@ function applyJobCardLink(form, job, modal, { onlyEmpty = false } = {}) {
   if (modal === "traveller") {
     set("travelDate", job.travelStartDate);
   }
-  if (modal === "hotel") {
-    set("checkInDate", job.travelStartDate);
-    set("checkOutDate", job.travelEndDate);
-    set("city", job.destination);
-  }
   if (modal === "expense") {
     set("tourManagerName", job.tourManagerName);
   }
@@ -273,39 +268,6 @@ function applyProposalQueryLink(form, lastQuery, query) {
   );
 }
 
-function applyStaffLink(staffId, member, modal) {
-  const patch = { staffId: staffId || "" };
-  if (!member) {
-    return modal === "tourManager" ? { ...patch, tourManagerName: "" } : patch;
-  }
-  if (modal === "tourManager") {
-    patch.tourManagerName = member.name;
-    patch.staffEmail = member.email || "";
-    patch.paidBy = member.mobile || "";
-  }
-  return patch;
-}
-
-function applyVisaRecordLink(form, visa, { onlyEmpty = false } = {}) {
-  if (!visa?.id) {
-    return {};
-  }
-
-  // Save writes these onto the chosen record, so its blanks must replace the last record's values.
-  const own = {
-    appointmentDate: visa.appointmentDate || "",
-    notes: visa.notes || "",
-    visaStatus: visa.status || "",
-  };
-  const patch = { visaRecordId: visa.id };
-  for (const [field, value] of Object.entries(own)) {
-    if (!(onlyEmpty && (form[field] || !value))) {
-      patch[field] = value;
-    }
-  }
-  return patch;
-}
-
 /**
  * A new record's fields can still hold what its last link filled in. Those the next link has no
  * value for go back to how the form starts. What a person typed stays, and so does a saved record.
@@ -387,9 +349,7 @@ export {
   applyPnrLink,
   applyProposalQueryLink,
   applyQueryLink,
-  applyStaffLink,
   applyTravellerLink,
-  applyVisaRecordLink,
   jobCardSelectOptions,
   linkedPnrOptions,
   linkedRecordName,

@@ -14,9 +14,9 @@ import { flightsOfTraveller, MAX_FLIGHTS, MAX_LEGS } from "../lib/travellerFligh
 import { photoOfTrip } from "../lib/tripCover";
 import { isAppPilotOn } from "./appPilot";
 import { draftOf } from "./dayPlans";
-import { isTravelling } from "./fieldSync";
 import { PERMISSIONS } from "./lib";
 import type { PortalAccess } from "./lib/staffAccess";
+import { isTravelling } from "./lib/travellerCounting";
 import { appReadersOf } from "./officeAnnouncements";
 import { assertReferenceDate, assertReferenceNow } from "./referenceTimePolicy";
 import {

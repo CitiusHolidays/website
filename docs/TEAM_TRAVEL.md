@@ -8,7 +8,7 @@ Travel is separate from leave. No leave reason, approval record, live location o
 
 ## External tour managers
 
-`/portal/external-tour-managers` reuses the existing Tour Manager read permission. Operations Head and directors/admins maintain profiles and assignments, and can turn a profile's **App and CRM access** on or off (owner decision, 7 Nov 2026). The resulting login sees only that person's assigned trips; it never reaches staff travel, the team directory or leave. See [External tour managers](CITIUS_CONNECT_FIELD_API.md#external-tour-managers). There are no other external invitations or automatic messages.
+`/portal/operations/managers` lists staff and outside people together. It reuses the existing Tour Manager read permission. Operations Head and directors/admins maintain profiles and assignments, and can turn a profile's **App and CRM access** on or off (owner decision, 7 Nov 2026). The resulting login sees only that person's assigned trips; it never reaches staff travel, the team directory or leave. See [External tour managers](CITIUS_CONNECT_FIELD_API.md#external-tour-managers). There are no other external invitations or automatic messages.
 
 Profiles hold name, email/phone, destinations handled, experience notes and optional years. Normalized email or phone prevents duplicate external profiles; existing staff contacts must use their staff identity. Phone matching checks at most 500 staff and fails closed beyond that bound; email-only identification remains available.
 
@@ -25,7 +25,7 @@ Staff can add an assignment from a profile or deliberately link an existing unli
 
 ## Using an external-manager profile
 
-1. Open **Operations → External tour managers** and choose a person to open their profile beside the list; its address can be shared. Authorized managers can use **Add profile**, enter the name and at least one contact method, and separate **Destinations handled** with commas. Years and experience notes are optional; leave unknown information blank.
+1. Open **Operations → Tour managers** and choose a person to open their profile beside the list; its address can be shared. Authorized managers can use **Add someone**, enter the name and at least one contact method, and separate **Destinations handled** with commas. Years and experience notes are optional; leave unknown information blank.
 2. **Reported history** records prior experience you have been told about. An optional **Past tours** count requires **History source** and **Source and context**. It can say, for example, that the manager reported 18 past tours. It does not create 18 JC records or establish that those tours were completed.
 3. **Save profile** keeps the person for reuse. **Edit profile** updates the same record; its **Cancel** button discards unsaved edits. Clear **Use for new assignments** when the person should no longer receive new work. The profile and its history remain available through **Include inactive** under **Filters**.
 4. Under **JC-linked assignments**, select **Assign to a Job Card** and choose **Add assignment**. A JC is required in this control. To reuse an older allocation instead, expand **Link an existing assignment**, deliberately choose its **Unlinked assignment**, and select **Link assignment**. Linking uses this profile's contact identity for that allocation.

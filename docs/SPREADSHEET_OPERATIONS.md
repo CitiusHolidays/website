@@ -42,6 +42,15 @@ The durable operation records total, processed, remaining, created, updated, fai
 - `completed`: every position is terminal and no row remains or failed.
 - `partial`: every position is terminal, but one or more rows failed or remain unresolved.
 
+The browser sends a sheet in parts, so closing its page stops the import. `openState` on the operation says
+so to everybody (`convex/crm/openImports.ts`): `under_way` while parts come in, `stopped` once none came for
+two minutes, nothing once the sheet is in. `crm/openImports:listOpenSheets` gives the open sheets of a trip
+with how many of how many people are in. While there is one, the trip is not complete, whatever its other
+numbers say. It goes away in three ways: the same sheet is chosen again and goes on where it stopped, by
+the same person or a colleague; or staff say that it is finished as it is (`finishSheetAsItIs`), which is
+logged on the Job Card. Another sheet, or an edited one, does not close it. Rows that failed only for now
+keep it open. An import that stopped before this was built is not listed.
+
 Batch failures are classified separately:
 
 - Retryable failures are temporary infrastructure outcomes such as timeouts, rate limits, unavailable services, or conflicts. Retry the same operation and batch identity.
@@ -315,12 +324,40 @@ order.
   the sheet made of it. That is a change of name, so the staff check goes back to pending. Record the
   parts before exporting.
 
+### Who is on which sheet
+
+Somebody who is not travelling (cancelled, or a last-minute drop; `isTravelling` in
+`convex/crm/lib/travellerCounting.ts`) is left out of every sheet but one: passengers, rooming, passport,
+visa, insurance and passport exceptions. The traveller list is our own full record. It keeps them, with
+`Not travelling` in the column `Travelling`. Once they travel again they are in the next file.
+
+Importing the traveller list back changes nobody's travelling. Only a row that adds a person uses the
+column: somebody marked there and deleted since comes back as not travelling. So an old list neither
+puts anybody on a trip nor takes anybody off it.
+
+The flight sheet lists flights and no people. Bills and payment sheets are not changed by this.
+
+### The rooming list
+
+It goes by Travel Batch and then room by room, Room 2 before Room 10, with the people of a room together
+and whoever has no room yet at the end of their batch. Other sheets keep the order the guests came in.
+
+`ROOM` holds the room as the rooms view has it, `Room 1 (extra bed)` for a child on an extra bed, and
+`REMARKS` only what the guest asked for. Import does not read `ROOM`. What a hotel writes in `REMARKS`
+comes back as text for a person to read. A room in a sheet never moves anybody, and the room category
+takes nobody out of a room they have; rooms change in the rooms view.
+
+A kind of room nobody told the CRM is printed as `TWIN, not confirmed`. Imported back like that it stays a
+guess; any other category in the cell is a choice.
+
 ### Counts before exporting
 
 For the chosen Job Card, `countPassengerExportPassports` answers how many guests there are and how
 many are verified, not checked, need a correction or have no passport; those four add up to the
-total. It also counts passports that are expired or expire less than six months after travel, which
-can fall in any of the four. The rules are the exceptions sheet's own
+total, the people the sheet will hold. `notTravelling` counts who dropped out: left out
+of the sheet and of the other numbers, or, for the traveller list, in it and in them. It also counts
+passports that are expired or expire less than six months after travel, which can fall in any of the
+four. The rules are the exceptions sheet's own
 (`convex/crm/passengerExportReadiness.ts`).
 
 The counts need the same permission and Job Card access as the sheet being made. They read 100
@@ -405,7 +442,8 @@ The public Convex registration facade stays in `convex/crm/imports.ts`; focused 
 - `src/app/api/portal/exports/[operationId]/route.ts` provides the private, reauthorized download boundary.
 - `src/components/portal/workspace/modals/PortalWorkspaceSpreadsheetModals.tsx` presents durable operation progress and safe retry actions.
 - `src/components/portal/workspace/modals/PassengerExportModal.tsx` is the export dialog; `usePassengerExportCounts.ts` beside it asks for the counts, and `passengerExportWords.ts` holds what the dialog says about the choice and the last run.
-- `src/components/portal/workspace/PortalWorkspaceHeader.tsx` puts each export in its list's More menu.
+- `src/components/portal/workspace/PortalWorkspaceHeader.tsx` puts the ticketing exports in their list's More menu;
+  the others are under **Sheets** on a trip (`src/components/portal/operations/panels/SheetsPanel.tsx`).
 
 ## Explanation
 

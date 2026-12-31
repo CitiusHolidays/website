@@ -15,7 +15,6 @@ import { PassengerExportContent, PassengerExportCounts } from "./PassengerExport
 import {
   exportChoiceMessage,
   exportStatusMessage,
-  hasPassportChoice,
   type PassengerExportOperation,
   sheetContentLine,
 } from "./passengerExportWords";
@@ -181,7 +180,6 @@ export function PassengerExportModal({
       toast.error(failure);
     }
   };
-  const hasChoice = hasPassportChoice(exportKind);
   const recentOperation = exportOperations?.find(
     (operation) =>
       operation.exportKind === exportKind && String(operation.jobCardId) === String(jobCardId)
@@ -189,7 +187,7 @@ export function PassengerExportModal({
   const isRunning = recentOperation?.status === "running" && !recentOperation.stalled;
 
   // The server retries a run only with the choice it began with; the other choice is a new run.
-  const sameChoice = !hasChoice || recentOperation?.verifiedPassportsOnly === verifiedPassportsOnly;
+  const sameChoice = recentOperation?.verifiedPassportsOnly === verifiedPassportsOnly;
 
   const closeAndReset = () => {
     patchExportState(PASSENGER_EXPORT_INITIAL);
@@ -222,7 +220,7 @@ export function PassengerExportModal({
       exportKind,
       // SAFETY: jobCardId is selected from the validated Job Card options supplied to this modal.
       jobCardId: jobCardId as Id<"jobCards">,
-      verifiedPassportsOnly: hasChoice ? verifiedPassportsOnly : undefined,
+      verifiedPassportsOnly,
     });
     finish(nextError);
   };
@@ -283,10 +281,8 @@ export function PassengerExportModal({
       />
       <PassengerExportCounts onRetry={handleCountRetry} state={passports.state} />
       <PassengerExportContent
-        hasChoice={hasChoice}
         line={sheetContentLine({
           counts: passports.state.status === "ready" ? passports.state.counts : null,
-          exportKind,
           verifiedPassportsOnly,
         })}
         onChoose={handleChoose}

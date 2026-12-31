@@ -16,7 +16,7 @@ const STAFF = Array.from({ length: 60 }, (_, index) => {
     email: `${n}@citius.test`,
     id: `staff_${n}`,
     name: `Person ${n}`,
-    roles: ["Tour Manager"],
+    roles: ["Operations"],
   };
 });
 const reads = new Set();
@@ -137,7 +137,7 @@ test("A dialog offers all 60 people, whatever the Team page's page size and depa
   expect(new Set(listed.map(({ department }) => department))).toEqual(new Set(["Sales"]));
   expect(reads.has("crm/staff:listTeamOptions")).toBe(false);
 
-  await act(async () => page.model.chrome.palette.openModal("tourManager"));
+  await act(async () => page.model.chrome.palette.openModal("assignOperationsOwner"));
   const dialog = await openDialog();
   const offered = [...dialog.querySelectorAll("option")]
     .map((option) => option.textContent)

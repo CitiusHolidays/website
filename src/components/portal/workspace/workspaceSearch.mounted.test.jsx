@@ -228,7 +228,7 @@ test("Clear filters restores all Query rows when search navigation has not settl
 
 test("Consecutive searches retain the latest term, recognized route context and hash", async () => {
   const workspace = await mountWorkspace(
-    "/portal/queries?open=query&id=alpha&tab=rooming#query-table"
+    "/portal/queries?open=query&id=alpha&tab=pnrs#query-table"
   );
   try {
     await enterSearch(workspace.container, "Alpha");
@@ -244,7 +244,7 @@ test("Consecutive searches retain the latest term, recognized route context and 
       id: "alpha",
       open: "query",
       q: "Bravo",
-      tab: "rooming",
+      tab: "pnrs",
     });
     expect(window.location.hash).toBe("#query-table");
     await enterSearch(workspace.container, "");
@@ -253,7 +253,7 @@ test("Consecutive searches retain the latest term, recognized route context and 
     expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
       id: "alpha",
       open: "query",
-      tab: "rooming",
+      tab: "pnrs",
     });
     expect(window.location.hash).toBe("#query-table");
     expect(workspace.container.textContent).toContain("Q-ALPHA");

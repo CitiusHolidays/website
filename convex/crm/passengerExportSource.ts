@@ -1,10 +1,16 @@
 import type { PaginationOptions } from "convex/server";
 import { ConvexError } from "convex/values";
-import type { PassengerExportKind } from "../../src/lib/portal/passengerExportContract";
+import {
+  leavesOutNotTravelling,
+  type PassengerExportKind,
+} from "../../src/lib/portal/passengerExportContract";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { hotelsOfTrip, hotelTextsOf } from "./hotelTexts";
 import { getOfficeVisibleJob } from "./importProcessor";
 import type { PortalAccess } from "./lib";
+import { isRoomTypeConfirmed } from "./lib/notRecordedFields";
+import { isTravelling } from "./lib/travellerCounting";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import { PASSENGER_EXPORT_MAX_TICKETS_PER_TRAVELLER } from "./passengerExportPolicy";
 import { canViewPassengerKinds } from "./passengerKindPolicy";
@@ -20,10 +26,6 @@ export interface PassengerExportSourcePageArgs {
 
 function textOrEmpty(value: string | null | undefined) {
   return value ?? "";
-}
-
-function booleanOrFalse(value: boolean | undefined) {
-  return value ?? false;
 }
 
 function presentVisa(traveller: Doc<"travellers">, visaRecord: Doc<"visaRecords"> | null) {
@@ -85,7 +87,7 @@ async function passengerExportSourceRow(
   ctx: QueryCtx,
   traveller: Doc<"travellers">,
   job: Doc<"jobCards">,
-  verifiedPassportsOnly: boolean
+  { isHotelText, verifiedPassportsOnly }: { isHotelText: boolean; verifiedPassportsOnly: boolean }
 ) {
   const [passport, visaRecord, ticketRows, travelBatch, ...guardians] = await Promise.all([
     ctx.db
@@ -120,7 +122,6 @@ async function passengerExportSourceRow(
     };
   });
   return {
-    cancellation: booleanOrFalse(traveller.cancellation),
     contactNo: textOrEmpty(traveller.contactNo),
     createdAt: traveller.createdAt,
     encryptedPassportPayload: exportablePassportPayload(passport, verifiedPassportsOnly),
@@ -134,14 +135,16 @@ async function passengerExportSourceRow(
         ? [guardian.fullName]
         : []
     ),
-    hotelAllocation: textOrEmpty(traveller.hotelAllocation),
+    // The rooming list has a column for the room, and the name of the hotel is none.
+    hotelAllocation: isHotelText ? "" : textOrEmpty(traveller.hotelAllocation),
     isMinor: traveller.isMinor ?? null,
-    lastMinuteDrop: booleanOrFalse(traveller.lastMinuteDrop),
+    notTravelling: !isTravelling(traveller),
     // Received or pending for a minor; null for anyone else (ADR 0018).
     parentalConsentReceived: traveller.isMinor === true ? Boolean(traveller.parentalConsent) : null,
     passportCheck: presentPassportCheck(passport),
     paymentType: traveller.paymentType,
     roomType: traveller.roomType,
+    roomTypeConfirmed: isRoomTypeConfirmed(traveller),
     sourceDealerCode: textOrEmpty(traveller.sourceDealerCode),
     sourceDealerName: textOrEmpty(traveller.sourceDealerName),
     sourceDescription: textOrEmpty(traveller.sourceDescription),
@@ -165,7 +168,10 @@ async function passengerExportSourceRow(
   };
 }
 
-/** One bounded page of the Job Card's guests, for someone who may make this sheet of it. */
+/**
+ * One bounded page of the guests the sheet has, for someone who may make this sheet of the Job Card.
+ * Each page can hold fewer than it read: `notTravelling` says how many dropped out.
+ */
 async function exportGuestPage(
   ctx: QueryCtx,
   args: Omit<PassengerExportSourcePageArgs, "verifiedPassportsOnly">
@@ -185,7 +191,12 @@ async function exportGuestPage(
     .query("travellers")
     .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
     .paginate(args.paginationOpts);
-  return { job, page };
+  const travelling = page.page.filter(isTravelling);
+  return {
+    job,
+    notTravelling: page.page.length - travelling.length,
+    page: leavesOutNotTravelling(args.exportKind) ? { ...page, page: travelling } : page,
+  };
 }
 
 export async function getPassengerExportSourcePageHandler(
@@ -193,8 +204,15 @@ export async function getPassengerExportSourcePageHandler(
   args: PassengerExportSourcePageArgs
 ) {
   const { job, page } = await exportGuestPage(ctx, args);
+  const texts =
+    args.exportKind === "rooming"
+      ? await hotelTextsOf(ctx, job._id, await hotelsOfTrip(ctx, job._id))
+      : null;
   const rows = await mapInBoundedBatches(page.page, (traveller) =>
-    passengerExportSourceRow(ctx, traveller, job, args.verifiedPassportsOnly)
+    passengerExportSourceRow(ctx, traveller, job, {
+      isHotelText: texts?.isHotelText(traveller) ?? false,
+      verifiedPassportsOnly: args.verifiedPassportsOnly,
+    })
   );
   return {
     ...page,
@@ -209,7 +227,7 @@ export async function getPassengerExportPassportPageHandler(
   ctx: QueryCtx,
   args: Omit<PassengerExportSourcePageArgs, "verifiedPassportsOnly">
 ) {
-  const { job, page } = await exportGuestPage(ctx, args);
+  const { job, notTravelling, page } = await exportGuestPage(ctx, args);
   const rows = await mapInBoundedBatches(page.page, async (traveller) => {
     const [passport, travelBatch] = await Promise.all([
       ctx.db
@@ -224,5 +242,5 @@ export async function getPassengerExportPassportPageHandler(
       travelDate: guestTravelDates(traveller, travelBatch, job).travelDate,
     };
   });
-  return { continueCursor: page.continueCursor, isDone: page.isDone, page: rows };
+  return { continueCursor: page.continueCursor, isDone: page.isDone, notTravelling, page: rows };
 }

@@ -3,7 +3,6 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalQuery, mutation, query } from "./_generated/server";
 import {
-  isTravelling,
   knownIds,
   loadScopedTravellers,
   loadWritableJobCard,
@@ -13,6 +12,7 @@ import {
 } from "./crm/fieldSync";
 import { createActivity, PERMISSIONS, requireStaff } from "./crm/lib";
 import { resolveOperationalControl } from "./crm/lib/operationalControls";
+import { isTravelling } from "./crm/lib/travellerCounting";
 import { travelDates } from "./customerApp";
 import {
   activeTravellerEntitlement,

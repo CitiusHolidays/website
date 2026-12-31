@@ -36,13 +36,19 @@ export const travellerPassportCheckValidator = literalUnion([
  * Where a traveller's check stands. The traveller's copy says "pending" as soon as a scan or details
  * are stored. A copy left blank before it did is read by what the traveller row knows: a scan or an
  * expiry date is something to check, and `passportStatus` alone is not, because "Received" can be
- * set by hand. The list's own filter (`crm/travellers:listPage`) asks the same of the stored row.
+ * set by hand. Details without a passport number or a picture are no passport (`passportDetailsOnly`).
+ * This is the one answer to "is the passport there" for the counts, To do, the lists and their
+ * filters. The list's own filter (`crm/travellers:listPage`) asks the same of the stored row.
  */
 export function travellerPassportCheck(traveller: {
   hasPassportScan?: boolean;
   passportCheckStatus?: PassportCheckStatus;
+  passportDetailsOnly?: boolean;
   passportExpiryDate?: string;
 }): TravellerPassportCheck {
+  if (traveller.passportDetailsOnly) {
+    return "none";
+  }
   const known = traveller.hasPassportScan || traveller.passportExpiryDate;
   return traveller.passportCheckStatus ?? (known ? "pending" : "none");
 }

@@ -66,7 +66,8 @@ new permission for this: it already needs the passport upload authority. A trave
 came from a scan shows the passport as `Received`, as after an upload or an import, although the
 scan stores no passport file in the CRM.
 
-**The details lead back to their scan.** Details saved from a scan keep that file's Drive id
+*The window shows the picture itself since [ADR 0023](0023-a-trips-passports-by-themselves.md): the
+server brings it from Drive, and the link is gone.* **The details lead back to their scan.** Details saved from a scan keep that file's Drive id
 (`passportDetails.driveFileId`). Opening a check returns it when the CRM stores no scan, and the
 window offers "Open the scan in Google Drive" in place of the scan. The CRM fetches nothing for this
 and gives nobody access: Drive decides whether the person's own Google account may open the file. A

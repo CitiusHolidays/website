@@ -2,15 +2,7 @@ import { api } from "@convex/_generated/api";
 import { useAction, useMutation } from "convex/react";
 import { useRef } from "react";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
-import {
-  combinePassengerImportBatchResults,
-  groupsOfBatches,
-  inTurns,
-  type PassengerImportBatchProgress,
-  passengerImportCommitRequests,
-  passengerImportPreviewRequests,
-  runPassengerImportBatchSequence,
-} from "@/lib/portal/passengerImportClient";
+import { usePassengerSheets, useReplaySafeCommands } from "./usePassengerSheets";
 
 const PORTAL_BULK_DELETE_BATCH_SIZE = 32;
 
@@ -66,17 +58,10 @@ export function usePortalWorkspaceMutations() {
   const removeJobCardCollaborator = useDueSoonMutation(api.crm.jobCards.removeCollaborator);
   const createTraveller = useMutation(api.crm.travellers.create);
   const updateTraveller = useMutation(api.crm.travellers.update);
-  const updateCallingStatus = useMutation(api.crm.travellers.updateCallingStatus);
-  const updateVisaRecord = useMutation(api.crm.visa.updateRecord);
-  const createVisa = useMutation(api.crm.visa.create);
   const createLeave = useMutation(api.crm.leave.create);
   const updateLeave = useMutation(api.crm.leave.update);
   const decideLeave = useMutation(api.crm.leave.decide);
   const removeLeave = useMutation(api.crm.leave.remove);
-  const generateUploadUrl = useAction(api.crm.passportActions.generateUploadUrl);
-  const encryptAndStorePassport = useAction(api.crm.passportActions.encryptAndStorePassport);
-  const getPassportDocument = useAction(api.crm.passportActions.getPassportDocument);
-  const removePassport = useAction(api.crm.passportActions.removePassport);
   const generateQueryUploadUrl = useAction(api.crm.queryAttachmentActions.generateUploadUrl);
   const attachQueryFile = useAction(api.crm.queryAttachmentActions.attachFile);
   const getQueryAttachmentUrl = useAction(api.crm.queryAttachmentActions.getDownloadUrl);
@@ -98,19 +83,11 @@ export function usePortalWorkspaceMutations() {
   const startStaffOnboarding = useAction(api.crm.staffAction.startStaffOnboarding);
   const createPnr = useMutation(api.crm.ticketing.createPnr);
   const updatePnr = useMutation(api.crm.ticketing.updatePnr);
-  const previewPassengerImportBatch = useAction(api.crm.importActions.previewPassengerImport);
-  const commitPassengerImportBatch = useAction(api.crm.importActions.commitPassengerImport);
-  const startPassengerExportAction = useAction(api.crm.importActions.startPassengerExport);
-  const getPassengerExportDownload = useAction(api.crm.importActions.getPassengerExportDownload);
   const commitFlightImport = useMutation(api.crm.imports.commitFlightImport);
   const createTicket = useMutation(api.crm.ticketing.createTicket);
   const updateTicket = useMutation(api.crm.ticketing.updateTicket);
   const saveSeat = useMutation(api.crm.ticketing.saveSeatAllocation);
   const updateSeatAllocation = useMutation(api.crm.ticketing.updateSeatAllocation);
-  const createHotel = useMutation(api.crm.ops.createHotel);
-  const updateHotel = useMutation(api.crm.ops.updateHotel);
-  const createTourManager = useDueSoonMutation(api.crm.ops.createTourManager);
-  const updateTourManager = useDueSoonMutation(api.crm.ops.updateTourManager);
   const createInvoice = useDueSoonMutation(api.crm.finance.createInvoice);
   const updateInvoice = useDueSoonMutation(api.crm.finance.updateInvoice);
   const createExpense = useMutation(api.crm.finance.createExpense);
@@ -124,10 +101,6 @@ export function usePortalWorkspaceMutations() {
   const removeQuery = useDueSoonMutation(api.crm.queries.remove);
   const removeProposal = useMutation(api.crm.proposals.remove);
   const removeJobCard = useDueSoonMutation(api.crm.jobCards.remove);
-  const removeTraveller = useMutation(api.crm.travellers.remove);
-  const removeManyTravellersMutation = useMutation(api.crm.travellers.removeMany);
-  const removeVisa = useMutation(api.crm.visa.remove);
-  const removeManyVisasMutation = useMutation(api.crm.visa.removeMany);
   const removePnr = useMutation(api.crm.ticketing.removePnr);
   const removeManyPnrsMutation = useMutation(api.crm.ticketing.removeManyPnrs);
   const removeTicket = useMutation(api.crm.ticketing.removeTicket);
@@ -136,24 +109,12 @@ export function usePortalWorkspaceMutations() {
   const removeManySeatAllocationsMutation = useMutation(
     api.crm.ticketing.removeManySeatAllocations
   );
-  const removeHotel = useMutation(api.crm.ops.removeHotel);
-  const removeManyHotelsMutation = useMutation(api.crm.ops.removeManyHotels);
-  const removeTourManager = useDueSoonMutation(api.crm.ops.removeTourManager);
-  const removeManyTourManagersMutation = useDueSoonMutation(api.crm.ops.removeManyTourManagers);
   const removeInvoice = useDueSoonMutation(api.crm.finance.removeInvoice);
   const removeExpense = useMutation(api.crm.finance.removeExpense);
   const removeStaff = useMutation(api.crm.staff.removeStaff);
   const removeNotification = useMutation(api.crm.activity.removeNotification);
   const markNotificationRead = useMutation(api.crm.activity.markNotificationRead);
 
-  const removeManyTravellers = (args: { travellerIds: string[] }) =>
-    runBatchedDelete(args.travellerIds, (travellerIds) =>
-      removeManyTravellersMutation({ travellerIds })
-    );
-  const removeManyVisas = (args: { visaRecordIds: string[] }) =>
-    runBatchedDelete(args.visaRecordIds, (visaRecordIds) =>
-      removeManyVisasMutation({ visaRecordIds })
-    );
   const removeManyPnrs = (args: { pnrIds: string[] }) =>
     runBatchedDelete(args.pnrIds, (pnrIds) => removeManyPnrsMutation({ pnrIds }));
   const removeManyTickets = (args: { ticketIds: string[] }) =>
@@ -162,28 +123,8 @@ export function usePortalWorkspaceMutations() {
     runBatchedDelete(args.seatAllocationIds, (seatAllocationIds) =>
       removeManySeatAllocationsMutation({ seatAllocationIds })
     );
-  const removeManyHotels = (args: { hotelIds: string[] }) =>
-    runBatchedDelete(args.hotelIds, (hotelIds) => removeManyHotelsMutation({ hotelIds }));
-  const removeManyTourManagers = (args: { tourManagerIds: string[] }) =>
-    runBatchedDelete(args.tourManagerIds, (tourManagerIds) =>
-      removeManyTourManagersMutation({ tourManagerIds })
-    );
 
-  const replaySafeCommandId = (signature: string) => {
-    const existing = commandIdsBySubmission.current.get(signature);
-    if (existing) {
-      return existing;
-    }
-    const commandId = crypto.randomUUID();
-    commandIdsBySubmission.current.set(signature, commandId);
-    if (commandIdsBySubmission.current.size > 20) {
-      const oldest = commandIdsBySubmission.current.keys().next().value;
-      if (oldest) {
-        commandIdsBySubmission.current.delete(oldest);
-      }
-    }
-    return commandId;
-  };
+  const replaySafeCommandId = useReplaySafeCommands(commandIdsBySubmission);
 
   const sendProposalToSales = async (args: {
     proposalId: string;
@@ -227,68 +168,12 @@ export function usePortalWorkspaceMutations() {
     return result;
   };
 
-  const startPassengerExport = async (
-    args: Omit<Parameters<typeof startPassengerExportAction>[0], "commandId"> & {
-      commandId?: string;
-    }
-  ) => {
-    const { commandId: persistedCommandId, ...exportArgs } = args;
-    // The server refuses one command with two passport choices, so each choice is its own command.
-    const signature = `passenger.export:${exportArgs.exportKind}:${exportArgs.jobCardId}:${exportArgs.verifiedPassportsOnly}`;
-    const result = await startPassengerExportAction({
-      ...exportArgs,
-      commandId: persistedCommandId ?? replaySafeCommandId(signature),
-    });
-    commandIdsBySubmission.current.delete(signature);
-    return result;
-  };
-
-  const previewPassengerImport = async (
-    args: Parameters<typeof previewPassengerImportBatch>[0]
-  ) => {
-    const requests = await passengerImportPreviewRequests(args.jobCardId, args.rows);
-    const results = await inTurns(requests, (request) => previewPassengerImportBatch(request));
-    const roomSummary: Record<string, number> = {};
-    for (const result of results) {
-      // SAFETY: previewPassengerImportBatch validates roomSummary as a numeric count dictionary.
-      for (const [roomType, count] of Object.entries(
-        result.roomSummary as Record<string, number>
-      )) {
-        roomSummary[roomType] = (roomSummary[roomType] ?? 0) + count;
-      }
-    }
-    const rows = results.flatMap((result) => result.rows);
-    return {
-      // The upload brings this back, so that nothing saved after the check is overwritten unseen.
-      check: {
-        id: crypto.randomUUID(),
-        rows: rows.map(({ check: seen, id, travellerId }) => ({ id, seen, travellerId })),
-      },
-      groupsNotFound: groupsOfBatches(results.map((result) => result.groupsNotFound ?? [])),
-      groupsOnJobCard: results.find((result) => result.groupsOnJobCard?.length)?.groupsOnJobCard,
-      roomSummary,
-      rows,
-    };
-  };
-
-  const commitPassengerImport = async (
-    args: Parameters<typeof commitPassengerImportBatch>[0],
-    onBatchCompleted?: (progress: PassengerImportBatchProgress) => Promise<void> | void
-  ) => {
-    const requests = await passengerImportCommitRequests(
-      args.jobCardId,
-      args.rows,
-      crypto.randomUUID(),
-      args.choices,
-      args.check
-    );
-    const results = await runPassengerImportBatchSequence(
-      requests,
-      async (request) => await commitPassengerImportBatch(request),
-      onBatchCompleted
-    );
-    return combinePassengerImportBatchResults(results, args.rows.length);
-  };
+  const {
+    commitPassengerImport,
+    getPassengerExportDownload,
+    previewPassengerImport,
+    startPassengerExport,
+  } = usePassengerSheets();
 
   return {
     addJobCardCollaborator,
@@ -308,7 +193,6 @@ export function usePortalWorkspaceMutations() {
     commitFlightImport,
     commitPassengerImport,
     createExpense,
-    createHotel,
     createInvoice,
     createJobCard,
     createLeave,
@@ -316,24 +200,19 @@ export function usePortalWorkspaceMutations() {
     createProposal,
     createQuery,
     createTicket,
-    createTourManager,
     createTravelBatch,
     createTraveller,
-    createVisa,
     decideApproval,
     decideExpenseFinance,
     decideExpenseManager,
     decideLeave,
-    encryptAndStorePassport,
     generateExpenseUploadUrl,
     generateFinalizedPdfUploadUrl,
     generateProposalUploadUrl,
     generateQueryUploadUrl,
-    generateUploadUrl,
     getExpenseAttachmentUrl,
     getFinalizedPdfUrl,
     getPassengerExportDownload,
-    getPassportDocument,
     getProposalAttachmentUrl,
     getQueryAttachmentUrl,
     markNotificationRead,
@@ -344,20 +223,14 @@ export function usePortalWorkspaceMutations() {
     removeExpense,
     removeExpenseProof,
     removeFinalizedPdf,
-    removeHotel,
     removeInvoice,
     removeJobCard,
     removeJobCardCollaborator,
     removeLeave,
-    removeManyHotels,
     removeManyPnrs,
     removeManySeatAllocations,
     removeManyTickets,
-    removeManyTourManagers,
-    removeManyTravellers,
-    removeManyVisas,
     removeNotification,
-    removePassport,
     removePnr,
     removeProposal,
     removeProposalAttachment,
@@ -367,9 +240,6 @@ export function usePortalWorkspaceMutations() {
     removeSeatAllocation,
     removeStaff,
     removeTicket,
-    removeTourManager,
-    removeTraveller,
-    removeVisa,
     saveSeat,
     sendProposalToSales,
     setJobCardCreatorAccess,
@@ -377,10 +247,8 @@ export function usePortalWorkspaceMutations() {
     startStaffOnboarding,
     submitExpenseForApproval,
     submitToContractingMutation,
-    updateCallingStatus,
     updateContractingProgress,
     updateExpense,
-    updateHotel,
     updateInvoice,
     updateJobCard,
     updateJobStatus,
@@ -390,10 +258,8 @@ export function usePortalWorkspaceMutations() {
     updateQuery,
     updateSeatAllocation,
     updateTicket,
-    updateTourManager,
     updateTravelBatch,
     updateTraveller,
-    updateVisaRecord,
     upsertStaff,
   };
 }

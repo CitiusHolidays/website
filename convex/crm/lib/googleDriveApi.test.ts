@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createFakeGoogleDrive } from "../../../test-helpers/fakeGoogleDrive";
 import {
   buildAuthorizationUrl,
   deleteTempDoc,
   driveFailureFor,
   exchangeAuthorizationCode,
+  findTempDocs,
   GOOGLE_DRIVE_SCOPES,
   GoogleDriveError,
   getAccountEmail,
@@ -21,6 +22,18 @@ import {
 
 const TOKEN = "fake-access-token";
 const CLIENT = { clientId: "client-id", clientSecret: "client-secret" };
+
+const { CONVEX_SITE_URL } = process.env;
+beforeEach(() => {
+  process.env.CONVEX_SITE_URL = "https://synthetic.convex.site";
+});
+afterAll(() => {
+  if (CONVEX_SITE_URL === undefined) {
+    Reflect.deleteProperty(process.env, "CONVEX_SITE_URL");
+  } else {
+    process.env.CONVEX_SITE_URL = CONVEX_SITE_URL;
+  }
+});
 
 /** Hooks that record each temporary Doc id and answer whether the work is still wanted. */
 function hooksFor(options: { current?: boolean; stillCurrent?: boolean } = {}) {
@@ -311,6 +324,72 @@ describe("ocrFileText", () => {
     expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooks))).toBe("other");
     expect(fake.calls.some((call) => call.endsWith("/export"))).toBe(false);
     expect(fake.liveTempDocs()).toEqual([]);
+  });
+
+  test("marks every temporary Doc it makes, copied or imported", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, ocrText: "text" });
+    const before = Date.now();
+    const ids: string[] = [];
+    const hooks = {
+      recordTempDoc: (id: string) => {
+        ids.push(id);
+        return Promise.reject(new Error("keep it"));
+      },
+      stillCurrent: () => Promise.resolve(true),
+    };
+    const keep = (input: string, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? Promise.resolve(new Response(null, { status: 204 }))
+        : fake.fetch(input, init);
+    await failureCode(ocrFileText(keep, TOKEN, file, hooks));
+    await failureCode(ocrFileText(keep, TOKEN, { ...file, bytes: new Uint8Array([1]) }, hooks));
+    expect(ids).toHaveLength(2);
+    expect(fake.liveTempDocs()).toEqual(ids);
+    expect(await findTempDocs(fake.fetch, TOKEN, Date.now())).toEqual(ids);
+    expect(await findTempDocs(fake.fetch, TOKEN, before - 1)).toEqual([]);
+    process.env.CONVEX_SITE_URL = "https://another.convex.site";
+    expect(await findTempDocs(fake.fetch, TOKEN, Date.now())).toEqual([]);
+    Reflect.deleteProperty(process.env, "CONVEX_SITE_URL");
+    expect(await findTempDocs(fake.fetch, TOKEN, Date.now())).toEqual([]);
+  });
+
+  test("looks for temporary Docs past a full page of recent ones", async () => {
+    const page = (madeAt: string, ids: string[], nextPageToken?: string) =>
+      Response.json({
+        files: ids.map((id) => ({
+          appProperties: {
+            citiusMadeAt: madeAt,
+            citiusTemporaryCopyOf: "synthetic.convex.site",
+          },
+          id,
+          ownedByMe: true,
+        })),
+        nextPageToken,
+      });
+    const recent = Array.from({ length: 100 }, (_, index) => `recent-${index}`);
+    const pages = (input: string) =>
+      Promise.resolve(
+        new URL(input).searchParams.has("pageToken")
+          ? page("50", ["lost"])
+          : page("9000", recent, "more")
+      );
+    expect(await findTempDocs(pages, TOKEN, 100)).toEqual(["lost"]);
+  });
+
+  test("says so when that delete fails too, without naming the Doc", async () => {
+    const fake = createFakeGoogleDrive();
+    fake.addFile("folder-1", { ...file, behavior: "delete_fails", ocrText: "text" });
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    const hooks = {
+      recordTempDoc: () => Promise.reject(new Error("record failed")),
+      stillCurrent: () => Promise.resolve(true),
+    };
+    expect(await failureCode(ocrFileText(fake.fetch, TOKEN, file, hooks))).toBe("other");
+    expect(logged.mock.calls).toEqual([
+      ["A temporary Google Drive copy could be neither recorded nor deleted."],
+    ]);
+    logged.mockRestore();
   });
 
   test("maps Request Too Large to too_large_for_drive_ocr", async () => {

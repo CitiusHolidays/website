@@ -1,4 +1,6 @@
 import { Option, Schema } from "effect";
+import { propertiesWhen } from "../../lib/runtimeValues";
+import { thisServer } from "./driveServer";
 
 /**
  * The only code that talks to Google for the Passport Name Scan: OAuth for the dedicated CRM
@@ -22,9 +24,9 @@ export const GOOGLE_DRIVE_CALLBACK_PATH = "/google-drive/oauth/callback";
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
-const DRIVE_URL = "https://www.googleapis.com/drive/v3";
-const UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
-const FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
+export const DRIVE_URL = "https://www.googleapis.com/drive/v3";
+export const UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
+export const FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
 const GOOGLE_DOC_MIME_TYPE = "application/vnd.google-apps.document";
 const OCR_LANGUAGE = "en";
 const TEMP_DOC_NAME = "citius-passport-name-scan-temp";
@@ -169,7 +171,7 @@ async function responseText(response: Response) {
   }
 }
 
-function jsonBodyDecoder<T>(schema: Schema.Codec<T>, empty: T) {
+export function jsonBodyDecoder<T>(schema: Schema.Codec<T>, empty: T) {
   const decode = Schema.decodeUnknownOption(Schema.fromJsonString(schema));
   return async (response: Response): Promise<T> =>
     Option.getOrElse(decode(await responseText(response)), () => empty);
@@ -217,7 +219,7 @@ export async function driveFailureFor(response: Response): Promise<GoogleDriveFa
   return "unexpected_response";
 }
 
-async function driveOk(fetchImpl: FetchLike, url: string, init: RequestInit) {
+export async function driveOk(fetchImpl: FetchLike, url: string, init: RequestInit) {
   const response = await fetchImpl(url, init);
   if (!response.ok) {
     throw new GoogleDriveError(await driveFailureFor(response));
@@ -225,7 +227,7 @@ async function driveOk(fetchImpl: FetchLike, url: string, init: RequestInit) {
   return response;
 }
 
-function bearer(accessToken: string, extra: Record<string, string> = {}) {
+export function bearer(accessToken: string, extra: Record<string, string> = {}) {
   return { headers: { Authorization: `Bearer ${accessToken}`, ...extra } };
 }
 
@@ -338,6 +340,8 @@ export async function getAccountEmail(fetchImpl: FetchLike, accessToken: string)
 }
 
 export interface DriveFolderFile {
+  /** The bytes to read instead of Drive's own file, when Drive cannot read that one (a HEIC photo). */
+  bytes?: Uint8Array<ArrayBuffer>;
   id: string;
   mimeType: string;
   name: string;
@@ -456,17 +460,87 @@ export async function listFolderFiles(
   return { complete: !moreThanCap, files: files.slice(0, cap), moreThanCap };
 }
 
-const TEMP_DOC_METADATA = JSON.stringify({
-  mimeType: GOOGLE_DOC_MIME_TYPE,
-  name: TEMP_DOC_NAME,
-  parents: ["root"],
+/**
+ * Private marks on every temporary Doc (`appProperties`: only this app can set, see or search for
+ * them). Google reserves no id for a file it converts to a Doc, so a Doc whose creation answer was
+ * lost has no id the CRM knows, and is found by these. The time is the CRM's own, in milliseconds.
+ * The mark names the server that made the Doc: the test server and the live one can use the same Google
+ * account, and each may delete only its own.
+ */
+const TEMP_DOC_MARK = "citiusTemporaryCopyOf";
+const TEMP_DOC_MADE_AT = "citiusMadeAt";
+const MARKED_DOCS_PER_PAGE = 100;
+const MARKED_PAGES = 10;
+const MARKED_LOOK_TIMEOUT_MS = 8000;
+
+function tempDocMetadata() {
+  const server = thisServer();
+  return JSON.stringify({
+    appProperties: {
+      [TEMP_DOC_MADE_AT]: String(Date.now()),
+      ...propertiesWhen(server !== undefined, () => ({ [TEMP_DOC_MARK]: server })),
+    },
+    mimeType: GOOGLE_DOC_MIME_TYPE,
+    name: TEMP_DOC_NAME,
+    parents: ["root"],
+  });
+}
+
+const MarkedBody = Schema.Struct({
+  files: Schema.Array(
+    Schema.Struct({
+      appProperties: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+      id: Schema.String,
+      ownedByMe: Schema.optional(Schema.Boolean),
+    })
+  ),
+  nextPageToken: Schema.optional(Schema.String),
 });
+const readMarked = jsonBodyDecoder(MarkedBody, { files: [] });
+
+/**
+ * Ids of temporary Docs this server made at or before `madeBefore`, in the bin or not. Only Docs that
+ * carry its private marks and that the connected account owns: a copy a person made is theirs, and one
+ * another server made is that server's.
+ */
+export async function findTempDocs(fetchImpl: FetchLike, accessToken: string, madeBefore: number) {
+  const url = new URL(`${DRIVE_URL}/files`);
+  const server = thisServer();
+  if (!server) {
+    return [];
+  }
+  url.searchParams.set(
+    "q",
+    `appProperties has { key='${TEMP_DOC_MARK}' and value='${server}' } and 'me' in owners and mimeType = '${GOOGLE_DOC_MIME_TYPE}'`
+  );
+  url.searchParams.set("fields", "nextPageToken,files(id,ownedByMe,appProperties)");
+  url.searchParams.set("pageSize", String(MARKED_DOCS_PER_PAGE));
+  const timed = withRequestTimeout(fetchImpl, MARKED_LOOK_TIMEOUT_MS);
+  const found: string[] = [];
+  for (let page = 1; page <= MARKED_PAGES; page += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: each page needs the token of the one before.
+    const response = await driveOk(timed, url.toString(), bearer(accessToken));
+    const { files, nextPageToken } = await readMarked(response);
+    for (const { appProperties, id, ownedByMe } of files) {
+      const madeAt = Number(appProperties?.[TEMP_DOC_MADE_AT]);
+      // NaN is never at or before anything, so a Doc without its time is left alone.
+      if (ownedByMe && appProperties?.[TEMP_DOC_MARK] === server && madeAt <= madeBefore) {
+        found.push(id);
+      }
+    }
+    if (!nextPageToken) {
+      break;
+    }
+    url.searchParams.set("pageToken", nextPageToken);
+  }
+  return found;
+}
 
 async function copyAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, fileId: string) {
   const url = `${DRIVE_URL}/files/${encodeURIComponent(fileId)}/copy?ocrLanguage=${OCR_LANGUAGE}&supportsAllDrives=true&fields=id`;
   return await fetchImpl(url, {
     ...bearer(accessToken, { "Content-Type": "application/json" }),
-    body: TEMP_DOC_METADATA,
+    body: tempDocMetadata(),
     method: "POST",
   });
 }
@@ -506,26 +580,29 @@ export async function readCappedBytes(response: Response, cap: number) {
   return bytes;
 }
 
+/** One file's bytes, refused past the source cap. */
+export async function downloadFile(fetchImpl: FetchLike, accessToken: string, fileId: string) {
+  const download = await driveOk(
+    fetchImpl,
+    `${DRIVE_URL}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+    bearer(accessToken)
+  );
+  return await readCappedBytes(download, MAX_OCR_SOURCE_BYTES);
+}
+
 /**
  * The documented fallback when Drive refuses to copy a file the app did not create: read the
  * bytes (drive.readonly) and import them as a new Google Doc the app owns (drive.file).
  */
 async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
-  const download = await fetchImpl(
-    `${DRIVE_URL}/files/${encodeURIComponent(file.id)}?alt=media&supportsAllDrives=true`,
-    bearer(accessToken)
-  );
-  if (!download.ok) {
-    throw new GoogleDriveError(await driveFailureFor(download));
-  }
   const [bytes, start] = await Promise.all([
-    readCappedBytes(download, MAX_OCR_SOURCE_BYTES),
+    file.bytes ?? downloadFile(fetchImpl, accessToken, file.id),
     fetchImpl(`${UPLOAD_URL}?uploadType=resumable&ocrLanguage=${OCR_LANGUAGE}&fields=id`, {
       ...bearer(accessToken, {
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Type": file.mimeType,
       }),
-      body: TEMP_DOC_METADATA,
+      body: tempDocMetadata(),
       method: "POST",
     }),
   ]);
@@ -541,8 +618,10 @@ async function importAsGoogleDoc(fetchImpl: FetchLike, accessToken: string, file
 }
 
 async function createTempDoc(fetchImpl: FetchLike, accessToken: string, file: DriveFolderFile) {
-  let response = await copyAsGoogleDoc(fetchImpl, accessToken, file.id);
-  if (!response.ok) {
+  let response = file.bytes
+    ? await importAsGoogleDoc(fetchImpl, accessToken, file)
+    : await copyAsGoogleDoc(fetchImpl, accessToken, file.id);
+  if (!(response.ok || file.bytes)) {
     const failure = await driveFailureFor(response);
     if (failure !== "file_not_accessible" && failure !== "insufficient_scope") {
       throw new GoogleDriveError(failure);
@@ -667,7 +746,9 @@ export async function ocrFileText<Ref>(
     recorded = await hooks.recordTempDoc(tempId);
   } catch (error) {
     // Unrecorded, the Doc could never be found again: delete it now, then report the failure.
-    await deleteDriveDoc(timed, accessToken, tempId);
+    if (!(await deleteDriveDoc(timed, accessToken, tempId))) {
+      console.error("A temporary Google Drive copy could be neither recorded nor deleted.");
+    }
     throw error;
   }
   const outcome = recorded.current

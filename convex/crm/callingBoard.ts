@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { query } from "../_generated/server";
 import { CALLING_BOARD_MAX_ASSIGNMENTS, CALLING_BOARD_MAX_TRAVELLERS } from "./callingBoardPolicy";
+import { isVisaSettled } from "./figureLists";
 import { PERMISSIONS, requireStaff } from "./lib";
 import { callingBoardResultValidator } from "./operationsReturnContracts";
 import { loadRowsByIdInBatches, mapInBoundedBatches } from "./paginationPolicy";
@@ -83,8 +84,7 @@ function isOnboarded(traveller: Traveller) {
 }
 
 function hasDocsPending(traveller: Traveller) {
-  const visaDone = traveller.visaStatus === "Approved" || traveller.visaStatus === "Not Required";
-  return !visaDone || traveller.ticketStatus !== "Issued";
+  return !isVisaSettled(traveller.visaStatus) || traveller.ticketStatus !== "Issued";
 }
 
 /** Only what the board shows: no contact, passport or guardian details. */

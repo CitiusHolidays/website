@@ -237,9 +237,8 @@ Inventory: `src/lib/portal/constants.js`; visibility: `navItemAllowed` in
 | Post-tour feedback (`/portal/post-tour-feedback`) | Job Cards | Every login, including external tour managers |
 | Destination pages (`/portal/destination-pages`) | Job Cards | Admin, Directors, Director Cement, Operations, Operations Head, Operations Cement (`manage:operations`) |
 | Ticket Dashboard, Flights & PNR, Seat Allocation, All Tickets | Ticketing | Admin, Directors, Director Cement, Operations, Operations Head, Operations Cement, Ticketing, Head of Ticketing, Tour Manager (Ticket Dashboard closed to external logins) |
-| Traveller Master, External tour managers, Tour Managers | Operations | As Ticketing |
-| Passport Documents, Visa Tracking | Operations | Admin, Directors, Director Cement, Operations, Operations Head, Operations Cement, Tour Manager (Passport closed to external logins) |
-| Hotel / Rooming (`/portal/hotels`) | Operations | Admin, Directors, Director Cement, Operations, Operations Head, Operations Cement |
+| Trips, People, Tour managers (`/portal/operations`) | Operations | As Ticketing. Without the right to change travellers they are for looking only |
+| Hotels (`/portal/operations/hotels`) | Operations | Admin, Directors, Director Cement, Operations, Operations Head, Operations Cement |
 | Finance (`/portal/finance`) | Finance | Admin, Directors, Director Cement, Accounts, Accounts Head, Operations Head, Finance |
 | Approvals (`/portal/approvals`) | Finance | Admin, Directors, Director Cement, Finance, HR |
 | Reports (`/portal/reports`) | Finance | Admin, Directors, Director Cement, Accounts, Accounts Head, Finance |

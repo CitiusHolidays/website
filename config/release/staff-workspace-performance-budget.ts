@@ -7,8 +7,6 @@ export const STAFF_WORKSPACE_PERFORMANCE_TARGETS = [
   "contracting",
   "finance",
   "tickets",
-  "hotels",
-  "visa",
 ] as const;
 
 export type StaffWorkspacePerformanceTarget = (typeof STAFF_WORKSPACE_PERFORMANCE_TARGETS)[number];

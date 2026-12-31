@@ -16,21 +16,11 @@ describe("Portal data dependency declarations", () => {
       "team",
     ]);
     expect([...getPortalDataDependencies({ view: "approvals" })]).toEqual(["approvals"]);
-    expect([...getPortalDataDependencies({ view: "passport" })].sort()).toEqual([
-      "jobCards",
-      "travellers",
-    ]);
   });
 
-  test("Visa loads the traveller picker with its dialog, not with the page", () => {
-    expect([...getPortalDataDependencies({ view: "visa" })].sort()).toEqual(["jobCards", "visas"]);
-    expect(getPortalDataDependencies({ modal: "visa", view: "visa" })).toContain("travellers");
-    expect(getPortalDataDependencies({ modal: "visa", view: "visa" })).not.toContain(
-      "travellersWithoutVisa"
-    );
-    expect(getPortalDataDependencies({ modal: "visa_create", view: "visa" })).toContain(
-      "travellersWithoutVisa"
-    );
+  test("Tickets load the traveller picker with their dialog, not with the page", () => {
+    expect([...getPortalDataDependencies({ view: "tickets" })]).not.toContain("travellers");
+    expect(getPortalDataDependencies({ modal: "ticket", view: "tickets" })).toContain("travellers");
   });
 
   test("Proposals loads the queries to link with its dialog, not with the page", () => {

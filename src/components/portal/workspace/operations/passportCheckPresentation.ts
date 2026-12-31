@@ -206,6 +206,27 @@ export function draftOf(fields: PassportCheck["fields"]) {
   } satisfies PassportDraft;
 }
 
+/** What was read, in the fields nobody has filled in. */
+export function withBlanksFilled(draft: PassportDraft, read: PassportCheck["fields"]) {
+  const filled = draftOf(read);
+  for (const { name } of PASSPORT_FIELDS) {
+    filled[name] = draft[name] || filled[name];
+  }
+  return filled;
+}
+
+/** The doubts about what was read, for the fields that still hold it. */
+export function doubtsAbout(
+  draft: PassportDraft,
+  read: Pick<PassportCheck, "fields" | "warnings">
+) {
+  const filled = draftOf(read.fields);
+  return read.warnings.filter((warning) => {
+    const field = PASSPORT_FIELDS.find(({ name }) => warning.startsWith(`${name}_`));
+    return !field || (filled[field.name] !== "" && filled[field.name] === draft[field.name]);
+  });
+}
+
 /** The whole set as it is sent. One that is empty is left out, which clears it. */
 export function fieldsOf(draft: PassportDraft): PassportCheck["fields"] {
   const fields: PassportCheck["fields"] = {};
@@ -253,11 +274,6 @@ export function typedChanges(draft: PassportDraft, opened: PassportDraft) {
     }
   }
   return changes;
-}
-
-/** Nothing came in for this traveller: no scan, no details, and none that failed to open. */
-export function hasNothingToCheck({ detailsUnreadable, fields, hasScan }: PassportCheck) {
-  return !(hasScan || detailsUnreadable || Object.values(fields).some(Boolean));
 }
 
 export interface CheckTraveller extends PassportCheckRow {

@@ -17,6 +17,7 @@ import {
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
+import { tripEndMark } from "./lib/retentionSchedule";
 import { describeTripDetailsChange, tripDetailsChange } from "./queryStatusPolicy";
 import {
   assertStillAsSeen,
@@ -82,6 +83,7 @@ function buildTravelBatchPayload(
     tourManagerName: args.tourManagerName?.trim() ?? job.tourManagerName ?? "",
     travelEndDate,
     travelStartDate,
+    ...tripEndMark(null, { travelEndDate, travelStartDate }, now),
     ...editorPatch(access),
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
@@ -236,6 +238,7 @@ export async function handleUpdateTravelBatch(
     ...travelBatchPatchFromArgs(args),
     ...editorPatch(access),
   };
+  Object.assign(patch, tripEndMark(batch, { ...batch, ...patch }, Date.now()));
   await ctx.db.patch("travelBatches", travelBatchId, patch);
   if (args.travelEndDate !== undefined) {
     await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncJobCardStamps, {

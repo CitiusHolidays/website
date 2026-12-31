@@ -2,7 +2,9 @@
 
 The frozen contract for Passport Name Scan ([ADR 0021](adr/0021-passport-name-scan-from-google-drive.md))
 and for the passport details it reads and the staff check of them
-([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)).
+([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)), and, from 34 on, for a
+trip's passports that go to the list by themselves
+([ADR 0023](adr/0023-a-trips-passports-by-themselves.md)). 1 to 33 bind the scan a person starts.
 Each invariant names the test that enforces it. A change that breaks one changes this list and its
 test in the same commit, with a reason.
 
@@ -22,6 +24,13 @@ Test files:
 - **M**: `src/components/portal/workspace/operations/PassportNameScanModal.mounted.test.jsx` (`bun test --isolate`)
 - **W**: `src/components/portal/workspace/operations/PassportCheck.mounted.test.jsx` (`bun test --isolate`)
 - **S**: `src/components/portal/settings/GoogleDriveConnectionPanel.mounted.test.jsx` (`bun test --isolate`)
+- **T**: `convex/crm/tripPassports.convex.integration.ts` (`bun run test:convex`)
+- **V**: `convex/crm/tripPassportReview.convex.integration.ts` (`bun run test:convex`)
+- **U**: `convex/crm/tripPassportCleanup.convex.integration.ts` (`bun run test:convex`)
+- **Q**: `convex/crm/tripPassportsRandom.convex.integration.ts` (`bun run test:convex`)
+- **L**: `convex/crm/tripPassportsLarge.convex.integration.ts` (`bun run test:convex`)
+- **Y**: `convex/crm/lib/passportDecision.test.ts` (`bun test`)
+- **Z**: `convex/crm/lib/steadyWrites.test.ts` (`bun test`)
 
 ## Connection and revocation
 
@@ -65,7 +74,8 @@ Test files:
     retries a pending revoke after its backoff".*
 11. **Exhausted revokes are shown for a manual revoke.** After 20 automatic attempts a grant is
     listed for Admins as "revoke by hand at Google"; Retry still tries it. *I: "a grant whose
-    automatic retries ran out is shown for a manual revoke, then cleared by Retry"; S: "lists grants
+    automatic retries ran out is shown for a manual revoke, then cleared by Retry"; "a grant to revoke
+    by hand is listed however many others wait before it"; S: "lists grants
     whose automatic revokes ran out, to revoke by hand at Google".*
 12. **Only an exact Admin manages the connection.** Directors and signed-out callers are refused
     every connection endpoint, including clearing leftover Doc records. *I: "only an exact Admin
@@ -75,7 +85,7 @@ Test files:
     `ENCRYPTION_KEY` and `CONVEX_SITE_URL` must all be set. Without `ENCRYPTION_KEY` a queued
     revoke is not attempted and keeps its attempts and schedule; Retry says Drive is not set up.
     *I: "reports not configured, without crashing, when the client env vars are missing"; "reports
-    not configured, and refuses to start, when ENCRYPTION_KEY is missing"; "not configured without
+    not configured, and refuses to start, when ENCRYPTION_KEY %s"; "not configured without
     the backend address Google returns the sign-in to"; "without ENCRYPTION_KEY a queued revoke is
     not attempted, keeps its attempts, and Retry says so".*
 
@@ -86,7 +96,18 @@ Test files:
     records the Doc before exporting it, and always deletes it"; "deletes a Doc it cannot record at
     once, then reports the failure".*
 14. **Cleanup works only from recorded ids, with the creating account.** A record is cleared only
-    after Google confirms the delete or answers 404. There is no Drive listing sweep. *I: "a Doc
+    after Google confirms the delete or answers 404. A Doc whose creation answer was lost has no known
+    id. (Changed 31 Dec 2026: such a Doc used to stay in Drive.) Every temporary Doc carries private
+    marks only this app can set and search for: the server that made it, and the time. A server looks only
+    for its own, because the test server and live can use one Google account. The job, and a disconnect
+    before it leaves the account, look for marked Docs the connected account owns and record them. The
+    job takes only those older than 30 minutes. A Doc without the marks, or one somebody else owns, is
+    never touched. *I: "a Doc whose creation answer was lost is found by its mark and deleted, and no
+    other"; "a lost Doc of another server on the same Google account is left
+    alone, also at a disconnect"; "a lost Doc Drive will not delete is recorded once, and backs off like the others"; "a
+    disconnect records a lost Doc first, so an Admin sees it in the account left behind"; "a disconnect
+    goes on when Drive cannot be asked for lost Docs"; T: "a temporary copy whose answer was lost does
+    not stay in Drive"; A: "marks every temporary Doc it makes, copied or imported"; I: "a Doc
     Drive would not delete stays recorded until the cleanup job deletes it with its account"; A:
     "deletes a recorded Doc by id, counts one already gone as deleted, and reports a refusal".*
 14a. **Cleanup backs off and gives up like the revoke queue.** A Doc Drive refuses to delete
@@ -310,7 +331,8 @@ Test files:
     and marks nobody Received"; "a row with another number than the guest's adds a guest".*
 
 30j. **Details lead back to the Drive scan they were read from, and to nothing else.** Only the opened
-    check returns the file's Drive id, and only when the CRM stores no scan. A staff decision and a
+    check returns the file's Drive id, and only when the CRM stores no scan. The window shows the
+    picture, which the server brings, and no Drive address (changed by ADR 0023, 31 Dec 2026). A staff decision and a
     new name keep it. It goes when other details replace the ones it belonged to, and with the
     record when the scan is deleted, or when retention deletes the passport or anonymises the
     traveller. No list row, sheet, activity entry or error holds it. *C, "the scan in Google Drive
@@ -318,8 +340,8 @@ Test files:
     "gives way to a scan stored in the CRM"; "is not there for details that came another way"; "goes
     when %s"; "is told by the opened check alone: no list row, sheet, record of access or error"; R:
     "deletes the scan and encrypted details; keeps the status word and the traveller"; "strips
-    personal fields but keeps the row, the counts and the financial links"; W: "Details read from
-    Google Drive lead someone %s to their scan there"; "A scan stored in the CRM shows as before,
+    personal fields but keeps the row, the counts and the financial links"; W: "A passport that only
+    Google Drive has is shown to someone %s"; "A scan stored in the CRM shows as before,
     with no way to Google Drive".*
 30k. **The list says `pending` exactly where there is something to check.** That is wherever a scan or
     details are stored, with or without an expiry date, and never because of `Received` alone, which
@@ -400,3 +422,70 @@ Test files:
     never read into"; "matches a plain recount over random trips, batches and dates"; C: "the
     details go with the row 90 days after the trip"; I:
     "retention and Drive cleanup run once the catalog migration initialises them".*
+
+## A trip's passports, by themselves (ADR 0023)
+
+**Q** drops, breaks, edits, undoes and deletes in a random order and then checks 34 to 41 against what
+is stored. It runs cases 1 to 12; `RANDOM_CASES=13-200` runs others.
+
+34. **One folder per Job Card.** Its id is reserved and stored before it is made, so a lost reply, a
+    repeat or two workers at once make one. It never holds up the Job Card. *T: "a reply lost and a
+    retry make one folder"; "two passes side by side make one folder"; "follows the client's name, and
+    never holds up the Job Card"; "waits while Drive is away, and catches up once it is connected";
+    "another account: open trips get a new folder there, ended ones and the old folder stay"; "a folder
+    somebody put in the bin is replaced, and the file goes to the new one".*
+35. **A clear passport applies itself, and only a clear one.** One pure function decides, inside the
+    transaction that writes. *Y: every rule on its own; T: "40 files: 35 travellers without a click, 3
+    doubtful and 1 other page waiting, nobody twice"; L: "300 passports go from drop to list without a
+    person touching one".*
+36. **Two people never become one, and one never becomes two.** *T: "father and son with one name and
+    two numbers are two people"; "twins with names a letter apart never merge"; "two readings of one
+    passport at the same moment make one traveller"; "one listed name, two passports in it: the second
+    waits"; "the same file twice, and a whole drop repeated, count once".*
+37. **Nothing somebody typed is replaced.** A value that differs waits for a person, who is asked
+    before it changes. *T: "a typed traveller is completed, and everything typed stays"; "another birth
+    date typed by staff waits, and stays as typed"; V: "picking a traveller with other values asks
+    first, and undo gives those back".*
+38. **An automatic passport is Not checked.** Settling a waiting one beside its picture is the staff
+    check only when the fields are complete and possible and the number is nobody else's. *V: "settling
+    a complete passport is the staff check; a wrong click is taken back whole"; "confirming with fields
+    missing makes the traveller, unchecked, and leaves a record".*
+39. **Every step asks again.** The switch and the authority of whoever dropped the file are read in each
+    transaction that writes, and a step names the claim it works on. *T: "the uploader loses access half
+    way: nothing more is written until somebody takes over"; "each step asks again: access lost, or
+    another worker's turn, writes nothing"; "the switch: off half way stops cleanly, on again goes on;
+    off means refused"; V: "nobody without the authority sees, opens, uploads or undoes anything".*
+40. **No file is lost and none stops the rest.** *T: "lost and refused replies lose no file and make no
+    second one"; "a worker that dies is replaced, and one bad file never stops the rest"; Z: "a mutation
+    that lost its race is sent again until it is written"; "a refusal is an answer, and is not asked for
+    twice".*
+41. **Undo gives back what was there, or is refused.** *V, "undo of an automatic step": "removes a
+    traveller it made, and the passport waits with its picture"; "keeps a traveller staff worked on
+    since, without the passport"; "puts a completed traveller back as staff had them"; "is refused once
+    somebody checked the passport"; and "not a passport, and back".*
+42. **Files put into the folder are found, and an incomplete listing changes nothing.** *U: "are found by
+    the next sweep, read once, and told to the trip's owner"; "a listing cut short changes nothing, and
+    an ended trip is not looked into".*
+43. **The picture stands beside the details, or the window says why not.** *V: "from the CRM's copy, from
+    Drive alone, gone from Drive, Drive off, and never had one"; "an iPhone photo is a JPEG here and in
+    Drive"; "uploaded in the check window: kept, read for the window, and copied to the folder"; "a file
+    that is no passport type, or too large, is refused with the reason".*
+44. **Nothing is stored in the clear but the name.** Uploads are encrypted in memory before they are
+    stored. No log, error, bell or activity entry holds a passport value, a file name or a Drive id; the
+    bell holds no name either. *U: "no log and no error ever names a passport, a person, a file or an id
+    in Drive"; "goes to the dropper and the trip's owner, only while they may see passports".*
+45. **90 days after the trip all of it goes, and nothing that is not the CRM's.** *U: "on day 90 all is
+    there; on day 91 rows, copies, files and folder are gone"; "a trip moved later keeps everything, and a
+    paused job deletes nothing"; "somebody else's file stays theirs: the folder stays, and an Admin is
+    told"; "a folder somebody linked by hand, and what is in it, is never touched"; "a %s takes its file
+    in Drive with it"; "a Job Card takes its folder and everything in it, switched off or not"; "a
+    traveller deleted while the file is on its way leaves nothing in Drive"; S: "lists the
+    passports only a person can delete, and clears them after a yes".*
+46. **A passport on the wrong trip can be taken off it whole.** Every copy the CRM made goes at once; the
+    person made from it goes unless staff worked on them; somebody else's file stays. *X
+    (`crm/tripPassportWrongTrip.convex.integration.ts`), "a passport that is not for this trip" and "not a
+    passport: undone for some minutes, then its copies go, and it can be dropped again".*
+47. **Trip passports never run without what deletes them.** *`crm/lib/controlsKeptTogether.test.ts`;
+    `crm/operationalControls.convex.integration.ts`, "Trip passports and what deletes them".*
+48. **A write that arrives twice deletes no picture in use, and another Google account loses no file.**
+    *X: "a write that is sent twice"; "another Google account".*

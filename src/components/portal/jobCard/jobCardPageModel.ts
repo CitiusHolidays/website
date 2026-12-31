@@ -6,8 +6,7 @@ import type { RecordFact } from "@/components/portal/record/RecordSection";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { daysToGo } from "@/lib/portal/jobCardListPresentation";
-import { isExternalTourManager } from "@/lib/portal/permissions";
-import { canAccessPortalRoute } from "@/lib/portal/portalRouteManifest";
+import { canAccessPage, hasPermission, isExternalTourManager } from "@/lib/portal/permissions";
 import { displayPortalTerm } from "@/lib/portal/productTerminology";
 
 export type JobCardPayload = FunctionReturnType<typeof api.crm.jobCards.getCommandCenter>;
@@ -157,16 +156,29 @@ export function teamFacts(job: JobCardRecord, access: JobCardAccess): RecordFact
   ];
 }
 
+const narrowedTo = (path: string) => (jobCardId: string) => `${path}?jc=${jobCardId}`;
+/** The trip's own page in Operations, with the panel for this count open. */
+const onTrip = (panel: string) => (jobCardId: string) =>
+  `/portal/operations/trip/${jobCardId}${panel && `?thing=${panel}.${jobCardId}`}`;
+
+interface CountTarget {
+  list: string;
+  /** Beside the page itself: the right to see what is in the panel. */
+  needs?: string;
+  page: string;
+  to: (jobCardId: string) => string;
+}
+
 /** The list behind each count, and the page that must be open to this person to link to it. */
 const COUNT_LISTS = {
-  finance: { list: "invoices", path: "/portal/finance?", view: "finance" },
-  hotels: { list: "rooming", path: "/portal/hotels?tab=rooming&", view: "hotels" },
-  passports: { list: "passports", path: "/portal/passport?", view: "passport" },
-  tickets: { list: "tickets", path: "/portal/tickets?", view: "tickets" },
-  tourManager: { list: "tour managers", path: "/portal/tour-managers?", view: "tour-managers" },
-  travellers: { list: "travellers", path: "/portal/travellers?", view: "travellers" },
-  visas: { list: "visas", path: "/portal/visa?", view: "visa" },
-} as const;
+  finance: { list: "invoices", page: "finance", to: narrowedTo("/portal/finance") },
+  hotels: { list: "rooming", page: "operations-hotels", to: onTrip("rooms") },
+  passports: { list: "passports", needs: P.VIEW_VISA, page: "operations", to: onTrip("passports") },
+  tickets: { list: "tickets", page: "tickets", to: narrowedTo("/portal/tickets") },
+  tourManager: { list: "tour managers", page: "operations-managers", to: onTrip("tourManager") },
+  travellers: { list: "travellers", page: "operations", to: onTrip("") },
+  visas: { list: "visas", needs: P.VIEW_VISA, page: "operations", to: onTrip("visas") },
+} satisfies Record<string, CountTarget>;
 
 export interface CountList {
   href: string;
@@ -178,11 +190,10 @@ export function jobCardCountLists(
   jobCardId: string,
   access: JobCardAccess
 ): Map<string, CountList> {
-  const has = (permission: string) => Boolean(access?.permissions?.includes(permission));
   return new Map(
-    Object.entries(COUNT_LISTS).flatMap(([key, { list, path, view }]) =>
-      canAccessPortalRoute({ access, has, view })
-        ? [[key, { href: `${path}jc=${encodeURIComponent(jobCardId)}`, list }] as const]
+    Object.entries<CountTarget>(COUNT_LISTS).flatMap(([key, { list, needs, page, to }]) =>
+      canAccessPage(access, page) && (!needs || hasPermission(access, needs))
+        ? [[key, { href: to(encodeURIComponent(jobCardId)), list }] as const]
         : []
     )
   );

@@ -18,6 +18,7 @@ import {
   type PortalAccess,
   requireStaff,
 } from "./lib";
+import { stillNotRecorded } from "./lib/notRecordedFields";
 import {
   deletedCountResultValidator,
   travellerWithoutVisaListResultValidator,
@@ -33,15 +34,18 @@ import {
   paginateRanges,
 } from "./paginationPolicy";
 import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
+import { type SheetField, staffValuesAfter } from "./staffValues";
 import {
   assertInGroup,
   assertTravellersInGroup,
   createTravellerScopeReader,
   requireWritableJob,
 } from "./tourManagerGroupScope";
+import { syncTravellerCounts } from "./tripCounts";
 
-const visaStatusValidator = v.union(
+export const visaStatusValidator = v.union(
   v.literal("Not Required"),
+  v.literal("Visa on Arrival"),
   v.literal("Not Started"),
   v.literal("Checklist Shared"),
   v.literal("Documents Pending"),
@@ -165,6 +169,55 @@ export const getListRow = query({
   returns: visaListRowResultValidator,
 });
 
+/** The visa record of one person, for the screen that shows that person. */
+export const getForTraveller = query({
+  args: { travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.VIEW_VISA);
+    const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
+    const record = travellerId
+      ? await ctx.db
+          .query("visaRecords")
+          .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+          .first()
+      : null;
+    return record ? await visaListRow(ctx, createTravellerScopeReader(ctx, access), record) : null;
+  },
+  returns: visaListRowResultValidator,
+});
+
+/** Writes a visa step on the traveller. From then on it is staff's own, whatever a sheet says. */
+async function patchVisaTraveller(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  patch: Partial<Doc<"travellers">>,
+  chose: readonly SheetField[] = []
+) {
+  const traveller = await ctx.db.get("travellers", travellerId);
+  if (!traveller) {
+    // A record left behind by a deleted traveller is refused by the write itself, as before.
+    await ctx.db.patch("travellers", travellerId, patch);
+    return;
+  }
+  const { visaStatus } = patch;
+  // Nobody had said whether this guest needs a visa. A step says it; a visa not started says nothing.
+  const answers =
+    traveller.notRecordedFields?.includes("visaRequired") &&
+    visaStatus !== undefined &&
+    visaStatus !== "Not Started";
+  const written = {
+    ...patch,
+    ...propertiesWhen(answers, () => ({
+      notRecordedFields: stillNotRecorded(traveller, { visaRequired: true }),
+      visaRequired: visaStatus !== "Not Required",
+    })),
+  };
+  await ctx.db.patch("travellers", travellerId, {
+    ...written,
+    importedValues: staffValuesAfter(traveller, written, chose),
+  });
+}
+
 export const updateStatus = mutation({
   args: {
     appointmentDate: v.optional(v.string()),
@@ -208,11 +261,16 @@ export const updateStatus = mutation({
 
     await Promise.all([
       ctx.db.patch("visaRecords", visaRecordId, patch),
-      ctx.db.patch("travellers", record.travellerId, {
-        biometricAppointmentDate: args.appointmentDate || "",
-        updatedAt: now,
-        visaStatus: args.status,
-      }),
+      patchVisaTraveller(
+        ctx,
+        record.travellerId,
+        {
+          biometricAppointmentDate: args.appointmentDate || "",
+          updatedAt: now,
+          visaStatus: args.status,
+        },
+        ["visaStatus", ...(args.notes?.trim() ? (["visaNotes"] as const) : [])]
+      ),
       createActivity(ctx, access, {
         action: "status_updated",
         entityId: visaRecordId,
@@ -223,6 +281,7 @@ export const updateStatus = mutation({
     await Promise.all([
       scheduleCrmMetricSync(ctx, "visaRecords", String(visaRecordId)),
       scheduleCrmMetricSync(ctx, "travellers", String(record.travellerId)),
+      syncTravellerCounts(ctx, record.travellerId),
     ]);
     return { id: visaRecordId };
   },
@@ -298,13 +357,18 @@ export const updateRecord = mutation({
 
     await Promise.all([
       ctx.db.patch("visaRecords", visaRecordId, patch),
-      ctx.db.patch("travellers", record.travellerId, {
-        visaStatus: nextStatus,
-        ...propertiesWhen(!(args.appointmentDate === undefined), () => ({
-          biometricAppointmentDate: args.appointmentDate,
-        })),
-        updatedAt: now,
-      }),
+      patchVisaTraveller(
+        ctx,
+        record.travellerId,
+        {
+          visaStatus: nextStatus,
+          ...propertiesWhen(!(args.appointmentDate === undefined), () => ({
+            biometricAppointmentDate: args.appointmentDate,
+          })),
+          updatedAt: now,
+        },
+        args.notes !== undefined && args.notes.trim() !== (record.notes ?? "") ? ["visaNotes"] : []
+      ),
       createActivity(ctx, access, {
         action: "updated",
         entityId: visaRecordId,
@@ -315,6 +379,7 @@ export const updateRecord = mutation({
     await Promise.all([
       scheduleCrmMetricSync(ctx, "visaRecords", String(visaRecordId)),
       scheduleCrmMetricSync(ctx, "travellers", String(record.travellerId)),
+      syncTravellerCounts(ctx, record.travellerId),
     ]);
     return { id: visaRecordId };
   },
@@ -335,7 +400,7 @@ async function deleteVisaRecord(
   await assertTravellersInGroup(ctx, scope, record.travellerId);
   const traveller = await ctx.db.get("travellers", record.travellerId);
   await Promise.all([
-    ctx.db.patch("travellers", record.travellerId, {
+    patchVisaTraveller(ctx, record.travellerId, {
       updatedAt: Date.now(),
       visaStatus: traveller?.visaRequired === false ? "Not Required" : "Not Started",
     }),
@@ -351,6 +416,7 @@ async function deleteVisaRecord(
   await Promise.all([
     scheduleCrmMetricSync(ctx, "visaRecords", String(visaRecordId)),
     scheduleCrmMetricSync(ctx, "travellers", String(record.travellerId)),
+    syncTravellerCounts(ctx, record.travellerId),
   ]);
 }
 
@@ -435,10 +501,7 @@ export const create = mutation({
     });
 
     await Promise.all([
-      ctx.db.patch("travellers", travellerId, {
-        updatedAt: now,
-        visaStatus: status,
-      }),
+      patchVisaTraveller(ctx, travellerId, { updatedAt: now, visaStatus: status }, ["visaStatus"]),
       createActivity(ctx, access, {
         action: "created",
         entityId: recordId,
@@ -449,11 +512,123 @@ export const create = mutation({
     await Promise.all([
       scheduleCrmMetricSync(ctx, "visaRecords", String(recordId)),
       scheduleCrmMetricSync(ctx, "travellers", String(travellerId)),
+      syncTravellerCounts(ctx, travellerId),
     ]);
 
     return { id: recordId };
   },
   returns: visaIdResultValidator,
+});
+
+/** People whose visa one press may move on at a time. */
+const VISAS_AT_ONCE = 50;
+
+/** The day an application reached a status, kept for the ones that have a day of their own. */
+function visaMoment(status: Doc<"visaRecords">["status"], now: number) {
+  switch (status) {
+    case "Approved":
+      return { approvedAt: now };
+    case "Checklist Shared":
+      return { checklistSharedAt: now };
+    case "Rejected":
+      return { rejectedAt: now };
+    case "Submitted":
+      return { submittedAt: now };
+    default:
+      return {};
+  }
+}
+
+/**
+ * The visa status of one person, with a record for who has none, and everything that follows it. Answers
+ * with the person when it is new for them.
+ */
+export async function setVisaOf(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  { status, travellerId: rawId }: { status: Doc<"visaRecords">["status"]; travellerId: string },
+  now: number
+) {
+  const travellerId = ctx.db.normalizeId("travellers", rawId);
+  const traveller = travellerId ? await ctx.db.get("travellers", travellerId) : null;
+  if (!traveller) {
+    throw new ConvexError("Traveller not found");
+  }
+  const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+  assertInGroup(scope, traveller);
+  const record = await ctx.db
+    .query("visaRecords")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+    .unique();
+  const fields = {
+    status,
+    updatedAt: now,
+    updatedBy: access.authUserId ?? "unknown",
+    ...visaMoment(status, now),
+  };
+  const recordId = record?._id
+    ? record._id
+    : await ctx.db.insert("visaRecords", {
+        ...fields,
+        createdAt: now,
+        jobCardId: traveller.jobCardId,
+        travellerId: traveller._id,
+      });
+  if (record) {
+    await ctx.db.patch("visaRecords", record._id, fields);
+  }
+  const isNew =
+    traveller.visaStatus !== status ||
+    Boolean(traveller.notRecordedFields?.includes("visaRequired"));
+  await patchVisaTraveller(
+    ctx,
+    traveller._id,
+    {
+      notRecordedFields: stillNotRecorded(traveller, { visaRequired: true }),
+      updatedAt: now,
+      visaRequired: status !== "Not Required",
+      visaStatus: status,
+    },
+    ["visaRequired", "visaStatus"]
+  );
+  await Promise.all([
+    createActivity(ctx, access, {
+      action: "status_updated",
+      entityId: recordId,
+      entityType: "visaRecord",
+      message: `Visa status set to ${status} for ${traveller.fullName}`,
+    }),
+    scheduleCrmMetricSync(ctx, "visaRecords", String(recordId)),
+    scheduleCrmMetricSync(ctx, "travellers", String(traveller._id)),
+    syncTravellerCounts(ctx, traveller._id),
+  ]);
+  return isNew ? [traveller._id] : [];
+}
+
+/** "All applied for" and "All granted": one status for several people, with a record for who has none. */
+export const setMany = mutation({
+  args: { status: visaStatusValidator, travellerIds: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_VISA);
+    const ids = [...new Set(args.travellerIds)];
+    if (ids.length === 0 || ids.length > VISAS_AT_ONCE) {
+      throw new ConvexError(`Choose 1 to ${VISAS_AT_ONCE} people at a time.`);
+    }
+    const now = Date.now();
+    const changedIds: Id<"travellers">[] = [];
+    for (const travellerId of ids) {
+      changedIds.push(
+        // biome-ignore lint/performance/noAwaitInLoops: The people share one trip's saved counts, so they change in turn.
+        ...(await setVisaOf(ctx, access, { status: args.status, travellerId }, now))
+      );
+    }
+    return { changed: ids.length, changedIds };
+  },
+  returns: v.object({
+    changed: v.number(),
+    /** Those for whom it is new. The others got it from somebody else. */
+    changedIds: v.array(v.id("travellers")),
+  }),
 });
 
 export const listTravellersWithoutVisa = query({

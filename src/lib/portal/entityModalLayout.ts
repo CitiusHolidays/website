@@ -13,7 +13,6 @@ const ENTITY_MODAL_SIZES = {
   assignTicketingOwner: "compact",
   expense: "wide",
   expenseReject: "compact",
-  hotel: "wide",
   invoice: "medium",
   jobCard: "full",
   leave_create: "wide",
@@ -30,11 +29,8 @@ const ENTITY_MODAL_SIZES = {
   seat: "medium",
   staff: "full",
   ticket: "wide",
-  tourManager: "wide",
   travelBatch: "full",
   traveller: "full",
-  visa: "wide",
-  visa_create: "wide",
 } satisfies Record<string, EntityModalSize>;
 
 const SIZE_CLASS = {

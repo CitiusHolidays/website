@@ -5,16 +5,7 @@ import {
 } from "./collect-staff-workspace-backend-cost";
 
 const revision = "a8052f3a0f1a211c110a69decdaf5fc34358a957";
-const targets = [
-  "queries",
-  "proposals",
-  "job-cards",
-  "contracting",
-  "finance",
-  "tickets",
-  "hotels",
-  "visa",
-] as const;
+const targets = ["queries", "proposals", "job-cards", "contracting", "finance", "tickets"] as const;
 
 const targetBinding = {
   convexSiteOrigin: "https://elegant-bullfrog-454.convex.site",
@@ -162,7 +153,7 @@ describe("Staff Workspace provider completion aggregation", () => {
     });
 
     expect(result).toMatchObject({ revision, schemaVersion: 3, targetBinding, trialCount: 5 });
-    expect(result.samples).toHaveLength(16);
+    expect(result.samples).toHaveLength(12);
     expect(result.samples[0]).toEqual({
       databaseIoReadBytes: 135,
       databaseReadBytes: 150,

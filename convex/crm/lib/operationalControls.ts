@@ -16,6 +16,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("email.customer_booking"),
   v.literal("email.customer_trip_invite"),
   v.literal("files.document_preview_preparation"),
+  v.literal("files.trip_passports"),
   v.literal("inbound.crm_intake"),
   v.literal("inbound.info_mailbox_email"),
   v.literal("inbound.sales_bell"),
@@ -49,6 +50,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("messages.customer_phone"),
   v.literal("messages.trip_reminders"),
   v.literal("notifications.crm_bell"),
+  v.literal("operations.automatic_rooms"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
   v.literal("payments.customer_invoice_payments"),
@@ -70,6 +72,7 @@ export type OperationalControlKey =
   | "email.customer_booking"
   | "email.customer_trip_invite"
   | "files.document_preview_preparation"
+  | "files.trip_passports"
   | "inbound.crm_intake"
   | "inbound.info_mailbox_email"
   | "inbound.sales_bell"
@@ -103,6 +106,7 @@ export type OperationalControlKey =
   | "messages.customer_phone"
   | "messages.trip_reminders"
   | "notifications.crm_bell"
+  | "operations.automatic_rooms"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
   | "payments.customer_invoice_payments"
@@ -234,6 +238,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "notifications.crm_bell",
     label: "CRM bell notifications",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Put travellers in rooms by themselves once a trip has a hotel: families first, then men with men and women with women. Rooms staff set stay as they are. Off until an Admin switches it on. While it is off, rooms already set stay and staff can still change them.",
+    enforcement: "Room fill request and its run",
+    key: "operations.automatic_rooms",
+    label: "Automatic rooms",
+    standardEnabled: false,
   },
   {
     availability: "available",
@@ -741,6 +756,17 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     key: "files.document_preview_preparation",
     label: "Document preview preparation",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["jobs.purge_passport_scans", "jobs.maintain_google_drive"],
+    description:
+      "Give each Job Card its own Google Drive folder, take in passports dropped on the trip or put into that folder, read them, and add clear ones to the traveller list. Off until an Admin switches it on. Switched off, nothing new is taken in or read; work under way goes on when it is on again. Deleting passports never waits for it.",
+    enforcement: "Trip passport upload, every step of the reading and the folder sweep",
+    key: "files.trip_passports",
+    label: "Trip passports",
+    standardEnabled: false,
   },
 ] as const satisfies readonly OperationalControlCatalogEntry[];
 

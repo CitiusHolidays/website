@@ -48,8 +48,18 @@ export function usesPlainSidebar(groups: readonly PortalNavGroup[]): boolean {
   return groups.reduce((pages, group) => pages + group.items.length, 0) <= PLAIN_SIDEBAR_PAGE_LIMIT;
 }
 
+/** Pages of the Operations area that stand in the menu by themselves, apart from Trips. */
+const OWN_OPERATIONS_PAGES = [
+  "/portal/operations/people",
+  "/portal/operations/hotels",
+  "/portal/operations/managers",
+];
+
 /** The dashboard matches only itself; every other page also covers the records below it. */
 export function isPortalNavItemActive(href: string, pathname: string | null): boolean {
+  if (href === "/portal/operations" && OWN_OPERATIONS_PAGES.some((page) => page === pathname)) {
+    return false;
+  }
   return pathname === href || (href !== "/portal" && Boolean(pathname?.startsWith(`${href}/`)));
 }
 

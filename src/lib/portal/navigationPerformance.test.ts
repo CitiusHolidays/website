@@ -62,26 +62,20 @@ describe("Portal navigation performance marks", () => {
     expect(getPortalNavigationSnapshot()).toBeNull();
   });
 
-  test.each([
-    "queries",
-    "proposals",
-    "job-cards",
-    "contracting",
-    "finance",
-    "tickets",
-    "hotels",
-    "visa",
-  ] as const)("Records a privacy-safe lifecycle for %s", (target) => {
-    markPortalNavigationStart(target);
-    markPortalNavigationPending(target);
-    markPortalNavigationRouteReady(target);
-    markPortalNavigationFirstContent(target, "empty");
+  test.each(["queries", "proposals", "job-cards", "contracting", "finance", "tickets"] as const)(
+    "Records a privacy-safe lifecycle for %s",
+    (target) => {
+      markPortalNavigationStart(target);
+      markPortalNavigationPending(target);
+      markPortalNavigationRouteReady(target);
+      markPortalNavigationFirstContent(target, "empty");
 
-    expect(getPortalNavigationSnapshot()).toMatchObject({
-      firstContent: "empty",
-      target,
-    });
-  });
+      expect(getPortalNavigationSnapshot()).toMatchObject({
+        firstContent: "empty",
+        target,
+      });
+    }
+  );
 
   test("Rejects raw subscription arguments from the performance snapshot", () => {
     markPortalNavigationStart("proposals");

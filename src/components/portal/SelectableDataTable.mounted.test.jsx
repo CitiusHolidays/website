@@ -131,6 +131,70 @@ describe("SelectableDataTable horizontal scroll", () => {
     container.remove();
   });
 
+  test("Whoever is ticked is ticked on the page or named beside Delete, whatever moved the rows", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const guests = (from, to) =>
+      Array.from({ length: to - from + 1 }, (_, index) => {
+        const id = String(from + index).padStart(3, "0");
+        return { id, name: `Guest ${id}` };
+      });
+    const show = (rows) =>
+      act(async () =>
+        root.render(
+          <SelectableDataTable
+            columns={[
+              { id: "name", label: "Name", render: ({ name }) => name, sortValue: ({ id }) => id },
+            ]}
+            empty="Nobody"
+            onBulkDelete={() => undefined}
+            rowLabel={({ name }) => name}
+            rows={rows}
+            selectable
+          />
+        )
+      );
+    const press = (name) =>
+      act(async () =>
+        [...container.querySelectorAll("button")]
+          .find(
+            (button) => (button.getAttribute("aria-label") ?? button.textContent.trim()) === name
+          )
+          .click()
+      );
+    const tickPage = () =>
+      act(async () =>
+        container.querySelector('thead [aria-label="Select all visible rows"]').click()
+      );
+    const ticked = () =>
+      [...container.querySelectorAll('tbody [role="checkbox"][aria-checked="true"]')].map((box) =>
+        box.getAttribute("aria-label").replace("Select ", "")
+      );
+    const named = () =>
+      container
+        .querySelector('[aria-label="Selected, not on this page"]')
+        ?.textContent.split(": ")[1]
+        .split(", ") ?? [];
+    await show(guests(100, 149));
+    await press("Name");
+    await tickPage();
+    const first = guests(100, 124).map(({ name }) => name);
+    expect(ticked()).toEqual(first);
+    expect(named()).toEqual([]);
+    // Rows that sort before the ticked ones push them off the page.
+    await show([...guests(100, 149), ...guests(1, 50)]);
+    expect(ticked()).toEqual([]);
+    expect(named()).toEqual(first);
+    await tickPage();
+    expect(ticked()).toHaveLength(25);
+    expect(named()).toEqual(first);
+    await press("Clear");
+    expect(named()).toEqual([]);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
   test("Shows skeleton loading when rows are undefined", async () => {
     const container = document.createElement("div");
     document.body.append(container);

@@ -1207,6 +1207,7 @@ describe("Dates, times and words the sheet shows", () => {
   test("Reads back every visa status the CRM writes", () => {
     const statuses = [
       "Not Required",
+      "Visa on Arrival",
       "Not Started",
       "Checklist Shared",
       "Documents Pending",
@@ -1219,6 +1220,11 @@ describe("Dates, times and words the sheet shows", () => {
       "Re-applied",
     ];
     expect(statuses.map((status) => normalizeVisaStatus(status))).toEqual(statuses);
+    expect(["No visa needed", "visa on arrival", "VOA"].map(normalizeVisaStatus)).toEqual([
+      "Not Required",
+      "Visa on Arrival",
+      "Visa on Arrival",
+    ]);
   });
 
   test("Leaves out what has no column or a blank cell instead of guessing it", () => {

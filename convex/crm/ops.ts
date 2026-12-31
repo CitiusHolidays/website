@@ -46,6 +46,7 @@ import {
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
+import { requestRoomFill } from "./roomFillRequests";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -226,6 +227,7 @@ export const createHotel = mutation({
       entityType: "hotel",
       message: `${args.name.trim()} hotel added`,
     });
+    await requestRoomFill(ctx, jobCardId);
     return { id };
   },
   returns: hotelIdResultValidator,
@@ -313,6 +315,10 @@ export const updateHotel = mutation({
       entityType: "hotel",
       message: `${(args.name ?? hotel.name).trim()} hotel updated`,
     });
+    // A new name can make a text people have for a room the name of their hotel.
+    if (args.travelBatchId !== undefined || args.name !== undefined) {
+      await requestRoomFill(ctx, hotel.jobCardId);
+    }
     return { id: hotelId };
   },
   returns: hotelIdResultValidator,

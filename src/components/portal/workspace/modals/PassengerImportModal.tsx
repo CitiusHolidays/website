@@ -2,7 +2,7 @@
 
 import type { Id } from "@convex/_generated/dataModel";
 import type { ChangeEvent } from "react";
-import { useEffect, useId, useState } from "react";
+import { use, useEffect, useEffectEvent, useId, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -24,6 +24,7 @@ import { usePatchReducer } from "@/lib/portal/patchReducer";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import { formatRoomSummaryText, summarizeRoomTypes } from "@/lib/portal/roomSummary";
 import type { SheetChoices } from "@/lib/portal/sheetReading";
+import { unreadCellRows } from "@/lib/portal/unreadCells";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
@@ -32,6 +33,7 @@ import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
 import { type JobCardGroup, type SheetGroup, SheetGroups } from "./SheetGroups";
 import { SheetReadingPanel } from "./SheetReadingPanel";
+import { SheetInPanelContext } from "./sheetInPanel";
 import {
   type ImportPicks,
   type ImportValueDifference,
@@ -81,7 +83,11 @@ export interface PassengerImportModalProps {
   emptyLabel?: string;
   fileLabel?: string;
   importKind?: string;
+  /** In a panel: the file that was dropped there, read as soon as this shows. */
+  initialFile?: File;
   jobCards: PortalJobCardOption[];
+  /** Says how many people the sheet holds, each time it is read another way. */
+  onRead?: (people: number) => void;
   open: boolean;
   operations?: Array<{
     batchTotal: number;
@@ -95,6 +101,8 @@ export interface PassengerImportModalProps {
     total: number;
   }>;
   parseWorkbookFile?: (file: File) => Promise<PassengerSheetResult>;
+  /** Where a person of the result can be corrected. */
+  personHref?: (fullName: string) => string | undefined;
   previewPassengerImport: (args: {
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof toPassengerImportInput>[];
@@ -220,6 +228,8 @@ function usePassengerImportModal({
   successLabel = "Passenger import complete",
   uploadLabel = "Upload Passengers",
   importKind = "passenger",
+  initialFile,
+  onRead,
   operations: importOperations = [],
 }: PassengerImportModalProps) {
   const toast = usePortalToast();
@@ -229,8 +239,15 @@ function usePassengerImportModal({
     rows: ReturnType<typeof buildPassengerImportReportRows>;
     summary: PassengerImportMutationResult;
   } | null>(null);
-  const [importState, patchImportState, , dispatchImport] =
-    usePatchReducer(PASSENGER_IMPORT_INITIAL);
+  // The panel of a trip gives only its own Job Card, so there is nothing to choose.
+  const isInPanel = use(SheetInPanelContext);
+  const [onlyJob] = jobCards;
+  const [importState, patchImportState, , dispatchImport] = usePatchReducer({
+    ...PASSENGER_IMPORT_INITIAL,
+    fileName: initialFile?.name ?? "",
+    isParsing: Boolean(initialFile),
+    jobCardId: isInPanel && onlyJob ? String(onlyJob.id) : "",
+  });
   const {
     addAgain,
     choices,
@@ -346,6 +363,30 @@ function usePassengerImportModal({
     };
   }, [open, jobCardId, parsed, groupChoices, previewPassengerImport, dispatchImport]);
 
+  const readInitial = useEffectEvent((file: File) => parseWorkbookFile(file));
+  useEffect(() => {
+    if (!initialFile) {
+      return;
+    }
+    let isShown = true;
+    readInitial(initialFile).then(
+      (result) =>
+        isShown && dispatchImport({ patch: { isParsing: false, parsed: result }, type: "patch" }),
+      (failure) =>
+        isShown &&
+        dispatchImport({
+          patch: {
+            error: formatConvexError(failure, "Unable to read spreadsheet."),
+            isParsing: false,
+          },
+          type: "patch",
+        })
+    );
+    return () => {
+      isShown = false;
+    };
+  }, [dispatchImport, initialFile]);
+
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) {
@@ -374,7 +415,9 @@ function usePassengerImportModal({
   const chooseReading = (next: SheetChoices) => {
     if (parsed?.reread) {
       const { reread } = parsed;
-      patchImportState({ choices: next, parsed: { ...reread(next), reread }, preview: null });
+      const again = reread(next);
+      patchImportState({ choices: next, parsed: { ...again, reread }, preview: null });
+      onRead?.((again.rows?.length ?? 0) + (again.skipped?.length ?? 0));
     }
   };
 
@@ -429,10 +472,11 @@ function usePassengerImportModal({
         result.guardianLinks?.warnings,
         unchangedIds
       );
+      const notTaken = unreadCellRows(parsed?.reading, rows);
       setReconciliation({
         jobCode: selectedJob?.jobCode,
         roomSummaryText,
-        rows: reportRows,
+        rows: [...notTaken, ...reportRows],
         summary,
       });
       if (isPartialFailure) {
@@ -467,6 +511,7 @@ function usePassengerImportModal({
     handleCommit,
     handleFile,
     importProgress,
+    isInPanel,
     isParsing,
     isPreviewing,
     isSaving,
@@ -817,6 +862,42 @@ function PassengerImportProgress({
   );
 }
 
+/** Which Job Card and which file. A panel of a trip knows both already. */
+function ImportSource({ hasFile, view }: { hasFile: boolean; view: PassengerImportView }) {
+  return (
+    <fieldset className="min-w-0" disabled={view.isSaving}>
+      <div className="grid gap-4 md:grid-cols-2">
+        {view.isInPanel ? null : (
+          <Select
+            label="Job Card"
+            onChange={view.setJobCardId}
+            options={jobCardSelectOptions(view.jobCards, { required: true })}
+            required
+            value={view.jobCardId}
+          />
+        )}
+        {hasFile ? null : (
+          <ImportFileInput
+            fileName={view.fileName}
+            isReading={view.isParsing}
+            label={view.fileLabel}
+            onChange={view.handleFile}
+          />
+        )}
+        <RecentImportOperation
+          jobCode={view.recentOperationJob?.jobCode}
+          // A finished upload says nothing about the file that is chosen now.
+          operation={
+            view.fileName && view.recentOperation?.status !== "running"
+              ? undefined
+              : view.recentOperation
+          }
+        />
+      </div>
+    </fieldset>
+  );
+}
+
 export function PassengerImportModal(props: PassengerImportModalProps) {
   const view = usePassengerImportModal(props);
   const { importProgress, isPreviewing, isSaving, jobCardId, reconciliation, requestClose, rows } =
@@ -827,6 +908,9 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
   // Without a check, nobody has seen what the upload would change.
   const commitBlocked =
     !(jobCardId && view.preview) || rows.length === 0 || isPreviewing || isSaving;
+  const saveWord = view.isInPanel ? "Save" : view.uploadLabel;
+  const busyWord = view.isInPanel ? "Saving…" : "Uploading…";
+  const buttonWord = isSaving ? busyWord : saveWord;
 
   return (
     <ImportModalShell
@@ -838,7 +922,7 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           onClick={view.handleCommit}
           type="button"
         >
-          {isSaving ? "Uploading…" : view.uploadLabel}
+          {buttonWord}
         </Button>
       }
       busy={isSaving}
@@ -849,6 +933,7 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           jobCode={reconciliation?.jobCode}
           onClose={view.closeReconciliation}
           open={Boolean(reconciliation)}
+          personHref={props.personHref}
           roomSummaryText={reconciliation?.roomSummaryText}
           rows={reconciliation?.rows ?? []}
           summary={reconciliation?.summary}
@@ -865,32 +950,7 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
       statusId={statusId}
       title={view.title}
     >
-      <fieldset className="min-w-0" disabled={isSaving}>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Select
-            label="Job Card"
-            onChange={view.setJobCardId}
-            options={jobCardSelectOptions(view.jobCards, { required: true })}
-            required
-            value={jobCardId}
-          />
-          <ImportFileInput
-            fileName={view.fileName}
-            isReading={view.isParsing}
-            label={view.fileLabel}
-            onChange={view.handleFile}
-          />
-          <RecentImportOperation
-            jobCode={view.recentOperationJob?.jobCode}
-            // A finished upload says nothing about the file that is chosen now.
-            operation={
-              view.fileName && view.recentOperation?.status !== "running"
-                ? undefined
-                : view.recentOperation
-            }
-          />
-        </div>
-      </fieldset>
+      <ImportSource hasFile={Boolean(props.initialFile)} view={view} />
       {reading ? (
         <fieldset className="min-w-0" disabled={isSaving}>
           <SheetReadingPanel

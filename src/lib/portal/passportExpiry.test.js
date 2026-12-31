@@ -1,11 +1,4 @@
-import { describe, expect, test } from "bun:test";
-import {
-  attachPassportExpiryUrgency,
-  filterByPassportExpiryUrgency,
-  formatPassportExpiryLabel,
-  getPassportExpiryInfo,
-  passportExpiryTone,
-} from "./passportExpiry.js";
+import { getPassportExpiryInfo } from "./passportExpiry.js";
 
 const TODAY = new Date("2026-06-01");
 
@@ -13,8 +6,6 @@ describe("PassportExpiry", () => {
   test("Unknown when expiry missing", () => {
     const info = getPassportExpiryInfo({ today: TODAY, travelDate: "2026-08-01" });
     expect(info.level).toBe("unknown");
-    expect(formatPassportExpiryLabel(info)).toBe("—");
-    expect(passportExpiryTone(info)).toBe("neutral");
   });
 
   test("Expired when date is before today", () => {
@@ -24,7 +15,6 @@ describe("PassportExpiry", () => {
       travelDate: "2026-08-01",
     });
     expect(info.level).toBe("expired");
-    expect(formatPassportExpiryLabel(info)).toContain("Expired");
   });
 
   test("Critical when fewer than six months validity beyond travel start", () => {
@@ -34,7 +24,6 @@ describe("PassportExpiry", () => {
       travelDate: "2026-08-01",
     });
     expect(info.level).toBe("critical");
-    expect(formatPassportExpiryLabel(info)).toContain("Cannot travel");
   });
 
   test("Warning when valid for travel but expiring within six months from today", () => {
@@ -44,7 +33,6 @@ describe("PassportExpiry", () => {
       travelDate: "2026-02-01",
     });
     expect(info.level).toBe("warning");
-    expect(formatPassportExpiryLabel(info)).toContain("Renew soon");
   });
 
   test("Ok when validity is comfortably beyond travel and today", () => {
@@ -54,27 +42,6 @@ describe("PassportExpiry", () => {
       travelDate: "2026-08-01",
     });
     expect(info.level).toBe("ok");
-    expect(passportExpiryTone(info)).toBe("green");
-  });
-
-  test("FilterByPassportExpiryUrgency returns matching rows", () => {
-    const rows = attachPassportExpiryUrgency(
-      [
-        {
-          id: "a",
-          passportExpiryDate: "2026-09-01",
-          travelStartDate: "2026-08-01",
-        },
-        {
-          id: "b",
-          passportExpiryDate: "2028-06-01",
-          travelStartDate: "2026-08-01",
-        },
-      ],
-      TODAY
-    );
-    expect(filterByPassportExpiryUrgency(rows, "critical").map((row) => row.id)).toEqual(["a"]);
-    expect(filterByPassportExpiryUrgency(rows, "ok").map((row) => row.id)).toEqual(["b"]);
   });
 
   test("Rejects malformed stored expiry dates without rolling them over", () => {
@@ -97,7 +64,7 @@ describe("PassportExpiry", () => {
     expect(info.level).toBe("ok");
   });
 
-  test("Uses India's calendar day for the expiry badge and filter", () => {
+  test("Uses India's calendar day", () => {
     const beforeIndiaMidnight = new Date("2026-12-26T18:29:59.999Z");
     const atIndiaMidnight = new Date("2026-12-26T18:30:00.000Z");
     expect(
@@ -108,15 +75,5 @@ describe("PassportExpiry", () => {
       today: atIndiaMidnight,
     });
     expect(atMidnight).toMatchObject({ daysPast: 1, level: "expired" });
-
-    const rows = attachPassportExpiryUrgency(
-      [{ id: "expired-today", passportExpiryDate: "2026-12-26" }],
-      atIndiaMidnight
-    );
-    expect(rows[0]._passportExpiryUrgency).toBe("expired");
-    expect(filterByPassportExpiryUrgency(rows, "expired").map((row) => row.id)).toEqual([
-      "expired-today",
-    ]);
-    expect(filterByPassportExpiryUrgency(rows, "warning")).toEqual([]);
   });
 });

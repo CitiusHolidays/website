@@ -263,6 +263,7 @@ const DOMAIN_STATUS_MAP = {
     "Re-applied": presentation("progress", "Re-applied: follow embassy outcome", "purple"),
     Rejected: presentation("danger", "Rejected: visa blocked"),
     Submitted: presentation("progress", "Submitted: awaiting embassy decision"),
+    "Visa on Arrival": presentation("positive", "Visa on arrival: nothing to apply for"),
   },
 } satisfies Record<StatusDomain, Record<string, StatusPresentation>>;
 

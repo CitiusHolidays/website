@@ -59,23 +59,6 @@ export function canScanPassportNamesInWorkspace(access) {
 }
 
 /**
- * Passport expiry dates reach visa and ticketing staff (Ticketing books against them) but never
- * a Tour Manager-only user. Mirrors `holdsPassportExpiryAuthority` in
- * convex/crm/passportPolicy.ts; the server also requires office scope on the Job Card.
- */
-export function canViewPassportExpiryInWorkspace(access) {
-  if (isExternalTourManager(access)) {
-    return false;
-  }
-  const roles = (access?.roles ?? []).filter((role) => role !== "Tour Manager");
-  const permissions = getPermissionsForRoles(roles);
-  return (
-    permissions.includes(PORTAL_PERMISSIONS.VIEW_VISA) ||
-    permissions.includes(PORTAL_PERMISSIONS.VIEW_TICKETING)
-  );
-}
-
-/**
  * The passport view log (who opened which passport in the tour manager app) is for the
  * Operations Head and Admin only (director decision, 7 Nov 2026). Mirrors
  * `canReadFieldPassportAccessLog` in convex/crm/passportPolicy.ts; the server also requires office
@@ -90,7 +73,7 @@ export function canViewFieldPassportAccessLog(access) {
   return roles.includes("Admin") || roles.includes("Operations Head");
 }
 
-function hasPermission(access, permission) {
+export function hasPermission(access, permission) {
   if (!permission) {
     return true;
   }
@@ -144,9 +127,9 @@ const STAFF_WIDE_PAGES = new Set(["post-tour-feedback", "travel-schedule"]);
 // Post-tour feedback is open to an external login for its own trips (the server narrows it);
 // the travel schedule is not.
 const EXTERNAL_STAFF_WIDE_PAGES = new Set(["activity", "post-tour-feedback"]);
-// Pages an external login never opens even though it holds their permission: passport documents
-// (no passport data in the CRM) and the ticket dashboard (no dashboard data).
-const EXTERNAL_CLOSED_PAGES = new Set(["passport", "ticketing"]);
+// A page an external login never opens even though it holds its permission: the ticket dashboard
+// (no dashboard data).
+const EXTERNAL_CLOSED_PAGES = new Set(["ticketing"]);
 
 /** True for a page an external tour manager's login never opens, whatever it holds. */
 export function isClosedToExternalTourManager(access, page) {

@@ -9,23 +9,12 @@ export const SPREADSHEET_MODALS = [
   "flightImport",
   "passengerExport",
   "flightExport",
-  "travellerImport",
-  "travellerExport",
-  "roomingImport",
-  "roomingExport",
-  "passportImport",
-  "passportExport",
-  "insuranceExport",
-  "passportExceptionsExport",
-  "visaImport",
-  "visaExport",
 ] as const;
 
 /** What a delete command removes, by the id it is sent. */
 const DELETED_RECORDS = {
   approvalId: "approval",
   expenseId: "expense",
-  hotelId: "hotel",
   invoiceId: "invoice",
   jobCardId: "Job Card",
   leaveId: "leave",
@@ -35,9 +24,6 @@ const DELETED_RECORDS = {
   seatAllocationId: "seat",
   staffId: "staff member",
   ticketId: "ticket",
-  tourManagerId: "tour manager",
-  travellerId: "traveller",
-  visaRecordId: "visa record",
 } as const;
 
 /** The arguments of a delete command: the id of one of the records above. */
@@ -66,7 +52,6 @@ export const INITIAL_FORM = {
   airfarePerPax: "",
   airline: "",
   amount: "",
-  appointmentDate: "",
   approvalId: "",
   approvalStatus: "Rejected",
   approxMargin: "",
@@ -79,9 +64,6 @@ export const INITIAL_FORM = {
   cardAmount: "",
   cashAmount: "",
   category: "",
-  checkInDate: "",
-  checkOutDate: "",
-  city: "",
   clientName: "",
   confirmationDate: "",
   confirmedPax: "1",
@@ -122,7 +104,6 @@ export const INITIAL_FORM = {
   guestCompanions: "",
   guestType: "Employee",
   hotelAllocation: "",
-  hotelName: "",
   initialGuardianTravellerIds: "",
   initialParentalConsent: "pending",
   initialParentalConsentNote: "",
@@ -209,9 +190,7 @@ export const INITIAL_FORM = {
   travelStartDate: "",
   travelType: "International Travel",
   visaCostPerPax: "",
-  visaRecordId: "",
   visaRequired: "Yes",
-  visaStatus: "Checklist Shared",
 };
 
 type InitialPortalFormState = typeof INITIAL_FORM;

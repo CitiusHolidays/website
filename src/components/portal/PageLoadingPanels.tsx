@@ -81,19 +81,6 @@ export function TicketDashboardBodyLoading() {
   );
 }
 
-/** Hotels on its first tab, Room Count: a line of counts and a short table. */
-export function RoomCountBodyLoading() {
-  return (
-    <div>
-      <TabsLoading width="w-68" />
-      <div className="min-h-9" />
-      <div className="mt-4 max-w-2xl">
-        <TableLoading columnCount={4} rowCount={4} />
-      </div>
-    </div>
-  );
-}
-
 /** Flights on its first tab, Schedule. */
 export function ScheduleBodyLoading() {
   return (

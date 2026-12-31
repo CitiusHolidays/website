@@ -10,9 +10,27 @@ import { type E2eRoleProfileKey, loadE2eStaffProfiles } from "../fixtures/staffP
 
 export interface WorkspacePage {
   heading: RegExp | string;
+  /** The pages of the Operations area are headed by their own first heading. */
+  headingLevel?: 1;
   href: string;
   label: string;
+  /** Where the page goes on to by itself: Trips opens the view this person chose last. */
+  views?: readonly string[];
 }
+
+const OPERATIONS = "/portal/operations";
+const TRIP_VIEWS = ["todo", "trips", "calendar"].map((view) => `${OPERATIONS}/${view}`);
+/** What there is to do, or only "Trips" for somebody who may look and not change. */
+const TRIPS_HEADING = /^(?:Trips|Nothing needs you|\d+ things? needs? you)/;
+/** Bookmarks, bells and figures from before the Operations area, and the page each goes on to. */
+const OLD_ADDRESSES = {
+  "/portal/external-tour-managers": `${OPERATIONS}/managers`,
+  "/portal/hotels": `${OPERATIONS}/hotels`,
+  "/portal/passport": `${OPERATIONS}/people`,
+  "/portal/tour-managers": `${OPERATIONS}/managers`,
+  "/portal/travellers": `${OPERATIONS}/people`,
+  "/portal/visa": `${OPERATIONS}/people`,
+} satisfies Record<string, string>;
 
 /** Who manages the photo booth is a grant of its own, which the seed gives to Directors alone. */
 const BOOTH = { canManageAssignments: false, canParticipateWhenClosed: false };
@@ -24,6 +42,9 @@ const ERROR_TEXT =
 function headingOf({ label, page }: { label: string; page: string }) {
   if (page === "dashboard") {
     return GREETING;
+  }
+  if (page === "operations") {
+    return TRIPS_HEADING;
   }
   // A page every employee reaches is not in the manifest, and is headed by its menu label.
   return Object.entries(PORTAL_ROUTES).find(([view]) => view === page)?.[1].title ?? label;
@@ -42,8 +63,10 @@ export function workspaceOf(role: E2eRoleProfileKey) {
       .map(
         (item): WorkspacePage => ({
           heading: headingOf(item),
+          headingLevel: item.href.startsWith(OPERATIONS) ? 1 : undefined,
           href: item.href,
           label: item.label,
+          views: item.href === OPERATIONS ? TRIP_VIEWS : undefined,
         })
       ),
   }));
@@ -92,11 +115,17 @@ export async function expectLoadedWithoutError(part: Locator) {
 }
 
 /** The page is open at its own address, under its own heading, loaded and without an error. */
-export async function expectPageOpen(page: Page, { heading, href }: WorkspacePage) {
-  await expect(page).toHaveURL((url) => url.pathname === href);
+export async function expectPageOpen(
+  page: Page,
+  { heading, headingLevel = 2, href, views = [href] }: WorkspacePage
+) {
+  await expect(page).toHaveURL((url) => views.includes(url.pathname));
   const main = workspaceMain(page);
   await expect(
-    main.getByRole("heading", { exact: true, level: 2, name: heading }).filter(onScreen).first()
+    main
+      .getByRole("heading", { exact: true, level: headingLevel, name: heading })
+      .filter(onScreen)
+      .first()
   ).toBeVisible();
   await expectLoadedWithoutError(main);
 }
@@ -108,7 +137,7 @@ export async function openPage(page: Page, target: WorkspacePage) {
 }
 
 /** Lists whose records open on a page of their own instead of the drawer. */
-const RECORD_PAGES = ["/portal/destination-pages", "/portal/job-cards"];
+const RECORD_PAGES = ["/portal/destination-pages", "/portal/job-cards", `${OPERATIONS}/trip`];
 
 export const hasRecordPages = (href: string) => RECORD_PAGES.includes(href);
 
@@ -127,9 +156,19 @@ async function expectRecordOpen(page: Page) {
   await expectLoadedWithoutError(drawer);
 }
 
+/** The buttons of the Operations pages that open a person, a trip's hotels or a tour manager. */
+const THING_OPENERS = '.ops-people tbody .ops-name, .ops-lines button[aria-label^="Open "]';
+
 /** The rows on screen that open a record. */
 export function recordRows(page: Page) {
-  return workspaceMain(page).locator("[data-record-opener]").filter(onScreen);
+  return workspaceMain(page).locator(`[data-record-opener], ${THING_OPENERS}`).filter(onScreen);
+}
+
+/** The first row whose button is named this way. A person's button holds only the name. */
+export function recordRowNamed(page: Page, label: string) {
+  const rows = recordRows(page);
+  const person = page.locator(".ops-name").filter({ hasText: label.replace(/^Open /, "") });
+  return rows.and(page.locator(`[aria-label^="${label}"]`).or(person)).first();
 }
 
 /** What a row's button says it opens: "Open E2E Sales, Baku, from 29/12/2026" names two things to find. */
@@ -142,12 +181,16 @@ function namesOf(rowLabel: string) {
 
 /** Presses a row where it is empty and sees that row's own record: its id in the address, its names on screen. */
 export async function openRow(page: Page, listHref: string, row: Locator) {
-  const id = (await row.getAttribute("data-record-opener")) ?? "";
-  const names = namesOf((await row.getAttribute("aria-label")) ?? "");
+  const id = await row.getAttribute("data-record-opener");
+  const names = namesOf((await row.getAttribute("aria-label")) ?? (await row.innerText()));
   // The corner of the row: its middle can hold a button of its own, such as Copy.
   await row.click({ position: { x: 3, y: 3 } });
   const ownPage = hasRecordPages(listHref);
-  if (ownPage) {
+  if (id === null) {
+    // In Operations the address names the thing by its kind, its trip and its id.
+    await expect(page).toHaveURL((url) => url.searchParams.has("thing"));
+    await expectRecordOpen(page);
+  } else if (ownPage) {
     await expect(page).toHaveURL((url) => url.pathname === `${listHref}/${id}`);
     await expectRecordPageOpen(page, listHref);
   } else {
@@ -179,23 +222,59 @@ export function openedPart(page: Page) {
   return page.getByRole("dialog").filter(onScreen).or(workspaceMain(page)).last();
 }
 
+/** An old address has gone on to its page in Operations, or to the trip of the record it names. */
+async function expectOldAddressOpened(
+  page: Page,
+  now: string,
+  open: string | null,
+  pages: readonly WorkspacePage[]
+) {
+  const target = pages.find(({ href }) => href === now);
+  if (!target) {
+    throw new Error(`${now} is not a page this role can open`);
+  }
+  if (!open) {
+    await expectPageOpen(page, target);
+    return;
+  }
+  await expect(page).toHaveURL(
+    (url) => url.pathname.startsWith(`${OPERATIONS}/`) && url.searchParams.has("thing")
+  );
+  await expectRecordOpen(page);
+}
+
 /**
  * A link has opened what its address names: the page under its heading and, when the address names a
  * record or a form, exactly that one.
  */
 export async function expectLinkOpened(page: Page, href: string, pages: readonly WorkspacePage[]) {
   const { pathname, searchParams } = new URL(href, "http://localhost");
+  const open = searchParams.get("open");
+  if (hasOwnKey(OLD_ADDRESSES, pathname)) {
+    await expectOldAddressOpened(page, OLD_ADDRESSES[pathname], open, pages);
+    return;
+  }
   const list = RECORD_PAGES.find((candidate) => pathname.startsWith(`${candidate}/`));
+  if (list && searchParams.has("thing")) {
+    // On a phone the panel covers the trip, which a search by role then does not find.
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === pathname && url.searchParams.get("thing") === searchParams.get("thing")
+    );
+    await expectRecordOpen(page);
+    return;
+  }
   if (list) {
     await expect(page).toHaveURL((url) => url.pathname === pathname);
     await expectRecordPageOpen(page, list);
     return;
   }
-  const target = pages.find((candidate) => candidate.href === pathname);
+  const target = pages.find(
+    (candidate) => candidate.href === pathname || candidate.views?.includes(pathname)
+  );
   if (!target) {
     throw new Error(`${href} is not a page this role can open`);
   }
-  const open = searchParams.get("open");
   // On a phone the record covers its page, which a search by role then does not find.
   const isBesideRecord = isRecordKind(open) && (page.viewportSize()?.width ?? 0) >= 1024;
   if (!open || isBesideRecord) {

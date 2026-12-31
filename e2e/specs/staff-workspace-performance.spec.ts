@@ -76,22 +76,6 @@ const SCENARIOS: PerformanceScenario[] = [
     role: "ticketing",
     target: "tickets",
   },
-  {
-    group: "Operations",
-    heading: "Hotel / Rooming List",
-    href: "/portal/hotels",
-    link: "Hotel / Rooming",
-    role: "operations",
-    target: "hotels",
-  },
-  {
-    group: "Operations",
-    heading: "Visa Tracking",
-    href: "/portal/visa",
-    link: "Visa Tracking",
-    role: "operations",
-    target: "visa",
-  },
 ];
 
 /**
