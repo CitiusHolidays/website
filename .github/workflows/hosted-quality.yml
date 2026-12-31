@@ -70,8 +70,8 @@ jobs:
           BUN_TEST_PARALLEL: ${{ matrix.workers }}
         run: bun run quality:target-neutral --only ${{ matrix.gates }}
 
-  # Signs in as every staff role and presses through the Staff Workspace, on a backend that lives
-  # only as long as the job. It needs no secret.
+  # Works through the Staff Workspace as every staff role, in memory and in a real browser, and draws
+  # every screen to check its layout. It needs no secret.
   signed-in-crm:
     name: Signed-in CRM
     uses: ./.github/workflows/signed-in-crm.yml
@@ -105,16 +105,18 @@ jobs:
             echo "Revision: \`${GITHUB_SHA}\`"
             echo "Scope: zero-warning lint, application and Convex typechecks, all target-neutral tests, coverage, in-memory flows, dead-code ratchet, and zero-warning React Doctor"
             echo "Quality shards: ${SHARDS}"
-            echo "Signed-in CRM on a throwaway backend: ${SIGNED_IN}"
+            echo "Signed-in CRM, its layout and its speed budgets: ${SIGNED_IN}"
             echo "Provider deployment and proof against a hosted target: not run"
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  # Advisory Tier 2 visual flow check via pre-alpha blood-browser (non-blocking until Linux runner stability is proven).
+  # Optional: the older flows (src/flows/*.flow.tsx) in the layout engine, with a picture of each step.
+  # Nothing waits for it. The required pictures and layout check are in signed-in-crm.yml.
   flow-visual:
-    name: Visual flows (blood-browser, advisory)
+    name: Pictures of the older flows (optional)
     runs-on: ubuntu-latest
     continue-on-error: true
-    timeout-minutes: 10
+    # All 19 flows take about a minute.
+    timeout-minutes: 5
     steps:
       - name: Check out exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -124,18 +126,21 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
+      # The layout engine comes along, as one version with its checksum in bun.lock.
       - name: Install root dependencies
         run: bun install --frozen-lockfile
-      - name: Install blood-browser in temp directory
-        run: |
-          mkdir -p /tmp/blood-browser-ci
-          cd /tmp/blood-browser-ci
-          bun init -y >/dev/null
-          bun add @context-dot-dev/blood-browser@0.1.10
-      - name: Run Tier 2 visual flow check with screenshots
-        env:
-          BLOOD_BROWSER_BIN: /tmp/blood-browser-ci/node_modules/.bin/blood-browser
-        run: bun run test:flows -- --browser --filter "Operations Head" --screenshots-dir /tmp/flow-visual-shots
+      - name: Run every flow and take its pictures
+        run: bun run test:flows -- --browser --screenshots-dir .scratch/flows/older-pictures
+      # v6.0.0. Under 3 MB a run.
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: older-flow-pictures
+          path: .scratch/flows/older-pictures/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
 
   production-build:
     name: Production build

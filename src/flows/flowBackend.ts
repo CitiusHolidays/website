@@ -42,6 +42,7 @@ interface ReadSubscription {
 interface ConvexGlobalRuntime {
   Convex: {
     asyncSyscall: (op: string, args: string) => Promise<string>;
+    jsSyscall: (op: string, args: { blob?: Blob }) => Promise<Blob | string | null>;
     syscall: (op: string, args: string) => string;
   };
 }
@@ -55,6 +56,22 @@ interface BackendCallContext {
 // One async context per backend call so concurrent connections never clobber each other's trackers.
 const backendCallContext = new AsyncLocalStorage<BackendCallContext>();
 
+/** Whether the code that asks runs inside a backend function, a scheduled one too, and not in a page. */
+export function isInBackendCall() {
+  if (backendCallContext.getStore()) {
+    return true;
+  }
+  try {
+    // convex-test answers this only inside one of its functions.
+    return baseConvex?.syscall !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+// Held here, because a Convex function has no such name while it runs.
+const nextTurn = globalThis.setImmediate;
+
 // Shared single-setImmediate batch queue coalesces concurrent asyncSyscall waves into one turn.
 let batchWaiters: Array<() => void> = [];
 let batchScheduled = false;
@@ -64,7 +81,7 @@ function waitBatchImmediate(): Promise<void> {
     batchWaiters.push(resolve);
     if (!batchScheduled) {
       batchScheduled = true;
-      setImmediate(() => {
+      nextTurn(() => {
         batchScheduled = false;
         const waiters = batchWaiters;
         batchWaiters = [];
@@ -177,6 +194,30 @@ function recordSyscallTables(
   }
 }
 
+/** What functions wrote that no page called, such as one that a save scheduled. */
+let scheduledWrites: TableTracker = { tables: new Set(), wildcard: false };
+const SCHEDULED: BackendCallContext = {
+  kind: "mutation",
+  readTracker: null,
+  get writeTracker() {
+    return scheduledWrites;
+  },
+};
+
+let scheduledWait = 0;
+/** How long a scheduled function takes to start, so that a page can show that it is still waiting. */
+export function setScheduledWait(ms: number) {
+  scheduledWait = ms;
+}
+
+function startsAfter(op: string, args: string) {
+  if (scheduledWait === 0 || (op !== "1.0/schedule" && op !== "1.0/actions/schedule")) {
+    return args;
+  }
+  const { ts, ...rest } = parseSyscallPayload(args);
+  return JSON.stringify({ ...rest, ts: Number(ts) + scheduledWait / 1000 });
+}
+
 let wrapperDepth = 0;
 let baseConvex: ConvexGlobalRuntime["Convex"] | null = null;
 
@@ -201,18 +242,31 @@ export function answerDatabaseCallsTogether() {
         enumerable: true,
         value: async (op: string, args: string) => {
           const context = backendCallContext.getStore();
-          recordSyscallTables(op, args, context);
+          recordSyscallTables(op, args, context ?? SCHEDULED);
           if (context?.kind !== "query") {
             await waitBatchImmediate();
           }
-          return await instant.asyncSyscall(op, args);
+          return await instant.asyncSyscall(op, startsAfter(op, args));
+        },
+      },
+      jsSyscall: {
+        configurable: true,
+        enumerable: true,
+        value: async (op: string, args: { blob?: Blob }) => {
+          const { blob } = args;
+          // Storage keeps a copy. A file on disk can be gone by the time somebody reads it.
+          const kept =
+            op === "storage/storeBlob" && blob
+              ? { ...args, blob: new Blob([await blob.arrayBuffer()], { type: blob.type }) }
+              : args;
+          return await instant.jsSyscall(op, kept);
         },
       },
       syscall: {
         configurable: true,
         enumerable: true,
         value: (op: string, args: string) => {
-          recordSyscallTables(op, args, backendCallContext.getStore());
+          recordSyscallTables(op, args, backendCallContext.getStore() ?? SCHEDULED);
           return instant.syscall(op, args);
         },
       },
@@ -242,6 +296,9 @@ function asTheBrowserSeesIt(cause: Error | string, kind: FlowRpcKind, name: stri
   return new Error(`[CONVEX ${letter}(${name})] Server Error\n  Called by client`);
 }
 
+/** Without `answerDatabaseCallsTogether` nobody notes the tables, so everything counts as touched. */
+const newTracker = (): TableTracker => ({ tables: new Set(), wildcard: wrapperDepth === 0 });
+
 function shouldInvalidateRead(read: ReadSubscription, written: TableTracker): boolean {
   if (written.wildcard || read.readWildcard || !read.readTables) {
     return true;
@@ -254,12 +311,40 @@ function shouldInvalidateRead(read: ReadSubscription, written: TableTracker): bo
   return false;
 }
 
+function sentArgs(args: Args): Args {
+  // SAFETY: Convex client arguments serialize to JSON objects matching `Args`.
+  return jsonToConvex(convexToJson(args)) as Args;
+}
+
 const silentLogger = {
   error: () => undefined,
   log: () => undefined,
   logVerbose: () => undefined,
   warn: () => undefined,
 };
+
+/** The live connections to one database: what one person saves, the others see. */
+export class FlowConnections {
+  private readonly refreshers = new Set<(written: TableTracker) => Promise<void>>();
+
+  add(refresh: (written: TableTracker) => Promise<void>) {
+    this.refreshers.add(refresh);
+    return () => {
+      this.refreshers.delete(refresh);
+    };
+  }
+  async refresh(written: TableTracker) {
+    await Promise.all([...this.refreshers].map((refresh) => refresh(written)));
+  }
+  /** Tells every page about what scheduled functions have written since the last call. */
+  async refreshScheduled() {
+    const written = scheduledWrites;
+    if (written.tables.size > 0 || written.wildcard) {
+      scheduledWrites = { tables: new Set(), wildcard: false };
+      await this.refresh(written);
+    }
+  }
+}
 
 export interface FlowRpcResult {
   convexErrorData?: JSONValue;
@@ -272,7 +357,22 @@ export interface FlowRpcResult {
  * The live connection a browser has, held in memory. The real Convex functions run on the test
  * database, and only subscriptions whose read tables overlap a write are re-run.
  */
-export function connectFlowBackend(backend: FlowBackendHandle) {
+export function connectFlowBackend(
+  backend: FlowBackendHandle,
+  /** Hears each refusal as the browser's own client would log it. */
+  {
+    connections = new FlowConnections(),
+    onFailure,
+    saveTakes = 0,
+  }: {
+    connections?: FlowConnections;
+    onFailure?: (line: string) => void;
+    saveTakes?: number;
+  } = {}
+) {
+  let isClosed = false;
+  /** A page that is gone hears no answer, and nothing it still does reaches the backend. */
+  const never = new Promise<never>(() => undefined);
   const reads = new Map<string, ReadSubscription>();
   const failures: BackendFailure[] = [];
   const idleWaiters: Array<() => void> = [];
@@ -315,7 +415,12 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
           message: normalized instanceof Error ? normalized.message : normalized,
           name,
         });
-        throw asTheBrowserSeesIt(normalized, kind, name);
+        const seen = asTheBrowserSeesIt(normalized, kind, name);
+        const letter = { action: "A", mutation: "M", query: "Q" }[kind];
+        onFailure?.(
+          `[CONVEX ${letter}(${name})] ${seen instanceof ConvexError ? `ConvexError ${JSON.stringify(seen.data)}` : "Server Error"}`
+        );
+        throw seen;
       }
     });
   }
@@ -328,9 +433,14 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
     readTracker?: TableTracker,
     writeTracker?: TableTracker
   ): Promise<Value> {
+    if (isClosed) {
+      return never;
+    }
     busy += 1;
+    // As it crosses the wire: a field that is undefined is not sent.
+    const sent = sentArgs(args);
     const answer = line.then(() =>
-      executeBackendCall(kind, reference, args, readTracker, writeTracker)
+      executeBackendCall(kind, reference, sent, readTracker, writeTracker)
     );
     line = answer.then(
       () => {
@@ -347,7 +457,7 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
 
   async function answerRead(read: ReadSubscription) {
     const before = read.error ? read.error.message : read.valueText;
-    const tracker: TableTracker = { tables: new Set(), wildcard: false };
+    const tracker = newTracker();
     try {
       const value = await call("query", read.reference, read.args, tracker);
       const valueText = JSON.stringify(convexToJson(value ?? null));
@@ -382,15 +492,33 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
     reference: FunctionReference<FlowRpcKind>,
     args: Args
   ) {
-    const writeTracker: TableTracker = { tables: new Set(), wildcard: false };
+    if (saveTakes > 0) {
+      await new Promise((resolve) => setTimeout(resolve, saveTakes));
+    }
+    const writeTracker = newTracker();
     const result = await call(kind, reference, args, undefined, writeTracker);
-    const active = [...reads.values()].filter(({ listeners }) => listeners.size > 0);
-    const affected = active.filter((read) => shouldInvalidateRead(read, writeTracker));
-    queriesSkipped += active.length - affected.length;
     // The browser has the new rows before the caller hears that the write is done.
-    await Promise.all(affected.map(answerRead));
+    await connections.refresh(writeTracker);
     return result;
   }
+
+  /** What was written while this page was behind another one. Null while it is in front. */
+  let missed: TableTracker | null = null;
+
+  async function refreshReads(written: TableTracker) {
+    if (missed) {
+      missed.wildcard ||= written.wildcard;
+      for (const table of written.tables) {
+        missed.tables.add(table);
+      }
+      return;
+    }
+    const active = [...reads.values()].filter(({ listeners }) => listeners.size > 0);
+    const affected = active.filter((read) => shouldInvalidateRead(read, written));
+    queriesSkipped += active.length - affected.length;
+    await Promise.all(affected.map(answerRead));
+  }
+  const leave = connections.add(refreshReads);
 
   function createWatch(reference: FunctionReference<"query">, args: Args = {}) {
     const key = `${getFunctionName(reference)}:${JSON.stringify(convexToJson(args))}`;
@@ -417,11 +545,17 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
           reads.set(key, read);
           answerRead(read);
         }
-        read.listeners.add(listener);
+        const asked = read;
+        asked.listeners.add(listener);
         return () => {
-          read.listeners.delete(listener);
-          // A page that is drawn again subscribes at once. One that has gone never does.
-          setTimeout(() => read.listeners.size === 0 && reads.delete(key), 0);
+          asked.listeners.delete(listener);
+          // A page that is drawn again subscribes at once. One that has gone never does. By then the same
+          // question can have been asked anew, and that read stays.
+          setTimeout(() => {
+            if (asked.listeners.size === 0 && reads.get(key) === asked) {
+              reads.delete(key);
+            }
+          }, 0);
         };
       },
     };
@@ -484,9 +618,25 @@ export function connectFlowBackend(backend: FlowBackendHandle) {
 
   return {
     client: fromAny<ConvexReactClient, typeof client>(client),
+    /** The page has gone: a full load, or a closed tab. */
+    close: () => {
+      isClosed = true;
+      leave();
+    },
     failures,
     idle: () => busy === 0,
     invokeRpc,
+    /** The page goes behind another one, and hears of nothing until it is back. */
+    pause: () => {
+      missed ??= { tables: new Set(), wildcard: false };
+    },
+    resume: async () => {
+      const written = missed;
+      missed = null;
+      if (written) {
+        await refreshReads(written);
+      }
+    },
     stats: () => ({ queriesExecuted, queriesSkipped }),
     watchPaginatedQuery,
     whenIdle: () =>

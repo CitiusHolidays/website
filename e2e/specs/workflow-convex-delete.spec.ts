@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { openPortalAs } from "../helpers/auth";
+import { travellerExists } from "../helpers/backend";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
-import { convexTravellerExists } from "../helpers/convexAssert";
 import {
   expectEntityModalOpen,
   modalCombobox,
@@ -35,7 +35,7 @@ test.describe("@workflow Convex delete assertion", () => {
     await travellers.search(travellerName);
     const row = travellers.travellerRow(travellerName);
     await expect(row).toBeVisible({ timeout: 15_000 });
-    expect(convexTravellerExists({ fullName: travellerName })).toBe(true);
+    expect(await travellerExists(travellerName)).toBe(true);
 
     // Exact names: this traveller's own name contains "Delete".
     const menu = await openRowMenu(row, travellerName);
@@ -43,7 +43,7 @@ test.describe("@workflow Convex delete assertion", () => {
     await expectConfirmDialog(page);
     await holdToConfirmDelete(page);
     await expect(page.getByText(travellerName)).toHaveCount(0, { timeout: 15_000 });
-    expect(convexTravellerExists({ fullName: travellerName })).toBe(false);
+    expect(await travellerExists(travellerName)).toBe(false);
     await context.close();
   });
 });

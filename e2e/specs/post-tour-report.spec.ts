@@ -1,9 +1,7 @@
-import { execFileSync } from "node:child_process";
 import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
-import { e2eStaffEmail, loadE2eStaffProfiles } from "../fixtures/staffProfiles";
 import { openPortalAs } from "../helpers/auth";
+import { setExtraRoles } from "../helpers/backend";
 import { holdToConfirmDelete } from "../helpers/confirm";
-import { e2eConvexDeployment, e2eConvexRunArguments } from "../helpers/convexAssert";
 import { fillPortalDate } from "../helpers/date";
 import { openRowMenu } from "../helpers/records";
 import { selectOptionByMatchingLabel } from "../helpers/select";
@@ -46,26 +44,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
     path: info.outputPath(`${name}.png`),
   });
 }
-function setLocalAdminFixture(admin: boolean) {
-  if (e2eConvexDeployment() !== "local" || process.env.E2E_PROVISIONING_TARGET !== "development") {
-    throw new Error("This fixture role check is local-only");
-  }
-  const profile = loadE2eStaffProfiles().find((row) => row.key === "admin");
-  if (!profile) {
-    throw new Error("Missing designated admin fixture");
-  }
-  const args = {
-    email: e2eStaffEmail("admin"),
-    emailNormalized: e2eStaffEmail("admin"),
-    key: profile.key,
-    name: profile.name,
-    roles: admin ? [...profile.roles, "Admin"] : profile.roles,
-  };
-  const prefix = e2eConvexRunArguments("return null;").slice(0, -2);
-  execFileSync("bunx", [...prefix, "crm/e2eSeed:upsertStaffProfile", JSON.stringify(args)], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
+
 test("@workflow internal tour report preserves drafts, submits once, shares with staff and supports Admin archive/restore", async ({
   browser,
 }, info) => {
@@ -237,7 +216,7 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     await directors.context.close();
   }
   // Reuse the existing synthetic credential; this local-only role fixture is restored below.
-  setLocalAdminFixture(true);
+  await setExtraRoles("admin", ["Admin"]);
   try {
     const admin = await openPortalAs(browser, "admin");
     try {
@@ -263,6 +242,6 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
       await admin.context.close();
     }
   } finally {
-    setLocalAdminFixture(false);
+    await setExtraRoles("admin", []);
   }
 });

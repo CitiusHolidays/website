@@ -1,12 +1,12 @@
 import { expect } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
-import { companyRecordsOn, expectCompanyRecord } from "../../helpers/companyRecords";
+import { expectCompanyRecord, listsToPress } from "../../helpers/companyRecords";
 import { expectNothingDead, openMain } from "../../helpers/everyButton";
 import { workspaceOf } from "../../helpers/workspacePages";
 
 /** What everyButton.spec.ts does not see: the buttons and links behind a page's other tabs. */
 for (const target of workspaceOf("admin").pages) {
-  const records = companyRecordsOn(target.href, "admin");
+  const records = listsToPress(target.href, "admin");
   for (const { tab, text } of records) {
     if (tab) {
       test(`admin: every button and link of ${target.label}, ${tab} does something`, async ({

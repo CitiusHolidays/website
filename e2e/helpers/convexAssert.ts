@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-
 const CONVEX_PREVIEW_SITE_SUFFIX = ".convex.site";
 const SAFE_DEPLOYMENT_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d+$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -88,25 +86,4 @@ export function e2eConvexRunArguments(
   const selector =
     deployment === "local" && env.CONVEX_SELF_HOSTED_URL ? [] : ["--deployment", deployment];
   return ["convex", "run", ...selector, "--inline-query", query];
-}
-
-function inlineTravellerQuery(args: { fullName: string; jobCardId?: string }) {
-  const fullName = JSON.stringify(args.fullName);
-  if (args.jobCardId) {
-    const jobCardId = JSON.stringify(args.jobCardId);
-    return `const rows = await ctx.db.query("travellers").withIndex("by_jobCardId", (q) => q.eq("jobCardId", ${jobCardId})).collect(); return rows.some((row) => row.fullName === ${fullName});`;
-  }
-  return `const rows = await ctx.db.query("travellers").withSearchIndex("search_list", (q) => q.search("listSearchText", ${fullName})).take(20); return rows.some((row) => row.fullName === ${fullName});`;
-}
-
-export function convexTravellerExists(args: { fullName: string; jobCardId?: string }) {
-  const output = execFileSync("bunx", e2eConvexRunArguments(inlineTravellerQuery(args)), {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const result = JSON.parse(output.trim());
-  if (result !== true && result !== false) {
-    throw new Error("Convex assertion command returned a non-boolean result");
-  }
-  return result;
 }
