@@ -5,7 +5,7 @@ import { internalMutation, mutation } from "./_generated/server";
 import { getPortalAccess } from "./crm/lib/staffAccess";
 import { portalAccessResultValidator } from "./crm/staffSettingsReturnContracts";
 import { legacyAuthUserId } from "./lib/authIdentity";
-import { syncAuthRecords } from "./lib/authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords } from "./lib/authSync";
 import { ensureCanonicalIdentityLink } from "./lib/customerIdentityAccess";
 import { isRuntimeString } from "./lib/runtimeValues";
 import { processStaffAuthLinkBatch } from "./lib/staffAuthRepair";
@@ -26,6 +26,29 @@ const identityToSyncInput = (identity: UserIdentity) => ({
   name: identity.name ?? undefined,
 });
 
+/**
+ * Better Auth's hooks know a person by the bare user id. After their first page load the profile is
+ * stored under the canonical id, and `authIdentityLinks` says which one. Without a single live link
+ * to a stored profile the person stays the bare id, and the next page load joins the two.
+ */
+async function storedIdentityOf(ctx: MutationCtx, authUserId: string) {
+  const links = await ctx.db
+    .query("authIdentityLinks")
+    .withIndex("by_legacyAuthUserId", (q) => q.eq("legacyAuthUserId", authUserId))
+    .take(2);
+  const [link] = links;
+  if (links.length !== 1 || link.status !== "linked") {
+    return { authUserId };
+  }
+  const profile = await ctx.db
+    .query("userProfiles")
+    .withIndex("by_authUserId", (q) => q.eq("authUserId", link.canonicalAuthUserId))
+    .first();
+  return profile && !profile.archivedAt
+    ? { authUserId: link.canonicalAuthUserId, legacyAuthUserId: authUserId }
+    : { authUserId };
+}
+
 export const syncFromIdentity = internalMutation({
   args: {
     authUserId: v.string(),
@@ -34,7 +57,11 @@ export const syncFromIdentity = internalMutation({
     legacyAuthUserId: v.optional(v.string()),
     name: v.optional(v.string()),
   },
-  handler: async (ctx, args) => await syncAuthRecords(ctx, args),
+  handler: async (ctx, args) =>
+    await syncAuthRecords(ctx, {
+      ...args,
+      ...(await storedIdentityOf(ctx, args.authUserId.trim())),
+    }),
   returns: authSyncResultValidator,
 });
 
@@ -43,7 +70,11 @@ export const syncMyAuthIdentity = mutation({
   handler: async (ctx) => {
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    return await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId });
+    return await syncAuthRecords(
+      ctx,
+      { ...identityToSyncInput(identity), authUserId },
+      PAGE_LOAD_SYNC
+    );
   },
   returns: authSyncResultValidator,
 });
@@ -58,7 +89,7 @@ export const syncMyPortalAccess = mutation({
   handler: async (ctx) => {
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
-    await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId });
+    await syncAuthRecords(ctx, { ...identityToSyncInput(identity), authUserId }, PAGE_LOAD_SYNC);
     return await getPortalAccess(ctx);
   },
   returns: portalAccessResultValidator,

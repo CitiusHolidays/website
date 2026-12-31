@@ -3,7 +3,13 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { normalizeEmail } from "../crm/lib/staffAccess";
 import { isRuntimeBoolean, isRuntimeString } from "./runtimeValues";
-import { refreshExistingSacredBharatLeaderboardSummaries } from "./sacredBharatLeaderboard";
+import {
+  leaderboardRowOf,
+  linkedIdentityIds,
+  refreshExistingSacredBharatLeaderboardSummaries,
+} from "./sacredBharatLeaderboard";
+import { computeProgressSummary } from "./sacredBharatScoring";
+import { loadVisits } from "./sacredBharatVisits";
 
 export interface AuthSyncInput {
   authUserId: string;
@@ -12,6 +18,21 @@ export interface AuthSyncInput {
   legacyAuthUserId?: string;
   name?: string;
 }
+
+interface AuthSyncOptions {
+  /**
+   * How old the profile's `updatedAt` may be before a sync that changes nothing else stamps it
+   * again. Without one, every sync stamps it.
+   */
+  restampAfterMs?: number;
+}
+
+/**
+ * For page loads. Several pages opened at once must not each write the profile, or they collide
+ * and one of them fails. `updatedAt` still has to move about once a day, because it is a sign of
+ * activity for the deletion of inactive accounts (`crm/retention/customerAccounts`).
+ */
+export const PAGE_LOAD_SYNC: AuthSyncOptions = { restampAfterMs: 24 * 60 * 60 * 1000 };
 
 const getIdentityImage = (image?: string) => (isRuntimeString(image) ? image : "");
 
@@ -93,6 +114,44 @@ function mergedProfilePatch(
   };
 }
 
+/** The stored profile already holds everything in `patch`, and its stamp is recent enough. */
+function isUpToDate(
+  stored: Doc<"userProfiles">,
+  { updatedAt: now = 0, ...fields }: Partial<Doc<"userProfiles">>,
+  { restampAfterMs }: AuthSyncOptions
+) {
+  if (restampAfterMs === undefined || !(now - stored.updatedAt <= restampAfterMs)) {
+    return false;
+  }
+  const next = { ...stored, ...fields };
+  // SAFETY: `fields` is a partial profile, so its keys are profile fields.
+  return (Object.keys(fields) as (keyof typeof fields)[]).every(
+    (field) => next[field] === stored[field]
+  );
+}
+
+/** Joined ids whose saved leaderboard entry differs from what their visits give today. */
+async function outdatedLeaderboardIds(ctx: MutationCtx, authUserIds: Array<string | undefined>) {
+  const ids = await Promise.all(
+    [...new Set(authUserIds)].map(async (authUserId) => {
+      const row = authUserId ? await leaderboardRowOf(ctx, authUserId) : null;
+      if (row?.joinedAt === undefined) {
+        return;
+      }
+      const visits = await loadVisits(ctx, await linkedIdentityIds(ctx, row.authUserId));
+      const summary = computeProgressSummary(visits.map((visit) => visit.templeId));
+      const isCurrent =
+        row.completedTrailCount === summary.completedTrailCount &&
+        row.levelSlug === summary.levelSlug &&
+        row.levelTitle === summary.levelTitle &&
+        row.score === summary.score &&
+        row.templeCount === summary.templeCount;
+      return isCurrent ? undefined : row.authUserId;
+    })
+  );
+  return ids;
+}
+
 const DURABLE_CONFLICT_FIELDS = [
   "legacyUserId",
   "passportDetailsEncrypted",
@@ -151,7 +210,11 @@ function pickProfileName(preferred: string | undefined, existing: Doc<"userProfi
   return "Traveler";
 }
 
-export async function syncAuthRecords(ctx: MutationCtx, input: AuthSyncInput) {
+export async function syncAuthRecords(
+  ctx: MutationCtx,
+  input: AuthSyncInput,
+  options: AuthSyncOptions = {}
+) {
   const authUserId = input.authUserId.trim();
   const email = input.email.trim();
   const emailNormalized = normalizeEmail(email);
@@ -199,12 +262,18 @@ export async function syncAuthRecords(ctx: MutationCtx, input: AuthSyncInput) {
     if (emailNormalized && profileByAuth.emailNormalized !== emailNormalized) {
       patch.emailNormalized = emailNormalized;
     }
+    const identityIds = [authUserId, input.legacyAuthUserId];
+    // Compared with the row this transaction read, so of several loads at once only one writes.
+    if (mergeCandidates.length === 1 && isUpToDate(profileByAuth, patch, options)) {
+      await refreshExistingSacredBharatLeaderboardSummaries(
+        ctx,
+        await outdatedLeaderboardIds(ctx, identityIds),
+        now
+      );
+      return { linkedStaff: false, profileId: profileByAuth._id };
+    }
     await retireMergedProfiles(ctx, profileByAuth, mergeCandidates, patch, now);
-    await refreshExistingSacredBharatLeaderboardSummaries(
-      ctx,
-      [authUserId, input.legacyAuthUserId],
-      now
-    );
+    await refreshExistingSacredBharatLeaderboardSummaries(ctx, identityIds, now);
 
     return { linkedStaff: false, profileId: profileByAuth._id };
   }
