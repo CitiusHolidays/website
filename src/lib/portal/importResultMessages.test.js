@@ -24,6 +24,18 @@ describe("BuildPassengerImportResultMessage", () => {
     expect(output.message).toContain("Created 3, updated 1, total processed 4.");
   });
 
+  test("Says that nothing changed, and counts a guest left out apart from a failure", () => {
+    const same = { created: 0, failed: 0, leftOut: 1, total: 608, unchanged: 607, updated: 607 };
+    const output = buildPassengerImportResultMessage(same, "Import complete");
+    expect(output.isPartialFailure).toBe(false);
+    expect(output.message).toBe(
+      "Import complete. Nothing changed: 607 guests already saved, left out 1, total processed 608."
+    );
+    expect(
+      buildPassengerImportResultMessage({ ...same, unchanged: 606 }, "Import complete").message
+    ).toContain("Created 0, updated 607, left out 1");
+  });
+
   test("Preserves room summary text", () => {
     const output = buildPassengerImportResultMessage(
       result,

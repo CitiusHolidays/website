@@ -81,12 +81,6 @@ export function passengerExportPaginationOptions(cursor: string | null): Paginat
   };
 }
 
-/** The preview's row as the import window gets it. */
-const publicRow = <Row extends object>(row: Row) => {
-  const { isNews: _isNews, ...shown }: Row & { isNews?: boolean } = row;
-  return shown;
-};
-
 export const previewPassengerImport = action({
   args: {
     jobCardId: v.id("jobCards"),
@@ -128,9 +122,7 @@ export const previewPassengerImport = action({
       ),
       roomSummary,
       rows: batchResults.flatMap((result) =>
-        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) =>
-          publicRow(row)
-        )
+        result.rows.map(({ basis: _basis, sameNameTravellerIds: _sameName, ...row }) => row)
       ),
     };
   },

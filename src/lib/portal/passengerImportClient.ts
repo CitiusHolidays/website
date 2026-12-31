@@ -21,12 +21,14 @@ interface PassengerImportBatchResult {
   created: number;
   failed: number;
   guardianLinks?: GuardianImportLinks;
+  /** Rows whose guest staff deleted. */
+  leftOut?: number;
   operationId: string;
   processed: number;
   remaining: number;
   roomSummary: Record<string, number>;
   rowResults: Array<{
-    disposition: "created" | "failed" | "updated";
+    disposition: "created" | "failed" | "leftOut" | "updated";
     fullName: string;
     id: string;
     message?: string;
@@ -331,6 +333,7 @@ export function combinePassengerImportBatchResults(
     created: 0,
     failed: 0,
     guardianLinks: { linked: 0, warnings: [] },
+    leftOut: 0,
     operationId: results[0].operationId,
     processed: 0,
     remaining: 0,
@@ -344,6 +347,7 @@ export function combinePassengerImportBatchResults(
     combined.batches.push(...result.batches);
     combined.created += result.created;
     combined.failed += result.failed;
+    combined.leftOut = (combined.leftOut ?? 0) + (result.leftOut ?? 0);
     combined.processed += result.processed;
     combined.remaining += result.remaining;
     combined.rowResults.push(...result.rowResults);

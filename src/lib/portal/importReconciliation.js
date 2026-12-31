@@ -1,8 +1,10 @@
 const FORMULA_PREFIX_RE = /^[\t\n\r ]*[=+\-@]/;
 
+const LEFT_OUT = "left out";
+
 function commitReportRow(row, index) {
   return {
-    disposition: row.disposition,
+    disposition: row.disposition === "leftOut" ? LEFT_OUT : row.disposition,
     message: row.message ?? "",
     rowNumber: row.sourceRowNumber ?? index + 1,
     travellerName: row.fullName ?? "",
@@ -20,11 +22,22 @@ function guardianWarningRow(warning, index) {
 
 /**
  * Build per-row import reconciliation rows from commit rowResults or preview + batch errors,
- * followed by any guardian references the import could not link (ADR 0018).
+ * followed by any guardian references the import could not link (ADR 0018). A guest who had all of
+ * the row already (`unchangedIds`) reads "unchanged".
  */
-export function buildPassengerImportReportRows(previewRows, batches, rowResults, guardianWarnings) {
+export function buildPassengerImportReportRows(
+  previewRows,
+  batches,
+  rowResults,
+  guardianWarnings,
+  unchangedIds = new Set()
+) {
+  const unchanged = (row, index) =>
+    row.disposition === "updated" && unchangedIds.has(previewRows?.[index]?.id)
+      ? { ...row, disposition: "unchanged" }
+      : row;
   return [
-    ...buildCommittedReportRows(previewRows, batches, rowResults),
+    ...buildCommittedReportRows(previewRows, batches, rowResults).map(unchanged),
     ...(guardianWarnings ?? []).map(guardianWarningRow),
   ];
 }

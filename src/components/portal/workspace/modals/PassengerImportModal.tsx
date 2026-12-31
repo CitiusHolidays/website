@@ -67,7 +67,7 @@ export interface PassengerImportModalProps {
       roomSummary?: Record<string, number>;
       operationId: string;
       rowResults?: Array<{
-        disposition: "created" | "failed" | "updated";
+        disposition: "created" | "failed" | "leftOut" | "updated";
         fullName: string;
         id: string;
         message?: string;
@@ -139,6 +139,36 @@ function sheetGroupsOf(
     }
   }
   return [...guests].map(([name, count]) => ({ guests: count, name }));
+}
+
+/** The group's own number at the end of its reference. */
+const groupCode = (reference: string) =>
+  reference.slice(reference.lastIndexOf(" / ") + 1).replace("/ ", "");
+
+/**
+ * The row with the room, group and hub its guest has after the upload: the saved ones, or the sheet's
+ * where they are taken. Before the check has answered it is the sheet's row.
+ */
+function rowAsSaved<Row extends SpreadsheetImportPreviewRow>(
+  row: Row,
+  shown: SpreadsheetImportPreviewRow | undefined,
+  takeSheet: ImportPicks
+): Row {
+  if (!shown?.saved) {
+    return row;
+  }
+  const { roomType, travelBatchCode, travelHub } = shown.saved;
+  const taken = new Map(
+    isPicked(takeSheet, String(row.id))
+      ? shown.differences?.map(({ field, sheet }) => [field, sheet] as const)
+      : []
+  );
+  return {
+    ...row,
+    roomType: taken.get("roomType") ?? roomType,
+    travelBatchReference: groupCode(taken.get("travelBatch") ?? travelBatchCode),
+    travelHub: taken.get("travelHub") ?? travelHub,
+  };
 }
 
 /** What the picks in the window tell the server, by row; saved values stay for every other row. */
@@ -255,10 +285,12 @@ function usePassengerImportModal({
     (job) => String(job.id) === String(recentOperation?.jobCardId)
   );
   const showRoomSummary = importKind === "traveller" || importKind === "rooming";
-  const parsedRoomSummary = showRoomSummary ? summarizeRoomTypes(rows) : {};
-  const previewRoomSummary = showRoomSummary
-    ? preview?.roomSummary || parsedRoomSummary
-    : parsedRoomSummary;
+  const savedRows = rows.map((row) => rowAsSaved(row, previewById.get(String(row.id)), takeSheet));
+  const uploadedRows = savedRows.filter(({ id }) => {
+    const shown = previewById.get(String(id));
+    return shown?.isRemoved ? isPicked(addAgain, String(id)) : shown?.action !== "refuse";
+  });
+  const previewRoomSummary = showRoomSummary ? summarizeRoomTypes(uploadedRows) : {};
 
   const reset = () => patchImportState(PASSENGER_IMPORT_INITIAL);
 
@@ -373,8 +405,15 @@ function usePassengerImportModal({
       if (showRoomSummary && result.roomSummary) {
         roomSummaryText = formatRoomSummaryText(result.roomSummary, selectedJob?.jobCode) || "";
       }
+      const chosen = choicesOf(previewRows, addAgain, takeSheet);
+      const unchangedIds = new Set(
+        previewRows.flatMap(({ id, isUnchanged }) =>
+          isUnchanged && !chosen[String(id)] ? [id] : []
+        )
+      );
+      const summary = { ...result, unchanged: unchangedIds.size };
       const { isPartialFailure, message } = buildPassengerImportResultMessage(
-        result,
+        summary,
         successLabel,
         roomSummaryText
       );
@@ -382,13 +421,14 @@ function usePassengerImportModal({
         previewRows,
         result.batches,
         result.rowResults,
-        result.guardianLinks?.warnings
+        result.guardianLinks?.warnings,
+        unchangedIds
       );
       setReconciliation({
         jobCode: selectedJob?.jobCode,
         roomSummaryText,
         rows: reportRows,
-        summary: result,
+        summary,
       });
       if (isPartialFailure) {
         toast.error(message);
@@ -439,6 +479,7 @@ function usePassengerImportModal({
     refusedCount,
     requestClose,
     rows,
+    savedRows,
     selectedJob,
     setAddAgain,
     setJobCardId,
@@ -759,7 +800,7 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         isPreviewing={isPreviewing}
         previewById={view.previewById}
         refusedCount={refusedCount + view.leftOutCount}
-        rows={rows}
+        rows={view.savedRows}
       />
     </EntityModalFieldSection>
   );

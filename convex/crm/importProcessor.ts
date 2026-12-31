@@ -289,6 +289,20 @@ function passportDifference(
   };
 }
 
+/** What the list shows of a guest whom the row adds. */
+export async function savedByNewRow(
+  ctx: QueryCtx,
+  jobCardId: Id<"jobCards">,
+  row: InternalPassengerImportRow
+) {
+  const travelBatch = await rowTravelBatch(ctx, jobCardId, row).catch(() => null);
+  return {
+    roomType: row.roomType ?? "Twin",
+    travelBatchCode: travelBatch?.batchCode ?? "",
+    travelHub: trimmed(row.travelHub),
+  };
+}
+
 /** What a row does to a guest who is there already, for the preview. */
 export async function previewUpdate(
   ctx: QueryCtx,
@@ -304,6 +318,8 @@ export async function previewUpdate(
   const plan = await planImportedPassport(settled.row, passport);
   const ofPassport = passportDifference(row, passport, plan);
   const { changedSince, follows, stays, taken } = settled.differences;
+  const given = settled.keepsBatch ? null : travelBatch;
+  const patch = travellerPatchForImport(settled.row, guest, job, Date.now(), given?._id, given);
   return {
     changes: follows,
     differences: [...stays, ...changedSince, ...(ofPassport ? [ofPassport] : [])],
@@ -320,6 +336,12 @@ export async function previewUpdate(
     ]
       .filter(Boolean)
       .join(" "),
+    /** What the list shows of the guest after the upload, as long as the saved values stay. */
+    saved: {
+      roomType: String(patch.roomType ?? guest.roomType),
+      travelBatchCode: String(patch.travelBatchCode ?? guest.travelBatchCode ?? ""),
+      travelHub: String(patch.travelHub ?? guest.travelHub ?? ""),
+    },
   };
 }
 
@@ -1195,6 +1217,7 @@ interface ImportedTravellerOutcome {
   isNewTraveller: boolean;
   /** A row-level note for the reconciliation report. */
   message?: string;
+  roomType: InternalPassengerImportRow["roomType"];
   travellerId: Id<"travellers">;
 }
 
@@ -1684,6 +1707,9 @@ async function saveImportedTraveller(
     committedTraveller,
     isNewTraveller,
     ...propertiesWhen(notes.length > 0, () => ({ message: notes.join(" ") })),
+    roomType: resolveRoomCategory(
+      match ? (travellerPatch.roomType ?? guest?.roomType) : (row.roomType ?? "Twin")
+    ),
     travellerId,
   };
 }
@@ -1699,7 +1725,8 @@ function recordSuccessfulImport(
     state.updated += 1;
   }
   state.processed += 1;
-  state.committedRows.push(row);
+  // The guest's room as saved: a hotel is sent this summary, and the sheet's own may be left out.
+  state.committedRows.push({ ...row, roomType: outcome.roomType });
   state.committedTravellerIds.push(outcome.travellerId);
   state.rowResults.push({
     disposition: outcome.isNewTraveller ? "created" : "updated",

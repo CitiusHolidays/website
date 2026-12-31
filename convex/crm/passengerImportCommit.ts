@@ -10,6 +10,7 @@ import { mergePassportPayloads } from "../lib/encryption";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
 import { previewImportRows } from "./importPreview";
+import { summarizeRoomTypesFromRows } from "./importProcessor";
 import {
   chunkRows,
   IMPORT_BATCH_SIZE,
@@ -26,6 +27,7 @@ import {
   classifyImportError,
   IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
+  isLeftOut,
   passportHashesOf,
   publicImportErrorMessage,
   reopenFailedRows,
@@ -329,7 +331,7 @@ function recordSuccessfulRow(
 
 function failedRowResult(row: InternalPassengerImportRow, message: string) {
   return {
-    disposition: "failed" as const,
+    disposition: isLeftOut({ message }) ? ("leftOut" as const) : ("failed" as const),
     fullName: row.fullName.trim(),
     // The report finds the row by the id it was sent with.
     id: row.id,
@@ -561,11 +563,12 @@ async function processClaimedBatch(
     const failedRows = new Set(earlier.errors.map(({ id }) => rowIndexOf(batchId, id)));
     const hasNews = preview.rows.some(
       (row, index) =>
-        ("isNews" in row && row.isNews) ||
+        (row.action === "update" && !("isUnchanged" in row && row.isUnchanged)) ||
         ((row.action === "create" || row.isRemoved) && !failedRows.has(index))
     );
     if (!hasNews && failedRows.size === 0) {
-      return earlier;
+      // The rooms are the ones saved now, also where staff changed one since.
+      return { ...earlier, roomSummary: preview.roomSummary };
     }
     if (!hasNews) {
       resumable = reopenFailedRows(earlier);
@@ -575,6 +578,13 @@ async function processClaimedBatch(
   const state = matchStateFrom(batch);
   const previewed: PreviewedRows = new Map(preview.rows.map((row) => [row.id, row]));
   const result = resumed ? resumed.result : emptyBatchResult(batchId, batch.length);
+  if (resumed) {
+    result.roomSummary = summarizeRoomTypesFromRows(
+      preview.rows.flatMap((row, index) =>
+        "saved" in row && !resumed.rowIndexes.has(index) ? [{ roomType: row.saved.roomType }] : []
+      )
+    );
+  }
   result.rowResults = failedBefore(result.errors);
   for (const [rowIndex, row] of batch.entries()) {
     if (resumed && !resumed.rowIndexes.has(rowIndex)) {
@@ -596,6 +606,8 @@ async function processClaimedBatch(
       result
     );
   }
+  // A row left out on purpose is not counted as failed; its reason stays among the errors.
+  result.failed = result.errors.filter((error) => !isLeftOut(error)).length;
   result.status = result.remaining > 0 ? "retryable" : "completed";
   await recordBatchResult(ctx, jobCardId, operationId, batchIndex, batch, result, uploadId);
   return result;

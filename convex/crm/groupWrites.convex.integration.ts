@@ -1168,11 +1168,14 @@ describe("Imports", () => {
         row("key", "Somebody", "key-Traveller B"),
       ],
     });
-    // What the row changes on one's own guest is not what this test is about.
+    // What the rows change is not what this test is about.
     expect(
-      preview.rows.map((shown) =>
-        "changes" in shown ? { ...shown, changes: undefined, isNews: undefined } : shown
-      )
+      preview.rows.map((shown) => ({
+        ...shown,
+        changes: undefined,
+        isUnchanged: undefined,
+        saved: undefined,
+      }))
     ).toEqual([
       {
         action: "update",

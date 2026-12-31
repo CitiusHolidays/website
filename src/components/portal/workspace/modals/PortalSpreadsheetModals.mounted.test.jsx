@@ -614,6 +614,14 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     const sent = [];
     const place = { sourceSheet: "G", travelBatchReference: "North" };
     const difference = { field: "contactNo", label: "Phone", saved: "91", seen: "s1", sheet: "92" };
+    const room = {
+      field: "roomType",
+      label: "Room type",
+      saved: "Twin",
+      seen: "s2",
+      sheet: "Single",
+    };
+    const saved = { roomType: "Twin", travelBatchCode: "", travelHub: "" };
     const press = async (element) => act(async () => element.click());
     const pick = async (label, option) => {
       const select = Array.from(document.querySelectorAll('[role="combobox"]')).find((box) =>
@@ -643,6 +651,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
                   sent.push(args);
                   return returnImportResult();
                 }}
+                importKind="traveller"
                 jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
                 open
                 parseWorkbookFile={async () => ({
@@ -664,12 +673,14 @@ describe("Mounted spreadsheet modal loading boundary", () => {
                       action: "update",
                       differences: [difference],
                       id: "a",
+                      saved,
                       travellerName: "Asha Rao",
                     },
                     {
                       action: "update",
-                      differences: [difference],
+                      differences: [difference, room],
                       id: "b",
+                      saved,
                       travellerName: "Ravi Kumar",
                     },
                     {
@@ -694,7 +705,14 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       await pick("North (3)", "B01");
       const box = (name) => document.querySelector(`[role="checkbox"][aria-label="${name}"]`);
       await until(() => box("Take the sheet's: Ravi Kumar"));
+      const rooms = () =>
+        Array.from(document.querySelectorAll("section")).find((section) =>
+          section.querySelector("h3")?.textContent.startsWith("Passengers by room type")
+        )?.textContent;
+      // The rooms are the ones the guests will have, not the sheet's.
+      expect(rooms()).toContain("Twin: 2");
       await press(box("Take the sheet's: Ravi Kumar"));
+      expect(rooms()).toContain("Single: 1Twin: 1");
       await press(box("Add again: Mira Shah"));
       expect(figures()).toMatchObject({ "Will be added": "1" });
       const button = Array.from(document.querySelectorAll("button")).find(({ textContent }) =>
@@ -703,7 +721,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       await press(button);
       await until(() => sent.length > 0);
       expect(sent[0].choices).toEqual({
-        b: { takeSheet: { contactNo: "s1" } },
+        b: { takeSheet: { contactNo: "s1", roomType: "s2" } },
         c: { addRemoved: true },
       });
       expect(sent[0].rows.map((row) => row.travelBatchReference)).toEqual(["B01", "B01", "B01"]);

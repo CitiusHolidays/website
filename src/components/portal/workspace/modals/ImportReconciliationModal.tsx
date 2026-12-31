@@ -6,6 +6,7 @@ import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { downloadPassengerImportReportCsv } from "@/lib/portal/importReconciliation";
+import { importCountsText } from "@/lib/portal/importResultMessages";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 const PAGE_SIZE = 50;
@@ -17,7 +18,13 @@ function dispositionClass(disposition: PassengerImportReportDisposition) {
   return disposition === "warning" ? "font-medium text-portal-attention" : "";
 }
 
-export type PassengerImportReportDisposition = "created" | "failed" | "updated" | "warning";
+export type PassengerImportReportDisposition =
+  | "created"
+  | "failed"
+  | "left out"
+  | "unchanged"
+  | "updated"
+  | "warning";
 
 export interface PassengerImportReportRow {
   disposition: PassengerImportReportDisposition;
@@ -29,7 +36,9 @@ export interface PassengerImportReportRow {
 export interface PassengerImportReportSummary {
   created?: number;
   failed?: number;
+  leftOut?: number;
   total?: number;
+  unchanged?: number;
   updated?: number;
 }
 
@@ -90,8 +99,8 @@ export function ImportReconciliationModal({
                 </ControlledDialogTitle>
                 <p className="mt-1">
                   {jobCode ? `${jobCode} · ` : ""}
-                  Created {summary?.created ?? 0}, updated {summary?.updated ?? 0}, failed{" "}
-                  {summary?.failed ?? 0} of {summary?.total ?? rows.length}.
+                  {importCountsText(summary ?? {})}, failed {summary?.failed ?? 0} of{" "}
+                  {summary?.total ?? rows.length}.
                 </p>
                 {roomSummaryText ? <p className="mt-1">Room summary: {roomSummaryText}</p> : null}
               </div>

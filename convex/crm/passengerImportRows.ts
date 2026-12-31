@@ -10,15 +10,17 @@ import {
   previewUpdate,
   processImportRows,
   rowRepeatsGuest,
+  savedByNewRow,
   summarizeRoomTypesFromRows,
 } from "./importProcessor";
-import { removedGuestMessage, removedRows } from "./importRemovedGuests";
+import { removedRows } from "./importRemovedGuests";
 import type { internalPassengerImportRow } from "./importRowValidators";
 import {
   ALREADY_THERE_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   passportHashesOf,
+  removedGuestMessage,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -54,7 +56,12 @@ export const importErrorResultValidator = v.object({
 });
 
 export const importRowResultValidator = v.object({
-  disposition: v.union(v.literal("created"), v.literal("updated"), v.literal("failed")),
+  disposition: v.union(
+    v.literal("created"),
+    v.literal("updated"),
+    v.literal("failed"),
+    v.literal("leftOut")
+  ),
   fullName: v.string(),
   id: v.string(),
   message: v.optional(v.string()),
@@ -292,7 +299,12 @@ export async function previewPassengerImportRowsHandler(
         return { ...guest, action: "refuse" as const, message: refusal };
       }
       if (isRemoved && !row.choice?.addRemoved) {
-        return { ...guest, action: "refuse" as const, message: removedGuestMessage(removedAt) };
+        return {
+          ...guest,
+          action: "refuse" as const,
+          message: removedGuestMessage(removedAt),
+          saved: await savedByNewRow(ctx, jobCardId, row),
+        };
       }
       const [stored, passport] = match
         ? await Promise.all([ctx.db.get("travellers", match._id), index.passportOf(match._id)])
@@ -301,6 +313,7 @@ export async function previewPassengerImportRowsHandler(
         return {
           ...guest,
           action: "create" as const,
+          saved: await savedByNewRow(ctx, jobCardId, row),
           ...propertiesWhen(note, () => ({ message: note })),
         };
       }
@@ -313,15 +326,20 @@ export async function previewPassengerImportRowsHandler(
         ...propertiesWhen(update.differences.length > 0, () => ({
           differences: update.differences,
         })),
-        ...propertiesWhen(update.isNews, () => ({ isNews: true })),
+        ...propertiesWhen(!update.isNews, () => ({ isUnchanged: true })),
         ...propertiesWhen(message, () => ({ message })),
+        saved: update.saved,
       };
     })
   );
   return {
     ...groups,
     guestsWithNumberOnSheet,
-    roomSummary: summarizeRoomTypesFromRows(args.rows),
+    roomSummary: summarizeRoomTypesFromRows(
+      results.flatMap((row) =>
+        "saved" in row && row.action !== "refuse" ? [{ roomType: row.saved.roomType }] : []
+      )
+    ),
     rows: results,
   };
 }
@@ -729,6 +747,33 @@ async function forgetConflictedRow(
   );
 }
 
+/** What the save looks its one guest up in: what the preview decided is what is saved. */
+function matchIndexOf(
+  row: PassengerImportRow,
+  match: Doc<"travellers"> | null,
+  decision: PassengerImportMatchDecision | null
+) {
+  const matchIndex = {
+    byImportKey: new Map<string, Doc<"travellers">>(),
+    byNormalizedName: new Map<string, Doc<"travellers">>(),
+    byPassportHash: new Map<string, Doc<"travellers">>(),
+  };
+  if (match) {
+    if (match.importKey) {
+      matchIndex.byImportKey.set(match.importKey, match);
+    }
+    // What the preview decided is what is saved, also for a guest whose name gets another part.
+    if (decision?.action === "update" || fitsByNameParts(row, match)) {
+      matchIndex.byImportKey.set(row.importKey, match);
+    }
+    matchIndex.byNormalizedName.set(fullNameKey(match), match);
+    if (row.passportNumberHash) {
+      matchIndex.byPassportHash.set(row.passportNumberHash, match);
+    }
+  }
+  return matchIndex;
+}
+
 /**
  * Saves one row. When the row changes only some of the guest's saved passport details, nothing is
  * written and the saved payload comes back: the action merges the two and sends the row again with
@@ -777,24 +822,7 @@ export async function commitPassengerImportRowHandler(
     operationBatch: args.operationBatch,
     row: args.row,
   });
-  const matchIndex = {
-    byImportKey: new Map<string, Doc<"travellers">>(),
-    byNormalizedName: new Map<string, Doc<"travellers">>(),
-    byPassportHash: new Map<string, Doc<"travellers">>(),
-  };
-  if (match) {
-    if (match.importKey) {
-      matchIndex.byImportKey.set(match.importKey, match);
-    }
-    // What the preview decided is what is saved, also for a guest whose name gets another part.
-    if (decision?.action === "update" || fitsByNameParts(args.row, match)) {
-      matchIndex.byImportKey.set(args.row.importKey, match);
-    }
-    matchIndex.byNormalizedName.set(fullNameKey(match), match);
-    if (args.row.passportNumberHash) {
-      matchIndex.byPassportHash.set(args.row.passportNumberHash, match);
-    }
-  }
+  const matchIndex = matchIndexOf(args.row, match, decision);
   let result: Awaited<ReturnType<typeof processImportRows>>;
   try {
     result = await processImportRows(ctx, {

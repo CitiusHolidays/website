@@ -9,13 +9,6 @@ import { passportHashesOf } from "./importWorkerPolicy";
  * guest's details, so it leaves no mark of its own, and a guest without a passport number is not known
  * again.
  */
-const REMOVED_ON = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "Asia/Kolkata",
-});
-export const removedGuestMessage = (removedAt: number | null) =>
-  `This guest was removed from this Job Card${removedAt === null ? "" : ` on ${REMOVED_ON.format(removedAt)}`}, so the row is not added.`;
-
 /** The guests that imports of this Job Card gave each passport number to, by the number's hash. */
 async function guestsGivenNumbers(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
   const operations = await ctx.db

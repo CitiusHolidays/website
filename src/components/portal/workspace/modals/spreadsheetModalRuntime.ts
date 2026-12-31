@@ -141,10 +141,14 @@ export interface SpreadsheetImportPreviewRow {
   id: Key;
   /** Staff deleted the guest this row once added. */
   isRemoved?: boolean;
+  /** The guest has all of the row already. */
+  isUnchanged?: boolean;
   /** What the preview says about the row, for example about the guest's saved passport details. */
   message?: string;
   passport?: { number?: string };
   roomType?: string;
+  /** Room, group and hub after the upload, while the saved values stay. */
+  saved?: { roomType: string; travelBatchCode: string; travelHub: string };
   sourceRowNumber?: number;
   sourceSheet?: string;
   travelBatchReference?: string;

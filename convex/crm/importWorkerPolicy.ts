@@ -53,6 +53,20 @@ const RETRYABLE_REFUSALS = new Set([
   SAME_NAME_GUESTS_MESSAGE,
 ]);
 
+const REMOVED_GUEST = "This guest was removed from this Job Card";
+const REMOVED_ON = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeZone: "Asia/Kolkata",
+});
+
+/** Why a row whose guest staff deleted is left out; without the day when the log has none any more. */
+export const removedGuestMessage = (removedAt: number | null) =>
+  `${REMOVED_GUEST}${removedAt === null ? "" : ` on ${REMOVED_ON.format(removedAt)}`}, so the row is not added.`;
+
+/** A row left out on purpose is no failure. */
+export const isLeftOut = ({ message }: { message?: string }) =>
+  message?.startsWith(REMOVED_GUEST) ?? false;
+
 export type ImportFailureKind = "retryable" | "terminal";
 
 /**
@@ -175,7 +189,7 @@ export interface ImportBatchResult {
   remaining: number;
   roomSummary: Record<string, number>;
   rowResults?: Array<{
-    disposition: "created" | "failed" | "updated";
+    disposition: "created" | "failed" | "leftOut" | "updated";
     fullName: string;
     id: string;
     message?: string;
@@ -231,6 +245,8 @@ interface ImportBatchSummary {
   completed: boolean;
   created: number;
   failed: number;
+  /** Rows whose guest staff deleted. */
+  leftOut: number;
   processed: number;
   remaining: number;
   roomSummary: Record<string, number>;
@@ -244,6 +260,7 @@ export function summarizeImportBatchResults(batchResults: ImportBatchResult[]) {
     completed: true,
     created: 0,
     failed: 0,
+    leftOut: 0,
     processed: 0,
     remaining: 0,
     roomSummary: {},
@@ -257,6 +274,7 @@ export function summarizeImportBatchResults(batchResults: ImportBatchResult[]) {
     summary.created += result.created - createdBefore;
     summary.updated += result.updated + createdBefore;
     summary.failed += result.failed;
+    summary.leftOut += result.errors.filter(isLeftOut).length;
     summary.processed += result.processed;
     summary.remaining += result.remaining;
     summary.rowResults = summary.rowResults.concat(result.rowResults ?? []);

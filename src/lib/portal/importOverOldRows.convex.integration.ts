@@ -128,6 +128,7 @@ async function upload(
 const counted = ({ result }: Awaited<ReturnType<typeof upload>>) => ({
   created: result.created,
   failed: result.failed,
+  leftOut: result.leftOut,
   updated: result.updated,
 });
 
@@ -190,7 +191,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     const f = await withOldRows();
     const again = await upload(f);
     expect(new Set(again.preview.map(({ action }) => action))).toEqual(new Set(["update"]));
-    expect(counted(again)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(counted(again)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
     const [second, passports, visas, notices] = await Promise.all([
       travellersOf(f),
       passportsOf(f),
@@ -204,7 +205,8 @@ describe("A sheet over the guests that the import before this one saved", () => 
     expect(notices).toEqual([]);
 
     const third = await upload(f);
-    expect(counted(third)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(third.preview.every(({ isUnchanged }) => isUnchanged)).toBe(true);
+    expect(counted(third)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
     expect(await travellersOf(f)).toEqual(second);
     expect(await passportsOf(f)).toEqual(passports);
   });
@@ -217,7 +219,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     );
     const again = await upload(f, rowsOfSheet("traveller", [...PLAIN_HEADINGS], ...rows));
     expect(shown(again)).toEqual([]);
-    expect(counted(again)).toEqual({ created: 0, failed: 0, updated: PLAIN_ROWS });
+    expect(counted(again)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: PLAIN_ROWS });
     // It is the same import as the old one: both know the sheet by the same digest.
     const operations = await f.t.run((ctx) => ctx.db.query("passengerImportOperations").collect());
     expect(operations).toHaveLength(1);
@@ -237,10 +239,18 @@ describe("A sheet over the guests that the import before this one saved", () => 
     });
     const all = await travellersOf(f);
     expect(all.filter(({ travelBatchId }) => travelBatchId)).toHaveLength(OLD_ROWS);
+    // Told is what is saved: the one Single of the sheet is a Twin until somebody takes the sheet's.
+    expect(again.result.roomSummary).toEqual({ Twin: OLD_ROWS });
+    expect(again.preview[SINGLE]?.saved).toEqual({
+      roomType: "Twin",
+      travelBatchCode: "NORTH",
+      travelHub: "Delhi",
+    });
     // The old import gave everybody a Twin, and nothing on record says that nobody chose it.
     expect(shown(again)).toEqual([["FamilyJ9 Guest9", "Room type", "Twin", "Single"]]);
     expect(messageFor(again, SINGLE)).toBe("Kept as saved: room type. The sheet has other values.");
-    await upload(f, sheet(), takeSheet);
+    const taken = await upload(f, sheet(), takeSheet);
+    expect(taken.result.roomSummary).toEqual({ Single: 1, Twin: OLD_ROWS - 1 });
     expect((await guestOf(f, SINGLE)).roomType).toBe("Single");
     expect(shown(await upload(f))).toEqual([]);
   });
@@ -256,7 +266,12 @@ describe("A sheet over the guests that the import before this one saved", () => 
     expect(await guestOf(f, SINGLE)).toMatchObject({ hotelAllocation: "Synthetic Palace" });
     expect((await guestOf(f, SINGLE)).travelBatchId).toBeUndefined();
     await makeGroups(f);
-    expect(counted(await upload(f))).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(counted(await upload(f))).toEqual({
+      created: 0,
+      failed: 0,
+      leftOut: 0,
+      updated: OLD_ROWS,
+    });
     const all = await travellersOf(f);
     expect(all.filter(({ travelBatchId }) => travelBatchId)).toHaveLength(OLD_ROWS);
   });
@@ -284,7 +299,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     const rows = oldSheet(OLD_ROWS);
     rows[2] = edited(2, { Remarks: "Top floor" });
     const kept = await upload(f, sheet(rows));
-    expect(counted(kept)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(counted(kept)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
     const C2 = "FamilyC2 Guest2";
     expect(shown(kept)).toEqual([
       ["Asha Byhand", "Name", "Asha Byhand", "FamilyB1 Guest1"],
@@ -381,7 +396,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
         });
       });
       const again = await upload(f);
-      expect(counted(again)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+      expect(counted(again)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
       expect(shown(again)[0]).toEqual([
         "FamilyD3 Guest3",
         "Passport number",
@@ -409,8 +424,13 @@ describe("A sheet over the guests that the import before this one saved", () => 
     for (const { message } of removed) {
       expect(message).toMatch(REMOVED_ON_A_DAY);
     }
-    expect(counted(again)).toEqual({ created: 1, failed: 1, updated: OLD_ROWS - 2 });
-    expect(counted(await upload(f))).toEqual({ created: 0, failed: 1, updated: OLD_ROWS - 1 });
+    expect(counted(again)).toEqual({ created: 1, failed: 0, leftOut: 1, updated: OLD_ROWS - 2 });
+    expect(counted(await upload(f))).toEqual({
+      created: 0,
+      failed: 0,
+      leftOut: 1,
+      updated: OLD_ROWS - 1,
+    });
     expect(await travellersOf(f)).toHaveLength(OLD_ROWS - 1);
 
     const added = await upload(f, sheet(), ({ id }) =>
@@ -446,7 +466,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     rows.splice(12, 1);
     rows.push(oldSheetRow(500));
     const kept = await upload(f, sheet(rows));
-    expect(counted(kept)).toEqual({ created: 1, failed: 0, updated: OLD_ROWS - 1 });
+    expect(counted(kept)).toEqual({ created: 1, failed: 0, leftOut: 0, updated: OLD_ROWS - 1 });
     expect(shown(kept)).toEqual([
       ["FamilyJ9 Guest9", "Room type", "Twin", "Single"],
       ["FamilyK10 Guest10", "Name", "FamilyK10 Guest10", "Newname Guest10"],
@@ -457,6 +477,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     expect(counted(await upload(f, sheet(rows), takeSheet))).toEqual({
       created: 0,
       failed: 0,
+      leftOut: 0,
       updated: OLD_ROWS,
     });
     const now = await travellersOf(f);
@@ -487,7 +508,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     rows[0] = edited(0, { "Contact Number": "", Surname: "Renamed" });
     rows[5] = edited(5, { "Passport Number": "T5555555" });
     const again = await upload(f, sheet(rows));
-    expect(counted(again)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(counted(again)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
     expect(await travellersOf(f)).toHaveLength(OLD_ROWS);
     expect((await openedPassport(f, without._id))?.number).toBe("T5555555");
     expect(await passportsOf(f)).toHaveLength(OLD_ROWS);
@@ -504,7 +525,12 @@ describe("A sheet over the guests that the import before this one saved", () => 
     expect(requests.length).toBe(2);
     await f.ops.action(api.crm.importActions.commitPassengerImport, requests[0]);
     // It goes on where the first one stopped, and counts the sheet as one upload.
-    expect(counted(await upload(f, rows))).toEqual({ created: 45, failed: 0, updated: OLD_ROWS });
+    expect(counted(await upload(f, rows))).toEqual({
+      created: 45,
+      failed: 0,
+      leftOut: 0,
+      updated: OLD_ROWS,
+    });
     expect(await travellersOf(f)).toHaveLength(75);
     const log = await f.t.run((ctx) => ctx.db.query("activityLogs").order("desc").first());
     expect(log?.message).toContain("75 travellers imported");
@@ -522,7 +548,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     cells[2] = "";
     cells[3] = "T6666666";
     const asked = await upload(f, rowsOfSheet("traveller", [...PLAIN_HEADINGS], cells));
-    expect(counted(asked)).toEqual({ created: 0, failed: 1, updated: 0 });
+    expect(counted(asked)).toEqual({ created: 0, failed: 1, leftOut: 0, updated: 0 });
     expect(messageFor(asked, 0)).toContain("on the Job Card with another passport number");
     expect(await travellersOf(f)).toHaveLength(PLAIN_ROWS);
   });
@@ -534,7 +560,7 @@ describe("A sheet over the guests that the import before this one saved", () => 
     const rows = oldSheet(OLD_ROWS);
     rows[11] = edited(11, { "Passport Number": "T8888888" });
     const again = await upload(f, sheet(rows), takeSheet);
-    expect(counted(again)).toEqual({ created: 0, failed: 0, updated: OLD_ROWS });
+    expect(counted(again)).toEqual({ created: 0, failed: 0, leftOut: 0, updated: OLD_ROWS });
     expect((await openedPassport(f, guest._id))?.number).toBe("T8888888");
   });
 

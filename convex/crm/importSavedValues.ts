@@ -278,7 +278,8 @@ export function settleRow(
   const differences: RowDifferences = { changedSince: [], follows: [], stays: [], taken: [] };
   const silent: (keyof InternalPassengerImportRow)[] = [];
   const held = new Set<string>();
-  let fills = 0;
+  // An email only fills in a missing one, so it is no difference to decide about.
+  let fills = row.importKind === "traveller" && row.email?.trim() && !guest.email?.trim() ? 1 : 0;
   for (const [field, { label, said, saved, silence }] of FIELDS) {
     const sheet = said(row, context);
     const value = saved(guest, context);

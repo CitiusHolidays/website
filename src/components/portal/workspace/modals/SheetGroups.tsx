@@ -34,8 +34,8 @@ export function SheetGroups({
     return (
       <FormNote>
         These groups are not on this Job Card yet: {named}. The guests are saved without a group.
-        Make the groups with Add Travel Batch on the Job Card, then upload the sheet again and say
-        which group is which.
+        Make the groups with Add Travel Batch in the … menu of the Job Card, then upload the sheet
+        again and say which group is which.
       </FormNote>
     );
   }

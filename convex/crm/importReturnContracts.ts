@@ -36,8 +36,14 @@ const importPreviewRowFields = {
   id: v.string(),
   /** The guest this row once added was deleted by staff. */
   isRemoved: v.optional(v.boolean()),
+  /** The guest has all of the row already. */
+  isUnchanged: v.optional(v.boolean()),
   /** Why the row is refused, or what it does to the guest's saved passport details. */
   message: v.optional(v.string()),
+  /** Room, group and hub as they are saved after the upload, while the saved values stay. */
+  saved: v.optional(
+    v.object({ roomType: v.string(), travelBatchCode: v.string(), travelHub: v.string() })
+  ),
   travellerId: v.union(v.id("travellers"), v.null()),
   travellerName: v.string(),
 };
@@ -58,8 +64,6 @@ export const passengerImportMatchesValidator = v.object({
     v.object({
       ...importPreviewRowFields,
       basis: v.union(v.literal("importKey"), v.literal("name"), v.literal("passport")),
-      /** Whether an update writes anything the guest does not have. */
-      isNews: v.optional(v.boolean()),
       sameNameTravellerIds: v.array(v.id("travellers")),
     })
   ),
@@ -73,7 +77,12 @@ const importErrorValidator = v.object({
   message: v.string(),
 });
 const importRowResultValidator = v.object({
-  disposition: v.union(v.literal("created"), v.literal("updated"), v.literal("failed")),
+  disposition: v.union(
+    v.literal("created"),
+    v.literal("updated"),
+    v.literal("failed"),
+    v.literal("leftOut")
+  ),
   fullName: v.string(),
   id: v.string(),
   message: v.optional(v.string()),
@@ -94,6 +103,8 @@ export const passengerImportCommitResultValidator = v.object({
   created: v.number(),
   failed: v.number(),
   guardianLinks: guardianImportLinkResultValidator,
+  /** Rows whose guest staff deleted; no failure. */
+  leftOut: v.number(),
   operationId: v.id("passengerImportOperations"),
   processed: v.number(),
   remaining: v.number(),
