@@ -97,21 +97,25 @@ export const normalizePassportNumber = (number: string) => number.replace(SPACES
 
 const SEPARATORS = /[\s\p{Pd}]/gu;
 const POSSIBLE_NUMBER = /^(?=.*\d)[A-Z0-9]{5,15}$/i;
+/** Words for "not yet" in the place of a passport number, also with a date or digits beside them. */
+const NOT_YET = /^(?:NIL|TB[AC])|(?:NIL|TB[AC])$|APPLIED|AWAIT|FOLLOW|NONE|PENDING|SAME|SHARED/i;
 /**
- * Words for "not yet" in the place of a passport number, also with a date or digits beside them. The
- * short ones count only as a word of their own, because a number can begin with the same letters.
+ * "NA" is such a word too, and also how numbers of some countries begin. With 6 to 9 digits after it, it
+ * is a number, unless the digits are a date: day, month and year, or the year first.
  */
-const NOT_YET =
-  /(?<![A-Z0-9])(?:N\W?A|NIL|NONE|SAME|TBA|TBC)(?![A-Z0-9])|APPLIED|AWAIT|FOLLOW|PENDING|SHARED/i;
+const NA_WITHOUT_NUMBER =
+  /^NA(?!\d{6,9}$)|^NA(?:(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:20)?\d{2}|20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$/i;
 
 /**
- * Whether a text can be the number of a passport, of any country: 5 to 15 letters and digits without
- * the spaces and dashes, at least one of them a digit, and no word for "not yet". "N/A" or "To be
- * shared" is kept as staff wrote it, and counts as no passport. It decides only what counts, and
- * refuses nothing.
+ * Whether a text can be the number of a passport, of any country: 5 to 15 letters and digits, at least
+ * one of them a digit, and no word for "not yet". Spaces and dashes are taken out before anything is
+ * asked, as in `normalizePassportNumber`, so they never change the answer. "N/A" or "To be shared" is
+ * kept as staff wrote it, and counts as no passport. It decides only what counts, and refuses nothing.
  */
-export const canBePassportNumber = (text: string) =>
-  POSSIBLE_NUMBER.test(text.replace(SEPARATORS, "")) && !NOT_YET.test(text);
+export function canBePassportNumber(text: string) {
+  const plain = text.replace(SEPARATORS, "");
+  return POSSIBLE_NUMBER.test(plain) && !NOT_YET.test(plain) && !NA_WITHOUT_NUMBER.test(plain);
+}
 
 /** The last four characters of a number, stored in the clear beside its hash. */
 export const passportLastFour = (number: string) => normalizePassportNumber(number).slice(-4);
