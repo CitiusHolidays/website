@@ -164,6 +164,14 @@ crons.cron(
   {}
 );
 
+// 19:15 UTC is 00:45 IST, the day after a trip has ended.
+crons.cron(
+  "stamp the passports of finished trips",
+  "15 19 * * *",
+  scheduledJob("operationalScheduledJobs:stampFinishedTrips"),
+  {}
+);
+
 // The multi-year rules run weekly, on Sunday nights UTC (early Monday IST).
 crons.cron(
   "purge old traveller feedback",

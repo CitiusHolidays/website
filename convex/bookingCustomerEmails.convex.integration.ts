@@ -921,7 +921,7 @@ describe("invoice access", () => {
     expect(detail?.invoice).toEqual({
       downloadPath: `/api/account/journeys/${bookingId}/invoice`,
       invoiceNumber: "WEB/2627/00001",
-      issuedAt: "2026-11-07T04:00:00.001Z",
+      issuedAt: "2026-11-07T04:00:00.002Z",
       status: "issued",
     });
   });

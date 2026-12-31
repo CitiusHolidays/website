@@ -159,7 +159,8 @@ const productionTestRecipeIdValidator = v.union(
   v.literal("scheduled_job:reconcile_proposal_relations"),
   v.literal("scheduled_job:reconcile_query_commercial"),
   v.literal("scheduled_job:retire_financial_records"),
-  v.literal("scheduled_job:run_workflow_nudges")
+  v.literal("scheduled_job:run_workflow_nudges"),
+  v.literal("scheduled_job:stamp_finished_trips")
 );
 
 // biome-ignore assist/source/useSortedKeys: tables stay grouped by product domain and migration history
@@ -1800,6 +1801,8 @@ export default defineSchema({
     queryId: v.optional(v.id("queries")),
     queryType: v.optional(queryTypeValidator),
     roomCount: v.optional(v.number()),
+    // Sacred places passport: the places this trip visits (src/data/sacredBharat/sites.ts).
+    sacredSiteIds: v.optional(v.array(v.string())),
     sellingPricePerPax: v.optional(v.number()),
     status: v.union(
       v.literal("Open"),
@@ -1832,6 +1835,7 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
+    .index("by_travelEndDate", ["travelEndDate"])
     .searchIndex("search_list", { searchField: "listSearchText" }),
 
   travelerFeedbackRequests: defineTable({
@@ -3115,6 +3119,8 @@ export default defineSchema({
     savedBy: v.optional(v.string()),
     source: v.optional(v.union(v.literal("self"), v.literal("citius_booking"))),
     templeId: v.string(),
+    // A stamp from a trip staff run: the traveller's own access to it. A stamp has this or a booking.
+    tripAccessId: v.optional(v.id("customerJourneyEntitlements")),
     visitedAt: v.number(),
     visitedOn: v.optional(v.string()),
   })
@@ -3570,6 +3576,7 @@ export default defineSchema({
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_batchCode", ["jobCardId", "batchCode"])
+    .index("by_travelEndDate", ["travelEndDate"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"])
     .index("by_batchReference", ["batchReference"])
     .index("by_status", ["status"])

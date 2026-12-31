@@ -1,5 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
@@ -698,6 +699,19 @@ function alreadyHolds(stored: Doc<"bookings">, patch: Partial<Doc<"bookings">>) 
   return JSON.stringify({ ...known, ...patch }) === JSON.stringify(known);
 }
 
+/** What follows once, from the event that changes a booking's status. */
+async function followStatusChange(
+  ctx: MutationCtx,
+  bookingId: Id<"bookings">,
+  settled: Doc<"bookings">
+) {
+  // Only a booking that became confirmed or refunded sends the customer anything.
+  if (isPaidBooking(settled)) {
+    await scheduleBookingPaymentFollowUp(ctx, bookingId, settled.status);
+  }
+  await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncTripStamps, { bookingId });
+}
+
 /**
  * Applies one new event: records it, then sets the booking to what all its events together say
  * (settleBooking). No event decides on its own, so the order they arrive in does not matter.
@@ -770,9 +784,8 @@ async function applyNewEvent(
     statusBefore: stored.status,
     transition: args.transition,
   });
-  // Only the event that makes the booking confirmed or refunded sends the customer anything.
-  if (settled.status !== stored.status && isPaidBooking(settled)) {
-    await scheduleBookingPaymentFollowUp(ctx, booking._id, settled.status);
+  if (settled.status !== stored.status) {
+    await followStatusChange(ctx, booking._id, settled);
   }
   if (capture) {
     return captureResult(settled, capture);

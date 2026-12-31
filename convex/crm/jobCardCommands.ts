@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync, scheduleJobInvoiceMetricSync } from "./financeMetricSync";
@@ -103,6 +104,11 @@ export async function handleJobCardUpdate(
   patch.listSearchText = buildJobCardListSearchText({ ...job, ...patch });
 
   await patchWithE2eOwnership(ctx, "jobCards", id, patch);
+  if (job.sacredSiteIds && patch.travelEndDate !== undefined) {
+    await ctx.scheduler.runAfter(0, internal.sacredBharatTripStamps.syncJobCardStamps, {
+      jobCardId: id,
+    });
+  }
   await markListSearchDirty(ctx, "jobCards", String(id));
   await scheduleCrmMetricSync(ctx, "jobCards", String(id));
   await createActivity(ctx, access, {

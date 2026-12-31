@@ -815,7 +815,8 @@ describe("Paid amount and currency check", () => {
       expect(tables.bookings[0]?.status).toBe("confirmed");
       expect(tables.bookings[0]?.paymentCases).toBeUndefined();
       expect(tables.trips[0]?.availableSeats).toBe(6);
-      expect(scheduled).toBe(1);
+      // The customer's invoice and email, and the places of the trip in their passport.
+      expect(scheduled).toBe(2);
       expect(tables.bookingPaymentEvents).toHaveLength(2);
     });
 
