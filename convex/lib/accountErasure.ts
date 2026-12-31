@@ -8,7 +8,7 @@ import { ACCOUNT_DELETION_ERRORS } from "./accountDeletionContract";
 import { withoutIdentityDocuments } from "./bookingTravellerDocuments";
 import { signInRecipientDigest } from "./customerAppSignIn";
 import { deleteSignInVerifications } from "./customerAppSignInVerification";
-import { forgetPhoneContact, forgetPhones } from "./customerPhoneConsent";
+import { contactsOfPhones, leavePhoneContact } from "./customerPhoneConsent";
 import { discardPartUpload } from "./partUploads";
 import { isRuntimeObject, isRuntimeString } from "./runtimeValues";
 
@@ -490,10 +490,12 @@ async function erasePhoneContacts(ctx: MutationCtx, target: AccountErasureTarget
   const travellers = await Promise.all(
     [...travellerIds].map((travellerId) => ctx.db.get("travellers", travellerId))
   );
-  await forgetPhones(ctx, [
-    ...profiles.map((profile) => profile.phoneNumber),
-    ...travellers.map((traveller) => traveller?.contactNo),
-  ]);
+  const owned = await Promise.all(target.identityIds.map((id) => accountPhoneRows(ctx, id)));
+  const [codes, reminders, verified] = [
+    owned.flatMap((rows) => rows.codes),
+    owned.flatMap((rows) => rows.reminders),
+    owned.flatMap((rows) => rows.verified),
+  ];
   // A number since corrected on the Traveller was still messaged.
   const messages = await Promise.all(
     [...travellerIds].map((travellerId) =>
@@ -503,24 +505,33 @@ async function erasePhoneContacts(ctx: MutationCtx, target: AccountErasureTarget
         .take(MAX_ROWS_PER_STORE)
     )
   );
-  const owned = await Promise.all(target.identityIds.map((id) => accountPhoneRows(ctx, id)));
-  await Promise.all(
-    owned.flatMap(({ codes, reminders, verified }) => [
-      ...codes.map((row) => ctx.db.delete("customerPhoneCodes", row._id)),
-      ...reminders.map((row) => ctx.db.delete("customerTripReminders", row._id)),
-      ...verified.map((row) => ctx.db.delete("customerVerifiedPhones", row._id)),
-    ])
-  );
+  const typed = await contactsOfPhones(ctx, [
+    ...profiles.map((profile) => profile.phoneNumber),
+    ...travellers.map((traveller) => traveller?.contactNo),
+  ]);
   const contactIds = new Set([
+    ...typed.map((contact) => contact._id),
     ...messages.flat().flatMap((row) => row.contactId ?? []),
-    // A number that was only typed in, and never proved, may be a stranger's: its code clears it up.
-    ...owned.flatMap(({ verified }) => verified.map((row) => row.contactId)),
+    // Every number the account ever proved. One that was only typed in may be a stranger's: its code
+    // clears it up.
+    ...verified.map((row) => row.contactId),
   ]);
   const contacts = await Promise.all(
     [...contactIds].map((contactId) => ctx.db.get("customerPhoneContacts", contactId))
   );
+  await Promise.all([
+    ...codes.map((row) => ctx.db.delete("customerPhoneCodes", row._id)),
+    ...reminders.map((row) => ctx.db.delete("customerTripReminders", row._id)),
+    ...verified.map((row) => ctx.db.delete("customerVerifiedPhones", row._id)),
+  ]);
+  const person = {
+    accountIds: new Set(target.identityIds),
+    codeIds: new Set(codes.map((row) => row._id)),
+    reminderIds: new Set(reminders.map((row) => row._id)),
+    travellerIds,
+  };
   await Promise.all(
-    contacts.flatMap((contact) => (contact ? [forgetPhoneContact(ctx, contact)] : []))
+    contacts.flatMap((contact) => (contact ? [leavePhoneContact(ctx, contact, person)] : []))
   );
 }
 

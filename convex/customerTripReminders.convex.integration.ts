@@ -30,6 +30,8 @@ const SETTINGS = {
   SENT_WEBHOOK_SECRET: SENT_TEST_SECRET,
 };
 const betterAuthModules = import.meta.glob(["./betterAuth/**/*.ts", "!./betterAuth/**/*.test.ts"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOURS_6 = 6 * 60 * 60 * 1000;
 type Harness = ReturnType<typeof plainHarness>;
 
 let sent: FakeSent;
@@ -262,6 +264,7 @@ describe("proving a number", () => {
     expect(await enter(` ${code.slice(0, 3)} ${code.slice(3)}`)).toEqual({
       phone: "•••• 0001",
       status: "verified",
+      tripsOn: [],
     });
     expect(await enter(code)).toEqual({ status: "ended" });
     expect(await mine()).toEqual({ available: true, phone: "•••• 0001", tripsOn: [] });
@@ -348,6 +351,24 @@ describe("proving a number", () => {
 });
 
 describe("the choice for one trip", () => {
+  test("proving a number answers which reminders are still on", async () => {
+    const { askCode, choose, enter, lastCode, offerId, prove, t } = await trip();
+    await prove(PHONE);
+    await choose(true);
+    const again = async (phone: string) => {
+      await askCode(phone);
+      await pass(t);
+      return await enter(lastCode());
+    };
+    expect(await again(PHONE)).toMatchObject({ tripsOn: [offerId] });
+    // The same last four digits, but another number.
+    expect(await again("+919999800001")).toEqual({
+      phone: "•••• 0001",
+      status: "verified",
+      tripsOn: [],
+    });
+  });
+
   test("a new day plan is told once to whoever asked, in words without a price or surname", async () => {
     const { choose, mine, offerId, outcomes, planMessages, prove, publish, t } = await trip();
     await prove();
@@ -368,7 +389,7 @@ describe("the choice for one trip", () => {
     await pass(t);
     expect(planMessages()).toHaveLength(1);
     await publish();
-    await pass(t);
+    await pass(t, HOURS_6 + 5000);
     expect(planMessages()).toHaveLength(2);
     expect(await outcomes()).toEqual(["accepted", "accepted"]);
   });
@@ -479,29 +500,174 @@ describe("the choice for one trip", () => {
     expect(await outcomes()).toEqual(["no_answer"]);
   });
 
-  test("deleting the account drops the number, the choices and the waiting message", async () => {
-    const set = await waiting();
-    set.t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
-    await set.t.run(async (ctx) => {
-      await eraseCustomerAccount(ctx, {
-        betterAuthUserIds: [],
-        entitlements: "revoke",
-        identityIds: ["https://day-plans.test|asha", "asha"],
-        loginEmails: ["asha@day-plans.test"],
-        now: Date.now(),
-        tombstone: "deleted-account",
-      });
+  test("a trip that is over sends nothing, and its reminder cannot be switched on", async () => {
+    const { choose, outcomes, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    // The last day in India counts as the trip; the day after does not.
+    vi.setSystemTime(new Date("2026-12-12T18:00:00Z"));
+    await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(1);
+    vi.setSystemTime(new Date("2026-12-12T19:00:00Z"));
+    await publish();
+    await pass(t, HOURS_6 + 5000);
+    expect(planMessages()).toHaveLength(1);
+    expect(await outcomes()).toEqual(["accepted", "trip_over"]);
+    await choose(false);
+    expect(await choose(true)).toEqual({ isOn: false });
+  });
+
+  test("ten plans in a few minutes make two messages: the first, and six hours on the newest", async () => {
+    const { choose, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    for (let n = 0; n < 10; n += 1) {
+      await publish();
+      await pass(t, 20_000);
+    }
+    expect(planMessages()).toHaveLength(1);
+    await pass(t, HOURS_6 - 210_000);
+    expect(planMessages()).toHaveLength(1);
+    await pass(t, 210_000);
+    expect(planMessages()).toHaveLength(2);
+    const newest = await t.run(async (ctx) => {
+      const rows = await ctx.db.query("customerPhoneMessages").collect();
+      const last = rows.filter((row) => row.status === "accepted").pop();
+      return last?.planId && (await ctx.db.get("itineraries", last.planId));
     });
-    await pass(set.t, 5000);
-    expect(set.planMessages()).toHaveLength(0);
-    const left = await set.t.run(async (ctx) => [
-      ...(await ctx.db.query("customerPhoneContacts").collect()),
-      ...(await ctx.db.query("customerTripReminders").collect()),
-      ...(await ctx.db.query("customerVerifiedPhones").collect()),
-    ]);
-    expect(left).toEqual([]);
+    expect(newest?.version).toBe(10);
+    await publish();
+    await pass(t, 20_000);
+    expect(planMessages()).toHaveLength(2);
+  });
+
+  test("a message Sent refused does not hold back the next plan", async () => {
+    const { choose, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    sent.answers.push({ code: "VALIDATION_001", status: 400 });
+    await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(0);
+    await publish();
+    await pass(t);
+    expect(planMessages()).toHaveLength(1);
+  });
+
+  test("three jobs at once queue one message", async () => {
+    const { choose, planMessages, prove, publish, t } = await trip();
+    await prove();
+    await choose(true);
+    const planId = await publish();
+    await Promise.all(
+      [1, 2, 3].map(() => t.mutation(internal.customerTripReminders.announcePlan, { planId }))
+    );
+    await pass(t, HOURS_6 + 5000);
+    expect(planMessages()).toHaveLength(1);
   });
 });
+
+describe("what is left of a number", () => {
+  const kept = (t: Harness) =>
+    t.run(async (ctx) => ({
+      consents: (await ctx.db.query("customerPhoneConsents").collect()).length,
+      phones: (await ctx.db.query("customerPhoneContacts").collect()).map(({ phone }) => phone),
+      reminders: (await ctx.db.query("customerTripReminders").collect()).length,
+      verified: (await ctx.db.query("customerVerifiedPhones").collect()).length,
+    }));
+  const NOTHING = { consents: 0, phones: [], reminders: 0, verified: 0 };
+
+  test("deleting the account drops the number, the choices and the waiting message", async () => {
+    const set = await waiting();
+    await erase(set.t, "asha");
+    expect(set.planMessages()).toHaveLength(0);
+    expect(await kept(set.t)).toEqual(NOTHING);
+  });
+
+  test("it drops every number the account ever proved, with what was agreed on it", async () => {
+    const { choose, mine, prove, t } = await trip();
+    await prove(PHONE);
+    await choose(true);
+    await prove(OTHER_PHONE);
+    await prove(PHONE);
+    await prove(OTHER_PHONE);
+    await choose(true);
+    expect((await mine()).phone).toBe("•••• 0002");
+    vi.advanceTimersByTime(3 * DAY_MS);
+    await pass(t, 5000);
+    await erase(t, "asha");
+    expect(await kept(t)).toEqual(NOTHING);
+  });
+
+  test("two accounts on one number: deleting one leaves the other's proof, yes and message", async () => {
+    const { choose, mine, offerId, planMessages, prove, publish, t } = await trip();
+    // The number is on both profiles as well, which deletion also looks at.
+    await t.run(async (ctx) => {
+      for (const profile of await ctx.db.query("userProfiles").collect()) {
+        await ctx.db.patch("userProfiles", profile._id, { phoneNumber: PHONE });
+      }
+    });
+    for (const key of ["asha", "ravi"] as const) {
+      await prove(PHONE, key);
+      await choose(true, key);
+    }
+    await publish();
+    await erase(t, "asha");
+    expect(await mine("ravi")).toMatchObject({ phone: "•••• 0001", tripsOn: [offerId] });
+    expect(planMessages().map(({ parameters }) => parameters.first_name)).toEqual(["Ravi"]);
+    expect(await kept(t)).toEqual({ consents: 1, phones: [PHONE], reminders: 1, verified: 1 });
+    await erase(t, "ravi");
+    expect(await kept(t)).toEqual(NOTHING);
+  });
+
+  test("a STOP on a shared number outlives the account that was deleted", async () => {
+    const { choose, mine, prove, t } = await trip();
+    for (const key of ["asha", "ravi"] as const) {
+      await prove(PHONE, key);
+      await choose(true, key);
+    }
+    await stopFromPhone(t);
+    await erase(t, "asha");
+    expect((await mine("ravi")).tripsOn).toEqual([]);
+    const [contact] = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
+    expect(contact?.stoppedAt).toBeDefined();
+  });
+
+  test("a number refused by the day's limit is not kept", async () => {
+    const { askCode, t } = await trip();
+    for (let n = 0; n < 200; n += 1) {
+      const key = `filler-${n}`;
+      await t
+        .withIdentity({
+          issuer: "https://day-plans.test",
+          subject: key,
+          tokenIdentifier: `https://day-plans.test|${key}`,
+        })
+        .mutation(api.customerTripReminders.requestCode, { phone: `+9198${10_000_000 + n}` });
+    }
+    expect(await askCode("+919999900077")).toEqual({ reason: "too_many", status: "refused" });
+    expect((await kept(t)).phones).not.toContain("+919999900077");
+    vi.advanceTimersByTime(3 * DAY_MS);
+    await pass(t, 5000);
+    expect(await kept(t)).toEqual(NOTHING);
+  });
+});
+
+async function erase(t: Harness, key: "asha" | "ravi") {
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await t.run(async (ctx) => {
+    await eraseCustomerAccount(ctx, {
+      betterAuthUserIds: [],
+      entitlements: "revoke",
+      identityIds: [`https://day-plans.test|${key}`, key],
+      loginEmails: [`${key}@day-plans.test`],
+      now: Date.now(),
+      tombstone: "deleted-account",
+    });
+  });
+  await pass(t, 5000);
+}
 
 async function stopFromPhone(t: Harness) {
   const event = sentContactEvent("opt_out", PHONE, Date.now());

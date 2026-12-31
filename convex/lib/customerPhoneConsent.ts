@@ -266,6 +266,22 @@ export async function scheduleSentRemoval(ctx: MutationCtx, phone: string) {
   await ctx.scheduler.runAfter(REMOVAL_DELAY_MS, removeRef, { removalId });
 }
 
+/** A message loses its number, and one that is still waiting is dropped. */
+async function detachMessage(ctx: MutationCtx, { _id, status }: Doc<"customerPhoneMessages">) {
+  await ctx.db.patch(
+    "customerPhoneMessages",
+    _id,
+    status === "queued"
+      ? {
+          contactId: undefined,
+          failureCode: "contact_deleted",
+          status: "skipped",
+          updatedAt: Date.now(),
+        }
+      : { contactId: undefined }
+  );
+}
+
 /** Removes everything held for one number here, drops its waiting messages and tells Sent. */
 export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
   const [codes, reminders, verified, consents, messages] = await Promise.all([
@@ -290,26 +306,12 @@ export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
       .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
       .take(MAX_ROWS),
   ]);
-  const now = Date.now();
   await Promise.all([
     ...codes.map((row) => ctx.db.delete("customerPhoneCodes", row._id)),
     ...reminders.map((row) => ctx.db.delete("customerTripReminders", row._id)),
     ...verified.map((row) => ctx.db.delete("customerVerifiedPhones", row._id)),
     ...consents.map((row) => ctx.db.delete("customerPhoneConsents", row._id)),
-    ...messages.map((row) =>
-      ctx.db.patch(
-        "customerPhoneMessages",
-        row._id,
-        row.status === "queued"
-          ? {
-              contactId: undefined,
-              failureCode: "contact_deleted",
-              status: "skipped",
-              updatedAt: now,
-            }
-          : { contactId: undefined }
-      )
-    ),
+    ...messages.map((row) => detachMessage(ctx, row)),
   ]);
   await ctx.db.delete("customerPhoneContacts", contact._id);
   if (contact.firstMessagedAt !== undefined) {
@@ -317,8 +319,69 @@ export async function forgetPhoneContact(ctx: MutationCtx, contact: Contact) {
   }
 }
 
-/** The same for numbers as people typed them. One nobody was messaged on has nothing to remove. */
-export async function forgetPhones(ctx: MutationCtx, phones: readonly (string | undefined)[]) {
+/** The number an account uses now, of those it has proved. */
+export async function currentVerifiedPhone(ctx: Ctx, authUserId: string) {
+  const proved = await ctx.db
+    .query("customerVerifiedPhones")
+    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
+    .take(MAX_ROWS);
+  return proved.find((row) => row.replacedAt === undefined) ?? null;
+}
+
+/** Everything through which one person, whose account is being deleted, is tied to phone numbers. */
+interface PersonOnPhones {
+  accountIds: ReadonlySet<string>;
+  codeIds: ReadonlySet<Id<"customerPhoneCodes">>;
+  reminderIds: ReadonlySet<Id<"customerTripReminders">>;
+  travellerIds: ReadonlySet<Id<"travellers">>;
+}
+
+/**
+ * Takes one person off a number. Another account that proved the same number keeps it, with its own
+ * agreements and messages and any stop; without one, everything held for the number goes.
+ */
+export async function leavePhoneContact(
+  ctx: MutationCtx,
+  contact: Contact,
+  { accountIds, codeIds, reminderIds, travellerIds }: PersonOnPhones
+) {
+  const [proved, consents, messages] = await Promise.all([
+    ctx.db
+      .query("customerVerifiedPhones")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
+    ctx.db
+      .query("customerPhoneConsents")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
+    ctx.db
+      .query("customerPhoneMessages")
+      .withIndex("by_contactId", (q) => q.eq("contactId", contact._id))
+      .take(MAX_ROWS),
+  ]);
+  if (proved.every((row) => accountIds.has(row.authUserId))) {
+    await forgetPhoneContact(ctx, contact);
+    return;
+  }
+  const isTheirs = (
+    row: Pick<Doc<"customerPhoneMessages">, "codeId" | "reminderId" | "travellerId">
+  ) =>
+    (row.codeId !== undefined && codeIds.has(row.codeId)) ||
+    (row.reminderId !== undefined && reminderIds.has(row.reminderId)) ||
+    (row.travellerId !== undefined && travellerIds.has(row.travellerId));
+  await Promise.all([
+    ...consents.filter(isTheirs).map((row) => ctx.db.delete("customerPhoneConsents", row._id)),
+    ...messages.filter(isTheirs).map((row) => detachMessage(ctx, row)),
+  ]);
+  const agreed = consents.filter((row) => row.action === "agreed" && !isTheirs(row));
+  await ctx.db.patch("customerPhoneContacts", contact._id, {
+    agreedAt: agreed.length > 0 ? Math.max(...agreed.map(({ at }) => at)) : undefined,
+    updatedAt: Date.now(),
+  });
+}
+
+/** What is held for numbers as people typed them. */
+export async function contactsOfPhones(ctx: Ctx, phones: readonly (string | undefined)[]) {
   const numbers = new Set(
     phones.flatMap((phone) => {
       const reading = readPhoneNumber(phone ?? "");
@@ -326,9 +389,13 @@ export async function forgetPhones(ctx: MutationCtx, phones: readonly (string | 
     })
   );
   const contacts = await Promise.all([...numbers].map((phone) => phoneContact(ctx, phone)));
-  await Promise.all(
-    contacts.flatMap((contact) => (contact ? [forgetPhoneContact(ctx, contact)] : []))
-  );
+  return contacts.filter((contact) => contact !== null);
+}
+
+/** Forgets numbers as people typed them. One nobody was messaged on has nothing to remove. */
+export async function forgetPhones(ctx: MutationCtx, phones: readonly (string | undefined)[]) {
+  const contacts = await contactsOfPhones(ctx, phones);
+  await Promise.all(contacts.map((contact) => forgetPhoneContact(ctx, contact)));
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PUBLIC_HOME_SERVICES } from "@/data/publicServices";
+import { getTrailBySlug } from "@/data/trails";
 import {
   CANONICAL_PUBLIC_FACTS_VERSION,
   getCanonicalCompanyProfile,
@@ -7,6 +8,8 @@ import {
   getCanonicalPilgrimagePrograms,
   searchCanonicalOfferings,
 } from "./canonicalPublicFacts";
+
+const TRAIL_DEPARTURES = getTrailBySlug("kailash-aerial-3day")?.departures?.batches[0]?.dates ?? [];
 
 describe("Canonical public facts adapter", () => {
   test("Projects current company claims and all eleven public services with source identity", () => {
@@ -72,6 +75,9 @@ describe("Canonical public facts adapter", () => {
         type: "aerial",
       }),
     ]);
+    expect(result.programmes[0]?.departures).toEqual(TRAIL_DEPARTURES);
+    expect(result.programmes[0]?.season).toBe("Dates TBD");
+    expect(result.handoffNote).toContain("the coming dates are TBD");
     expect(result.handoffNote).toContain("must be confirmed by the Citius team");
     expect(result.sources[0]?.id).toContain("src/data/trails/catalog.js#");
   });

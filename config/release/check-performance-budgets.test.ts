@@ -24,7 +24,6 @@ const manifest = {
 
 const validPublicManifest = {
   budgets: [
-    { maxBytes: 250_000, path: "public/gallery/hero-poster.webp", purpose: "LCP poster" },
     { maxBytes: 40_000_000, path: "public/hero-sm.mp4", purpose: "mobile hero video" },
     { maxBytes: 75_000_000, path: "public/hero.mp4", purpose: "desktop hero video" },
   ],

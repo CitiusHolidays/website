@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/application-button";
+import { isTripOver } from "@/lib/account/arrivalPack";
 import { ProfileInput, Toggle } from "./AccountUi";
 
 const FAILED = "That did not go through. Please try again.";
@@ -47,15 +48,15 @@ export function useTripReminders({ available = false, phone = null, tripsOn = []
     },
     isOn: (confirmedOfferId) => on.has(confirmedOfferId),
     phone: provedPhone,
-    // A new number starts with every reminder off, as the server keeps it.
-    prove: (nextPhone) => {
-      if (nextPhone !== provedPhone) {
-        setOn(new Set());
-      }
+    // The server says what is still on: two numbers can end in the same four digits.
+    prove: ({ phone: nextPhone, tripsOn: stillOn }) => {
+      setOn(new Set(stillOn));
       setProvedPhone(nextPhone);
     },
   };
 }
+
+const STEP_BOX = { code: "reminderCode", phone: "reminderPhone" };
 
 const LINE_BUTTON =
   "inline-flex min-h-11 items-center font-semibold text-[var(--account-ink)] text-sm underline underline-offset-4";
@@ -69,6 +70,13 @@ function ProvePhone({ onCancel, onProved }) {
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState("");
   const [isBusy, startWork] = useTransition();
+  const formRef = useRef(null);
+  const step = sentTo ? "code" : "phone";
+
+  // Each step has one box, and the keyboard belongs in it.
+  useEffect(() => {
+    formRef.current?.querySelector(`[name="${STEP_BOX[step]}"]`)?.focus();
+  }, [step]);
 
   const askForCode = async () => {
     const answer = await send({ action: "request_code", phone });
@@ -82,7 +90,7 @@ function ProvePhone({ onCancel, onProved }) {
   const enterCode = async () => {
     const answer = await send({ action: "confirm_code", code });
     if (answer?.status === "verified") {
-      onProved(answer.phone);
+      onProved(answer);
       return "";
     }
     if (answer?.status === "ended") {
@@ -102,7 +110,7 @@ function ProvePhone({ onCancel, onProved }) {
   };
 
   return (
-    <form className="mt-4 grid max-w-sm gap-4" onSubmit={handleSubmit}>
+    <form className="mt-4 grid max-w-sm gap-4" onSubmit={handleSubmit} ref={formRef}>
       {sentTo ? (
         <>
           <p className="text-[var(--account-muted)] text-sm leading-6">
@@ -148,14 +156,14 @@ function ProvePhone({ onCancel, onProved }) {
 }
 
 /** One trip's choice to hear of a new day plan by phone. Off can be chosen whatever else is wrong. */
-export function TripReminder({ reminders, trip }) {
+export function TripReminder({ referenceNow, reminders, trip }) {
   const { available, choose, isOn: isOnFor, phone, prove } = reminders;
   const [isProving, setIsProving] = useState(false);
   const [isBusy, startWork] = useTransition();
   const [problem, setProblem] = useState("");
   const noteId = useId();
   const isOn = isOnFor(trip.confirmedOfferId);
-  if (!(available || isOn)) {
+  if (!(isOn || (available && !isTripOver(trip, referenceNow)))) {
     return null;
   }
 
@@ -173,8 +181,8 @@ export function TripReminder({ reminders, trip }) {
     }
     save(wanted);
   };
-  const handleProved = (nextPhone) => {
-    prove(nextPhone);
+  const handleProved = (answer) => {
+    prove(answer);
     setIsProving(false);
     save(true);
   };

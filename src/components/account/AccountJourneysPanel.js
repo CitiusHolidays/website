@@ -293,7 +293,7 @@ function ConfirmedTripPackets({
                 <ArrivalPackButton tripKey={packet.tripKey} />
               </div>
             ) : null}
-            <TripReminder reminders={reminders} trip={packet} />
+            <TripReminder referenceNow={referenceNow} reminders={reminders} trip={packet} />
             <p className="mt-5 text-[var(--account-muted)] text-xs leading-5">
               This packet reflects the confirmed Citius record and cannot change staff, payment,
               passport, or visa records.

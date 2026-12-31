@@ -57,7 +57,18 @@ export interface ConfirmedTrip {
 
 /** How the Account tells a flight in a day plan. The pack and the page must agree. */
 export const ITINERARY_FLIGHT = /flight|airport|arrival|departure/i;
-const DAY_HEADING = /^\s*(day\s+\d+)\s*[:.\-–—|]*\s*(.*)$/i;
+/**
+ * Where a day starts, as the installed apps read it (convex/lib/dayPlan.ts): "Day 2:", "Day 4-5 (7 Dec) -",
+ * "Day 1 arrival". A dash with spaces round it makes a range only before a mark, so that
+ * "Day 1 - 2 nights by the lake" stays one day.
+ */
+const DAY_HEADING =
+  /^[-•*·\s]*(day\s*\d{1,3}(?:[-–]\d{1,3}(?!\d|[:.]\d)|\s+[-–]\s+\d{1,3}(?=\s*(?:[:.)([|–-]|$)))?)\s*(?:[([]([^)\]]*)[)\]])?\s*[:.)\-–—|]*\s*(.*)$/i;
+/** A day that starts inside a line: "Day 1: Arrive. Day 2: Fort." */
+const NEXT_DAY = /([.;!?])\s+(?=day\s*\d{1,3}\s*(?:[([]|[:\-–—)]))/gi;
+/** Stops with times, or several of them, are what happens that day and not its name. */
+const SAYS_MORE = /^\d{1,2}[:.]\d{2}|[.!?]\s+\S/;
+const LAST_FULL_STOP = /\.$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}/;
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -84,11 +95,18 @@ function dateRange(start: string, end: string) {
 /** Splits a plan written as "Day 1: ..." into days. Any other text stays whole. */
 function daysFromText(content: string): PackDay[] {
   const days: PackDay[] = [];
-  for (const line of content.split("\n")) {
+  for (const line of content.replace(NEXT_DAY, "$1\n").split("\n")) {
     const heading = DAY_HEADING.exec(line);
     const current = days.at(-1);
     if (heading) {
-      days.push({ day: heading[1] ?? "", details: [], text: "", title: heading[2] ?? "" });
+      const [, day = "", bracketed = "", rest = ""] = heading;
+      const when = longDate(bracketed) || bracketed.trim();
+      const details = when ? [when] : [];
+      days.push(
+        SAYS_MORE.test(rest)
+          ? { day, details: [], text: rest, title: when }
+          : { day, details, text: "", title: rest.replace(LAST_FULL_STOP, "") }
+      );
     } else if (current) {
       current.text = `${current.text}\n${line}`.trim();
     } else if (line.trim()) {
@@ -138,11 +156,20 @@ export function packForBooking({ booking, category, trip }: BookedTrip): Arrival
   };
 }
 
+/** From the day after the trip's last, in India. */
+export function isTripOver(
+  { travelEndDate, travelStartDate }: Pick<ConfirmedTrip, "travelEndDate" | "travelStartDate">,
+  now: number
+) {
+  return (
+    (travelEndDate || travelStartDate) < new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10)
+  );
+}
+
 /** A pack for a trip the office confirmed, until its last day in India, once its plan is out. */
 export function packForConfirmedTrip(trip: ConfirmedTrip, now: number): ArrivalPack | null {
   const content = trip.itinerary?.content.trim() ?? "";
-  const today = new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10);
-  if (!content || (trip.travelEndDate || trip.travelStartDate) < today) {
+  if (!content || isTripOver(trip, now)) {
     return null;
   }
   const days = daysFromText(content);

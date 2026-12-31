@@ -10,6 +10,7 @@ import {
   query,
 } from "./_generated/server";
 import { resolveOperationalControl } from "./crm/lib/operationalControls";
+import { tripPhase } from "./customerApp";
 import { loadOwnConfirmedTrip } from "./customerConfirmedTrips";
 import { canonicalAuthUserId } from "./lib/authIdentity";
 import { ensureCanonicalIdentityLink } from "./lib/customerIdentityAccess";
@@ -21,12 +22,14 @@ import {
   phoneCodeHash,
 } from "./lib/customerPhoneCode";
 import {
+  currentVerifiedPhone,
   forgetPhoneContact,
   openContact,
   phoneConsentFailure,
   recordAccountAgreement,
 } from "./lib/customerPhoneConsent";
 import {
+  mayHaveArrived,
   phoneMessagesOff,
   queuePhoneMessage,
   TRIP_REMINDERS_CONTROL,
@@ -49,6 +52,9 @@ const WORDING = "2026-12-31";
 const PLACE = "account_trip_reminders";
 const MAX_REMINDERS = 200;
 const ANNOUNCE_BATCH = 25;
+const MAX_MESSAGES = 200;
+/** At most one message about a trip in this time. A plan published meanwhile waits for its end. */
+const QUIET_MS = 6 * 60 * 60 * 1000;
 /** A code's rows go a day after it ran out, with a number that nobody proved. */
 const CODE_KEPT_MS = DAY_MS;
 
@@ -75,10 +81,7 @@ async function requireAccount(ctx: MutationCtx) {
 }
 
 async function verifiedContact(ctx: Ctx, authUserId: string) {
-  const row = await ctx.db
-    .query("customerVerifiedPhones")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId))
-    .first();
+  const row = await currentVerifiedPhone(ctx, authUserId);
   const contact = row && (await ctx.db.get("customerPhoneContacts", row.contactId));
   return row && contact ? { contact, row } : null;
 }
@@ -168,6 +171,11 @@ export const requestCode = mutation({
     if (!accountMay) {
       return refused("too_many");
     }
+    // Asked before the number is written down: one that gets no code is not kept.
+    const { ok: dayHasRoom } = await limiter.check(ctx, "phoneCodesOverall");
+    if (!dayHasRoom) {
+      return refused("too_many");
+    }
     const contact = await openContact(ctx, reading.number, route.channel, now);
     if (contact.stoppedAt !== undefined) {
       return refused("number_stopped");
@@ -175,12 +183,10 @@ export const requestCode = mutation({
     const { ok: numberMay } = await limiter.limit(ctx, "phoneCodesPerNumber", {
       key: contact._id,
     });
-    const { ok: dayMay } = numberMay
-      ? await limiter.limit(ctx, "phoneCodesOverall")
-      : { ok: false };
-    if (!dayMay) {
+    if (!numberMay) {
       return refused("too_many");
     }
+    await limiter.limit(ctx, "phoneCodesOverall");
     const replaced = await openCodes(ctx, authUserId);
     await Promise.all(
       replaced.map(({ _id }) => ctx.db.patch("customerPhoneCodes", _id, { endedAt: now }))
@@ -215,6 +221,36 @@ export const requestCode = mutation({
   ),
 });
 
+/** Makes a proved number the one in use, and keeps the one before it on record. */
+async function switchToPhone(
+  ctx: MutationCtx,
+  authUserId: string,
+  contactId: Id<"customerPhoneContacts">
+) {
+  const now = Date.now();
+  const current = await currentVerifiedPhone(ctx, authUserId);
+  if (current?.contactId === contactId) {
+    await ctx.db.patch("customerVerifiedPhones", current._id, { verifiedAt: now });
+    return;
+  }
+  if (current) {
+    await ctx.db.patch("customerVerifiedPhones", current._id, { replacedAt: now });
+  }
+  const proved = await ctx.db
+    .query("customerVerifiedPhones")
+    .withIndex("by_contactId", (q) => q.eq("contactId", contactId))
+    .collect();
+  const before = proved.find((row) => row.authUserId === authUserId);
+  if (before) {
+    await ctx.db.patch("customerVerifiedPhones", before._id, {
+      replacedAt: undefined,
+      verifiedAt: now,
+    });
+  } else {
+    await ctx.db.insert("customerVerifiedPhones", { authUserId, contactId, verifiedAt: now });
+  }
+}
+
 /** Checks a code. A wrong one is counted, so it is answered and not thrown. */
 export const confirmCode = mutation({
   args: { code: v.string() },
@@ -239,17 +275,10 @@ export const confirmCode = mutation({
         : { status: "wrong" as const, triesLeft: PHONE_CODE_TRIES - wrongTries };
     }
     await ctx.db.patch("customerPhoneCodes", code._id, { endedAt: now });
-    const verified = await verifiedContact(ctx, authUserId);
-    if (verified) {
-      await ctx.db.delete("customerVerifiedPhones", verified.row._id);
-    }
-    await ctx.db.insert("customerVerifiedPhones", {
-      authUserId,
-      contactId: contact._id,
-      verifiedAt: now,
-    });
+    await switchToPhone(ctx, authUserId, contact._id);
     // A yes was for the number of that time, so a new number starts with every reminder off.
-    const moved = (await remindersOf(ctx, authUserId)).filter(
+    const reminders = await remindersOf(ctx, authUserId);
+    const moved = reminders.filter(
       (row) => row.offAt === undefined && row.contactId !== contact._id
     );
     await Promise.all(
@@ -257,10 +286,19 @@ export const confirmCode = mutation({
         ctx.db.patch("customerTripReminders", row._id, { offAt: now, updatedAt: now })
       )
     );
-    return { phone: maskedPhone(contact.phone), status: "verified" as const };
+    return {
+      phone: maskedPhone(contact.phone),
+      status: "verified" as const,
+      tripsOn: reminders.filter((row) => isOn(row, contact)).map((row) => row.confirmedOfferId),
+    };
   },
   returns: v.union(
-    v.object({ phone: v.string(), status: v.literal("verified") }),
+    v.object({
+      phone: v.string(),
+      status: v.literal("verified"),
+      /** The reminders still on, which are none on a number the account did not use before this. */
+      tripsOn: v.array(v.id("confirmedOffers")),
+    }),
     v.object({ status: v.literal("wrong"), triesLeft: v.number() }),
     v.object({ status: v.literal("ended") })
   ),
@@ -280,6 +318,9 @@ async function switchOn(
   ]);
   const route = verified && phoneRoute(verified.contact.phone);
   if (off || !(trip && verified) || route?.kind !== "channel") {
+    return false;
+  }
+  if (tripPhase(trip.travelStartDate, trip.travelEndDate, now) === "past") {
     return false;
   }
   const { contact } = verified;
@@ -339,7 +380,10 @@ export const choose = mutation({
   returns: v.object({ isOn: v.boolean() }),
 });
 
-/** Queues one message per reminder and plan, a few people at a time. Running it again adds none. */
+/**
+ * Queues one message per reminder and plan, a few people at a time. Running it again adds none. Within
+ * six hours of the last message it waits, and by then only the newest plan's message still leaves.
+ */
 export const announcePlan = internalMutation({
   args: { after: v.optional(v.number()), planId: v.id("itineraries") },
   handler: async (ctx, { after = 0, planId }) => {
@@ -358,22 +402,24 @@ export const announcePlan = internalMutation({
       .take(ANNOUNCE_BATCH);
     await Promise.all(
       reminders.map(async (reminder) => {
-        const told = await ctx.db
+        const messages = await ctx.db
           .query("customerPhoneMessages")
-          .withIndex("by_reminderId_and_planId", (q) =>
-            q.eq("reminderId", reminder._id).eq("planId", planId)
-          )
-          .first();
-        if (!told && reminder.offAt === undefined) {
-          const { channel, contactId } = reminder;
-          await queuePhoneMessage(ctx, {
-            channel,
-            contactId,
-            planId,
-            reminderId: reminder._id,
-            template: "day_plan",
-          });
+          .withIndex("by_reminderId_and_planId", (q) => q.eq("reminderId", reminder._id))
+          .take(MAX_MESSAGES);
+        const isQueued = messages.some((message) => message.planId === planId);
+        if (isQueued || reminder.offAt !== undefined) {
+          return;
         }
+        const lastLeftAt = Math.max(
+          0,
+          ...messages.filter(mayHaveArrived).map(({ leftAt = 0 }) => leftAt)
+        );
+        const { channel, contactId } = reminder;
+        await queuePhoneMessage(
+          ctx,
+          { channel, contactId, planId, reminderId: reminder._id, template: "day_plan" },
+          lastLeftAt + QUIET_MS
+        );
       })
     );
     const last = reminders[ANNOUNCE_BATCH - 1];

@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import { isRuntimeNumber, isRuntimeString } from "../../lib/runtimeValues";
 
 const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})/;
@@ -94,7 +95,9 @@ export function getDepartureLabel(startDate, now = Date.now()) {
     return "Dates to follow";
   }
 
-  const daysUntilDeparture = Math.ceil((start.getTime() - now) / 86_400_000);
+  // Whole calendar days: the start as it is shown, less today's date in India.
+  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
+  const daysUntilDeparture = (startDay - Date.parse(indiaCalendarDate(now))) / 86_400_000;
   if (daysUntilDeparture <= 0) {
     return "Trip in progress";
   }

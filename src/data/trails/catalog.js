@@ -8,6 +8,7 @@ import { kailashMansarovarTrail } from "./kailashMansarovar.js";
  * @property {string} slug Stable public URL segment.
  * @property {string} title Display title.
  * @property {"published" | "comingSoon"} status Publication state.
+ * @property {{batches: {dates: string[], name: string}[]}} [departures] When it runs, in lines as shown.
  * @property {string} [season] When the next season runs, shown beside the title.
  * @property {string} group Hub ordering group.
  */

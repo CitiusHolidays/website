@@ -35,11 +35,7 @@ import {
   type StaffWorkspacePerformanceSample,
 } from "./staff-workspace-performance-budget";
 
-const PUBLIC_PERFORMANCE_BUDGET_TARGETS = [
-  "public/gallery/hero-poster.webp",
-  "public/hero-sm.mp4",
-  "public/hero.mp4",
-] as const;
+const PUBLIC_PERFORMANCE_BUDGET_TARGETS = ["public/hero-sm.mp4", "public/hero.mp4"] as const;
 
 const STAFF_SAMPLE_METRICS: readonly (keyof StaffWorkspacePerformanceSample)[] = [
   "applicationPayloadBytes",

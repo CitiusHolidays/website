@@ -30,4 +30,32 @@ describe("Customer account presentation helpers", () => {
       "Trip in progress"
     );
   });
+
+  test.each(["Asia/Kolkata", "America/New_York"])(
+    "Counts whole days on India's date, on a machine set to %s",
+    (zone) => {
+      const machineZone = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        // macOS still calls Asia/Kolkata by its old name.
+        expect([zone, zone.replace("Kolkata", "Calcutta")]).toContain(
+          new Intl.DateTimeFormat().resolvedOptions().timeZone
+        );
+        for (const time of ["00:10", "09:00", "13:00", "23:50"]) {
+          const labelOn = (day) =>
+            getDepartureLabel("2027-03-01", Date.parse(`${day}T${time}+05:30`));
+          expect([time, labelOn("2027-02-26")]).toEqual([time, "Departs in 3 days"]);
+          expect([time, labelOn("2027-02-27")]).toEqual([time, "Departs in 2 days"]);
+          expect([time, labelOn("2027-02-28")]).toEqual([time, "Departs tomorrow"]);
+          expect([time, labelOn("2027-03-01")]).toEqual([time, "Trip in progress"]);
+        }
+      } finally {
+        if (machineZone === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = machineZone;
+        }
+      }
+    }
+  );
 });

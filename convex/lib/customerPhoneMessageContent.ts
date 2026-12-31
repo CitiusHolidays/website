@@ -1,9 +1,13 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { travelDates } from "../customerApp";
+import { travelDates, tripPhase } from "../customerApp";
 import { loadOwnConfirmedTrip } from "../customerConfirmedTrips";
 import { phoneCodeFor } from "./customerPhoneCode";
-import { phoneConsentFailure, travellerAgreedAt } from "./customerPhoneConsent";
+import {
+  currentVerifiedPhone,
+  phoneConsentFailure,
+  travellerAgreedAt,
+} from "./customerPhoneConsent";
 import { emailedInviteToken, firstName } from "./customerTripInvites";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 import { latestPublishedPlan } from "./publishedPlan";
@@ -86,10 +90,7 @@ export async function reminderFailure(
   if (reminder.offAt !== undefined) {
     return "reminder_off";
   }
-  const verified = await ctx.db
-    .query("customerVerifiedPhones")
-    .withIndex("by_authUserId", (q) => q.eq("authUserId", reminder.authUserId))
-    .first();
+  const verified = await currentVerifiedPhone(ctx, reminder.authUserId);
   if (reminder.contactId !== contact._id || verified?.contactId !== contact._id) {
     return "number_changed";
   }
@@ -120,6 +121,9 @@ async function dayPlanContent(
   ]);
   if (!trip) {
     return { failure: "no_access" };
+  }
+  if (tripPhase(trip.travelStartDate, trip.travelEndDate, Date.now()) === "past") {
+    return { failure: "trip_over" };
   }
   const newest = plan ? await latestPublishedPlan(ctx, plan.jobCardId) : null;
   if (!(plan && newest?._id === plan._id)) {
