@@ -26,27 +26,29 @@ describe("Spreadsheet import normalization", () => {
   test("Accepts and canonicalizes inventoried room and gender aliases", () => {
     const row = publicRow({ gender: "M", roomType: "SGL" });
     assertMatchesReturnContract(publicPassengerImportRow, row);
-    const [prepared] = preparePassengerRows([row]);
+    const [prepared] = withTestEncryptionKeySync(() => preparePassengerRows([row]));
     expect(prepared).toMatchObject({ gender: "Male", roomType: "Single" });
     assertMatchesReturnContract(internalPassengerImportRow, prepared);
   });
 
   test("Preserves absent, blank, and present Travel Batch semantics", () => {
-    const [absent, blank, present] = preparePassengerRows([
-      publicRow({ id: "absent", importKey: "absent" }),
-      publicRow({
-        id: "blank",
-        importKey: "blank",
-        travelBatchId: "",
-        travelBatchReference: "",
-      }),
-      publicRow({
-        id: "present",
-        importKey: "present",
-        travelBatchId: "travelBatches_1",
-        travelBatchReference: "JC-0001-NS / B01",
-      }),
-    ]);
+    const [absent, blank, present] = withTestEncryptionKeySync(() =>
+      preparePassengerRows([
+        publicRow({ id: "absent", importKey: "absent" }),
+        publicRow({
+          id: "blank",
+          importKey: "blank",
+          travelBatchId: "",
+          travelBatchReference: "",
+        }),
+        publicRow({
+          id: "present",
+          importKey: "present",
+          travelBatchId: "travelBatches_1",
+          travelBatchReference: "JC-0001-NS / B01",
+        }),
+      ])
+    );
 
     expect("travelBatchId" in absent).toBe(false);
     expect(blank).toMatchObject({ travelBatchId: "", travelBatchReference: "" });

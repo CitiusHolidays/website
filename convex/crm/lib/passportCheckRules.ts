@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { literalUnion } from "../../lib/literalValidators";
 import { normalizeIsoDate } from "../travellerGuardianPolicy";
 import {
+  canBePassportNumber,
   knownPassportFields,
   type PassportDetailField,
   type PassportFields,
@@ -196,6 +197,9 @@ export function passportVerificationProblem(fields: PassportFields) {
   }
   if (!PASSPORT_NUMBER.test(fields.number ?? "")) {
     return "The passport number must be 5 to 20 letters and digits, with no spaces.";
+  }
+  if (!canBePassportNumber(fields.number ?? "")) {
+    return "Enter the number printed on the passport, not a note in its place.";
   }
   if (!SEX.test(fields.sex ?? "")) {
     return "The sex must be F, M or X, as the passport prints it.";

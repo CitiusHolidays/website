@@ -24,6 +24,7 @@ import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "../lib
 import { tripEndLookup } from "../lib/retentionTrips";
 import { buildTravellerListSearchText, markListSearchDirty } from "../listSearch";
 import { forgetScannedDetails } from "../passportScanRowDetails";
+import { forgetKeptOf } from "../personalHashKept";
 import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
 
 /**
@@ -104,6 +105,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
       await ctx.db.delete("passportDetails", passport._id);
       await deleteStorageWhenUnreferenced(ctx, passport.storageId);
     }),
+    forgetKeptOf(ctx, [traveller._id, ...passports.map(({ _id }) => _id)]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     ...meals.map((meal) => ctx.db.delete("mealPreferences", meal._id)),
     ...rooming.map((entry) =>

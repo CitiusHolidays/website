@@ -9,6 +9,7 @@ import {
   bookedFlightChangesValidator,
   listBookedFlightChangesHandler,
 } from "./bookedFlightChanges";
+import { earlierImportValidator } from "./earlierImportValues";
 import {
   commitFlightImportHandler,
   flightGroupInput,
@@ -78,6 +79,7 @@ export const previewPassengerImportRows = internalQuery({
     access: portalAccessArgumentValidator,
     batchId: v.optional(v.string()),
     conflictedRowIds: v.optional(v.array(v.string())),
+    earlierSourceDigests: v.optional(v.array(v.string())),
     guestPages: v.optional(v.array(v.array(importGuestValidator))),
     jobCardId: v.id("jobCards"),
     operationId: v.optional(v.id("passengerImportOperations")),
@@ -136,6 +138,7 @@ export const commitPassengerImportRow = internalMutation({
       travellerId: v.id("travellers"),
       updated: v.number(),
     }),
+    v.object({ changedSinceCheck: v.string() }),
     v.object({ mergePassportWith: v.string() }),
     v.object({ conflictMessage: v.string() })
   ),
@@ -155,6 +158,7 @@ export const claimPassengerImportOperationBatch = internalMutation({
   args: {
     batchId: v.string(),
     batchIndex: v.number(),
+    earlierBatchIds: v.optional(v.array(v.string())),
     operationId: v.id("passengerImportOperations"),
     rowCount: v.number(),
   },
@@ -204,6 +208,7 @@ export const beginPassengerImportOperation = internalMutation({
   args: {
     access: portalAccessArgumentValidator,
     batchTotal: v.number(),
+    earlier: v.optional(earlierImportValidator),
     importKinds: v.array(v.string()),
     jobCardId: v.id("jobCards"),
     sourceDigest: v.string(),

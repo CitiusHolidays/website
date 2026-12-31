@@ -3,13 +3,14 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { importFailureValidator } from "../lib/importContractValidators";
 import { propertiesWhen } from "../lib/runtimeValues";
+import { adoptEarlierBatch, batchIndexFromServerId } from "./earlierImportValues";
 import { passengerImportBatchRowCount } from "./importBatchPolicy";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { isOperationStalled } from "./operationTimePolicy";
 
 type ImportFailure = Infer<typeof importFailureValidator>;
 
-const SERVER_BATCH_DIGEST_PATTERN = /^[0-9a-f]{16}$/i;
+const SERVER_BATCH_DIGEST_PATTERN = /^k1:[0-9a-f]{16}$/i;
 
 export function receiptBatchStatus(
   batch?: {
@@ -18,13 +19,6 @@ export function receiptBatchStatus(
   } | null
 ) {
   return batch?.status ?? (batch?.remaining === 0 ? "completed" : "retryable");
-}
-
-export function batchIndexFromServerId(batchId: string) {
-  const parts = batchId.split(":");
-  // biome-ignore lint/style/useAtIndex: the Convex TypeScript target does not include Array.at.
-  const candidate = Number(parts[parts.length - 2]);
-  return Number.isSafeInteger(candidate) && candidate >= 0 ? candidate : null;
 }
 
 function assertServerBatchIdentity(
@@ -44,6 +38,8 @@ export async function claimPassengerImportOperationBatchHandler(
   args: {
     batchId: string;
     batchIndex: number;
+    /** What an import of before may hold the same rows under. */
+    earlierBatchIds?: string[];
     operationId: Id<"passengerImportOperations">;
     rowCount: number;
   }
@@ -77,6 +73,14 @@ export async function claimPassengerImportOperationBatchHandler(
       legacyBatches.find(
         (batch) => (batch.batchIndex ?? batchIndexFromServerId(batch.batchId)) === args.batchIndex
       ) ?? null;
+  }
+  const { batchId, earlierBatchIds } = args;
+  if (existingBatch && earlierBatchIds?.includes(existingBatch.batchId)) {
+    existingBatch = await adoptEarlierBatch(ctx, existingBatch, {
+      batchId,
+      earlierBatchIds,
+      initiatedBy: operation.initiatedBy,
+    });
   }
   if (existingBatch) {
     if (

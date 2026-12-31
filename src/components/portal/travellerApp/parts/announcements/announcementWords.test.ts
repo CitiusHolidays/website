@@ -1,18 +1,28 @@
 import { describe, expect, test } from "bun:test";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import { ConvexError } from "convex/values";
 import {
   appMoment,
   audienceLine,
+  foundPeople,
   goesTo,
   messageProblem,
+  type Person,
   reachLine,
   refusedWords,
+  sentTo,
+  someNames,
   whoMissesIt,
 } from "./announcementWords";
 
 /** The engine picks the word between them. */
 const DAY_AND_TIME = /^19 dec(,| at) 11:20 am$/;
 const reach = (recipientCount: number, withAppCount: number) => ({ recipientCount, withAppCount });
+
+const WHOLE = { chosen: null, group: null };
+/** Made-up ids: the words never look at them, only compare them. */
+const person = (fullName: string, group: string | null = null) =>
+  fromAny<Person, unknown>({ fullName, travelBatchId: group, travellerId: fullName });
 
 describe("How many people an announcement reaches, in words", () => {
   test("some, all, none and one of them have the app", () => {
@@ -37,13 +47,48 @@ describe("How many people an announcement reaches, in words", () => {
       { code: "SRI-B", count: 86 },
       { code: "SRI-C", count: 0 },
     ];
-    expect(audienceLine(null, 178, groups)).toBe("Whole trip: 92 in SRI-A and 86 in SRI-B");
-    expect(audienceLine(null, 180, groups)).toBe(
+    expect(audienceLine(WHOLE, 178, groups)).toBe("Whole trip: 92 in SRI-A and 86 in SRI-B");
+    expect(audienceLine(WHOLE, 180, groups)).toBe(
       "Whole trip: 92 in SRI-A, 86 in SRI-B and 2 in no group"
     );
-    expect(audienceLine(null, 177, groups)).toBe("Whole trip");
-    expect(audienceLine(null, 177, null)).toBe("Whole trip");
-    expect(audienceLine({ code: "SRI-B", id: "b" }, 86, null)).toBe("Only SRI-B");
+    expect(audienceLine(WHOLE, 177, groups)).toBe("Whole trip");
+    expect(audienceLine(WHOLE, 177, null)).toBe("Whole trip");
+    expect(audienceLine({ chosen: null, group: { code: "SRI-B", id: "b" } }, 86, null)).toBe(
+      "Only SRI-B"
+    );
+  });
+});
+
+describe("Chosen travellers, in words", () => {
+  const crowd = ["Asha Rao", "Ravi Iyer", "José Dias", "Meera Nair", "Om Shah", "Zoya Khan"].map(
+    (name) => person(name)
+  );
+
+  test("a few are all named, of many the first six", () => {
+    expect(someNames(crowd.slice(0, 2))).toBe("Asha Rao and Ravi Iyer");
+    expect(someNames([...crowd, person("Last One")])).toEndWith("Zoya Khan and Last One");
+    expect(someNames([...crowd, person("B"), person("C")])).toEndWith("Zoya Khan and 2 more");
+    expect(audienceLine({ chosen: crowd.slice(0, 1), group: null }, 1, null)).toBe(
+      "Only Asha Rao. Nobody else on the trip sees it."
+    );
+  });
+
+  test("the search takes words in any order, without accents, and a group's code", () => {
+    const groups = [{ code: "SRI-B", id: "b" }];
+    const people = [...crowd, person("Asha Sen", "b")];
+    const names = (search: string) =>
+      foundPeople(people, groups, search).map(({ fullName }) => fullName);
+    expect(names("rao ASHA")).toEqual(["Asha Rao"]);
+    expect(names("jose")).toEqual(["José Dias"]);
+    expect(names("sri-b")).toEqual(["Asha Sen"]);
+    expect(names("asha x")).toEqual([]);
+    expect(names("  ")).toHaveLength(people.length);
+  });
+
+  test("a sent one is never called the whole trip", () => {
+    const row = { batchLabel: "", chosen: true, recipientCount: 3, travelBatchId: null };
+    expect(sentTo(fromPartial(row), [])).toBe("Chosen travellers, 3");
+    expect(sentTo(fromPartial({ ...row, chosen: false }), [])).toBe("Whole trip, 3");
   });
 });
 

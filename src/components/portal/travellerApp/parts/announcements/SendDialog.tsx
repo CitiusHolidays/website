@@ -3,7 +3,14 @@
 import { type LucideIcon, PencilOff, Smartphone, Users } from "lucide-react";
 import { PartNotice } from "../../PartNotice";
 import { PlanDialog } from "../day-plan/PlanDialog";
-import { audienceLine, type Group, goesTo, people, whoMissesIt } from "./announcementWords";
+import {
+  type Audience,
+  audienceLine,
+  type Group,
+  goesTo,
+  people,
+  whoMissesIt,
+} from "./announcementWords";
 import { useGroupCounts } from "./useAnnouncements";
 import type { Sending } from "./useSending";
 
@@ -20,20 +27,23 @@ function Fact({ icon: Icon, words }: { icon: LucideIcon; words: string }) {
 
 /** The last look before travellers get it: how many people, what they read, and that it stays. */
 export function SendDialog({
+  audience,
   body,
-  group,
   groups,
   jobCardId,
   sending,
 }: {
+  audience: Audience;
   body: string;
-  group: Group | null;
   groups: readonly Group[];
   jobCardId: string;
   sending: Sending;
 }) {
   const { busy, close, confirm, cutOff, open, problem, reach } = sending;
-  const byGroup = useGroupCounts(jobCardId, open && !group ? groups : NONE);
+  const byGroup = useGroupCounts(
+    jobCardId,
+    open && !(audience.group || audience.chosen) ? groups : NONE
+  );
   const missing = reach ? whoMissesIt(reach) : null;
   const count = reach?.recipientCount ?? 0;
   return (
@@ -78,7 +88,7 @@ export function SendDialog({
           {body}
         </section>
         <ul className="grid gap-2.5">
-          <Fact icon={Users} words={audienceLine(group, count, byGroup)} />
+          <Fact icon={Users} words={audienceLine(audience, count, byGroup)} />
           <Fact
             icon={Smartphone}
             words="It shows under Updates when they open the app, with your name. No phone buzzes."

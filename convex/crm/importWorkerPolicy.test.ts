@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { preparePassengerRows } from "./importRows";
 import {
   classifyImportError,
+  earlierImportBatchId,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   IMPORT_WORKER_CONCURRENCY,
@@ -256,4 +257,25 @@ describe("Bounded import worker policy", () => {
     expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("Job Card");
     expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).not.toContain("start a fresh import");
   });
+});
+
+const BATCH_ID = /^passenger:jobCards_1:0:k1:[0-9a-f]{16}$/;
+
+test("The id of a batch from before numbers were hashed is still known, and no id tells a plain value", () => {
+  const row = {
+    encryptedPassportPayload: "x",
+    fullName: "RAO MEERA",
+    id: "Passport:2",
+    importKey: "passport:Q1112223",
+  };
+  // Made by the code of then for this row.
+  expect(earlierImportBatchId("jobCards_1", 0, [row])).toEqual({
+    checkValue: "6a8a2f1277efca76",
+    place: "passenger:jobCards_1:0:",
+  });
+  const keyed = { ...row, importKey: "k1:synthetic" };
+  const id = stableImportBatchId("jobCards_1", 0, [keyed]);
+  expect(id).toMatch(BATCH_ID);
+  const carrying = { ...keyed, earlier: { importKey: row.importKey } };
+  expect(stableImportBatchId("jobCards_1", 0, [carrying])).toBe(id);
 });

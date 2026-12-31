@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { KEYED_HASH_PREFIX } from "../lib/keyedHashFormat";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
 import { isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 
@@ -84,20 +85,23 @@ export function classifyImportError(cause: unknown): ImportFailureKind {
   return isFinal && !RETRYABLE_IMPORT_ERROR_PATTERN.test(message) ? "terminal" : "retryable";
 }
 
-/** The hashes a row's passport number may be stored under, the one written now first. */
-export const passportHashesOf = (row: {
-  passportNumberHash?: string;
-  passportNumberSpacedHash?: string;
-}) => [row.passportNumberHash, row.passportNumberSpacedHash].filter((hash) => hash !== undefined);
+const NOT_ALLOWED_MESSAGE =
+  "You can no longer change this guest or Job Card, so the row was not saved. Ask the Job Card's owner.";
+/** For what is no refusal but a fault: its own text is code, and only for the server's log. */
+export const FAULT_MESSAGE =
+  "This row could not be saved because something went wrong. Import the sheet again. If it stays, tell whoever looks after Connect the row and the time.";
 
-/** A refusal's own words are in its `data`; a backend can put the function's name before `message`. */
+/** What staff read of a row that was not saved. A refusal's own words are in its `data`. */
 export function publicImportErrorMessage(cause: unknown) {
-  if (cause instanceof ConvexError && isRuntimeString(cause.data)) {
-    return cause.data;
+  const words = cause instanceof ConvexError && isRuntimeString(cause.data) ? cause.data : "";
+  if (words === "FORBIDDEN") {
+    return NOT_ALLOWED_MESSAGE;
   }
-  const message = cause instanceof Error ? cause.message : String(cause ?? "Import failed");
-  return message.replace(WHITESPACE_PATTERN, " ").trim().slice(0, 240) || "Import failed";
+  return words.replace(WHITESPACE_PATTERN, " ").trim() || FAULT_MESSAGE;
 }
+
+/** The payload differs on every try; the plain values of before must not leave the call. */
+const NEVER_IN_AN_ID = new Set(["earlier", "encryptedPassportPayload"]);
 
 function canonicalImportValue(value: RuntimeValue): RuntimeValue {
   if (Array.isArray(value)) {
@@ -107,7 +111,7 @@ function canonicalImportValue(value: RuntimeValue): RuntimeValue {
     // SAFETY: the array branch returned above, so this runtime object is the dictionary variant of RuntimeValue.
     return Object.fromEntries(
       Object.entries(value as RuntimeObject)
-        .filter(([key]) => key !== "encryptedPassportPayload")
+        .filter(([key]) => !NEVER_IN_AN_ID.has(key))
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([key, entry]) => [key, canonicalImportValue(entry)] as const)
     );
@@ -149,7 +153,15 @@ export function stableImportBatchId(jobCardId: string, batchIndex: number, rows:
     jobCardId,
     rows: canonicalImportValue(rows),
   });
-  return `passenger:${jobCardId}:${batchIndex}:${stableHash(canonical)}`;
+  return `passenger:${jobCardId}:${batchIndex}:${KEYED_HASH_PREFIX}${stableHash(canonical)}`;
+}
+
+/** The two parts of the id the same rows had when they were not keyed, prepared as they were then. */
+export function earlierImportBatchId(jobCardId: string, batchIndex: number, rows: RuntimeValue[]) {
+  const [place, checkValue] = stableImportBatchId(jobCardId, batchIndex, rows).split(
+    KEYED_HASH_PREFIX
+  );
+  return { checkValue, place };
 }
 
 export async function mapWithConcurrency<T, R>(

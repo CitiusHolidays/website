@@ -11,6 +11,7 @@ import {
 import { useEffect, useReducer, useRef } from "react";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
+import { getContactIntentPrefill } from "@/lib/public/contactIntent";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
 import TurnstileWidget from "./TurnstileWidget";
@@ -129,6 +130,7 @@ function validateContactForm(values) {
 const INITIAL_FORM_STATE = {
   announcement: "",
   buttonState: "idle",
+  edited: {},
   errors: {},
   focusedField: null,
   formValues: EMPTY_FORM_VALUES,
@@ -141,7 +143,7 @@ function focusOnMount(node) {
   node?.focus();
 }
 
-function createInitialFormState(initialValues) {
+function createInitialFormState({ initialValues, intent }) {
   return {
     ...INITIAL_FORM_STATE,
     formValues: {
@@ -150,6 +152,21 @@ function createInitialFormState(initialValues) {
       message: initialValues?.message || "",
       subject: initialValues?.subject || "",
     },
+    intent,
+  };
+}
+
+/** The subject and the message name the place until the visitor writes their own. */
+function valuesFollowingPlace({ edited, formValues, intent }, destination) {
+  const before = getContactIntentPrefill(intent, formValues.destination);
+  const now = getContactIntentPrefill(intent, destination);
+  const following = (name) =>
+    !edited[name] && formValues[name] === before[name] ? now[name] : formValues[name];
+  return {
+    ...formValues,
+    destination,
+    message: following("message"),
+    subject: following("subject"),
   };
 }
 
@@ -170,8 +187,12 @@ function contactFormReducer(state, action) {
       delete nextErrors[action.name];
       return {
         ...state,
+        edited: { ...state.edited, [action.name]: true },
         errors: nextErrors,
-        formValues: { ...state.formValues, [action.name]: action.value },
+        formValues:
+          action.name === "destination"
+            ? valuesFollowingPlace(state, action.value)
+            : { ...state.formValues, [action.name]: action.value },
       };
     },
     SET_FOCUSED: () => ({ ...state, focusedField: action.field }),
@@ -190,13 +211,12 @@ function contactFormReducer(state, action) {
       turnstileGeneration: state.turnstileGeneration + 1,
     }),
     SUBMIT_SUCCESS: () => ({
+      ...state,
       announcement: "Your enquiry was received. Our team will contact you soon.",
       buttonState: "success",
       errors: {},
-      focusedField: state.focusedField,
       formValues: EMPTY_FORM_VALUES,
       submitted: true,
-      turnstileGeneration: state.turnstileGeneration,
     }),
   };
   const reduce = reducers[action.type];
@@ -206,8 +226,12 @@ function contactFormReducer(state, action) {
   return reduce();
 }
 
-function useModernContactForm(initialValues) {
-  const [state, dispatch] = useReducer(contactFormReducer, initialValues, createInitialFormState);
+function useModernContactForm(initialValues, intent) {
+  const [state, dispatch] = useReducer(
+    contactFormReducer,
+    { initialValues, intent },
+    createInitialFormState
+  );
   const { announcement, formValues, errors, focusedField, buttonState, submitted } = state;
   const turnstileTokenRef = useRef("");
   const formLoadedAtRef = useRef(0);
@@ -234,11 +258,14 @@ function useModernContactForm(initialValues) {
 
   useEffect(() => {
     formLoadedAtRef.current = Date.now();
-    if (messageRef.current) {
+  }, []);
+  // A longer place can make the message a line longer.
+  useEffect(() => {
+    if (messageRef.current && formValues.message) {
       messageRef.current.style.height = "auto";
       messageRef.current.style.height = `${messageRef.current.scrollHeight}px`;
     }
-  }, []);
+  }, [formValues.message]);
 
   const focusFirstError = (validationErrors) => {
     const firstName = [...INPUT_FIELDS.map((field) => field.name), "message", "consent"].find(
@@ -580,8 +607,8 @@ function ContactEnquiryForm({ form, initialValues }) {
   );
 }
 
-export default function ModernContactForm({ initialValues }) {
-  const form = useModernContactForm(initialValues);
+export default function ModernContactForm({ initialValues, intent = null }) {
+  const form = useModernContactForm(initialValues, intent);
 
   return (
     <div className="w-full">

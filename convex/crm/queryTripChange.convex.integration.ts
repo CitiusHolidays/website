@@ -146,7 +146,7 @@ test("new dates typed into a query that is being priced act as the Sales decisio
   expect(notices.bodies).toEqual((await told(decided)).bodies);
   expect(notices.who).toEqual(REVISION_AUDIENCE);
   expect(notices.bodies).toEqual([
-    "Q-TRIP needs a revised proposal. Destination: Baku → Baku. Travel dates: 10/03/2027 – 15/03/2027 → 20/03/2027 – 25/03/2027.",
+    "Q-TRIP needs a revised proposal. Travel dates: 10/03/2027 – 15/03/2027 → 20/03/2027 – 25/03/2027.",
   ]);
 });
 
@@ -203,9 +203,7 @@ test("before any work has begun the people assigned are told and no status moves
     salesStatus: "Proposal in discussion",
   });
   expect(await told(queryId)).toEqual({
-    bodies: [
-      "Q-TRIP was changed by sales. Destination: Baku → Tbilisi. Travel dates: 10/03/2027 – 15/03/2027 → 10/03/2027 – 15/03/2027.",
-    ],
+    bodies: ["Q-TRIP was changed by sales. Destination: Baku → Tbilisi."],
     who: ["contracting", "ticketing"],
   });
 });

@@ -82,17 +82,85 @@ expiry date (for the expiry warnings), the last four characters of the number, a
 (to find duplicates) and the Drive id of the scan they were read from. A field nobody knows is
 absent.
 
-**The number hash does not protect the number.** It is a plain SHA-256, with no key and no salt, and
-the last four characters stand beside it in the clear. An Indian number is one letter and seven
-digits, so the last four leave 26,000 to try: anyone who can read both columns gets the number back
-in well under a second. So can anyone with a list of numbers to compare. Before this decision only
-imported passports had the hash. Now every upload with a number, applied scan and check stores it
-too, so more passports are open to this. The hash never leaves the server, and it goes with the
-record.
+**The number hash is keyed.** It is an HMAC-SHA-256 under a key derived from `ENCRYPTION_KEY` for this
+use alone (`keyedHash` in `convex/lib/encryption.ts`, `hashPassportNumber` in the query and mutation
+runtime). An Indian number is one letter and seven digits, so the last four, which stand beside it in
+the clear, leave 26,000 to try: until 31 December 2026 the hash was a plain SHA-256, and anyone who
+could read both columns got the number back in well under a second. Now a copy of the database is not
+enough without the key. The same key makes what an import stores about its sheet (the numbers it gave
+to guests, the digest of the sheet, the check value in the ids of its batches), the shared-number mark
+of a passport export, every guest's import key, which used to be saved with the number, the birth
+date or the phone in it, and the fingerprints of what the last upload wrote (`importedValues`). A new `ENCRYPTION_KEY` would change every hash, as it would make every stored
+payload unreadable.
 
-*Open, for the owner to decide:* a keyed hash (HMAC-SHA-256 under a key derived from
-`ENCRYPTION_KEY`) would close this. It needs every stored hash made again, once, which is a migration,
-and imports would not recognise a guest by number until that is done. This branch does neither.
+A number is compared, hashed and cut to its last four in capitals and without spaces and dashes of
+any kind (`normalizePassportNumber`), so "Z-123 4567" and "Z1234567" are one passport. What staff wrote
+stays saved and shown as they wrote it. `canBePassportNumber` says whether a text can be a number at
+all; one that
+cannot gets no hash and matches nobody.
+
+*Values from before* carry no mark and the keyed ones start with `k1:`, which alone tells them apart.
+One command turns the old into the new:
+`bunx convex run crm/personalHashRebuild:rebuildAll '{"secret":"<MIGRATION_SECRET>"}'`. It goes on
+where an earlier run stopped, can run twice and ends with a dry run. It is done when it says
+`isDone: true` and 0 for every count in `left.wouldChange`. It changes no other date, count or result.
+`crm/personalHashRebuild:dryRun` with the same secret only counts.
+
+- A number hashed with its spaces or dashes is opened, and its hash and last four are made anew. One
+  that does not open keeps its old hash, keyed (`numbersNotOpened`).
+- Two guests of one Job Card who have the same number but for a space or a dash both stay as they are
+  (`numbersWrittenTwice`). Nobody is merged, renamed or refused, and the passport check and the next
+  sheet show the two as they show any number that two guests have.
+- A text that is no number, such as "TBA", stays as written and loses its hash and last four
+  (`textsWithoutNumber`). A key made from it becomes the key of somebody without a number. Where the key
+  and the guest's own details disagree, the key is only keyed (`keysNotMatching`).
+- A fingerprint of an imported value is hashed again with the key, so no value has to be known.
+
+While it runs, traveller imports are refused before they save anything, and the later rows of an
+upload that had begun wait for it. It waits in turn for an import that still runs. Both leave a mark
+in `travellerImportMarks` that ends by itself after two minutes, so a run that broke off holds up
+nobody for good (`convex/crm/travellerImportPause.ts`).
+
+**The rebuild can be undone, until the old values are deleted.** Every save that writes a keyed value
+keeps, in its own transaction, what the code of before would have stored there: the rebuild, an
+import (also before the rebuild, and of a guest it adds), and a staff save of a passport. It stands in
+`personalHashKept`, encrypted under `ENCRYPTION_KEY` (`keepOldValue` in
+`convex/crm/personalHashKept.ts`), at most once for each value of a row. What is kept of a guest or a
+passport goes with it, by staff, by retention or with the Job Card. One thing stays until the way back
+or `forgetOldValues`: the old hash of a deleted guest's number, encrypted, in the record of the import
+that added them, because the import reads there that staff removed them. To go back, in this order:
+
+1. `bunx convex run crm/personalHashWayBack:goBackDryRun '{"secret":"<MIGRATION_SECRET>"}'` only
+   counts.
+2. `crm/personalHashWayBack:goBackAll` with the same secret. It is done when it says `isDone: true` and
+   0 for every count in `left.wouldChange`; until then run it again.
+3. Within half an hour, deploy the Convex code of before, then the website of before.
+
+The command comes first, because the old Convex code does not have it. In between, the site works on
+the old values as well. Traveller imports are refused from the first page of the command until half an
+hour after its last. If the deploy takes longer, run the command again before it. To stay after all,
+run the rebuild again, which also ends the refusal.
+
+- Every row gets the values that the code of before would have by now. One that nobody touched gets
+  back what it had, also a key or a number that nobody could work out again.
+- What staff changed since stays, and guests and passports added since stay with values of the old
+  form.
+- A guest who was deleted since stays deleted, and the old import still says that they were removed.
+  The id of an old import error that was a guest's own key stays keyed.
+- An import made since keeps its id, which the old code does not know (`importsNotKnownBefore`). It
+  takes that sheet for a new one and finds its guests by number, key or name.
+- `valuesNotMadeAnew` and `valuesLeftOut` count values that nothing was kept for. Both are 0 unless a
+  value was written past `keepOldValue`.
+
+`crm/personalHashWayBack:forgetOldValues` deletes the kept values for good. From then on nothing is
+kept any more, and the two commands of the way back are refused. Nothing runs it by itself, and until
+somebody whom the owner told to does, the table grows with every guest.
+
+Until it is done, an import finds both: a row carries the value of before as well, inside the server
+call only, and what it finds is saved keyed (`convex/crm/earlierImportValues.ts`, which says how to
+remove this afterwards). The sheet of an earlier import sent again is answered from its receipts, as
+before, so it changes nothing that staff did since. Two guests with one import key are nobody's, and
+staff are asked.
 
 **A person decides, and the decision is on the record.** A passport's check is `pending`,
 `verified` or `correction_required`. In `passportDetails` pending is stored as the absence of a
@@ -218,8 +286,8 @@ measured. This is why nothing a scan reads counts as checked until a person has 
   names them after they are removed from the staff. While they are staff, the name they have now shows.
 - The CRM holds more passport data than under ADR 0021, but in the same encrypted form and behind the
   same authority as an uploaded passport. No permission, job or Live Feature Control was added.
-- The number hash, which can be reversed, is stored for more passports than before. Whether to key it
-  is the owner's decision.
+- The number hash is stored for more passports than before. Since 31 December 2026 it is keyed, so it
+  cannot be reversed without `ENCRYPTION_KEY`.
 - A verified passport goes back to pending for a small correction of the name. That is deliberate.
 - Every `pending` traveller of the list has something to check. One with no scan and no details is
   `none`, even when the passport is marked `Received`.

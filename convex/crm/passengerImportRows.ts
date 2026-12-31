@@ -2,7 +2,16 @@ import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
+import {
+  batchIndexFromServerId,
+  currentIntroductions,
+  currentNumberHash,
+  importKeysOf,
+  numberHashOfBefore,
+  passportHashesOf,
+} from "./earlierImportValues";
 import { guestIndexOf, type ImportGuest, readGuestIndex } from "./importGuests";
+import { ChangedSinceCheck } from "./importLateUpload";
 import {
   fitsByNameParts,
   isBatchNamed,
@@ -19,8 +28,8 @@ import {
   ALREADY_THERE_MESSAGE,
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
-  passportHashesOf,
   removedGuestMessage,
+  SAME_NAME_GUESTS_MESSAGE,
 } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -35,9 +44,9 @@ import {
   wasIntroducedForName,
 } from "./passengerImportMatching";
 import { type IntroducedPassport, mergeIntroducedPassports } from "./passengerImportOperations";
-import { batchIndexFromServerId } from "./passengerImportReceipts";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
 import { passportDetailsOf, payloadNumberHash } from "./passportDetailsWrite";
+import { keepOldValue, oldValue } from "./personalHashKept";
 import {
   requireWritableJob,
   type TravellerGroupScope,
@@ -112,23 +121,31 @@ async function previewOperationId(
   ctx: QueryCtx,
   access: PortalAccess,
   jobCardId: Id<"jobCards">,
-  args: { operationId?: Id<"passengerImportOperations">; sourceDigest?: string }
+  args: {
+    earlierSourceDigests?: string[];
+    operationId?: Id<"passengerImportOperations">;
+    sourceDigest?: string;
+  }
 ) {
   if (args.operationId) {
     return args.operationId;
   }
-  const { sourceDigest } = args;
+  const { earlierSourceDigests = [], sourceDigest } = args;
   if (!sourceDigest) {
     return null;
   }
   const initiatedBy = access.authUserId ?? access.email;
-  const operation = await ctx.db
-    .query("passengerImportOperations")
-    .withIndex("by_initiatedBy_jobCardId_sourceDigest", (q) =>
-      q.eq("initiatedBy", initiatedBy).eq("jobCardId", jobCardId).eq("sourceDigest", sourceDigest)
+  const operations = await Promise.all(
+    [sourceDigest, ...earlierSourceDigests].map((digest) =>
+      ctx.db
+        .query("passengerImportOperations")
+        .withIndex("by_initiatedBy_jobCardId_sourceDigest", (q) =>
+          q.eq("initiatedBy", initiatedBy).eq("jobCardId", jobCardId).eq("sourceDigest", digest)
+        )
+        .unique()
     )
-    .unique();
-  return operation?._id ?? null;
+  );
+  return operations.find((operation) => operation !== null)?._id ?? null;
 }
 
 interface OperationProvenance {
@@ -176,7 +193,9 @@ async function introducedPassportsOf(
     conflictsKept: new Set(
       batches.flatMap((batch) => (batch.conflictedRowIds ? [batch.batchId] : []))
     ),
-    introducedPassports: batches.flatMap((batch) => batch.introducedPassports ?? []),
+    introducedPassports: await currentIntroductions(
+      batches.flatMap((batch) => batch.introducedPassports ?? [])
+    ),
     provenanceIncomplete:
       operation.provenanceTracked !== true ||
       batches.some((batch) => batch.introducedPassports === undefined),
@@ -226,6 +245,7 @@ export async function previewPassengerImportRowsHandler(
     batchId?: string;
     /** Refused rows of an earlier receipt, for a batch from before the batches kept their own. */
     conflictedRowIds?: string[];
+    earlierSourceDigests?: string[];
     /** The Job Card's guests, page by page (`listImportGuests`). Without them they are read here. */
     guestPages?: ImportGuest[][];
     jobCardId: Id<"jobCards">;
@@ -322,6 +342,7 @@ export async function previewPassengerImportRowsHandler(
       return {
         ...guest,
         action: "update" as const,
+        check: update.check,
         ...propertiesWhen(update.changes.length > 0, () => ({ changes: update.changes })),
         ...propertiesWhen(update.differences.length > 0, () => ({
           differences: update.differences,
@@ -393,8 +414,7 @@ async function rawPassportMatch(
       !traveller ||
       String(traveller.jobCardId) !== String(jobCardId) ||
       seen.has(traveller._id) ||
-      (row.passportNumberHash !== undefined &&
-        wasIntroducedForName(introducedPassports, traveller, row.passportNumberHash, row))
+      wasIntroducedForName(introducedPassports, traveller, row, row)
     ) {
       continue;
     }
@@ -404,17 +424,35 @@ async function rawPassportMatch(
   return numberMatchOf(holders, row);
 }
 
+/**
+ * The guest saved with the row's import key. Several have it only when something went wrong, and
+ * then staff must say which one is meant, unless one is outside the caller's group: that is refused
+ * without telling that there are more.
+ */
 async function importKeyMatch(
   ctx: MutationCtx,
-  jobCardId: Id<"jobCards">,
-  row: PassengerImportRow
+  {
+    jobCardId,
+    row,
+    scope,
+  }: { jobCardId: Id<"jobCards">; row: PassengerImportRow; scope: TravellerGroupScope }
 ) {
-  return await ctx.db
-    .query("travellers")
-    .withIndex("by_jobCardId_importKey", (q) =>
-      q.eq("jobCardId", jobCardId).eq("importKey", row.importKey)
+  const found = await Promise.all(
+    importKeysOf(row).map((importKey) =>
+      ctx.db
+        .query("travellers")
+        .withIndex("by_jobCardId_importKey", (q) =>
+          q.eq("jobCardId", jobCardId).eq("importKey", importKey)
+        )
+        .take(2)
     )
-    .unique();
+  );
+  const holders = found.flat();
+  const outside = holders.find((holder) => !travellerInGroupScope(scope, holder));
+  if (holders.length > 1 && !outside) {
+    throw new ConvexError(SAME_NAME_GUESTS_MESSAGE);
+  }
+  return outside ?? holders[0] ?? null;
 }
 
 function provenanceRefusesMatch(
@@ -461,7 +499,7 @@ async function resolveCreateTravellerMatch(
   // An explicit create refuses a same-Job-Card holder the caller's group cannot see, and never
   // updates a holder that appeared inside its group after the preview.
   const rawMatch = await rawPassportMatch(ctx, { introducedPassports, jobCardId, row });
-  const holder = rawMatch ?? (await importKeyMatch(ctx, jobCardId, row));
+  const holder = rawMatch ?? (await importKeyMatch(ctx, { jobCardId, row, scope }));
   if (!holder) {
     return null;
   }
@@ -506,7 +544,7 @@ async function resolveLegacyTravellerMatch(
   }
   const rawMatch = await rawPassportMatch(ctx, { introducedPassports, jobCardId, row });
   if (!rawMatch) {
-    return await importKeyMatch(ctx, jobCardId, row);
+    return await importKeyMatch(ctx, { jobCardId, row, scope });
   }
   if (travellerInGroupScope(scope, rawMatch)) {
     assertKnownProvenance(provenanceIncomplete, row, rawMatch);
@@ -536,7 +574,9 @@ async function resolveBoundedTravellerMatch(
   if (decision?.action === "update") {
     const expected = await ctx.db.get("travellers", decision.travellerId);
     if (!(expected && String(expected.jobCardId) === String(jobCardId))) {
-      throw new ConvexError("Passenger import match no longer belongs to the selected Job Card");
+      throw new ConvexError(
+        "This guest left the Job Card while the sheet was being saved, so the row was not saved. Import the sheet again."
+      );
     }
     if (
       provenanceRefusesMatch(provenanceIncomplete, row, expected) &&
@@ -569,7 +609,7 @@ async function travellerHeldPassportNumber(
   if (!details) {
     return false;
   }
-  if (details.passportNumberHash === row.passportNumberHash) {
+  if ((await currentNumberHash(details.passportNumberHash)) === row.passportNumberHash) {
     return true;
   }
   const lastFours = new Set(storedLastFours(row.passportLastFour ?? ""));
@@ -651,6 +691,7 @@ async function recordIntroducedPassport(
     jobCardId: Id<"jobCards">;
     operationBatch: PassengerImportOperationBatch;
     passportNumberHash: string;
+    passportNumberHashBefore?: string;
     travellerId: Id<"travellers">;
   }
 ) {
@@ -670,6 +711,21 @@ async function recordIntroducedPassport(
     { introducedPassports },
     { authUserId: operation.initiatedBy }
   );
+  const saved = batch.introducedPassports ?? [];
+  if (introducedPassports.length > saved.length) {
+    const kept = await oldValue(ctx, "batches", batch._id);
+    const added = {
+      passportNumberHash: args.passportNumberHashBefore ?? passportNumberHash,
+      travellerId,
+    };
+    await keepOldValue(ctx, "batches", batch._id, {
+      after: { batchId: batch.batchId, introducedPassports },
+      before: {
+        batchId: kept?.before.batchId ?? batch.batchId,
+        introducedPassports: [...(kept?.before.introducedPassports ?? saved), added],
+      },
+    });
+  }
   if (batch.introducedPassports === undefined) {
     await patchWithE2eOwnership(
       ctx,
@@ -837,9 +893,12 @@ export async function commitPassengerImportRowHandler(
       scope,
     });
   } catch (error) {
-    // It is thrown before the row's first write, so there is nothing to undo.
+    // Both are thrown before the row's first write, so there is nothing to undo.
     if (error instanceof PassportMergeNeeded) {
       return { mergePassportWith: error.storedPayload };
+    }
+    if (error instanceof ChangedSinceCheck) {
+      return { changedSinceCheck: error.message };
     }
     throw error;
   }
@@ -865,6 +924,7 @@ export async function commitPassengerImportRowHandler(
       jobCardId,
       operationBatch: args.operationBatch,
       passportNumberHash: args.row.passportNumberHash,
+      passportNumberHashBefore: numberHashOfBefore(args.row),
       travellerId,
     });
   }

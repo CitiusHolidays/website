@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation } from "../_generated/server";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
+import { currentNumberHash } from "./earlierImportValues";
 import { createActivity, PERMISSIONS } from "./lib";
 import {
   assertPassportDatesExist,
@@ -15,7 +16,7 @@ import {
   passportFieldsValidator,
   shownTravellerNameValidator,
 } from "./lib/passportCheckRules";
-import { normalizePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
+import { canBePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
 import { sameTravellerName } from "./lib/travellerNames";
 import { requirePassportTraveller } from "./passport";
@@ -46,13 +47,12 @@ const NOTHING_TO_CHECK = "This traveller has no passport scan or details to chec
 const SAME_LAST_FOUR_LIMIT = 100;
 /** The guests of one Job Card that a search for a number looks through. */
 const JOB_CARD_GUEST_LIMIT = 1500;
-const PASSPORT_NUMBER_LIKE = /^(?=.*\d)[A-Z0-9]{5,20}$/;
 
 type NumberFacts = Pick<Doc<"passportDetails">, "lastFour" | "passportNumberHash">;
 
 /** Whether a record holds the number with this hash, however and whenever it was stored. */
 async function holdsNumber(details: Doc<"passportDetails">, passportNumberHash: string) {
-  if (details.passportNumberHash === passportNumberHash) {
+  if ((await currentNumberHash(details.passportNumberHash)) === passportNumberHash) {
     return true;
   }
   const number = (await readPassportPayload(details.encryptedPayload))?.number;
@@ -131,9 +131,12 @@ async function searchableNumber(
   unreadable: boolean
 ): Promise<NumberFacts> {
   if (unreadable) {
-    return details ?? {};
+    return {
+      lastFour: details?.lastFour,
+      passportNumberHash: await currentNumberHash(details?.passportNumberHash),
+    };
   }
-  return number && PASSPORT_NUMBER_LIKE.test(normalizePassportNumber(number))
+  return number && canBePassportNumber(number)
     ? { lastFour: passportLastFour(number), passportNumberHash: await hashPassportNumber(number) }
     : {};
 }

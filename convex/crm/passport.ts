@@ -18,6 +18,7 @@ import {
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
+import { forgetKeptOf } from "./personalHashKept";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
 export async function requirePassportTraveller(
@@ -146,6 +147,7 @@ export const deletePassportMetadata = internalMutation({
     if (existing) {
       await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
       await ctx.db.delete("passportDetails", existing._id);
+      await forgetKeptOf(ctx, [existing._id]);
       await forgetScannedDetails(ctx, { guestLeaves: false, passports: [existing], traveller });
     }
     await patchPassportTraveller(ctx, traveller._id, {

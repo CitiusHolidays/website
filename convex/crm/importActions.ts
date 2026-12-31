@@ -26,7 +26,7 @@ import {
   preparePassengerRows,
   publicPassengerImportRow,
 } from "./importRows";
-import { importRowChoiceValidator } from "./importRowValidators";
+import { importCheckValidator, importRowChoiceValidator } from "./importRowValidators";
 import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import { CRM_LIST_MAX_ROWS_READ } from "./paginationPolicy";
@@ -37,9 +37,11 @@ import { continuePassengerExportAction } from "./passengerExportWorker";
 import {
   commitPassengerImportAction,
   type PassengerImportCommitResult,
+  sheetDigests,
 } from "./passengerImportCommit";
 import { publicSheetMateValidator } from "./passengerImportMatching";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
+import { runTravellerImport } from "./travellerImportPause";
 
 const COMMAND_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -97,7 +99,7 @@ export const previewPassengerImport = action({
     const preparedRows = preparePassengerRows(args.rows);
     const batches = chunkRows(preparedRows, IMPORT_BATCH_SIZE);
     const otherRowsOfSheet = prepareOtherRows(args);
-    const { sourceDigest } = args;
+    const { earlierSourceDigests, sourceDigest } = sheetDigests(args.sourceDigest ?? "");
     let roomSummary: Record<string, number> = {};
 
     const batchResults = await mapWithConcurrency(batches, IMPORT_WORKER_CONCURRENCY, (batch) =>
@@ -106,7 +108,7 @@ export const previewPassengerImport = action({
         access,
         jobCardId: args.jobCardId,
         rows: batch,
-        ...propertiesWhen(sourceDigest, () => ({ sourceDigest })),
+        ...propertiesWhen(args.sourceDigest, () => ({ earlierSourceDigests, sourceDigest })),
       })
     );
     for (const result of batchResults) {
@@ -131,6 +133,8 @@ export const previewPassengerImport = action({
 
 export const commitPassengerImport = action({
   args: {
+    /** What the check showed, so that nothing saved since is overwritten unseen. */
+    check: v.optional(importCheckValidator),
     /** By row id. A row without a choice keeps what is saved, and adds nobody whom staff removed. */
     choices: v.optional(v.record(v.string(), importRowChoiceValidator)),
     initialPnrSeats: v.optional(v.array(v.object({ pnrCode: v.string(), seatCount: v.number() }))),
@@ -152,7 +156,15 @@ export const commitPassengerImport = action({
   },
   handler: async (ctx, args): Promise<PassengerImportCommitResult> => {
     const access = await requireImportAccess(ctx, args.rows);
-    return await commitPassengerImportAction(ctx, access, args);
+    const request = {
+      batches: Math.ceil(args.rows.length / IMPORT_BATCH_SIZE),
+      hasSavedRows: (args.operation?.batchIndex ?? 0) > 0,
+    };
+    return await runTravellerImport(
+      ctx,
+      request,
+      async () => await commitPassengerImportAction(ctx, access, args)
+    );
   },
   returns: passengerImportCommitResultValidator,
 });

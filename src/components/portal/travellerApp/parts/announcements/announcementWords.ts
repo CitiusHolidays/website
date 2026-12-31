@@ -14,9 +14,19 @@ export interface Group {
   id: string;
 }
 
+export type Person = FunctionReturnType<typeof api.crm.officeAnnouncements.choices>[number];
+
+/** Who gets it: one group, travellers chosen by name, or with neither the whole trip. */
+export interface Audience {
+  chosen: readonly Person[] | null;
+  group: Group | null;
+}
+
 /** As the server has it (convex/crm/fieldSync.ts, MAX_ANNOUNCEMENT_LENGTH). */
 export const MESSAGE_LIMIT = 4000;
 export const WHOLE_TRIP = "Whole trip";
+export const CHOSEN = "Chosen travellers";
+const MOST_NAMES = 6;
 const ONE_SENTENCE_END = /[.!?]$/;
 
 export const inThousands = (count: number) => count.toLocaleString("en-GB");
@@ -75,12 +85,46 @@ export function whoMissesIt({ recipientCount: all, withAppCount: withApp }: Reac
 const listed = (parts: readonly string[]) =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
+/** The names, or the first few of many: "Asha Rao, Ravi Iyer and 12 more". */
+export function someNames(persons: readonly Pick<Person, "fullName">[]) {
+  const names = persons.map(({ fullName }) => fullName);
+  const rest = names.length - MOST_NAMES;
+  // One name takes no more room than "and 1 more".
+  return rest > 1
+    ? listed([...names.slice(0, MOST_NAMES), `${inThousands(rest)} more`])
+    : listed(names);
+}
+
+const SPACES = /\s+/;
+const MARKS = /\p{M}/gu;
+const plain = (text: string) => text.normalize("NFD").replace(MARKS, "").toLowerCase();
+
+/** The people whose name or group has every word of the search, in any order and without accents. */
+export function foundPeople(
+  persons: readonly Person[],
+  groups: readonly Group[],
+  search: string
+): readonly Person[] {
+  const words = plain(search).split(SPACES).filter(Boolean);
+  if (words.length === 0) {
+    return persons;
+  }
+  const codes = new Map(groups.map(({ code, id }) => [id, code]));
+  return persons.filter(({ fullName, travelBatchId }) => {
+    const text = plain(`${fullName} ${codes.get(travelBatchId ?? "") ?? ""}`);
+    return words.every((word) => text.includes(word));
+  });
+}
+
 /** "Whole trip: 92 in SRI-A and 86 in SRI-B". The numbers are left out unless they add up. */
 export function audienceLine(
-  group: Group | null,
+  { chosen, group }: Audience,
   total: number,
   byGroup: readonly { code: string; count: number }[] | null
 ) {
+  if (chosen) {
+    return `Only ${someNames(chosen)}. Nobody else on the trip sees it.`;
+  }
   if (group) {
     return `Only ${group.code}`;
   }
@@ -100,10 +144,11 @@ export const sentLine = ({ authorName, sharedAt }: Pick<SentRow, "authorName" | 
   `${formatDisplayDateTime(sharedAt)}, by ${authorName}`;
 
 export function sentTo(row: SentRow, groups: readonly Group[]) {
-  const { batchLabel, recipientCount, travelBatchId } = row;
-  const name = travelBatchId
-    ? groups.find(({ id }) => id === travelBatchId)?.code || batchLabel || "One group"
-    : WHOLE_TRIP;
+  const { batchLabel, chosen, recipientCount, travelBatchId } = row;
+  let name = chosen ? CHOSEN : WHOLE_TRIP;
+  if (travelBatchId) {
+    name = groups.find(({ id }) => id === travelBatchId)?.code || batchLabel || "One group";
+  }
   return `${name}, ${inThousands(recipientCount)}`;
 }
 

@@ -475,7 +475,12 @@ describe("Faults that staff met on the live site", () => {
       ],
     });
     expect([rows.length, skipped.length]).toEqual([12, 0]);
-    expect(new Set(rows.map(({ passport }) => passport.number))).toEqual(new Set([""]));
+    // "NA" says no more than a blank cell; a word is kept as staff wrote it, and is nobody's number.
+    expect(new Set(rows.map(({ passport }) => passport.number))).toEqual(
+      new Set(["", "TBA", "applied", "Applied for"])
+    );
+    expect(new Set(rows.map(({ passportStatus }) => passportStatus))).toEqual(new Set([undefined]));
+    expect(rows.filter(({ importKey }) => importKey.startsWith("passport:"))).toEqual([]);
   });
 
   test("“NA” in any column says nothing", async () => {

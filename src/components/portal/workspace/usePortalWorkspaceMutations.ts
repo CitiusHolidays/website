@@ -257,11 +257,17 @@ export function usePortalWorkspaceMutations() {
         roomSummary[roomType] = (roomSummary[roomType] ?? 0) + count;
       }
     }
+    const rows = results.flatMap((result) => result.rows);
     return {
+      // The upload brings this back, so that nothing saved after the check is overwritten unseen.
+      check: {
+        id: crypto.randomUUID(),
+        rows: rows.map(({ check: seen, id, travellerId }) => ({ id, seen, travellerId })),
+      },
       groupsNotFound: groupsOfBatches(results.map((result) => result.groupsNotFound ?? [])),
       groupsOnJobCard: results.find((result) => result.groupsOnJobCard?.length)?.groupsOnJobCard,
       roomSummary,
-      rows: results.flatMap((result) => result.rows),
+      rows,
     };
   };
 
@@ -273,7 +279,8 @@ export function usePortalWorkspaceMutations() {
       args.jobCardId,
       args.rows,
       crypto.randomUUID(),
-      args.choices
+      args.choices,
+      args.check
     );
     const results = await runPassengerImportBatchSequence(
       requests,

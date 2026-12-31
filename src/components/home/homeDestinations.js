@@ -1,4 +1,5 @@
 import { PUBLIC_DESTINATIONS } from "@/data/publicDestinations";
+import { getTripContactHref } from "@/lib/public/contactIntent";
 import Andaman from "@/static/destinations/andaman.webp";
 import Bali from "@/static/destinations/bali.webp";
 import Dubai from "@/static/destinations/dubai.webp";
@@ -28,7 +29,12 @@ const DESTINATION_IMAGES = {
 
 function withImages(region) {
   return PUBLIC_DESTINATIONS.filter((destination) => destination.region === region).map(
-    ({ description, id, name }) => ({ description, image: DESTINATION_IMAGES[id], name })
+    ({ description, id, name }) => ({
+      description,
+      href: getTripContactHref(id),
+      image: DESTINATION_IMAGES[id],
+      name,
+    })
   );
 }
 

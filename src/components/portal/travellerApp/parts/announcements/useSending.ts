@@ -5,7 +5,7 @@ import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useOffline } from "../../useOffline";
-import { type Group, people, type Reach, refusedWords } from "./announcementWords";
+import { type Audience, people, type Reach, refusedWords } from "./announcementWords";
 import type { ReachAnswer } from "./useAnnouncements";
 
 const readable = (answer: ReachAnswer) => (answer instanceof Error ? undefined : answer);
@@ -15,13 +15,13 @@ const readable = (answer: ReachAnswer) => (answer instanceof Error ? undefined :
  * as it was asked: if the travellers change meanwhile the server refuses, and the new number is asked.
  */
 export function useSending({
-  group,
+  audience,
   jobCardId,
   live,
   onSent,
   text,
 }: {
-  group: Group | null;
+  audience: Audience;
   jobCardId: string;
   /** How many people the choice reaches now. */
   live: ReachAnswer;
@@ -47,10 +47,12 @@ export function useSending({
     setRefused(null);
   }
   const reach = asked ?? now;
+  const travelBatchId = audience.group?.id;
+  const travellerIds = audience.chosen?.map(({ travellerId }) => travellerId);
   const body = text.trim();
 
   const ask = () => {
-    const of = `${group?.id ?? ""}\n${body}`;
+    const of = `${travellerIds?.join(" ") ?? travelBatchId ?? ""}\n${body}`;
     if (attempt.current.of !== of) {
       attempt.current = { id: crypto.randomUUID(), of };
     }
@@ -67,7 +69,6 @@ export function useSending({
       setProblem("You are offline. Your text is still here: send it when you are back.");
       return;
     }
-    const travelBatchId = group?.id;
     sending.current = true;
     setBusy(true);
     setProblem(null);
@@ -78,6 +79,7 @@ export function useSending({
         expectedRecipientCount: reach.recipientCount,
         jobCardId,
         travelBatchId,
+        travellerIds,
       });
       attempt.current = { id: "", of: "" };
       setOpen(false);

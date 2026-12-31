@@ -1,13 +1,18 @@
 import { ConvexError, type Value } from "convex/values";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
+import {
+  adoptEarlierImport,
+  batchIndexFromServerId,
+  type EarlierImport,
+} from "./earlierImportValues";
 import { passengerImportBatchRowCount } from "./importBatchPolicy";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, type PortalAccess, requireStaff } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { isOperationStalled } from "./operationTimePolicy";
-import { batchIndexFromServerId, receiptBatchStatus } from "./passengerImportReceipts";
+import { receiptBatchStatus } from "./passengerImportReceipts";
 import { canManagePassengerKinds } from "./passengerKindPolicy";
 import { assertReferenceNow } from "./referenceTimePolicy";
 
@@ -16,6 +21,7 @@ export async function beginPassengerImportOperationHandler(
   args: {
     access: PortalAccess;
     batchTotal: number;
+    earlier?: EarlierImport;
     importKinds: string[];
     jobCardId: Id<"jobCards">;
     sourceDigest: string;
@@ -35,22 +41,24 @@ export async function beginPassengerImportOperationHandler(
   }
   const initiatedBy = args.access.authUserId ?? args.access.email;
   const importKinds = Array.from(new Set(args.importKinds)).sort();
-  const existing = await ctx.db
-    .query("passengerImportOperations")
-    .withIndex("by_initiatedBy_jobCardId_sourceDigest", (q) =>
-      q
-        .eq("initiatedBy", initiatedBy)
-        .eq("jobCardId", jobCardId)
-        .eq("sourceDigest", args.sourceDigest)
-    )
-    .unique();
+  const find = (digest: string) =>
+    ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_initiatedBy_jobCardId_sourceDigest", (q) =>
+        q.eq("initiatedBy", initiatedBy).eq("jobCardId", jobCardId).eq("sourceDigest", digest)
+      )
+      .unique();
+  const isSameManifest = (operation: Doc<"passengerImportOperations">) =>
+    operation.batchTotal === args.batchTotal &&
+    operation.total === args.total &&
+    JSON.stringify(Array.from(new Set(operation.importKinds)).sort()) ===
+      JSON.stringify(importKinds);
+  const { earlier, sourceDigest } = args;
+  const existing =
+    (await find(sourceDigest)) ??
+    (earlier && (await adoptEarlierImport(ctx, earlier, { find, isSameManifest, sourceDigest })));
   if (existing) {
-    if (
-      existing.batchTotal !== args.batchTotal ||
-      existing.total !== args.total ||
-      JSON.stringify(Array.from(new Set(existing.importKinds)).sort()) !==
-        JSON.stringify(importKinds)
-    ) {
+    if (!isSameManifest(existing)) {
       throw new ConvexError("Passenger import source manifest conflicts with its receipt");
     }
     return existing._id;

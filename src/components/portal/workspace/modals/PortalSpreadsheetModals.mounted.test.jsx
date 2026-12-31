@@ -622,6 +622,10 @@ describe("Mounted spreadsheet modal loading boundary", () => {
       sheet: "Single",
     };
     const saved = { roomType: "Twin", travelBatchCode: "", travelHub: "" };
+    const check = {
+      id: "check-1",
+      rows: [{ id: "a", seen: { contactNo: "s1" }, travellerId: "t1" }],
+    };
     const press = async (element) => act(async () => element.click());
     const pick = async (label, option) => {
       const select = Array.from(document.querySelectorAll('[role="combobox"]')).find((box) =>
@@ -664,6 +668,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
                   skipped: [],
                 })}
                 previewPassengerImport={async ({ rows }) => ({
+                  check,
                   groupsNotFound: rows.some((row) => row.travelBatchReference === "North")
                     ? [{ guests: 3, name: "North" }]
                     : [],
@@ -724,6 +729,8 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         b: { takeSheet: { contactNo: "s1", roomType: "s2" } },
         c: { addRemoved: true },
       });
+      // What this check showed goes with the upload, so that later changes are not overwritten.
+      expect(sent[0].check).toEqual(check);
       expect(sent[0].rows.map((row) => row.travelBatchReference)).toEqual(["B01", "B01", "B01"]);
     } finally {
       await act(async () => root.unmount());

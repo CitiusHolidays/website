@@ -19,10 +19,14 @@ import type { internalPassengerImportRow } from "./importRowValidators";
 // group a row is in now, and the group it would go to.
 
 beforeEach(() => {
+  vi.stubEnv("ENCRYPTION_KEY", btoa("0".repeat(32)));
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 type Answers = Record<Who, string>;
 const NO = "FORBIDDEN";
@@ -1173,6 +1177,7 @@ describe("Imports", () => {
       preview.rows.map((shown) => ({
         ...shown,
         changes: undefined,
+        check: undefined,
         isUnchanged: undefined,
         saved: undefined,
       }))
@@ -1486,7 +1491,10 @@ describe("The same sheet again", () => {
     const { failed, remaining, rowResults } = await send();
     expect({ failed, remaining }).toEqual({ failed: 2, remaining: 1 });
     expect(rowResults.map(({ id, message }) => [id, message])).toEqual([
-      ["Sheet1:2", "Travel Batch not found for No such group"],
+      [
+        "Sheet1:2",
+        "Travel Batch not found for No such group. Add it to the Job Card or correct the sheet, then import again.",
+      ],
       ["Sheet1:3", ROW.oneGroup],
     ]);
   });
