@@ -449,6 +449,15 @@ After each step, what can come back:
 1. Take a Convex backup. The step for the switches `main` added before (its own
    `migrateOperationalControlCatalog`, without `addKeys`) has to be done already, also for the three of
    Recovery, Payment review and taking somebody off the traveller app.
+
+   The second extras (keyed hashes, the check of a sheet) are live before this, and their rebuild of the
+   hashes is finished. This only counts:
+
+   ```bash
+   bunx convex run --prod crm/personalHashRebuild:dryRun '{"secret":"<MIGRATION_SECRET>"}'
+   ```
+
+   Good: every number under `wouldChange` is 0. "The version before" in the table means that version.
 2. Look once more whether the way back takes all this version writes, with the branch itself and not the list
    kept of it. `<folder>` is a checkout of the way back with its packages installed.
 
@@ -519,13 +528,24 @@ After each step, what can come back:
    - What goes, for each: the picture and everything saved of the passport, also one that was only typed
      or came from a sheet. The person stays on the trip, and still says that a passport was received.
    - What stays: trips without dates, trips that ended less than 90 days ago, and for 14 days any trip whose
-     end somebody has just made earlier (`kept_dates_new`) and any passport or picture that has just arrived
-     (`kept_passport_new`). Somebody in no Travel Batch goes by the last batch of the Job Card. Files in Drive folders that staff shared for
-     the old scan are not touched.
+     end somebody has just made earlier (`kept_dates_new`). For 14 days also any passport or picture that has
+     just arrived, and the passport of anybody whom staff have just changed, moved to another group or checked
+     (`kept_passport_new`). So a wrong year, a wrong group or a wrong correction can be put right first. Changing
+     somebody again starts the 14 days again.
+   - Somebody in no Travel Batch goes by the last batch of the Job Card.
+   - Files in Drive folders that staff shared for the old scan are not touched.
    - It cannot be undone, except from the backup of step 1. So look at the number with the owner first.
 8. In **Settings, Live controls**, an Admin switches on **Trip passports**. Passport scan retention and
    Google Drive cleanup have to be on first, and a Google account connected. The folders appear in Drive
    within 15 minutes.
+
+   What the CRM cannot delete in Drive stands in **Settings, Integrations** from then on, and nowhere is such a
+   file forgotten without a word. Three kinds:
+   - A file somebody else put into a trip's folder. Google lets only them delete it. Ask them, then press
+     "I've deleted these in Drive".
+   - A file in a Google account that is no longer connected. Connect it again, or delete it there by hand.
+   - A file another server made, with its address. On live that can only be an address live had before: delete
+     it by hand. On any other server the line says to leave it in Drive, without a link and without the button.
 9. An Admin switches on **Automatic rooms**. A trip that has people already waits for its button; nobody is
    put in a room by this step.
 
