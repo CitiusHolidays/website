@@ -458,7 +458,7 @@ Portal dashboard summary data comes from `convex/crm/dashboard.ts` `getPortalSum
 
 ## Lists
 
-The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far".
+The staff lists share one head, `PortalListToolbar`: the title with how much of the list is loaded, the main action, then one row with search, **Filters** (the period among them), from a tablet up a chip per active filter, **Clear filters** and **Columns**. The browser remembers the chosen columns. The head stays in view from 1024px. An amount is called a total only when the server counted it; otherwise it reads "loaded so far". With one Job Card chosen, Traveller Master, the rooming list and Passport documents read all its travellers by themselves, up to 2,000: the amount says "still loading" until everybody is there, and over 2,000 it says that there are more.
 
 Saved views live in the sidebar, the phone menu and the command palette. **Save view** is in the sidebar while filters or a search are on, also before the first view exists, and **Save current view** is always in the palette.
 
