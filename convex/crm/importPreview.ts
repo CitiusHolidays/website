@@ -4,6 +4,7 @@ import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import type { ImportGuest } from "./importGuests";
 import type { InternalPassengerImportRow, OtherRowsOfSheet } from "./importRows";
+import { IMPORT_WORKER_CONCURRENCY, mapWithConcurrency } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
 import type { PassengerImportPreview } from "./passengerImportRows";
 
@@ -33,19 +34,18 @@ async function guestPagesOf(ctx: ActionCtx, scope: Scope) {
 
 /** The hashes inside these guests' saved details, a few hundred in each query. */
 async function openedHashes(ctx: ActionCtx, scope: Scope, travellerIds: Id<"travellers">[]) {
-  const hashes = new Map<Id<"travellers">, string | null>();
-  for (let from = 0; from < travellerIds.length; from += PASSPORTS_IN_A_QUERY) {
-    const part = travellerIds.slice(from, from + PASSPORTS_IN_A_QUERY);
-    // biome-ignore lint/performance/noAwaitInLoops: one bounded query after the other.
-    const opened: (string | null)[] = await ctx.runQuery(internal.crm.imports.openImportPassports, {
-      ...scope,
-      travellerIds: part,
-    });
-    part.forEach((travellerId, at) => {
-      hashes.set(travellerId, opened[at] ?? null);
-    });
-  }
-  return hashes;
+  const parts = Array.from(
+    { length: Math.ceil(travellerIds.length / PASSPORTS_IN_A_QUERY) },
+    (_, at) => travellerIds.slice(at * PASSPORTS_IN_A_QUERY, (at + 1) * PASSPORTS_IN_A_QUERY)
+  );
+  const opened: (string | null)[][] = await mapWithConcurrency(
+    parts,
+    IMPORT_WORKER_CONCURRENCY,
+    (part) =>
+      ctx.runQuery(internal.crm.imports.openImportPassports, { ...scope, travellerIds: part })
+  );
+  const hashes = opened.flat();
+  return new Map(travellerIds.map((travellerId, at) => [travellerId, hashes[at] ?? null] as const));
 }
 
 /**

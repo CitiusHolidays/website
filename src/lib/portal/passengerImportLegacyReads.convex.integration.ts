@@ -141,3 +141,45 @@ describe("known same-name holder stops legacy payload reads", () => {
     ).toMatchObject([{ lastFour: "0001", passportNumberHash: hash(NUMBER) }]);
   });
 });
+
+test("finds a number among more old records than one query opens", async () => {
+  const f = await setup();
+  const GUESTS = 1200;
+  const numberOf = (at: number) => `L${1_000_000 + at}`;
+  await f.t.run(async (ctx) => {
+    await Promise.all(
+      Array.from({ length: GUESTS }, async (_, at) => {
+        const travellerId = await ctx.db.insert("travellers", {
+          callingStatus: "Pending",
+          createdAt: 0,
+          createdBy: "synthetic-ops",
+          foodPreference: "Veg",
+          fullName: `OLD GUEST${at}`,
+          guestType: "Client",
+          jobCardId: f.jobCardId,
+          passportStatus: "Received",
+          paymentType: "Company Paid",
+          roomType: "Twin",
+          ticketStatus: "Pending Issue",
+          updatedAt: 0,
+          visaRequired: false,
+          visaStatus: "Not Required",
+        });
+        // No hash beside it, as in records from before numbers were hashed.
+        await ctx.db.insert("passportDetails", {
+          createdAt: 0,
+          createdBy: "synthetic-ops",
+          encryptedPayload: encryptPassportFields({ number: numberOf(at) }),
+          status: "Received",
+          travellerId,
+          updatedAt: 0,
+        });
+      })
+    );
+  });
+  const last = (await travellersOf(f)).find(
+    ({ fullName }) => fullName === `OLD GUEST${GUESTS - 1}`
+  );
+  const row = sheetRow("RENAMED", "PERSON", numberOf(GUESTS - 1));
+  expect(await previewRows(f, [row])).toMatchObject([{ action: "update", travellerId: last?._id }]);
+}, 60_000);
