@@ -116,10 +116,20 @@ const visaText = ({ person }: PersonLine) =>
  * against the date (owner's decision, 7 November 2026) and sees nothing else of a passport. "received"
  * is for those alone, because the passport's own state says more to the others.
  */
-type Need = "expiry" | "passports" | "received";
-type TableReader = Pick<TripReader, "readsExpiry" | "readsPassports">;
-function isMet(need: Need | undefined, { readsExpiry, readsPassports }: TableReader) {
+type Need = "expiry" | "passports" | "payment" | "received" | "rooming";
+type TableReader = Pick<
+  TripReader,
+  "readsExpiry" | "readsPassports" | "seesPayment" | "seesRooming"
+>;
+function isMet(
+  need: Need | undefined,
+  { readsExpiry, readsPassports, seesPayment, seesRooming }: TableReader
+) {
   switch (need) {
+    case "payment":
+      return seesPayment;
+    case "rooming":
+      return seesRooming;
     case "passports":
       return readsPassports;
     case "expiry":
@@ -171,6 +181,7 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   {
     id: "room",
     label: "Room",
+    needs: "rooming",
     // Before the first room is given, nobody is missing one.
     text: ({ person, trip }) =>
       person.room ||
@@ -194,6 +205,7 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   {
     id: "pay",
     label: "Who pays",
+    needs: "payment",
     text: ({ person }) => recorded(person, "paymentType", person.paymentType),
   },
   {
@@ -202,7 +214,12 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
     needs: "expiry",
     text: ({ person }) => person.passportExpiryDate,
   },
-  { id: "note", label: "Special requests", text: ({ person }) => person.specialRequests },
+  {
+    id: "note",
+    label: "Special requests",
+    needs: "rooming",
+    text: ({ person }) => person.specialRequests,
+  },
 ];
 
 export function allowedColumns(reader: TableReader, isOneTrip: boolean) {
@@ -302,6 +319,7 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
     fits: ({ person }, value) => (person.room ? "Has a room" : "No room") === value,
     id: "room",
     label: "Room",
+    needs: "rooming",
     options: ["No room", "Has a room"],
   },
   {

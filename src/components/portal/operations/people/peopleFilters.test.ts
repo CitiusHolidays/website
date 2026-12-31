@@ -11,6 +11,10 @@ import {
   shownColumns,
 } from "./peopleState";
 
+const OFFICE = { readsExpiry: true, readsPassports: true, seesPayment: true, seesRooming: true };
+const TICKETING = { ...OFFICE, readsPassports: false, seesPayment: false, seesRooming: false };
+const TOUR_MANAGER = { ...TICKETING, readsExpiry: false };
+
 const line = (id: string, person: Partial<Person>): PersonLine => ({
   person: fromPartial<Person>({
     cancellation: false,
@@ -57,14 +61,10 @@ test("Every choice of the visa filter finds the people whose cell says so", () =
 
 test("Only who may see passports can filter by them", () => {
   const ids = (readsPassports: boolean) =>
-    allowedFilters({ readsExpiry: true, readsPassports }).map(({ id }) => id);
+    allowedFilters({ ...OFFICE, readsPassports }).map(({ id }) => id);
   expect(ids(true)).toContain("passport");
   expect(ids(false)).not.toContain("passport");
 });
-
-const OFFICE = { readsExpiry: true, readsPassports: true };
-const TICKETING = { readsExpiry: true, readsPassports: false };
-const TOUR_MANAGER = { readsExpiry: false, readsPassports: false };
 
 test("Ticketing reads whether a passport came in and when it runs out, and no more of it", () => {
   const about = (reader: typeof OFFICE) =>

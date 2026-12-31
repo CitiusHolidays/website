@@ -26,6 +26,8 @@ const HEAD: TripReader = {
   readsPassports: true,
   seesHotels: true,
   seesManagers: true,
+  seesPayment: true,
+  seesRooming: true,
   seesVisas: true,
 };
 const NOTHING: TripFacts = {

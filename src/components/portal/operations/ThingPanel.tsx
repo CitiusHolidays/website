@@ -151,6 +151,9 @@ function TripThing({ pressed, thing, titleId, withClose }: ShownThingProps) {
   } else {
     Panel = hasOwnKey(LOOKING, kind) ? LOOKING[kind] : undefined;
   }
+  if (kind === "rooms" && !reader.seesRooming) {
+    Panel = undefined;
+  }
   if (!(trip && Panel)) {
     return (
       <>

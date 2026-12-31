@@ -74,9 +74,21 @@ for (const role of ["ticketing", "ticketing-head"] as const) {
     await expect(row).toHaveCount(1);
     await expect(main.locator("tr").filter({ hasText: "Journey Companion" })).toHaveCount(0);
 
+    // Not to be had by a press either: what the pages before never showed these roles.
+    await main.getByRole("button", { exact: true, name: "Columns" }).click();
+    await expect(recordDrawer(page).getByRole("checkbox", { name: "Ticket" })).toBeVisible();
+    for (const name of ["Room", "Special requests", "Who pays"]) {
+      await expect(
+        recordDrawer(page).getByRole("checkbox", { exact: true, name }),
+        name
+      ).toHaveCount(0);
+    }
+    await recordDrawer(page).getByRole("button", { exact: true, name: "Done" }).click();
+
     await openRow(page, PEOPLE, recordRowNamed(page, "Open Journey Traveller"));
     const panel = recordDrawer(page);
     await expect(panel).not.toContainText("Passport");
+    await expect(panel).not.toContainText("Special requests");
     await expect(panel.getByRole("link", { name: "Download" })).toHaveCount(0);
     for (const name of ["Compare", "Check again"]) {
       await expect(button(page, name)).toHaveCount(0);

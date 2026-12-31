@@ -11,7 +11,7 @@ export type Departure = FunctionReturnType<typeof api.crm.tripSteps.listTrips>["
 type ServerStep = Departure["steps"][number];
 type NeedCode = ServerStep["needs"][number]["code"] | ServerStep["underWay"][number]["code"];
 
-/** What the person looking may do. It decides whose work a need is, never what they may read. */
+/** What the person looking may do, and what the pages show them. The server decides by itself. */
 export interface TripReader {
   canChooseTourManager: boolean;
   canEdit: boolean;
@@ -20,10 +20,14 @@ export interface TripReader {
   /** Whether a passport came in and when it runs out, which Ticketing books against. */
   readsExpiry: boolean;
   readsPassports: boolean;
-  /** Hotels, which only some may open. Who sleeps where is on the traveller for everybody. */
+  /** Hotels, which only some may open. */
   seesHotels: boolean;
   /** Who leads other trips. A tour manager from outside sees their own trips only. */
   seesManagers: boolean;
+  /** Who pays for a guest. Only whoever may change it is shown it. */
+  seesPayment: boolean;
+  /** Who sleeps where, and what a guest asked for: free words, which can be about their health. */
+  seesRooming: boolean;
   seesVisas: boolean;
 }
 
@@ -378,7 +382,8 @@ export function tripSteps(trip: Departure, reader: TripReader): TripNeed[] {
   const beingRead = countOf(passports, "passports_being_read");
   const allIn = isAllIn(trip, reader);
   const needs: TripNeed[] = [];
-  for (const step of trip.steps) {
+  const shown = reader.seesRooming ? trip.steps : trip.steps.filter(({ step }) => step !== "rooms");
+  for (const step of shown) {
     const late = (step.daysLate ?? 0) > 0;
     const facts = { allIn, beingRead, late, passports, reader, step, trip };
     const words =

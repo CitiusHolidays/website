@@ -2,27 +2,46 @@
 
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex/react";
+import type { TripReader } from "@/lib/portal/tripNeeds";
 import { AppAccessPanel } from "../../travel/externalTourManagers/AppAccessPanel";
 import { AssignmentHistory } from "../../travel/externalTourManagers/ProfileAssignments";
 import { ProfileForm } from "../../travel/externalTourManagers/ProfileForm";
 import type { Profile } from "../../travel/externalTourManagers/profileTypes";
 import { useOperations } from "../operationsContext";
-import { useManagers } from "../useManagers";
+import { type Manager, useManagers } from "../useManagers";
 import { Facts } from "./LookPanel";
 import { PanelBody, PanelMessage } from "./panelParts";
 
+/** Staff are colleagues: their phone and email are for whoever may choose them for a trip. */
+export const staffManagerFacts = (
+  { base, email, phone }: Pick<Manager, "base" | "email" | "phone">,
+  { canChooseTourManager }: Pick<TripReader, "canChooseTourManager">
+): (readonly [string, string])[] => [
+  ["Based in", base],
+  ...(canChooseTourManager
+    ? ([
+        ["Phone", phone],
+        ["Email", email],
+      ] as const)
+    : []),
+];
+type Contact = Pick<Profile, "destinations" | "email" | "phone">;
+/** Outside people are reached by whoever sees them. */
+export const outsideManagerFacts = (
+  profile: Contact | null | undefined
+): (readonly [string, string])[] => [
+  ["Knows", profile?.destinations.join(", ") ?? ""],
+  ["Phone", profile?.phone ?? ""],
+  ["Email", profile?.email ?? ""],
+];
+
 function StaffManager({ id }: { id: string }) {
+  const { reader } = useOperations();
   const managers = useManagers();
   const manager = managers?.find((one) => one.id === id);
   return manager ? (
     <PanelBody title={manager.name} why="Citius staff. Their details are changed in Team.">
-      <Facts
-        facts={[
-          ["Based in", manager.base],
-          ["Phone", manager.phone],
-          ["Email", manager.email],
-        ]}
-      />
+      <Facts facts={staffManagerFacts(manager, reader)} />
     </PanelBody>
   ) : (
     <PanelMessage busy={!managers}>
@@ -73,13 +92,7 @@ function OutsideManager({ id }: { id: string }) {
           profile={profile ?? null}
         />
       ) : (
-        <Facts
-          facts={[
-            ["Knows", profile?.destinations.join(", ") ?? ""],
-            ["Phone", profile?.phone ?? ""],
-            ["Email", profile?.email ?? ""],
-          ]}
-        />
+        <Facts facts={outsideManagerFacts(profile)} />
       )}
       {profile ? <SignInAndTrips profile={profile} /> : null}
     </PanelBody>

@@ -12,14 +12,7 @@ import {
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
 import { useActiveIndiaReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
-import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
-import {
-  canAssignTourManagers,
-  canScanPassportNamesInWorkspace,
-  canViewPassportExpiryInWorkspace,
-  canViewPassportScansInWorkspace,
-  hasPermission,
-} from "@/lib/portal/permissions";
+import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import {
   addDays,
@@ -27,7 +20,6 @@ import {
   DAYS_AHEAD,
   type Departure,
   hasEnded,
-  type TripReader,
   tripName,
 } from "@/lib/portal/tripNeeds";
 import { clearOldChanges } from "./manyChange";
@@ -42,6 +34,7 @@ import {
 } from "./operationsAddress";
 import { OperationsContext, type OperationsState } from "./operationsContext";
 import { ThingPanel } from "./ThingPanel";
+import { tripReaderOf } from "./tripReader";
 import { useTripDrops } from "./useTripDrops";
 
 /** Groups that left this long ago can still be on tour. */
@@ -65,17 +58,7 @@ function useReader() {
   } else if (availability && !availability.isOn) {
     passportsOff = SWITCHED_OFF;
   }
-  const reader: TripReader = {
-    canChooseTourManager: canAssignTourManagers(access),
-    canEdit: hasPermission(access, P.MANAGE_TRAVELLERS) && canScanPassportNamesInWorkspace(access),
-    canTakePassports: passportsOff === "",
-    readsExpiry: canViewPassportExpiryInWorkspace(access),
-    readsPassports,
-    seesHotels: hasPermission(access, P.VIEW_OPERATIONS),
-    seesManagers: hasPermission(access, P.VIEW_TOUR_MANAGERS),
-    seesVisas: hasPermission(access, P.VIEW_VISA),
-  };
-  return { passportsOff, reader };
+  return { passportsOff, reader: tripReaderOf(access, passportsOff === "") };
 }
 
 /** As many as the server starts in one call. */

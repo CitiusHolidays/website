@@ -1,6 +1,7 @@
 "use client";
 
-import { fullDay, personName } from "@/lib/portal/tripNeeds";
+import { fullDay, personName, type TripReader } from "@/lib/portal/tripNeeds";
+import { useOperations } from "../operationsContext";
 import { callWord, recorded, visaWord } from "../people/peopleWords";
 import type { Person } from "../useTrip";
 import { PanelBody, PanelMessage, type TripPanelProps } from "./panelParts";
@@ -30,8 +31,51 @@ function guardianFacts({ guardianOf, guardianSheetReferences, guardians, isMinor
   return guardianOf.length > 0 ? [["Guardian of", names(guardianOf)] as const] : [];
 }
 
-/** A person as plain lines, for somebody who may look and not change. No passport words. */
+type VisaRecord = ReturnType<typeof useVisaRecord>;
+
+/** The lines of a person for somebody who may only look. No passport words. */
+export function lookFacts(
+  person: Person,
+  visa: VisaRecord,
+  { seesRooming }: Pick<TripReader, "seesRooming">
+): (readonly [string, string])[] {
+  return [
+    [
+      "Visa",
+      person.visaRequired
+        ? visaWord(person.visaStatus)
+        : recorded(person, "visaRequired", "Not needed"),
+    ],
+    ...(visa
+      ? [
+          [
+            "Visa appointment",
+            visa.appointmentDate ? fullDay(visa.appointmentDate) : "No date yet",
+          ] as const,
+        ]
+      : []),
+    ...(visa?.notes ? [["Visa notes", visa.notes] as const] : []),
+    ["Ticket", person.ticketStatus],
+    ["Welcome call", callWord(person.callingStatus)],
+    [
+      "Kind of room",
+      person.notRecordedFields.includes("roomType")
+        ? `${person.roomType}, not confirmed`
+        : person.roomType,
+    ],
+    ["Food", recorded(person, "foodPreference", person.foodPreference)],
+    ["Leaves from", person.travelHub],
+    ["Sex", person.gender],
+    ...guardianFacts(person),
+    ["Phone", person.contactNo],
+    ["Email", person.email],
+    ...(seesRooming ? [["Special requests", person.specialRequests] as const] : []),
+  ];
+}
+
+/** A person as plain lines, for somebody who may look and not change. */
 export function LookPanel({ id }: TripPanelProps) {
+  const { reader } = useOperations();
   const person = usePerson(id);
   const visa = useVisaRecord(id);
   if (!person) {
@@ -46,40 +90,7 @@ export function LookPanel({ id }: TripPanelProps) {
       title={personName(person.fullName)}
       why="You can look, but only Operations can change this."
     >
-      <Facts
-        facts={[
-          [
-            "Visa",
-            person.visaRequired
-              ? visaWord(person.visaStatus)
-              : recorded(person, "visaRequired", "Not needed"),
-          ],
-          ...(visa
-            ? [
-                [
-                  "Visa appointment",
-                  visa.appointmentDate ? fullDay(visa.appointmentDate) : "No date yet",
-                ] as const,
-              ]
-            : []),
-          ...(visa?.notes ? [["Visa notes", visa.notes] as const] : []),
-          ["Ticket", person.ticketStatus],
-          ["Welcome call", callWord(person.callingStatus)],
-          [
-            "Kind of room",
-            person.notRecordedFields.includes("roomType")
-              ? `${person.roomType}, not confirmed`
-              : person.roomType,
-          ],
-          ["Food", recorded(person, "foodPreference", person.foodPreference)],
-          ["Leaves from", person.travelHub],
-          ["Sex", person.gender],
-          ...guardianFacts(person),
-          ["Phone", person.contactNo],
-          ["Email", person.email],
-          ["Special requests", person.specialRequests],
-        ]}
-      />
+      <Facts facts={lookFacts(person, visa, reader)} />
     </PanelBody>
   );
 }
