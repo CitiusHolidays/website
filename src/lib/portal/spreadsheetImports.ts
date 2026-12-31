@@ -4,7 +4,7 @@ import {
   parseNumericDmyCalendarDate,
   parseNumericYmdCalendarDate,
 } from "@convex/crm/referenceTimePolicy";
-import { isRuntimeNumber } from "../runtimeValues";
+import { isRuntimeNumber, propertiesWhen } from "../runtimeValues";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
@@ -17,6 +17,26 @@ import {
   formatRoomSummaryText as formatRoomSummary,
   summarizeRoomTypes as summarizeRooms,
 } from "./roomSummary";
+import {
+  FLIGHT_FIELDS,
+  PASSENGER_FIELDS,
+  type SheetField,
+  TEMPLATE_FIELDS,
+  TRAVELLER_FIELDS,
+} from "./sheetFields";
+import {
+  cellText,
+  type DayOrder,
+  dayOrderOf,
+  headingKey,
+  NO_HEADINGS,
+  planTabs,
+  type SheetChoices,
+  type SheetReading,
+  type SheetRules,
+  type TabPlan,
+  withDayFirst,
+} from "./sheetReading";
 import { normalizeTravellerGender } from "./travellerSummary";
 
 export const FLIGHT_EXPORT_HEADER = flightExportHeader;
@@ -69,6 +89,7 @@ export interface ImportedPassportDetails {
   expiryDate: string;
   issueDate: string;
   number: string;
+  placeOfIssue?: string;
 }
 
 export interface ImportedGuardian {
@@ -82,6 +103,8 @@ export interface ImportedTravellerRow {
   biometricAppointmentDate?: string;
   contactNo: string;
   domesticTravelRequired?: boolean;
+  /** Only from a traveller master. It is saved for a guest who has none. */
+  email?: string;
   foodPreference?: string;
   fullName: string;
   gender: string;
@@ -157,6 +180,13 @@ export interface FlightWorkbookParseResult {
   groups: ImportedFlightGroup[];
 }
 
+/** A result with what was found in the workbook, for the window to show. */
+type WithReading<Result> = Result & { reading: SheetReading };
+/** The same, which can be read again from the same file with what staff chose. */
+export type SheetFileResult<Result> = WithReading<Result> & {
+  reread: (choices: SheetChoices) => WithReading<Result>;
+};
+
 interface TemplateRowBaseInput {
   headers: HeaderMap;
   importKind: Exclude<ImportKind, "passenger">;
@@ -165,16 +195,11 @@ interface TemplateRowBaseInput {
   sourceRowNumber: number;
 }
 
-// People on a tab like "Late Dropouts" are not travelling, so it is never read by itself. A tab such
-// as "Final excl dropouts" is the list of those who are, so the whole name has to fit.
-const DROPPED_OUT_SHEET =
-  /^(?!(?:after|excl|final|no|non|post|without)\b)(?:[a-z]+[\s_-]+)?(?:drop[\s_-]*(?:ped[\s_-]*)?outs?|cancel(?:led|lations?)|not[\s_-]+travell?ing)(?:[\s_-]+list)?$/i;
-
 interface TemplateWorkbookOptions {
+  fields?: readonly SheetField[];
   importKind: Exclude<ImportKind, "passenger">;
-  /** Tabs with this heading are all read. Without one, only the first tab that fits is, so a second
-   * list of the same people is not added. */
-  markerHeader?: string;
+  /** The field this kind of sheet is for, beside the names. */
+  mainField?: string;
   preferredSheetNames: string[];
   requiredHeaders: string[];
 }
@@ -210,11 +235,7 @@ function clean(value: WorkbookCellValue): string {
     .trim();
 }
 
-function headerKey(value: WorkbookCellValue): string {
-  return clean(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
-}
+const headerKey = headingKey;
 
 function normalizedKey(value: WorkbookCellValue): string {
   return clean(value)
@@ -234,7 +255,11 @@ function rowToHeaderMap(row: WorkbookRow): HeaderMap {
   return map;
 }
 
-function getByHeader(row: WorkbookRow, headers: HeaderMap, names: string[]): WorkbookCellValue {
+function getByHeader(
+  row: WorkbookRow,
+  headers: HeaderMap,
+  names: readonly string[] = []
+): WorkbookCellValue {
   for (const name of names) {
     const index = headers.get(headerKey(name));
     if (index !== undefined) {
@@ -244,37 +269,23 @@ function getByHeader(row: WorkbookRow, headers: HeaderMap, names: string[]): Wor
   return "";
 }
 
-function sheetRows(rowArrays: WorkbookRow[] | undefined): WorkbookRow[] {
-  return rowArrays ?? [];
+async function readFile<Result>(
+  file: File,
+  read: (workbook: WorkbookRows, choices?: SheetChoices) => WithReading<Result>
+): Promise<SheetFileResult<Result>> {
+  const workbook = await workbookRowsFromFile(file);
+  return { ...read(workbook), reread: (choices) => read(workbook, choices) };
 }
 
-export async function parsePassengerWorkbookFile(
-  file: File
-): Promise<TravellerWorkbookParseResult> {
-  return parsePassengerWorkbook(await workbookRowsFromFile(file));
-}
-
-export async function parseFlightWorkbookFile(file: File): Promise<FlightWorkbookParseResult> {
-  return parseFlightWorkbook(await workbookRowsFromFile(file));
-}
-
-export async function parseTravellerMasterWorkbookFile(
-  file: File
-): Promise<TravellerWorkbookParseResult> {
-  return parseTravellerMasterWorkbook(await workbookRowsFromFile(file));
-}
-
-export async function parseRoomingWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
-  return parseRoomingWorkbook(await workbookRowsFromFile(file));
-}
-
-export async function parsePassportWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
-  return parsePassportWorkbook(await workbookRowsFromFile(file));
-}
-
-export async function parseVisaWorkbookFile(file: File): Promise<TravellerWorkbookParseResult> {
-  return parseVisaWorkbook(await workbookRowsFromFile(file));
-}
+export const parsePassengerWorkbookFile = (file: File) => readFile(file, readPassengerWorkbook);
+export const parseFlightWorkbookFile = (file: File) => readFile(file, readFlightWorkbook);
+export const parseTravellerMasterWorkbookFile = (file: File) =>
+  readFile(file, readTemplateWorkbook(TRAVELLER_MASTER));
+export const parseRoomingWorkbookFile = (file: File) =>
+  readFile(file, readTemplateWorkbook(ROOMING));
+export const parsePassportWorkbookFile = (file: File) =>
+  readFile(file, readTemplateWorkbook(PASSPORT));
+export const parseVisaWorkbookFile = (file: File) => readFile(file, readTemplateWorkbook(VISA));
 
 function formatDateObject(value: Date): string {
   return [
@@ -584,6 +595,20 @@ function passportStatusFromValidity(
   return passportNumber ? "Received" : undefined;
 }
 
+/** Only what the server takes; anything else is left out and named in the notes. */
+function genderFromCell(value: WorkbookCellValue): string {
+  const gender = normalizeTravellerGender(value);
+  return gender === "Male" || gender === "Female" ? gender : "";
+}
+
+const EMAIL_RE = /^[^\s@,;/]+@[^\s@,;/]+\.[^\s@,;/]+$/;
+
+/** One address; two in a cell, or anything else, is left out and named in the notes. */
+function emailFromCell(value: WorkbookCellValue): string {
+  const email = clean(value).toLowerCase();
+  return EMAIL_RE.test(email) ? email : "";
+}
+
 /** A blank cell says nothing about the food; the normalizer would read it as Veg. */
 function foodPreferenceFromCell(value: WorkbookCellValue): string | undefined {
   return clean(value) ? normalizeFoodPreference(value) : undefined;
@@ -601,95 +626,13 @@ function templateImportKey({
   return passengerImportKey({ contactNo, dateOfBirth, fullName });
 }
 
-const TRAVEL_BATCH_HEADER_NAMES = ["Travel Batch", "Travel Batch Reference", "Batch Reference"];
+const headingsById = (fields: readonly SheetField[]) =>
+  new Map(fields.map(({ headings, id }) => [id, headings] as const));
+const TEMPLATE_HEADINGS = headingsById(TRAVELLER_FIELDS);
+const PASSENGER_HEADINGS = headingsById(PASSENGER_FIELDS);
 
-/** Parent/Guardian columns (ADR 0018); a minor is linked to up to two matching adults. */
-const GUARDIAN_NAME_HEADERS = [
-  "Parent/Guardian",
-  "Parent/Guardian Name",
-  "Parent/Guardian 1",
-  "Parent or Guardian",
-  "Guardian",
-  "Guardian Name",
-  "Guardian 1",
-  "Guardian 1 Name",
-  "Parent",
-  "Parent Name",
-  "Parent 1",
-  "Parent 1 Name",
-  "Travelling with",
-  "Traveling with",
-  "Accompanied by",
-];
-const GUARDIAN_CONTACT_HEADERS = [
-  "Parent/Guardian Contact",
-  "Parent/Guardian Contact No",
-  "Parent/Guardian Phone",
-  "Parent/Guardian Email",
-  "Guardian Contact",
-  "Guardian Contact No",
-  "Guardian Contact Number",
-  "Guardian Mobile",
-  "Guardian Phone",
-  "Guardian Email",
-  "Guardian 1 Contact",
-  "Guardian 1 Mobile",
-  "Guardian 1 Phone",
-  "Guardian 1 Email",
-  "Parent Contact",
-  "Parent Contact No",
-  "Parent Mobile",
-  "Parent Phone",
-  "Parent Email",
-  "Parent 1 Contact",
-  "Parent 1 Mobile",
-  "Parent 1 Phone",
-  "Parent 1 Email",
-];
-const SECOND_GUARDIAN_NAME_HEADERS = [
-  "Parent/Guardian 2",
-  "Parent/Guardian 2 Name",
-  "Guardian 2",
-  "Guardian 2 Name",
-  "Parent 2",
-  "Parent 2 Name",
-  "Second Guardian",
-  "Second Parent",
-];
-const SECOND_GUARDIAN_CONTACT_HEADERS = [
-  "Parent/Guardian 2 Contact",
-  "Parent/Guardian 2 Phone",
-  "Parent/Guardian 2 Email",
-  "Guardian 2 Contact",
-  "Guardian 2 Contact No",
-  "Guardian 2 Mobile",
-  "Guardian 2 Phone",
-  "Guardian 2 Email",
-  "Parent 2 Contact",
-  "Parent 2 Contact No",
-  "Parent 2 Mobile",
-  "Parent 2 Phone",
-  "Parent 2 Email",
-];
-const MINOR_HEADERS = [
-  "Minor",
-  "Is Minor",
-  "Minor (Y/N)",
-  "Minor Yes/No",
-  "Adult/Minor",
-  "Adult/Child",
-];
-const AGE_HEADERS = ["Age", "Age (years)", "Age at travel"];
 const MINOR_VALUES = new Set(["1", "child", "minor", "true", "y", "yes"]);
 const ADULT_VALUES = new Set(["0", "adult", "false", "n", "no"]);
-/** Operations' "Parental consent received" mark on a minor (ADR 0018). */
-const PARENTAL_CONSENT_HEADERS = [
-  "Parental consent",
-  "Parental consent received",
-  "Parent consent",
-  "Guardian consent",
-  "Consent received",
-];
 const CONSENT_RECEIVED_VALUES = new Set(["1", "received", "true", "y", "yes"]);
 const CONSENT_PENDING_VALUES = new Set(["0", "false", "n", "no", "notreceived", "pending"]);
 const WHOLE_NUMBER_RE = /^\d{1,3}$/;
@@ -697,7 +640,7 @@ const WHOLE_NUMBER_RE = /^\d{1,3}$/;
 const GUARDIAN_NAME_SEPARATOR_RE = /\s*(?:&|\/|\band\b)\s*/i;
 const GUARDIAN_CONTACT_SEPARATOR_RE = /\s*[&/,;]\s*/;
 
-function firstHeaderIndex(headers: HeaderMap, names: string[]): number | undefined {
+function firstHeaderIndex(headers: HeaderMap, names: readonly string[] = []): number | undefined {
   for (const name of names) {
     const index = headers.get(headerKey(name));
     if (index !== undefined) {
@@ -769,29 +712,26 @@ type GuardianImportFields = Pick<
  */
 function guardianFieldsFromRow(row: WorkbookRow, headers: HeaderMap): GuardianImportFields {
   const fields: GuardianImportFields = {};
-  const nameIndex = firstHeaderIndex(headers, GUARDIAN_NAME_HEADERS);
-  const secondNameIndex = firstHeaderIndex(headers, SECOND_GUARDIAN_NAME_HEADERS);
+  const columnOf = (id: string) => firstHeaderIndex(headers, TEMPLATE_HEADINGS.get(id));
+  const nameIndex = columnOf("guardianName");
+  const secondNameIndex = columnOf("secondGuardianName");
   if (nameIndex !== undefined || secondNameIndex !== undefined) {
     fields.guardians = [
-      ...guardiansFromColumns(row, nameIndex, firstHeaderIndex(headers, GUARDIAN_CONTACT_HEADERS)),
-      ...guardiansFromColumns(
-        row,
-        secondNameIndex,
-        firstHeaderIndex(headers, SECOND_GUARDIAN_CONTACT_HEADERS)
-      ),
+      ...guardiansFromColumns(row, nameIndex, columnOf("guardianContact")),
+      ...guardiansFromColumns(row, secondNameIndex, columnOf("secondGuardianContact")),
     ];
   }
-  const minorIndex = firstHeaderIndex(headers, MINOR_HEADERS);
+  const minorIndex = columnOf("minor");
   const minorStatus = minorIndex === undefined ? undefined : minorStatusFromCell(row[minorIndex]);
   if (minorStatus) {
     fields.minorStatus = minorStatus;
   }
-  const ageIndex = firstHeaderIndex(headers, AGE_HEADERS);
+  const ageIndex = columnOf("age");
   const ageYears = ageIndex === undefined ? undefined : ageFromCell(row[ageIndex]);
   if (ageYears !== undefined) {
     fields.ageYears = ageYears;
   }
-  const consentIndex = firstHeaderIndex(headers, PARENTAL_CONSENT_HEADERS);
+  const consentIndex = columnOf("parentalConsent");
   const consent =
     consentIndex === undefined ? undefined : parentalConsentFromCell(row[consentIndex]);
   if (consent !== undefined) {
@@ -800,17 +740,8 @@ function guardianFieldsFromRow(row: WorkbookRow, headers: HeaderMap): GuardianIm
   return fields;
 }
 
-function travelBatchHeaderIndex(headers: HeaderMap): number | undefined {
-  for (const name of TRAVEL_BATCH_HEADER_NAMES) {
-    const index = headers.get(headerKey(name));
-    if (index !== undefined) {
-      return index;
-    }
-  }
-}
-
 function travelBatchReferenceFromRow(row: WorkbookRow, headers: HeaderMap): string | undefined {
-  const index = travelBatchHeaderIndex(headers);
+  const index = firstHeaderIndex(headers, TEMPLATE_HEADINGS.get("travelBatch"));
   if (index === undefined) {
     return;
   }
@@ -824,59 +755,29 @@ function templateRowBase({
   sheetName,
   sourceRowNumber,
 }: TemplateRowBaseInput): ImportedTravellerRow {
+  const cell = (id: string) => getByHeader(row, headers, TEMPLATE_HEADINGS.get(id));
   const fullName = fullNameFromTemplateRow(row, headers);
   const nameParts = templateNameParts(row, headers);
-  const dateOfBirth = normalizeImportedDate(
-    getByHeader(row, headers, ["Date of Birth As per passport", "Date of Birth", "DOB"])
-  );
-  const contactNo = clean(
-    getByHeader(row, headers, ["Contact Number", "Contact No.", "Contact No", "Mobile", "Phone"])
-  );
-  const passportNumber = clean(
-    getByHeader(row, headers, ["Passport Number", "Passport no", "Passport No.", "Passport no "])
-  );
-  const passportIssueDate = normalizeImportedDate(
-    getByHeader(row, headers, ["Passport Issue date", "Passport Issus date", "Passport Issue Date"])
-  );
-  const passportExpiryDate = normalizeImportedDate(
-    getByHeader(row, headers, [
-      "Passport expiry date",
-      "Passport Exp",
-      "Passport Expiry",
-      "Passport Expiry Date",
-    ])
-  );
-  const validForTravel = isPassportValidForTravel(
-    getByHeader(row, headers, ["PP Valid for Travel Yes /No", "PP Valid for Travel Yes/No"])
-  );
-  const remarks = clean(
-    getByHeader(row, headers, [
-      "REMARKS",
-      "Remarks",
-      "REMARKS:  Expiry PP / Under Renewal",
-      "Remarks ",
-    ])
-  );
-  const roomType =
-    normalizeRoomType(
-      getByHeader(row, headers, ["ROOMING Category", "Rooming Category", "Room Type"]),
-      ""
-    ) || undefined;
-  const visaStatus = normalizeVisaStatus(
-    getByHeader(row, headers, ["Status Of Visa", "Visa Status", "Status"])
-  );
+  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const contactNo = clean(cell("contactNo"));
+  const passportNumber = clean(cell("passportNumber"));
+  const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
+  const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
+  const validForTravel = isPassportValidForTravel(cell("passportValid"));
+  const placeOfIssue = clean(cell("placeOfIssue"));
+  const email = importKind === "traveller" ? emailFromCell(cell("email")) : "";
+  const remarks = clean(cell("remarks"));
+  const roomType = normalizeRoomType(cell("roomType"), "") || undefined;
+  const visaStatus = normalizeVisaStatus(cell("visaStatus"));
 
   return {
     ...guardianFieldsFromRow(row, headers),
-    biometricAppointmentDate: normalizeImportedDate(
-      getByHeader(row, headers, ["Date of Appointmemt ", "Date of Appointment", "Appointment Date"])
-    ),
+    biometricAppointmentDate: normalizeImportedDate(cell("appointmentDate")),
     contactNo,
-    foodPreference: foodPreferenceFromCell(
-      getByHeader(row, headers, ["Meal", "Meal Preference", "Food Preference"])
-    ),
+    ...propertiesWhen(email, () => ({ email })),
+    foodPreference: foodPreferenceFromCell(cell("foodPreference")),
     fullName,
-    gender: normalizeTravellerGender(getByHeader(row, headers, ["Gender"])),
+    gender: genderFromCell(cell("gender")),
     givenName: nameParts.givenName,
     hotelAllocation: importKind === "rooming" ? roomType : undefined,
     id: `${sheetName}:${sourceRowNumber}`,
@@ -887,26 +788,23 @@ function templateRowBase({
       expiryDate: passportExpiryDate,
       issueDate: passportIssueDate,
       number: passportNumber,
+      ...propertiesWhen(placeOfIssue, () => ({ placeOfIssue })),
     },
     passportStatus: passportStatusFromValidity(validForTravel, passportNumber),
-    paymentType:
-      normalizePaymentType(
-        getByHeader(row, headers, ["Company paid/ Self Paid", "Payment Type"]),
-        ""
-      ) || undefined,
+    paymentType: normalizePaymentType(cell("paymentType"), "") || undefined,
     roomType,
-    sourceDealerCode: clean(getByHeader(row, headers, ["Branch Code", "Code", "Dealer Code"])),
-    sourceDealerName: clean(getByHeader(row, headers, ["Dealer Name", "Name"])),
-    sourceDescription: clean(getByHeader(row, headers, ["Branch", "Branch "])),
+    sourceDealerCode: clean(cell("dealerCode")),
+    sourceDealerName: clean(cell("dealerName")),
+    sourceDescription: clean(cell("description")),
     sourceRowNumber,
-    sourceRsoName: clean(getByHeader(row, headers, ["Airlines", "Airline"])),
+    sourceRsoName: clean(cell("rsoName")),
     sourceSheet: sheetName,
-    sourceSoName: clean(getByHeader(row, headers, ["Base Location", "Base"])),
+    sourceSoName: clean(cell("soName")),
     specialRequests: remarks,
     surname: nameParts.surname,
     travelBatchReference: travelBatchReferenceFromRow(row, headers),
-    travelHub: clean(getByHeader(row, headers, ["Hub", "Travel Hub"])),
-    visaNotes: clean(getByHeader(row, headers, ["Remarks ", "Visa Remarks", "Notes"])),
+    travelHub: clean(cell("travelHub")),
+    visaNotes: clean(cell("visaNotes")),
     visaRequired: visaStatus ? visaStatus !== "Not Required" : undefined,
     visaStatus: visaStatus || undefined,
   };
@@ -917,121 +815,628 @@ function hasTemplateHeaders(row: WorkbookRow, requiredHeaders: string[]): boolea
   return requiredHeaders.every((header) => headerSet.has(headerKey(header)));
 }
 
-function findRowIndex(rows: WorkbookRow[], predicate: (row: WorkbookRow) => boolean): number {
-  for (let index = 0; index < rows.length; index += 1) {
-    if (predicate(rows[index])) {
-      return index;
-    }
-  }
-  return -1;
+/** A row on its way to a row reader, under the headings of the CRM's own sheets. */
+interface SheetRow {
+  cells: WorkbookRow;
+  /** The row as it stands in the workbook. */
+  raw: WorkbookRow;
+  sourceRowNumber: number;
+}
+interface SheetToRead {
+  headers: HeaderMap;
+  plan: TabPlan;
+  rows: SheetRow[];
 }
 
-function parseTemplateWorkbook(
-  workbook: WorkbookRows,
-  { importKind, markerHeader, preferredSheetNames, requiredHeaders }: TemplateWorkbookOptions
-): TravellerWorkbookParseResult {
-  const hasHeaders = (sheetName: string, extraHeaders: string[]) =>
-    findRowIndex(sheetRows(workbook.Sheets[sheetName] ?? []), (row) =>
-      hasTemplateHeaders(row, [...requiredHeaders, ...extraHeaders])
-    ) >= 0;
-  const rows: ImportedTravellerRow[] = [];
-  const skipped: SpreadsheetSkippedRow[] = [];
-  const errors: SpreadsheetImportError[] = [];
-  const seenPassengerKeys = new Set<string>();
-  const preferred = new Set<string>(preferredSheetNames.map(headerKey));
-  const matchingSheetNames = workbook.SheetNames.filter((sheetName) =>
-    preferred.has(headerKey(sheetName))
+const NAME_FIELDS = new Set(["fullName", "surname", "givenName"]);
+const UNCLEAR_NAMES = new Set([
+  "name",
+  "names",
+  "customer",
+  "customername",
+  "client",
+  "clientname",
+  "passenger",
+  "passengers",
+  "traveller",
+  "traveler",
+  "guest",
+  "participant",
+  "employee",
+]);
+/** Unmatched headings that probably hold something the import saves, for the matching step. */
+const LIKELY_COLUMNS: SheetRules["likely"] = [
+  [/passport|\bppt?\b/, "passportNumber"],
+  [/birth|\bdob\b/, "dateOfBirth"],
+  [/expir|valid/, "passportExpiryDate"],
+  [/gender|\bsex\b/, "gender"],
+  [/mobile|phone|\bcontact\b/, "contactNo"],
+  [/\broom/, "roomType"],
+  [/\bvisa\b/, "visaStatus"],
+  [/\bmeal|\bfood|\bdiet/, "foodPreference"],
+];
+
+function missingName(fields: ReadonlySet<string>, unclear: readonly string[]) {
+  if (fields.has("fullName") || (fields.has("surname") && fields.has("givenName"))) {
+    return "";
+  }
+  if (unclear.length > 0) {
+    return `It is not clear whether “${unclear.join("” or “")}” is the person's name. Say which column has it.`;
+  }
+  if (fields.has("surname")) {
+    return "Only the surname was recognised. Say which column has the given names, or the full name.";
+  }
+  if (fields.has("givenName")) {
+    return "Only the given names were recognised. Say which column has the surname, or mark one column as the full name.";
+  }
+  return "No column with the person's name was recognised. Say which one it is.";
+}
+
+const PEOPLE_RULES = {
+  likely: LIKELY_COLUMNS,
+  mainFields: NAME_FIELDS,
+  missing: missingName,
+  unclear: UNCLEAR_NAMES,
+};
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SHORT_YEAR_RE = /[./\-\s]\d{2}$/;
+/** What people type where a value is still missing. */
+const PLACEHOLDER_RE = /^(n\s*\/?\s*a|nil|none|null|tb[acd]|-+|\.+|_+|\?+|x+)$/i;
+const NO_PASSPORT_YET_RE = /^(applied|pending|awaited|not available|under renewal|in process)\b/i;
+const MONTH_FIRST_RE = /mm\W*dd/i;
+const HAS_DIGIT_RE = /\d/;
+const YES_RE = /^(y|yes|ok|going|willing|confirm(ed)?)$/i;
+const DATE_FIELDS = new Set([
+  "dateOfBirth",
+  "passportIssueDate",
+  "passportExpiryDate",
+  "appointmentDate",
+]);
+
+const NOTED_VALUES = 4;
+
+/** Cells that were left out because they could not be read, by the field they were meant for. */
+class UnreadCells {
+  private readonly byField = new Map<string, Map<string, string[]>>();
+
+  add(field: string, sheet: string, sourceRowNumber: number, cell: WorkbookCellValue) {
+    const values = this.byField.get(field) ?? new Map<string, string[]>();
+    const text = cellText(cell);
+    values.set(text, [...(values.get(text) ?? []), `${sheet} row ${sourceRowNumber}`]);
+    this.byField.set(field, values);
+  }
+
+  notes(fields: readonly SheetField[]) {
+    return fields.flatMap(({ id, label }) => {
+      const values = [...(this.byField.get(id) ?? [])].map(
+        ([text, places]) =>
+          `“${text}” (${places.length === 1 ? places[0] : `${places.length} rows`})`
+      );
+      const more =
+        values.length > NOTED_VALUES ? ` and ${values.length - NOTED_VALUES} other values` : "";
+      return values.length > 0
+        ? [
+            `${label}, not understood and left out: ${values.slice(0, NOTED_VALUES).join(", ")}${more}.`,
+          ]
+        : [];
+    });
+  }
+}
+
+function dateFromCell(cell: WorkbookCellValue, isBirthDate: boolean, dayOrder?: DayOrder) {
+  const value = dayOrder === "month" ? withDayFirst(cell) : cell;
+  const date = normalizeImportedDate(value);
+  if (!ISO_DATE_RE.test(date)) {
+    return "";
+  }
+  // Nobody is born in the future: "12/06/67" is 1967.
+  const isShortYear = !(value instanceof Date) && SHORT_YEAR_RE.test(cellText(value));
+  return isBirthDate && isShortYear && date > new Date().toISOString().slice(0, 10)
+    ? `${Number(date.slice(0, 4)) - 100}${date.slice(4)}`
+    : date;
+}
+
+function foodFromCell(cell: WorkbookCellValue) {
+  const key = headerKey(cell);
+  if (key === "nv") {
+    return "Non-Veg";
+  }
+  return key === "v" || key.includes("veg") || key.includes("jain")
+    ? normalizeFoodPreference(cell)
+    : "";
+}
+
+/** The value of a matched column as the row readers take it; empty when it cannot be read. */
+function readableCell(field: string, cell: WorkbookCellValue, dayOrder?: DayOrder) {
+  if (DATE_FIELDS.has(field)) {
+    return dateFromCell(cell, field === "dateOfBirth", dayOrder);
+  }
+  if (field === "passportNumber") {
+    return HAS_DIGIT_RE.test(cellText(cell)) ? cell : "";
+  }
+  if (field === "foodPreference") {
+    return foodFromCell(cell);
+  }
+  return field === "willingToGo" && YES_RE.test(cellText(cell)) ? "CONFIRMED" : cell;
+}
+
+const wordsOf = (name: string) => name.toLowerCase().split(" ").filter(Boolean);
+
+/** The given names of a full name that starts or ends with the surname, which has its own column. */
+function givenNamesBeside(fullName: string, surname: string) {
+  const [all, last] = [wordsOf(fullName).length, wordsOf(surname).length];
+  const words = fullName.split(" ");
+  if (all > last && words.slice(-last).join(" ").toLowerCase() === surname.toLowerCase()) {
+    return words.slice(0, -last).join(" ");
+  }
+  if (all > last && words.slice(0, last).join(" ").toLowerCase() === surname.toLowerCase()) {
+    return words.slice(last).join(" ");
+  }
+}
+
+/** Surname, given names and full name of a row. A full name by itself stays whole. */
+function nameCells(text: (field: string) => string) {
+  const surname = text("surname");
+  const fullName = text("fullName");
+  const given = [text("givenName"), text("middleName")].filter(Boolean).join(" ");
+  if (surname && given) {
+    return { fullName, givenName: given, surname };
+  }
+  if (surname && fullName) {
+    const beside = givenNamesBeside(fullName, surname);
+    return beside
+      ? { fullName, givenName: beside, surname }
+      : { fullName: "", givenName: fullName, surname };
+  }
+  return fullName
+    ? { fullName, givenName: "", surname: "" }
+    : { fullName: "", givenName: given, surname };
+}
+
+interface MatchedSheetInput {
+  dayOrder?: DayOrder;
+  fields: readonly SheetField[];
+  isPassengerSheet: boolean;
+  plan: TabPlan;
+  unread: UnreadCells;
+}
+
+/** Puts the matched columns of a tab under the CRM's own headings, so one reader serves both. */
+function matchedSheet(input: MatchedSheetInput): SheetToRead {
+  const { dayOrder, fields, isPassengerSheet, plan, unread } = input;
+  const columnOf = new Map(plan.columns.map(({ field, index }) => [field, index] as const));
+  const passedOn = fields.filter(
+    ({ headings: known, id }) => columnOf.has(id) && known.length > 0 && !NAME_FIELDS.has(id)
   );
-  const candidateSheetNames =
-    matchingSheetNames.length > 0
-      ? matchingSheetNames
-      : workbook.SheetNames.filter((sheetName) => !DROPPED_OUT_SHEET.test(sheetName.trim()));
-  const markedSheetNames = markerHeader
-    ? candidateSheetNames.filter((sheetName) => hasHeaders(sheetName, [markerHeader]))
-    : candidateSheetNames;
-  const sheetNames =
-    markedSheetNames.length > 0
-      ? markedSheetNames
-      : candidateSheetNames.filter((sheetName) => hasHeaders(sheetName, [])).slice(0, 1);
+  const vendorOf = (id: string) => fields.find(({ after }) => after === id)?.id;
+  // Every field takes two columns: its own, and the one a VENDOR is looked for in.
+  const headings = [
+    "SURNAME",
+    isPassengerSheet ? "Name As per Govt. ID Proof" : "GIVEN NAME",
+    isPassengerSheet ? "" : "Full Name",
+    ...passedOn.flatMap(({ headings: [first], passAs }) => [passAs ?? first, ""]),
+  ];
+  const rows = dataRows(plan).map(({ raw, sourceRowNumber }): SheetRow => {
+    const read = (field = ""): WorkbookCellValue => {
+      const column = field ? columnOf.get(field) : undefined;
+      const cell = column === undefined ? "" : raw[column];
+      const text = cellText(cell);
+      if (!text || PLACEHOLDER_RE.test(text)) {
+        return "";
+      }
+      const value = readableCell(field, cell, dayOrder);
+      const isExpected = field === "passportNumber" && NO_PASSPORT_YET_RE.test(text);
+      if (value === "" && !isExpected) {
+        unread.add(field, plan.name, sourceRowNumber, cell);
+      }
+      return value;
+    };
+    const { fullName, givenName, surname } = nameCells((field) => cellText(read(field)));
+    return {
+      cells: [
+        surname,
+        isPassengerSheet ? givenName || (surname ? "" : fullName) : givenName,
+        isPassengerSheet ? "" : fullName,
+        ...passedOn.flatMap(({ id }) => [read(id), read(vendorOf(id))]),
+      ],
+      raw,
+      sourceRowNumber,
+    };
+  });
+  return { headers: rowToHeaderMap(headings), plan, rows };
+}
 
-  for (const sheetName of sheetNames) {
-    const rawRows = sheetRows(workbook.Sheets[sheetName] ?? []);
-    const headerIndex = findRowIndex(rawRows, (row) => hasTemplateHeaders(row, requiredHeaders));
-    if (headerIndex < 0) {
-      continue;
+/** The rows under the headings of a tab, each with its number. */
+function dataRows({ headingHeight, headingRow, rowNumberOf, rows }: TabPlan) {
+  const start = headingRow === NO_HEADINGS ? 0 : headingRow + headingHeight;
+  return rows
+    .slice(start)
+    .map((raw, offset) => ({ raw, sourceRowNumber: rowNumberOf(start + offset) }));
+}
+
+/** A tab with the CRM's own headings, read as it stands. */
+function templateSheet(plan: TabPlan, fields: readonly SheetField[]): SheetToRead {
+  const headers = rowToHeaderMap(plan.rows[plan.headingRow]);
+  const headingsOf = headingsById(fields);
+  for (const { field, index } of plan.columns) {
+    const known = headingsOf.get(field) ?? [];
+    if (known.length > 0 && firstHeaderIndex(headers, known) === undefined) {
+      headers.set(headerKey(known[0]), index);
     }
+  }
+  const rows = dataRows(plan).map((row) => ({ ...row, cells: row.raw }));
+  return { headers, plan, rows };
+}
 
-    const headers = rowToHeaderMap(rawRows[headerIndex]);
-    rawRows.slice(headerIndex + 1).forEach((row, offset) => {
-      const sourceRowNumber = headerIndex + offset + 2;
-      if (!hasAnyValue(row)) {
-        return;
-      }
-      const parsed = templateRowBase({ headers, importKind, row, sheetName, sourceRowNumber });
-      if (!parsed.fullName) {
-        errors.push({
-          id: parsed.id,
-          message: "Row is missing SURNAME/GIVEN NAME or passenger name.",
-          sourceRowNumber,
-          sourceSheet: sheetName,
-        });
-        return;
-      }
+const NOT_GOING_RE = /^(late\s+)?(drop(ped)?[\s-]*out|not\s+(travell?ing|going|coming))$/i;
+const TOTAL_RE = /^((grand|sub|net|overall)[\s-]*)?totals?\b/i;
 
-      const duplicateKey = parsed.passport.number
-        ? `passport:${parsed.passport.number.toUpperCase()}`
-        : `row:${parsed.importKey}`;
-      if (seenPassengerKeys.has(duplicateKey)) {
-        skipped.push({
-          fullName: parsed.fullName,
-          id: parsed.id,
-          reason: "Duplicate passenger row already included in this upload.",
-          sourceRowNumber,
-          sourceSheet: sheetName,
-          status: "Duplicate",
-        });
+/** Why a row of the list is not a person; empty when it may be one. */
+function notAPerson({ plan }: SheetToRead, { raw }: SheetRow) {
+  const texts = raw.map(cellText).filter(Boolean);
+  const notGoing = texts.find((text) => NOT_GOING_RE.test(text));
+  if (notGoing) {
+    return { reason: `The row says “${notGoing}”.`, status: "Not going" };
+  }
+  const inField = (field: string) => {
+    const column = plan.columns.find((candidate) => candidate.field === field);
+    return column ? cellText(raw[column.index]) : "";
+  };
+  const isNamedTotal = [...NAME_FIELDS].some((field) => TOTAL_RE.test(inField(field)));
+  if (
+    (TOTAL_RE.test(texts[0] ?? "") || isNamedTotal) &&
+    !(inField("passportNumber") || inField("dateOfBirth"))
+  ) {
+    return { reason: "This is a total, not a person.", status: "Total" };
+  }
+  if (texts.length >= 3 && new Set(texts).size === 1) {
+    return { reason: "This is one text over the whole row, not a person.", status: "Heading" };
+  }
+  const named = plan.columns.filter(({ heading, index }) => heading && cellText(raw[index]));
+  const isHeadingAgain =
+    named.length >= 2 &&
+    named.length === texts.length &&
+    named.every(({ heading, index }) => headingKey(heading) === headingKey(raw[index]));
+  return isHeadingAgain ? { reason: "This row repeats the headings.", status: "Heading" } : null;
+}
+
+/** A row with nothing but a running number, as in a list prepared for more people. */
+const isUnusedRow = ({ plan }: SheetToRead, { cells, raw }: SheetRow) =>
+  !(plan.isTemplate || hasAnyValue(cells)) && raw.filter((cell) => cellText(cell)).length <= 1;
+
+/** A name with nothing beside it, in a list whose other rows have more, can be a heading or a note. */
+function isNameAlone(sheet: SheetToRead, { raw }: SheetRow) {
+  const filled = (row: WorkbookRow) => row.filter((cell) => cellText(cell)).length;
+  if (sheet.plan.isTemplate || filled(raw) !== 1) {
+    return false;
+  }
+  const full = sheet.rows.filter((row) => filled(row.raw) >= 3).length;
+  return full * 2 >= sheet.rows.length;
+}
+const NAME_ALONE_MESSAGE =
+  "This row has a name and nothing else, so it can be a heading or a note. If it is a person, fill in one more cell and choose the file again.";
+
+type SheetPerson = Pick<
+  ImportedTravellerRow,
+  "fullName" | "passport" | "sourceSheet" | "sourceRowNumber"
+>;
+
+/**
+ * One person can stand on several tabs, and not each tab has their passport number. Two tabs that say
+ * nothing different of a name mean one person, who is read from the first.
+ */
+class PeopleOfOtherTabs {
+  private readonly byName = new Map<string, SheetPerson[]>();
+
+  add(person: SheetPerson) {
+    const key = this.key(person);
+    this.byName.set(key, [...(this.byName.get(key) ?? []), person]);
+  }
+
+  private key({ fullName }: SheetPerson) {
+    return wordsOf(fullName).sort().join(" ");
+  }
+
+  /** Why a row is not read again; empty for the tabs that were always read together. */
+  reasonFor(person: SheetPerson, { isUsual }: TabPlan) {
+    if (isUsual) {
+      return "";
+    }
+    const differs = (left: string, right: string) =>
+      Boolean(left && right && headerKey(left) !== headerKey(right));
+    const same = (this.byName.get(this.key(person)) ?? []).find(
+      ({ passport, sourceSheet }) =>
+        sourceSheet !== person.sourceSheet &&
+        !differs(passport.number, person.passport.number) &&
+        !differs(passport.dateOfBirth, person.passport.dateOfBirth)
+    );
+    return same
+      ? `This name is read already from ${same.sourceSheet} row ${same.sourceRowNumber}.`
+      : "";
+  }
+}
+
+interface OpenedWorkbook {
+  reading: SheetReading;
+  sheets: SheetToRead[];
+  unread: UnreadCells;
+}
+
+interface OpenWorkbookInput {
+  choices: SheetChoices;
+  fields: readonly SheetField[];
+  isPassengerSheet: boolean;
+  /** The field this kind of sheet is for, beside the names. */
+  mainField?: string;
+  rules: Pick<SheetRules, "hasTemplateHeadings" | "preferredTabs" | "readsTogether">;
+}
+
+const isWaiting = (plans: TabPlan[]) =>
+  plans.some(({ isRead, questions }) => isRead && questions.length > 0);
+
+/** What the window shows of a tab. */
+const shownTab = ({
+  headingHeight: _height,
+  isTemplate: _isTemplate,
+  rowNumberOf: _rowNumberOf,
+  rows: _rows,
+  ...tab
+}: TabPlan) => tab;
+
+function matchedDateCells(plans: TabPlan[]) {
+  return plans.flatMap((plan) => {
+    const columns = plan.columns.filter(({ field }) => DATE_FIELDS.has(field));
+    return plan.isTemplate || !plan.isRead
+      ? []
+      : dataRows(plan).flatMap(({ raw }) => columns.map(({ index }) => raw[index]));
+  });
+}
+
+/** Finds the lists of people in a workbook, and what staff have to say before they can be read. */
+function openPeopleWorkbook(workbook: WorkbookRows, input: OpenWorkbookInput): OpenedWorkbook {
+  const { choices, fields, isPassengerSheet, mainField = "", rules } = input;
+  const plans = planTabs(workbook, { ...PEOPLE_RULES, ...rules, fields }, choices);
+  const read = plans.filter(({ isRead }) => isRead);
+  const matched = read.filter(({ isTemplate }) => !isTemplate);
+  const notes: string[] = [];
+  const has = (plan: TabPlan, field: string) =>
+    plan.columns.some((column) => column.field === field);
+  if (matched.some((plan) => has(plan, "fullName") && !has(plan, "surname"))) {
+    notes.push(
+      "The whole name is in one column, so it is kept whole. Nothing says which part is the surname: check each name against the passport."
+    );
+  }
+  const main = fields.find(({ id }) => id === mainField);
+  for (const plan of matched) {
+    if (main && !(has(plan, main.id) || plan.questions.length > 0)) {
+      notes.push(
+        `${plan.name} has no column recognised as “${main.label}”, so that stays as it is.`
+      );
+      plan.suggestsMatching = true;
+    }
+  }
+  const order = dayOrderOf(matchedDateCells(plans));
+  const saysMonthFirst = matched.some(({ columns }) =>
+    columns.some(({ field, heading }) => DATE_FIELDS.has(field) && MONTH_FIRST_RE.test(heading))
+  );
+  const monthFirst = order.month || (saysMonthFirst ? order.either : "");
+  const asksDayOrder = Boolean(monthFirst && !order.day);
+  if (order.either && !(order.day || asksDayOrder)) {
+    notes.push(`Dates such as ${order.either} are read as day, month, year.`);
+  }
+  const unread = new UnreadCells();
+  const waits = isWaiting(plans) || (asksDayOrder && !choices.dayOrder);
+  const dayOrder = asksDayOrder ? choices.dayOrder : undefined;
+  return {
+    reading: {
+      dayOrderExample: asksDayOrder ? monthFirst : "",
+      fields: fields.map(({ id, label }) => ({ id, label })),
+      notes,
+      problem: workbookProblem(plans, waits, "person"),
+      tabs: plans.map(shownTab),
+    },
+    sheets: waits
+      ? []
+      : read.map((plan) =>
+          plan.isTemplate
+            ? templateSheet(plan, fields)
+            : matchedSheet({ dayOrder, fields, isPassengerSheet, plan, unread })
+        ),
+    unread,
+  };
+}
+
+/** Why no row can be read; empty when some can. */
+function workbookProblem(plans: TabPlan[], waits: boolean, what: "flight" | "person") {
+  const list = what === "person" ? "the list of people" : "the flights";
+  if (plans.every(({ rows }) => rows.length === 0)) {
+    return `This workbook is empty. Choose the file that has ${list}.`;
+  }
+  if (plans.every(({ rowCount }) => rowCount === 0)) {
+    return `There are headings but no rows under them. Choose the file that has ${list}.`;
+  }
+  const read = plans.filter(({ isRead }) => isRead);
+  if (read.length === 0) {
+    return "No tab is chosen. Say below which tab to read.";
+  }
+  if (!waits) {
+    return "";
+  }
+  return (
+    read.flatMap(({ questions }) => questions)[0] ??
+    "Say below whether the dates start with the day or the month."
+  );
+}
+
+/** Adds what is only known once the rows were read. */
+function finishedReading(
+  { reading, unread }: OpenedWorkbook,
+  fields: readonly SheetField[],
+  read: { left: number; taken: number }
+): SheetReading {
+  const problem =
+    read.taken > 0 || reading.problem
+      ? reading.problem
+      : `None of the ${read.left} rows can be uploaded. The reason is beside each row below.`;
+  return { ...reading, notes: [...reading.notes, ...unread.notes(fields)], problem };
+}
+
+/** Cells that a row reader takes but does not understand. */
+function noteUnreadCells(
+  { unread }: OpenedWorkbook,
+  { plan }: SheetToRead,
+  { raw, sourceRowNumber }: SheetRow,
+  parsed: ImportedTravellerRow
+) {
+  const taken = new Map([
+    ["email", parsed.email],
+    ["gender", parsed.gender],
+    ["paymentType", parsed.paymentType],
+    ["roomType", parsed.roomType],
+    ["visaStatus", parsed.visaStatus],
+  ]);
+  for (const { field, index } of plan.columns) {
+    const text = cellText(raw[index]);
+    const isKnown = !taken.has(field) || (parsed.importKind === "passenger" && field !== "gender");
+    if (!(isKnown || taken.get(field)) && text && !PLACEHOLDER_RE.test(text)) {
+      unread.add(field, plan.name, sourceRowNumber, raw[index]);
+    }
+  }
+}
+
+/** One row of a sheet: a person, or the reason why it is none. */
+function readTemplateRow(
+  sheet: SheetToRead,
+  sheetRow: SheetRow,
+  importKind: TemplateWorkbookOptions["importKind"]
+): PassengerRowParseResult {
+  const { cells: row, raw, sourceRowNumber } = sheetRow;
+  if (!hasAnyValue(raw) || isUnusedRow(sheet, sheetRow)) {
+    return { kind: "empty" };
+  }
+  const { headers, plan } = sheet;
+  const value = templateRowBase({
+    headers,
+    importKind,
+    row,
+    sheetName: plan.name,
+    sourceRowNumber,
+  });
+  const { fullName, id, sourceSheet } = value;
+  const other = notAPerson(sheet, sheetRow);
+  if (other) {
+    return { kind: "skipped", value: { ...other, fullName, id, sourceRowNumber, sourceSheet } };
+  }
+  if (fullName && !isNameAlone(sheet, sheetRow)) {
+    return { kind: "row", value };
+  }
+  const message = fullName
+    ? NAME_ALONE_MESSAGE
+    : "Row is missing SURNAME/GIVEN NAME or passenger name.";
+  return { kind: "error", value: { id, message, sourceRowNumber, sourceSheet } };
+}
+
+const readTemplateWorkbook =
+  ({
+    fields = TEMPLATE_FIELDS,
+    importKind,
+    mainField,
+    preferredSheetNames,
+    requiredHeaders,
+  }: TemplateWorkbookOptions) =>
+  (
+    workbook: WorkbookRows,
+    choices: SheetChoices = {}
+  ): WithReading<TravellerWorkbookParseResult> => {
+    const rows: ImportedTravellerRow[] = [];
+    const skipped: SpreadsheetSkippedRow[] = [];
+    const errors: SpreadsheetImportError[] = [];
+    const seenPassengerKeys = new Set<string>();
+    const otherTabs = new PeopleOfOtherTabs();
+    const opened = openPeopleWorkbook(workbook, {
+      choices,
+      fields,
+      isPassengerSheet: false,
+      mainField,
+      rules: {
+        hasTemplateHeadings: (row) => hasTemplateHeaders(row, requiredHeaders),
+        preferredTabs: preferredSheetNames,
+        readsTogether: () => false,
+      },
+    });
+    const takeRow = (sheet: SheetToRead, sheetRow: SheetRow, parsed: ImportedTravellerRow) => {
+      const { fullName, id, importKey, passport, sourceRowNumber, sourceSheet } = parsed;
+      const duplicateKey = duplicatePassengerKey(passport.number, importKey);
+      const reason = seenPassengerKeys.has(duplicateKey)
+        ? "Duplicate passenger row already included in this upload."
+        : otherTabs.reasonFor(parsed, sheet.plan);
+      if (reason) {
+        skipped.push({ fullName, id, reason, sourceRowNumber, sourceSheet, status: "Duplicate" });
         return;
       }
       seenPassengerKeys.add(duplicateKey);
+      otherTabs.add(parsed);
+      noteUnreadCells(opened, sheet, sheetRow, parsed);
       rows.push(parsed);
-    });
-  }
+    };
+    for (const sheet of opened.sheets) {
+      for (const sheetRow of sheet.rows) {
+        const entry = readTemplateRow(sheet, sheetRow, importKind);
+        if (entry.kind === "row") {
+          takeRow(sheet, sheetRow, entry.value);
+        } else if (entry.kind === "skipped") {
+          skipped.push(entry.value);
+        } else if (entry.kind === "error") {
+          errors.push(entry.value);
+        }
+      }
+    }
+    const left = skipped.length + errors.length;
+    const reading = finishedReading(opened, fields, { left, taken: rows.length });
+    return { errors, reading, rows, skipped };
+  };
 
-  return { errors, rows, skipped };
-}
+const TRAVELLER_MASTER: TemplateWorkbookOptions = {
+  fields: TRAVELLER_FIELDS,
+  importKind: "traveller",
+  preferredSheetNames: ["Master list"],
+  requiredHeaders: ["SURNAME", "GIVEN NAME", "Dealer Name"],
+};
+const ROOMING: TemplateWorkbookOptions = {
+  importKind: "rooming",
+  mainField: "roomType",
+  preferredSheetNames: ["Rooming"],
+  requiredHeaders: ["SURNAME", "GIVEN NAME", "ROOMING Category"],
+};
+const PASSPORT: TemplateWorkbookOptions = {
+  importKind: "passport",
+  mainField: "passportNumber",
+  preferredSheetNames: ["Passport"],
+  requiredHeaders: ["SURNAME", "GIVEN NAME", "Passport Number"],
+};
+const VISA: TemplateWorkbookOptions = {
+  importKind: "visa",
+  mainField: "visaStatus",
+  preferredSheetNames: ["Visa"],
+  requiredHeaders: ["SURNAME", "GIVEN NAME", "Status Of Visa"],
+};
 
-export function parseRoomingWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
-  return parseTemplateWorkbook(workbook, {
-    importKind: "rooming",
-    preferredSheetNames: ["Rooming"],
-    requiredHeaders: ["SURNAME", "GIVEN NAME", "ROOMING Category"],
-  });
-}
+/** The rows of a sheet without what the window says about it. */
+const rowsOf = ({
+  errors,
+  rows,
+  skipped,
+}: TravellerWorkbookParseResult): TravellerWorkbookParseResult => ({ errors, rows, skipped });
 
-export function parseTravellerMasterWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
-  return parseTemplateWorkbook(workbook, {
-    importKind: "traveller",
-    markerHeader: "Dealer Name",
-    preferredSheetNames: ["Master list"],
-    requiredHeaders: ["SURNAME", "GIVEN NAME"],
-  });
-}
-
-export function parsePassportWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
-  return parseTemplateWorkbook(workbook, {
-    importKind: "passport",
-    preferredSheetNames: ["Passport"],
-    requiredHeaders: ["SURNAME", "GIVEN NAME", "Passport Number"],
-  });
-}
-
-export function parseVisaWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
-  return parseTemplateWorkbook(workbook, {
-    importKind: "visa",
-    preferredSheetNames: ["Visa"],
-    requiredHeaders: ["SURNAME", "GIVEN NAME", "Status Of Visa"],
-  });
-}
+export const parseTravellerMasterWorkbook = (workbook: WorkbookRows) =>
+  rowsOf(readTemplateWorkbook(TRAVELLER_MASTER)(workbook));
+export const parseRoomingWorkbook = (workbook: WorkbookRows) =>
+  rowsOf(readTemplateWorkbook(ROOMING)(workbook));
+export const parsePassportWorkbook = (workbook: WorkbookRows) =>
+  rowsOf(readTemplateWorkbook(PASSPORT)(workbook));
+export const parseVisaWorkbook = (workbook: WorkbookRows) =>
+  rowsOf(readTemplateWorkbook(VISA)(workbook));
 
 interface PassengerRowParseInput {
   headers: HeaderMap;
@@ -1058,9 +1463,8 @@ function parsePassengerDataRow({
   sheetName,
   sourceRowNumber,
 }: PassengerRowParseInput): PassengerRowParseResult {
-  const status = isTicketingTemplate
-    ? "CONFIRMED"
-    : clean(getByHeader(row, headers, ["WILLING TO GO", "Status"])).toUpperCase();
+  const cell = (id: string) => getByHeader(row, headers, PASSENGER_HEADINGS.get(id));
+  const status = isTicketingTemplate ? "CONFIRMED" : clean(cell("willingToGo")).toUpperCase();
   const fullName = passengerFullName(row, headers);
   const nameParts = passengerNameParts(row, headers);
   const sourceRef = `${sheetName}:${sourceRowNumber}`;
@@ -1093,23 +1497,11 @@ function parsePassengerDataRow({
     };
   }
 
-  const dateOfBirth = normalizeImportedDate(getByHeader(row, headers, ["Date of Birth", "DOB"]));
-  const contactNo = clean(
-    getByHeader(row, headers, ["Contact No.", "Contact No", "Mobile", "Phone"])
-  );
-  const passportNumber = clean(
-    getByHeader(row, headers, ["Passport no", "Passport no ", "Passport No.", "Passport Number"])
-  );
-  const passportExpiryDate = normalizeImportedDate(
-    getByHeader(row, headers, ["Passport Exp", "Passport Expiry", "Passport Expiry Date"])
-  );
-  const passportIssueDate = normalizeImportedDate(
-    getByHeader(row, headers, [
-      "Passport Issus date",
-      "Passport Issue Date",
-      "Passport Issued Date",
-    ])
-  );
+  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const contactNo = clean(cell("contactNo"));
+  const passportNumber = clean(cell("passportNumber"));
+  const passportExpiryDate = normalizeImportedDate(cell("passportExpiryDate"));
+  const passportIssueDate = normalizeImportedDate(cell("passportIssueDate"));
   const baseImportKey = passengerImportKey({ contactNo, dateOfBirth, fullName });
   const ticketing = passengerTicketingFromRow(row, headers);
   return {
@@ -1120,11 +1512,9 @@ function parsePassengerDataRow({
       domesticTravelRequired:
         Boolean(ticketing.domesticTicket || ticketing.domesticPnr || ticketing.domesticVendor) ||
         undefined,
-      foodPreference: foodPreferenceFromCell(
-        getByHeader(row, headers, ["Meal Preference", "Food Preference"])
-      ),
+      foodPreference: foodPreferenceFromCell(cell("foodPreference")),
       fullName,
-      gender: normalizeTravellerGender(getByHeader(row, headers, ["Gender"])),
+      gender: genderFromCell(cell("gender")),
       givenName: nameParts.givenName,
       id: sourceRef,
       importKey: baseImportKey,
@@ -1136,19 +1526,19 @@ function parsePassengerDataRow({
         number: passportNumber,
       },
       passportStatus: passportNumber ? "Received" : undefined,
-      sourceDealerCode: clean(getByHeader(row, headers, ["Code", "Dealer Code"])),
-      sourceDealerName: clean(getByHeader(row, headers, ["Name", "Dealer Name"])),
-      sourceDescription: clean(getByHeader(row, headers, ["Description"])),
-      sourceGroup: clean(getByHeader(row, headers, ["GROUP", "Group"])),
+      sourceDealerCode: clean(cell("dealerCode")),
+      sourceDealerName: clean(cell("dealerName")),
+      sourceDescription: clean(cell("description")),
+      sourceGroup: clean(cell("sourceGroup")),
       sourceRowNumber,
-      sourceRsoName: clean(getByHeader(row, headers, ["RSO Name"])),
+      sourceRsoName: clean(cell("rsoName")),
       sourceSheet: sheetName,
-      sourceSoName: clean(getByHeader(row, headers, ["SO Name"])),
-      specialRequests: clean(getByHeader(row, headers, ["REMARKS", "REMARKS 2", "Remarks"])),
+      sourceSoName: clean(cell("soName")),
+      specialRequests: clean(cell("remarks")),
       surname: nameParts.surname,
       ticketing,
       travelBatchReference: travelBatchReferenceFromRow(row, headers),
-      travelHub: clean(getByHeader(row, headers, ["Boarding Airport", "Travel Hub"])),
+      travelHub: clean(cell("travelHub")),
     },
   };
 }
@@ -1170,29 +1560,58 @@ function passengerRowImportKey(row: ImportedTravellerRow, baseKeyRows: number) {
   return row.importKey;
 }
 
-function passengerSheetEntries(workbook: WorkbookRows): PassengerRowParseResult[] {
-  const entries: PassengerRowParseResult[] = [];
-  for (const sheetName of workbook.SheetNames) {
-    const rawRows = sheetRows(workbook.Sheets[sheetName] ?? []);
-    const headerIndex = findRowIndex(rawRows, hasPassengerHeaders);
-    if (headerIndex < 0) {
-      continue;
-    }
-    const isTicketingTemplate = hasTicketingTemplateHeaders(rawRows[headerIndex]);
-    const headers = rowToHeaderMap(rawRows[headerIndex]);
-    rawRows.slice(headerIndex + 1).forEach((row, offset) => {
-      entries.push(
-        parsePassengerDataRow({
-          headers,
-          isTicketingTemplate,
-          row,
-          sheetName,
-          sourceRowNumber: headerIndex + offset + 2,
-        })
-      );
-    });
+function readPassengerRow(
+  sheet: SheetToRead,
+  sheetRow: SheetRow,
+  isTicketingTemplate: boolean
+): PassengerRowParseResult {
+  const { cells: row, raw, sourceRowNumber } = sheetRow;
+  const sheetName = sheet.plan.name;
+  const id = `${sheetName}:${sourceRowNumber}`;
+  if (isUnusedRow(sheet, sheetRow)) {
+    return { kind: "empty" };
   }
-  return entries;
+  const other = notAPerson(sheet, sheetRow);
+  if (other) {
+    const fullName = passengerFullName(row, sheet.headers) || cellText(raw.find(cellText));
+    return {
+      kind: "skipped",
+      value: { ...other, fullName, id, sourceRowNumber, sourceSheet: sheetName },
+    };
+  }
+  if (isNameAlone(sheet, sheetRow)) {
+    return {
+      kind: "error",
+      value: { id, message: NAME_ALONE_MESSAGE, sourceRowNumber, sourceSheet: sheetName },
+    };
+  }
+  const { headers } = sheet;
+  return parsePassengerDataRow({ headers, isTicketingTemplate, row, sheetName, sourceRowNumber });
+}
+
+function passengerSheetEntries(opened: OpenedWorkbook): PassengerRowParseResult[] {
+  const otherTabs = new PeopleOfOtherTabs();
+  return opened.sheets.flatMap((sheet) => {
+    const { headingRow, columns, isTemplate, rows } = sheet.plan;
+    const isTicketingTemplate = isTemplate
+      ? hasTicketingTemplateHeaders(rows[headingRow])
+      : !columns.some(({ field }) => field === "willingToGo");
+    return sheet.rows.map((sheetRow): PassengerRowParseResult => {
+      const entry = readPassengerRow(sheet, sheetRow, isTicketingTemplate);
+      if (entry.kind !== "row") {
+        return entry;
+      }
+      const { fullName, id, sourceRowNumber, sourceSheet } = entry.value;
+      const reason = otherTabs.reasonFor(entry.value, sheet.plan);
+      if (reason) {
+        const value = { fullName, id, reason, sourceRowNumber, sourceSheet, status: "Duplicate" };
+        return { kind: "skipped", value };
+      }
+      otherTabs.add(entry.value);
+      noteUnreadCells(opened, sheet, sheetRow, entry.value);
+      return entry;
+    });
+  });
 }
 
 function baseKeyRowsOf(entries: PassengerRowParseResult[]) {
@@ -1247,8 +1666,28 @@ function emitPassengerRows(entries: PassengerRowParseResult[]): TravellerWorkboo
   return { errors, rows, skipped };
 }
 
-export function parsePassengerWorkbook(workbook: WorkbookRows): TravellerWorkbookParseResult {
-  return emitPassengerRows(passengerSheetEntries(workbook));
+export const parsePassengerWorkbook = (workbook: WorkbookRows) =>
+  rowsOf(readPassengerWorkbook(workbook));
+
+function readPassengerWorkbook(
+  workbook: WorkbookRows,
+  choices: SheetChoices = {}
+): WithReading<TravellerWorkbookParseResult> {
+  const opened = openPeopleWorkbook(workbook, {
+    choices,
+    fields: PASSENGER_FIELDS,
+    isPassengerSheet: true,
+    rules: {
+      hasTemplateHeadings: hasPassengerHeaders,
+      preferredTabs: [],
+      // Such a sheet says of each person whether they are going.
+      readsTogether: ({ rows }) => rows.some(hasOldPassengerHeaders),
+    },
+  });
+  const result = emitPassengerRows(passengerSheetEntries(opened));
+  const left = result.skipped.length + result.errors.length;
+  const reading = finishedReading(opened, PASSENGER_FIELDS, { left, taken: result.rows.length });
+  return { ...result, reading };
 }
 
 function isFlightHeaderSlice(row: WorkbookRow, startIndex: number): boolean {
@@ -1270,101 +1709,210 @@ function hasAnyValue(row: WorkbookRow): boolean {
   return row.some((cell) => clean(cell));
 }
 
-export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParseResult {
+const TIME_CELL_RE = /^\d{1,2}[:.]\d{2}|^\d{3,4}\s*(h|hrs|hours)?$|^\d{1,2}\s*(am|pm)$/i;
+const ROUTE_SEPARATOR_RE = /\s*(?:-|–|—|→|>|\/|\bto\b)\s*/i;
+const FLIGHT_TIME_OR_PLACE = new Map([
+  ["departure", ["departTime", "origin"]],
+  ["dep", ["departTime", "origin"]],
+  ["arrival", ["arriveTime", "destination"]],
+  ["arr", ["arriveTime", "destination"]],
+]);
+
+/** "Departure" heads a time in one sheet and a city in another; the cells say which. */
+function timeOrPlace(heading: string, cells: WorkbookCellValue[]) {
+  const [time = "", place = ""] = FLIGHT_TIME_OR_PLACE.get(headingKey(heading)) ?? [];
+  const filled = cells.filter((cell) => cellText(cell));
+  const times = filled.filter(
+    (cell) => cell instanceof Date || isRuntimeNumber(cell) || TIME_CELL_RE.test(cellText(cell))
+  );
+  if (filled.length === 0 || (times.length > 0 && times.length < filled.length)) {
+    return "";
+  }
+  return times.length > 0 ? time : place;
+}
+
+const FLIGHT_RULES: SheetRules = {
+  decide: timeOrPlace,
+  fields: FLIGHT_FIELDS,
+  hasTemplateHeadings: (row) => findFlightHeaderStart(row) >= 0,
+  likely: [
+    [/\bdep|\bfrom\b/, "origin"],
+    [/\barr|\bto\b/, "destination"],
+  ],
+  mainFields: new Set(["flightNumber"]),
+  missing: (fields) => {
+    const isMissing = (id: string) => !fields.has(id);
+    if (isMissing("flightNumber")) {
+      return "No column with the flight number was recognised. Say which one it is.";
+    }
+    return isMissing("date")
+      ? "No column with the date of the flight was recognised. Say which one it is."
+      : "";
+  },
+  preferredTabs: [],
+  // Each tab holds the flights of one group.
+  readsTogether: () => true,
+  unclear: new Set(FLIGHT_TIME_OR_PLACE.keys()),
+};
+
+const isTravelBatchRow = (row: WorkbookRow) => headerKey(row[0]) === headerKey("Travel Batch");
+
+/** The rows of a tab under the flight sheet's own headings, one group for each time it has headings. */
+function flightRows(
+  plan: TabPlan,
+  unread: UnreadCells
+): Pick<SheetRow, "cells" | "sourceRowNumber">[] {
+  if (plan.isTemplate) {
+    return plan.rows.map((cells, row) => ({ cells, sourceRowNumber: row + 1 }));
+  }
+  const columnOf = new Map(plan.columns.map(({ field, index }) => [field, index] as const));
+  const before = plan.rows.slice(0, Math.max(plan.headingRow, 0)).filter(isTravelBatchRow);
+  const heading = { cells: [...FLIGHT_EXPORT_HEADER], sourceRowNumber: plan.sourceHeadingRow };
+  const body = dataRows(plan).map(({ raw, sourceRowNumber }) => {
+    if (isTravelBatchRow(raw)) {
+      return { cells: raw, sourceRowNumber };
+    }
+    const headed = plan.columns.filter(({ field, heading: text }) => field && text);
+    if (headed.every(({ heading: text, index }) => headingKey(raw[index]) === headingKey(text))) {
+      return { ...heading, sourceRowNumber };
+    }
+    const read = (field: string): WorkbookCellValue => {
+      const column = columnOf.get(field);
+      return column === undefined ? "" : raw[column];
+    };
+    const route = cellText(read("route"));
+    const places = route.split(ROUTE_SEPARATOR_RE).filter(Boolean);
+    const [from = "", to = ""] = places.length === 2 ? places : [];
+    if (route && !from) {
+      unread.add("route", plan.name, sourceRowNumber, route);
+    }
+    const cells = FLIGHT_FIELDS.slice(0, FLIGHT_EXPORT_HEADER.length).map(({ id }) => read(id));
+    cells[4] ||= from;
+    cells[6] ||= to;
+    return { cells, sourceRowNumber };
+  });
+  return [
+    ...before.map((cells) => ({ cells, sourceRowNumber: plan.sourceHeadingRow })),
+    heading,
+    ...body,
+  ];
+}
+
+/** One flight of a group; its key keeps a repeated import on the same saved flight. */
+function flightSegment(
+  { groupIndex, headerStart: start, segments, sourceSheet }: MutableImportedFlightGroup,
+  { cells: row, sourceRowNumber }: Pick<SheetRow, "cells" | "sourceRowNumber">
+): ImportedFlightSegment {
+  const segmentIndex = segments.length;
+  const dateLabel = clean(row[start]);
+  const flightNumber = clean(row[start + 2]);
+  const origin = clean(row[start + 4]);
+  const destination = clean(row[start + 6]);
+  return {
+    airline: clean(row[start + 1]),
+    arriveTime: formatTime(row[start + 5]),
+    dateLabel,
+    departTime: formatTime(row[start + 3]),
+    destination,
+    duration: formatDuration(row[start + 7]),
+    flightNumber,
+    id: `${sourceSheet}:${groupIndex + 1}:${segmentIndex + 1}`,
+    importKey: [
+      normalizedKey(sourceSheet),
+      groupIndex,
+      segmentIndex,
+      normalizedKey(flightNumber),
+      normalizedKey(dateLabel),
+      normalizedKey(origin),
+      normalizedKey(destination),
+    ].join("|"),
+    origin,
+    segmentIndex,
+    sourceGroupIndex: groupIndex,
+    sourceRowNumber,
+    sourceSheet,
+    transit: formatDuration(row[start + 8]),
+  };
+}
+
+/** The flights of one tab. Each time the headings stand in it, a new group starts. */
+function flightGroupsOf(
+  plan: TabPlan,
+  unread: UnreadCells,
+  errors: SpreadsheetImportError[]
+): ImportedFlightGroup[] {
+  const sourceSheet = plan.name;
   const groups: MutableImportedFlightGroup[] = [];
-  const errors: SpreadsheetImportError[] = [];
-
-  for (const sheetName of workbook.SheetNames) {
-    const rawRows = sheetRows(workbook.Sheets[sheetName] ?? []);
-    let current: MutableImportedFlightGroup | null = null;
-    let groupIndex = 0;
-    let pendingTravelBatchReference = "";
-
-    rawRows.forEach((row, rowIndex) => {
-      if (headerKey(clean(row[0])) === headerKey("Travel Batch")) {
-        pendingTravelBatchReference = clean(row[1]);
-        return;
-      }
-
-      const headerStart = findFlightHeaderStart(row);
-      if (headerStart >= 0) {
-        current = {
-          groupIndex,
-          headerStart,
-          id: `${sheetName}:${groupIndex + 1}`,
-          name: `${sheetName} itinerary ${groupIndex + 1}`,
-          segments: [],
-          sourceSheet: sheetName,
-          travelBatchReference: pendingTravelBatchReference || undefined,
-        };
-        pendingTravelBatchReference = "";
-        groups.push(current);
-        groupIndex += 1;
-        return;
-      }
-
-      if (!current) {
-        return;
-      }
-      if (!hasAnyValue(row)) {
-        current = null;
-        return;
-      }
-
-      const start = current.headerStart;
-      const dateLabel = clean(row[start]);
-      const airline = clean(row[start + 1]);
-      const flightNumber = clean(row[start + 2]);
-      const sourceRowNumber = rowIndex + 1;
-
-      if (!(dateLabel || airline || flightNumber)) {
-        return;
-      }
-      if (!flightNumber) {
+  let current: MutableImportedFlightGroup | undefined;
+  let pendingTravelBatchReference = "";
+  for (const flightRow of flightRows(plan, unread)) {
+    const { cells: row, sourceRowNumber } = flightRow;
+    if (isTravelBatchRow(row)) {
+      pendingTravelBatchReference = clean(row[1]);
+      continue;
+    }
+    const headerStart = findFlightHeaderStart(row);
+    if (headerStart >= 0) {
+      const groupIndex = groups.length;
+      current = {
+        groupIndex,
+        headerStart,
+        id: `${sourceSheet}:${groupIndex + 1}`,
+        name: `${sourceSheet} itinerary ${groupIndex + 1}`,
+        segments: [],
+        sourceSheet,
+        travelBatchReference: pendingTravelBatchReference || undefined,
+      };
+      pendingTravelBatchReference = "";
+      groups.push(current);
+    } else if (!hasAnyValue(row)) {
+      current = undefined;
+    } else if (current) {
+      const [date, airline, flightNumber] = row.slice(current.headerStart).map(clean);
+      if (flightNumber) {
+        current.segments.push(flightSegment(current, flightRow));
+      } else if (date || airline) {
         errors.push({
-          id: `${sheetName}:${sourceRowNumber}`,
+          id: `${sourceSheet}:${sourceRowNumber}`,
           message: "Flight row is missing Flight No.",
           sourceRowNumber,
-          sourceSheet: sheetName,
+          sourceSheet,
         });
-        return;
       }
-
-      const segmentIndex = current.segments.length;
-      const origin = clean(row[start + 4]);
-      const destination = clean(row[start + 6]);
-      current.segments.push({
-        airline,
-        arriveTime: formatTime(row[start + 5]),
-        dateLabel,
-        departTime: formatTime(row[start + 3]),
-        destination,
-        duration: formatDuration(row[start + 7]),
-        flightNumber,
-        id: `${sheetName}:${current.groupIndex + 1}:${segmentIndex + 1}`,
-        importKey: [
-          normalizedKey(sheetName),
-          current.groupIndex,
-          segmentIndex,
-          normalizedKey(flightNumber),
-          normalizedKey(dateLabel),
-          normalizedKey(origin),
-          normalizedKey(destination),
-        ].join("|"),
-        origin,
-        segmentIndex,
-        sourceGroupIndex: current.groupIndex,
-        sourceRowNumber,
-        sourceSheet: sheetName,
-        transit: formatDuration(row[start + 8]),
-      });
-    });
+    }
   }
+  return groups.flatMap(({ headerStart: _headerStart, ...group }) =>
+    group.segments.length > 0 ? [group] : []
+  );
+}
 
-  return {
-    errors,
-    groups: groups.flatMap(({ headerStart: _headerStart, ...group }) =>
-      group.segments.length > 0 ? [group] : []
-    ),
+function readFlightWorkbook(
+  workbook: WorkbookRows,
+  choices: SheetChoices = {}
+): WithReading<FlightWorkbookParseResult> {
+  const plans = planTabs(workbook, FLIGHT_RULES, choices);
+  const waits = isWaiting(plans);
+  const unread = new UnreadCells();
+  const errors: SpreadsheetImportError[] = [];
+  const groups = waits
+    ? []
+    : plans.flatMap((plan) => (plan.isRead ? flightGroupsOf(plan, unread, errors) : []));
+  const opened: OpenedWorkbook = {
+    reading: {
+      dayOrderExample: "",
+      fields: FLIGHT_FIELDS.map(({ id, label }) => ({ id, label })),
+      notes: [],
+      problem: workbookProblem(plans, waits, "flight"),
+      tabs: plans.map(shownTab),
+    },
+    sheets: [],
+    unread,
   };
+  const read = { left: errors.length, taken: groups.length };
+  return { errors, groups, reading: finishedReading(opened, FLIGHT_FIELDS, read) };
+}
+
+export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParseResult {
+  const { errors, groups } = readFlightWorkbook(workbook);
+  return { errors, groups };
 }

@@ -105,6 +105,8 @@ export const internalPassengerImportRow = v.object({
   birthDate: v.optional(v.string()),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
+  /** Taken from a traveller master only, and only for a guest who has none. */
+  email: v.optional(v.string()),
   encryptedPassportPayload: v.optional(v.string()),
   foodPreference: v.optional(foodPreferenceValidator),
   fullName: v.string(),
@@ -148,6 +150,8 @@ export const publicPassengerImportRow = v.object({
   biometricAppointmentDate: v.optional(v.string()),
   contactNo: v.optional(v.string()),
   domesticTravelRequired: v.optional(v.boolean()),
+  /** Taken from a traveller master only, and only for a guest who has none. */
+  email: v.optional(v.string()),
   foodPreference: v.optional(foodPreferenceValidator),
   fullName: v.string(),
   gender: importedGenderValidator,
@@ -163,6 +167,7 @@ export const publicPassengerImportRow = v.object({
     issueDate: v.optional(v.string()),
     nationality: v.optional(v.string()),
     number: v.optional(v.string()),
+    placeOfIssue: v.optional(v.string()),
   }),
   passportStatus: v.optional(v.string()),
   paymentType: paymentTypeValidator,

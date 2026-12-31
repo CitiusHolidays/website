@@ -2,7 +2,7 @@
 
 import type { Id } from "@convex/_generated/dataModel";
 import type { ChangeEvent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -18,14 +18,18 @@ import { toPassengerImportInput } from "@/lib/portal/passengerImportRows";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import { formatRoomSummaryText, summarizeRoomTypes } from "@/lib/portal/roomSummary";
+import type { SheetChoices } from "@/lib/portal/sheetReading";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
 import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
+import { SheetReadingPanel } from "./SheetReadingPanel";
 import {
   jobCardSelectOptions,
+  NO_SHEET_CHOICES,
   PASSENGER_IMPORT_INITIAL,
+  type PassengerSheetResult,
   parsePassengerWorkbookFile,
   type SpreadsheetImportPreviewRow,
 } from "./spreadsheetModalRuntime";
@@ -77,23 +81,7 @@ export interface PassengerImportModalProps {
     status: "completed" | "partial" | "running";
     total: number;
   }>;
-  parseWorkbookFile?: (file: File) => Promise<{
-    errors?: Array<{
-      id?: string;
-      message?: string;
-      reason?: string;
-      sourceRowNumber?: number;
-      sourceSheet?: string;
-    }>;
-    rows?: SpreadsheetImportPreviewRow[];
-    skipped?: Array<{
-      id?: string;
-      message?: string;
-      reason?: string;
-      sourceRowNumber?: number;
-      sourceSheet?: string;
-    }>;
-  }>;
+  parseWorkbookFile?: (file: File) => Promise<PassengerSheetResult>;
   previewPassengerImport: (args: {
     jobCardId: Id<"jobCards">;
     rows: ReturnType<typeof toPassengerImportInput>[];
@@ -145,6 +133,7 @@ function usePassengerImportModal({
   const [importState, patchImportState, , dispatchImport] =
     usePatchReducer(PASSENGER_IMPORT_INITIAL);
   const {
+    choices,
     jobCardId,
     fileName,
     parsed,
@@ -244,6 +233,7 @@ function usePassengerImportModal({
       return;
     }
     patchImportState({
+      choices: NO_SHEET_CHOICES,
       error: "",
       fileName: file.name,
       isParsing: true,
@@ -257,6 +247,13 @@ function usePassengerImportModal({
     }
     patchImportState({ isParsing: false });
     event.target.value = "";
+  };
+
+  const chooseReading = (next: SheetChoices) => {
+    if (parsed?.reread) {
+      const { reread } = parsed;
+      patchImportState({ choices: next, parsed: { ...reread(next), reread }, preview: null });
+    }
   };
 
   const handleCommit = async () => {
@@ -322,6 +319,8 @@ function usePassengerImportModal({
   };
 
   return {
+    choices,
+    chooseReading,
     closeReconciliation,
     createCount,
     emptyLabel,
@@ -441,7 +440,9 @@ function passengerImportStatus(view: PassengerImportView) {
     return jobCardId ? "Choose a spreadsheet." : "Choose a Job Card and a spreadsheet.";
   }
   if (rows.length === 0) {
-    return parsed ? emptyLabel : "";
+    return parsed
+      ? parsed.reading?.problem || emptyLabel
+      : "This file cannot be read. The reason is at the top.";
   }
   if (!jobCardId) {
     return "Choose a Job Card to see what will change.";
@@ -590,12 +591,16 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
   const view = usePassengerImportModal(props);
   const { importProgress, isPreviewing, isSaving, jobCardId, reconciliation, requestClose, rows } =
     view;
+  const statusId = useId();
+  const reading = view.parsed?.reading;
+  const hasRows = rows.length + view.errors.length + view.skipped.length > 0;
   const commitBlocked = !jobCardId || rows.length === 0 || isPreviewing || isSaving;
 
   return (
     <ImportModalShell
       actions={
         <Button
+          aria-describedby={statusId}
           className="portal-primary-btn disabled:opacity-60"
           disabled={commitBlocked}
           onClick={view.handleCommit}
@@ -625,6 +630,7 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           passengerImportStatus(view)
         )
       }
+      statusId={statusId}
       title={view.title}
     >
       <fieldset className="min-w-0" disabled={isSaving}>
@@ -648,7 +654,17 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           />
         </div>
       </fieldset>
-      {view.parsed ? <PassengerImportPreview view={view} /> : null}
+      {reading ? (
+        <fieldset className="min-w-0" disabled={isSaving}>
+          <SheetReadingPanel
+            choices={view.choices}
+            key={view.fileName}
+            onChoose={view.chooseReading}
+            reading={reading}
+          />
+        </fieldset>
+      ) : null}
+      {view.parsed && (hasRows || !reading) ? <PassengerImportPreview view={view} /> : null}
     </ImportModalShell>
   );
 }

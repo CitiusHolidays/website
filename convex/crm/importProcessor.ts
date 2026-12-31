@@ -17,6 +17,7 @@ import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } fr
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import { passportFieldNames } from "./lib/passportFields";
+import { normalizeEmail } from "./lib/staffAccess";
 import {
   fullNameKey,
   namesAfterRow,
@@ -74,6 +75,7 @@ export class PassportMergeNeeded extends Error {
 
 export interface TravellerDoc {
   _id: Id<"travellers">;
+  email?: string;
   fullName: string;
   importKey?: string;
   jobCardId: Id<"jobCards">;
@@ -986,6 +988,20 @@ function importedParentalConsent(
   return { ...decision, notPermitted };
 }
 
+/**
+ * The email of a traveller master, the only sheet whose import needs Manage Travellers. A guest signs
+ * in to the traveller app with it, so a sheet fills in a missing one and never changes a saved one.
+ */
+function importedEmail(
+  { email, importKind }: InternalPassengerImportRow,
+  saved: string | undefined = ""
+) {
+  const address = normalizeEmail(email ?? "");
+  return propertiesWhen(importKind === "traveller" && address && !saved.trim(), () => ({
+    email: address,
+  }));
+}
+
 function travellerPatchForImport(
   row: InternalPassengerImportRow,
   match: TravellerDoc | null,
@@ -1014,6 +1030,7 @@ function travellerPatchForImport(
   }
   addImportSourceFields(patch, row);
   addKindSpecificTravellerFields(patch, row, importKind);
+  Object.assign(patch, importedEmail(row, match?.email));
   if (match && (importKind === "passenger" || (importKind === "visa" && !row.visaStatus))) {
     patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
   }
@@ -1052,6 +1069,7 @@ function travellerCreateDefaults(
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
     domesticTravelRequired: row.domesticTravelRequired ?? false,
+    ...importedEmail(row),
     extensionOfTour: false,
     foodPreference: row.foodPreference ?? "Veg",
     fullName: row.fullName.trim(),

@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { type ChangeEvent, type ReactNode, useEffect } from "react";
+import { type ChangeEvent, type ReactNode, useEffect, useId } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -10,6 +10,7 @@ import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
+import type { SheetChoices } from "@/lib/portal/sheetReading";
 import {
   useTrackedPaginatedQuery as usePaginatedQuery,
   useTrackedQuery as useQuery,
@@ -19,10 +20,12 @@ import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { BookedFlightChangesQuestion } from "./BookedFlightChanges";
 import { FlightSegmentGroups } from "./FlightSegmentGroups";
 import { type FlightImportPlan, planFlightImport } from "./flightImportPlan";
+import { SheetReadingPanel } from "./SheetReadingPanel";
 import {
   FLIGHT_IMPORT_INITIAL,
   type FlightImportGroup,
   jobCardSelectOptions,
+  NO_SHEET_CHOICES,
   parseFlightWorkbookFile,
 } from "./spreadsheetModalRuntime";
 import {
@@ -70,6 +73,7 @@ function flightImportStatus({
   isParsing,
   jobCardId,
   plan,
+  problem,
 }: {
   /** Flights of travellers with a booking change, and the person has not said to change them. */
   asks: boolean;
@@ -79,6 +83,8 @@ function flightImportStatus({
   isParsing: boolean;
   jobCardId: string;
   plan: FlightImportPlan | null;
+  /** Why the file has no flights to upload. */
+  problem: string;
 }) {
   if (isParsing) {
     return "Reading the file…";
@@ -87,7 +93,7 @@ function flightImportStatus({
     return jobCardId ? "Choose a spreadsheet." : "Choose a Job Card and a spreadsheet.";
   }
   if (groupCount === 0) {
-    return "No flights found in this file.";
+    return problem || "No flights found in this file.";
   }
   if (!jobCardId) {
     return "Choose a Job Card to see what will change.";
@@ -213,7 +219,9 @@ export function FlightImportModal({
 }: FlightImportModalProps) {
   const toast = usePortalToast();
   const [flightState, patchFlightState] = usePatchReducer(FLIGHT_IMPORT_INITIAL);
-  const { acceptedChanges, jobCardId, fileName, parsed, isParsing, isSaving, error } = flightState;
+  const statusId = useId();
+  const { acceptedChanges, choices, jobCardId, fileName, parsed, isParsing, isSaving, error } =
+    flightState;
   const setJobCardId = (value: string) => patchFlightState({ jobCardId: value });
   const groups = parsed?.groups || EMPTY_FLIGHT_IMPORT_GROUPS;
   const errors = parsed?.errors || [];
@@ -240,7 +248,13 @@ export function FlightImportModal({
     if (!file) {
       return;
     }
-    patchFlightState({ error: "", fileName: file.name, isParsing: true, parsed: null });
+    patchFlightState({
+      choices: NO_SHEET_CHOICES,
+      error: "",
+      fileName: file.name,
+      isParsing: true,
+      parsed: null,
+    });
     try {
       patchFlightState({ parsed: await parseFlightWorkbookFile(file) });
     } catch (err) {
@@ -250,6 +264,13 @@ export function FlightImportModal({
     }
     patchFlightState({ isParsing: false });
     event.target.value = "";
+  };
+
+  const chooseReading = (next: SheetChoices) => {
+    if (parsed) {
+      const { reread } = parsed;
+      patchFlightState({ choices: next, parsed: { ...reread(next), reread } });
+    }
   };
 
   const handleCommit = async () => {
@@ -278,6 +299,7 @@ export function FlightImportModal({
     <ImportModalShell
       actions={
         <Button
+          aria-describedby={statusId}
           className="portal-primary-btn disabled:opacity-60"
           disabled={!(plan && accepted) || isSaving}
           onClick={handleCommit}
@@ -292,7 +314,7 @@ export function FlightImportModal({
       open={open}
       status={
         error && !parsed
-          ? null
+          ? "This file cannot be read. The reason is at the top."
           : flightImportStatus({
               asks: !accepted,
               errorCount: errors.length,
@@ -301,8 +323,10 @@ export function FlightImportModal({
               isParsing,
               jobCardId,
               plan,
+              problem: parsed?.reading.problem ?? "",
             })
       }
+      statusId={statusId}
       title="Import Flights"
     >
       <fieldset className="min-w-0" disabled={isSaving}>
@@ -323,6 +347,16 @@ export function FlightImportModal({
         </div>
       </fieldset>
       {parsed ? (
+        <fieldset className="min-w-0" disabled={isSaving}>
+          <SheetReadingPanel
+            choices={choices}
+            key={fileName}
+            onChoose={chooseReading}
+            reading={parsed.reading}
+          />
+        </fieldset>
+      ) : null}
+      {groups.length + errors.length > 0 ? (
         <FlightImportPreview errors={errors} groups={groups} isBusy={isLoading} plan={plan}>
           <BookedFlightChangesQuestion
             accepted={accepted}

@@ -1,7 +1,9 @@
 import type { Key } from "react";
+import type { SheetChoices, SheetReading } from "@/lib/portal/sheetReading";
 import type {
   FlightWorkbookParseResult,
   ImportedFlightGroup,
+  SheetFileResult,
 } from "@/lib/portal/spreadsheetImports";
 import {
   loadSpreadsheetExportRuntime,
@@ -9,7 +11,18 @@ import {
 } from "@/lib/portal/spreadsheetLazyRuntime";
 import type { PortalJobCardOption } from "../portalViewTypes";
 
+/** What a reader of passenger sheets hands to the window. */
+export interface PassengerSheetResult {
+  errors?: SpreadsheetImportIssueRow[];
+  reading?: SheetReading;
+  /** Reads the same file again with what staff chose. */
+  reread?: (choices: SheetChoices) => PassengerSheetResult;
+  rows?: SpreadsheetImportPreviewRow[];
+  skipped?: SpreadsheetImportIssueRow[];
+}
+
 interface PassengerImportState {
+  choices: SheetChoices;
   error: string;
   fileName: string;
   importProgress: { current: number; label?: string; total: number } | null;
@@ -17,18 +30,17 @@ interface PassengerImportState {
   isPreviewing: boolean;
   isSaving: boolean;
   jobCardId: string;
-  parsed: {
-    errors?: SpreadsheetImportIssueRow[];
-    rows?: SpreadsheetImportPreviewRow[];
-    skipped?: SpreadsheetImportIssueRow[];
-  } | null;
+  parsed: PassengerSheetResult | null;
   preview: {
     roomSummary?: Record<string, number>;
     rows?: SpreadsheetImportPreviewRow[];
   } | null;
 }
 
+export const NO_SHEET_CHOICES: SheetChoices = {};
+
 export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
+  choices: NO_SHEET_CHOICES,
   error: "",
   fileName: "",
   importProgress: null,
@@ -43,16 +55,18 @@ export const PASSENGER_IMPORT_INITIAL: PassengerImportState = {
 interface FlightImportState {
   /** The key of the changes the person said to make; empty until then. */
   acceptedChanges: string;
+  choices: SheetChoices;
   error: string;
   fileName: string;
   isParsing: boolean;
   isSaving: boolean;
   jobCardId: string;
-  parsed: FlightWorkbookParseResult | null;
+  parsed: SheetFileResult<FlightWorkbookParseResult> | null;
 }
 
 export const FLIGHT_IMPORT_INITIAL: FlightImportState = {
   acceptedChanges: "",
+  choices: NO_SHEET_CHOICES,
   error: "",
   fileName: "",
   isParsing: false,
