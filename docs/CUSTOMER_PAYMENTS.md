@@ -32,7 +32,7 @@ Never show "paid" because the browser came back. Only `state` says so.
 
 - `?trip=<journeyId>` is one trip, `?payment=<paymentId>` the trip of that payment with its invoice on top. Without either it is the only trip, or a choice of them.
 - `customerPayments:listMyJourneys` gives the trips the caller may see invoices of, with `journeyId` for the other calls. It is empty for everyone else and while the switch is off.
-- For anyone but the organizer the page answers 404 with the same words and title as an address that does not exist.
+- Anyone but the organizer gets the words and title of an address that does not exist, the same for a real trip or payment and a made-up one. Next.js sends the status before it knows, so it is 200 where a made-up address has 404. That shows that the page exists, which is no secret, and nothing about a trip.
 - Pay shows the amount the payment page will ask for. If the server names another amount, the customer sees it and presses again before the page opens.
 - News comes from the status route alone: at once, every four seconds for a minute, then with **Check again**. If the check gets no answer, the page says so and shows neither "paid" nor Pay.
 - After `payment_unconfirmed` the button waits two minutes. `phone_required` asks for the number in place and goes on.
