@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PUBLIC_DESTINATIONS } from "@/data/publicDestinations";
 import { PUBLIC_HOME_SERVICES, PUBLIC_SERVICES } from "@/data/publicServices";
+import { kailashMansarovarTrail } from "@/data/trails/kailashMansarovar";
 import {
   PUBLIC_FACT_SECTIONS,
   type PublicFactSectionId,
@@ -8,6 +9,7 @@ import {
 } from "./canonicalPublicFacts";
 import { conciergeInstructions, systemPrompt } from "./citiusTravelAssistant";
 
+const JACKET = /jacket/i;
 const section = (wanted: PublicFactSectionId) =>
   PUBLIC_FACT_SECTIONS.find(({ id }) => id === wanted)?.lines.join("\n") ?? "";
 const ask = (text: string) => [{ id: "1", parts: [{ text, type: "text" }], role: "user" }];
@@ -79,6 +81,17 @@ describe("The facts the Concierge is given", () => {
     expect(systemPrompt).toContain(
       "health and fitness, insurance, clothing, and any minimum group"
     );
+  });
+});
+
+describe("The down jacket for the overland yatra", () => {
+  test("is something to pack, and neither the page nor the Concierge says it is included", () => {
+    const { inclusions } = kailashMansarovarTrail.details;
+    expect(inclusions).toContain("Pure vegetarian meals throughout the yatra");
+    expect(inclusions.join("\n")).not.toMatch(JACKET);
+    const lines = systemPrompt.split("\n").filter((line) => JACKET.test(line));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("For the overland programme, packing: Warm layers");
   });
 });
 

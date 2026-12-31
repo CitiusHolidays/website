@@ -50,7 +50,6 @@ export const kailashMansarovarTrail = {
       "Transportation as per itinerary",
       "Experienced guide and crew team",
       "Gifts (as per Citius programme)",
-      "Down jacket for the yatra",
       "Oxygen cylinder for emergency use",
       "Priest services at Lake Mansarovar",
     ],
