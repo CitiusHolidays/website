@@ -2113,10 +2113,17 @@ function flightDay(label: string) {
   return ISO_DATE_RE.test(date) ? date : flightCode(label);
 }
 
-const hasOtherDetails = (left: ImportedFlightSegment, right: ImportedFlightSegment) =>
-  left.departTime !== right.departTime ||
-  left.arriveTime !== right.arriveTime ||
-  flightCode(left.airline) !== flightCode(right.airline);
+/** What a flight saves beside the number, day and places that make it that flight. */
+const FLIGHT_DETAILS = ["airline", "departTime", "arriveTime", "duration", "transit"] as const;
+type FlightDetail = (typeof FLIGHT_DETAILS)[number];
+
+const detailText = (segment: ImportedFlightSegment, field: FlightDetail) =>
+  NO_DETAIL_RE.test(segment[field]) ? "" : segment[field].toLowerCase().replace(/\s/g, "");
+/** An empty cell, or the dash our own export writes for one. */
+const NO_DETAIL_RE = /^[-–—\s]*$/;
+
+const otherDetails = (left: ImportedFlightSegment, right: ImportedFlightSegment) =>
+  FLIGHT_DETAILS.filter((field) => detailText(left, field) !== detailText(right, field));
 
 /**
  * One flight number on one day between the same two places is one flight, however it is typed. Without
@@ -2129,40 +2136,52 @@ function isSameFlight(left: ImportedFlightSegment, right: ImportedFlightSegment)
     day === flightDay(right.dateLabel) &&
     flightCode(left.origin) === flightCode(right.origin) &&
     flightCode(left.destination) === flightCode(right.destination) &&
-    (day !== "" || !hasOtherDetails(left, right))
+    (day !== "" || otherDetails(left, right).length === 0)
   );
 }
 
-function repeatedFlight(
-  first: ImportedFlightSegment,
-  again: ImportedFlightSegment
-): SpreadsheetImportError {
-  const { dateLabel, flightNumber } = first;
+const FLIGHT_LABELS = new Map(FLIGHT_FIELDS.map(({ id, label }) => [id, label.toLowerCase()]));
+const detailsInWords = (segment: ImportedFlightSegment, fields: readonly FlightDetail[]) =>
+  fields.map((field) => `${FLIGHT_LABELS.get(field)} ${segment[field]}`).join(", ");
+
+/** Gives the flight what only its repeated row has, and says what became of every other word there. */
+function mergeRepeated(first: ImportedFlightSegment, again: ImportedFlightSegment) {
+  const other = otherDetails(first, again).filter((field) => detailText(again, field));
+  const added = other.filter((field) => !detailText(first, field));
+  const differs = other.filter((field) => detailText(first, field));
+  const { dateLabel, flightNumber, sourceRowNumber: row } = first;
   const flight = [flightNumber, dateLabel].filter(Boolean).join(" on ");
-  const same = `${flight} is already in row ${first.sourceRowNumber}`;
+  const message = [
+    `${flight} is already in row ${row}, so it is added once.`,
+    added.length > 0 ? `Taken from this row: ${detailsInWords(again, added)}.` : "",
+    differs.length > 0
+      ? `The rows differ. Used: ${detailsInWords(first, differs)}. Left out: ${detailsInWords(again, differs)}. If this row is right, take row ${row} out of the file.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const { id, sourceRowNumber, sourceSheet } = again;
   return {
-    id: again.id,
-    message: hasOtherDetails(first, again)
-      ? `${same}, with another time or airline. Row ${first.sourceRowNumber} is used. If this row is right, take the other one out of the file.`
-      : `${same}, so it is added once.`,
-    sourceRowNumber: again.sourceRowNumber,
-    sourceSheet: again.sourceSheet,
+    merged: { ...first, ...Object.fromEntries(added.map((field) => [field, again[field]])) },
+    repeated: { id, message, sourceRowNumber, sourceSheet } satisfies SpreadsheetImportError,
   };
 }
 
-/** Adds the row's flight to its group, or notes that the group has it already. */
+/** Adds the row's flight to its group, or joins it to the same flight that the group has already. */
 function addFlight(
   group: MutableImportedFlightGroup,
   row: Parameters<typeof flightSegment>[1],
   repeated: SpreadsheetImportError[]
 ) {
   const segment = flightSegment(group, row);
-  const first = group.segments.find((earlier) => isSameFlight(earlier, segment));
+  const at = group.segments.findIndex((earlier) => isSameFlight(earlier, segment));
   group.rowCount += 1;
-  if (first) {
-    repeated.push(repeatedFlight(first, segment));
-  } else {
+  if (at < 0) {
     group.segments.push(segment);
+  } else {
+    const joined = mergeRepeated(group.segments[at], segment);
+    group.segments[at] = joined.merged;
+    repeated.push(joined.repeated);
   }
 }
 

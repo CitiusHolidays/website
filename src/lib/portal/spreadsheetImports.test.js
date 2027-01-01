@@ -827,13 +827,53 @@ describe("Flight spreadsheet imports", () => {
     );
   });
 
-  test("Says so when the second row of a flight has another time", () => {
-    const later = DAY_ONE.with(3, "14:00");
-    const { groups, repeated } = flightSheet(DAY_ONE, later);
-    expect(groups[0].segments.map(({ departTime }) => departTime)).toEqual(["10:00"]);
+  // Date, airline, number, departure, from, arrival, to, duration, transit.
+  const DETAILS = [1, 3, 5, 7, 8];
+
+  test("Fills what the first row of a flight leaves empty from the second, and says so", () => {
+    const bare = DETAILS.reduce((row, at) => row.with(at, at === 8 ? "-" : ""), DAY_ONE);
+    const { groups, repeated } = flightSheet(bare, DAY_ONE.with(8, "4h 15m"));
+    expect(groups[0].segments).toMatchObject([
+      {
+        airline: "Test Air",
+        arriveTime: "12:00",
+        departTime: "10:00",
+        duration: "2h",
+        transit: "4h 15m",
+      },
+    ]);
     expect(repeated[0].message).toBe(
-      "TA 101 on 12-Jan-27 is already in row 2, with another time or airline. Row 2 is used. If this row is right, take the other one out of the file."
+      "TA 101 on 12-Jan-27 is already in row 2, so it is added once. Taken from this row: airline Test Air, departure time 10:00, arrival time 12:00, duration 2h, transit 4h 15m."
     );
+  });
+
+  test.each(DETAILS)("Names both words when two rows of a flight differ in column %i", (at) => {
+    const first = DAY_ONE.with(8, "1h");
+    const { groups, repeated } = flightSheet(first, first.with(at, "Other 9"));
+    expect(Object.values(groups[0].segments[0])).toContain(first[at]);
+    const { message } = repeated[0];
+    expect(message).toContain("The rows differ. Used: ");
+    expect(message).toContain(` ${first[at]}. Left out: `);
+    expect(message).toContain("Other 9. If this row is right, take row 2 out of the file.");
+  });
+
+  test("Loses no word of a repeated flight, whichever cells are filled", () => {
+    for (let filled = 0; filled < 2 ** (2 * DETAILS.length); filled += 1) {
+      const rowWith = (shift, word) =>
+        DETAILS.reduce(
+          (row, at, index) =>
+            row.with(at, Math.floor(filled / 2 ** (shift + index)) % 2 ? `${word}${at}` : ""),
+          DAY_ONE
+        );
+      const rows = [rowWith(0, "first"), rowWith(DETAILS.length, "second")];
+      const { groups, repeated } = flightSheet(...rows);
+      const shown = JSON.stringify([groups, repeated]);
+      const lost = rows.flatMap((row) =>
+        DETAILS.map((at) => row[at]).filter((w) => w && !shown.includes(w))
+      );
+      expect(lost).toEqual([]);
+      expect(groups[0].segments).toHaveLength(1);
+    }
   });
 
   test("Keeps two flights of one number: on two days, on two legs, in two groups, or without a day", () => {
