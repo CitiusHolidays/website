@@ -130,9 +130,9 @@ test("An invite broken at any step reaches a phone once at most, and staff read 
     start: waitingInvite,
     work: async ({ message, t }, cross) => {
       const { _id: messageId } = await message();
-      await crossEveryStep(cross, () =>
-        t.action(internal.customerPhoneMessageActions.dispatch, { messageId })
-      );
+      await crossEveryStep(cross, async () => {
+        await t.action(internal.customerPhoneMessageActions.dispatch, { messageId });
+      });
     },
   });
   expect(steps).toEqual([
