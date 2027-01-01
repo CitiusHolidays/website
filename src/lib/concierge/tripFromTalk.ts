@@ -73,7 +73,7 @@ const TO = /\bto\s+$/i;
  */
 const NOT_THAT =
   /(?:\b(?:citius|(?:you|citius) in|new|like|with|friend|wife|husband|mr|am|m|this is|name is|see you in|and i)|\b(?:thanks|thank you)[\s,]*|\b(?:is|are|am|re|m|stay|start|starting|parents|family|team|group) in)\s+$/i;
-/** "Delhi team", "the Bali of India", "Paris my wife", "Bangalore to Ooty". */
+/** "Delhi team", "the Bali of India", "Paris my wife", "Bengaluru to Ooty". */
 const NOT_THAT_AFTER =
   /^\s+(?:to|of|my|ji|is my|and i|and me|team|corporate|group|family|friends|people|students|adults|train|flights?|departure)(?!\p{L})/iu;
 const LISTED = /^\s*(?:,|and|aur|और|&|\+|\/)\s*$/i;
