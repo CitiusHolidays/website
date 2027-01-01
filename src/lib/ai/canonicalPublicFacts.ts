@@ -156,6 +156,7 @@ function adaptPilgrimageProgramme(slug: string) {
     difficulty: requireString(quickFacts, "difficulty", `${sourceId}.quickFacts`),
     duration: requireString(quickFacts, "duration", `${sourceId}.quickFacts`),
     health: requireStrings(info, "medicalRequirements", `${sourceId}.info`),
+    included: requireStrings(details, "inclusions", `${sourceId}.details`),
     maxAltitude: requireString(quickFacts, "maxAltitude", `${sourceId}.quickFacts`),
     notIncluded: requireStrings(details, "exclusions", `${sourceId}.details`).filter((line) =>
       RISK_EXCLUSION_PATTERN.test(line)
@@ -229,6 +230,7 @@ function pilgrimagesSection(): PublicFactSection {
           `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`,
           `For the ${type} programme, who can go: ${programme.whoCanGo.join("; ")}.`,
           `For the ${type} programme, health: ${programme.health.join("; ")}.`,
+          `For the ${type} programme, included: ${programme.included.join("; ")}.`,
           `For the ${type} programme, not included: ${programme.notIncluded.join("; ")}.`,
           `For the ${type} programme, packing: ${programme.packing.join("; ")}.`,
         ];

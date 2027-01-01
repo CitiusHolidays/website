@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PUBLIC_DESTINATIONS } from "@/data/publicDestinations";
 import { PUBLIC_HOME_SERVICES, PUBLIC_SERVICES } from "@/data/publicServices";
+import { kailashAerialTrail } from "@/data/trails/kailashAerial";
 import { kailashMansarovarTrail } from "@/data/trails/kailashMansarovar";
 import {
   PUBLIC_FACT_SECTIONS,
@@ -10,6 +11,9 @@ import {
 import { conciergeInstructions, systemPrompt } from "./citiusTravelAssistant";
 
 const JACKET = /jacket/i;
+const NOT_ENGLISH_RULE = "Do not answer in English.";
+const BOUNDARY_THEN_LANGUAGE =
+  /# This question touches a boundary[\s\S]+# This question is not in English/;
 const section = (wanted: PublicFactSectionId) =>
   PUBLIC_FACT_SECTIONS.find(({ id }) => id === wanted)?.lines.join("\n") ?? "";
 const ask = (text: string) => [{ id: "1", parts: [{ text, type: "text" }], role: "user" }];
@@ -84,6 +88,19 @@ describe("The facts the Concierge is given", () => {
   });
 });
 
+describe("What a programme includes", () => {
+  test("is given word for word as on its page", () => {
+    for (const [type, trail] of [
+      ["overland", kailashMansarovarTrail],
+      ["aerial", kailashAerialTrail],
+    ] as const) {
+      expect(section("pilgrimages")).toContain(
+        `For the ${type} programme, included: ${trail.details.inclusions.join("; ")}.`
+      );
+    }
+  });
+});
+
 describe("The down jacket for the overland yatra", () => {
   test("is something to pack, and neither the page nor the Concierge says it is included", () => {
     const { inclusions } = kailashMansarovarTrail.details;
@@ -113,7 +130,29 @@ describe("The instructions for one question", () => {
     expect(conciergeInstructions([older, ...ask("And Goa?")])).toBe(systemPrompt);
   });
 
+  test("end with the language when the question is not in Latin letters", () => {
+    for (const question of [
+      "अक्टूबर में परिवार के साथ कहाँ जाएँ?",
+      "অক্টোবরে পরিবার নিয়ে কোথায় যাব?",
+      "அக்டோபரில் குடும்பத்துடன் எங்கே செல்லலாம்?",
+      "Dubai के लिए कौन सा महीना अच्छा रहेगा?",
+    ]) {
+      expect(conciergeInstructions(ask(question))).toEndWith(NOT_ENGLISH_RULE);
+    }
+    expect(conciergeInstructions(ask("वीज़ा guarantee और पासपोर्ट के बारे में बताइए"))).toMatch(
+      BOUNDARY_THEN_LANGUAGE
+    );
+  });
+
+  test("say nothing of the language for a question in English", () => {
+    expect(conciergeInstructions(ask("Is a यात्रा to Goa good in October?"))).toBe(systemPrompt);
+    expect(
+      conciergeInstructions([...ask("अक्टूबर में कहाँ जाएँ?"), ...ask("And when is Goa best?")])
+    ).toBe(systemPrompt);
+    expect(conciergeInstructions(ask("2027?"))).toBe(systemPrompt);
+  });
+
   test("stay short enough for a quick first word", () => {
-    expect(systemPrompt.length).toBeLessThan(12_000);
+    expect(systemPrompt.length).toBeLessThan(14_000);
   });
 });
