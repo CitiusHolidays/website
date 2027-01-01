@@ -7,6 +7,8 @@ import {
   type OperationalControlRow,
   persistedStateForConfiguredState,
   restorationDelayMsFor,
+  savedSettingNeeds,
+  switchStandsOn,
 } from "./operationalControlViewModel";
 
 const control = {
@@ -66,6 +68,37 @@ describe("Live feature control view model", () => {
     expect(controlSwitchedOn(cashfree, "disabled")).toBe(false);
     expect(controlSwitchedOn(control, "default")).toBe(true);
     expect(controlSwitchedOn(control, "disabled")).toBe(false);
+  });
+
+  test("lets a change not applied yet and another feature speak before a useless setting", () => {
+    const missing = {
+      ...control,
+      effectiveEnabled: false,
+      revision: 0,
+      source: "missing_safe_default",
+    } satisfies OperationalControlRow;
+    expect(savedSettingNeeds(missing)).toBe("developer");
+    expect(switchStandsOn(missing)).toBe(false);
+    expect(switchStandsOn(missing, "enabled")).toBe(true);
+    const waiting = {
+      ...missing,
+      blockedBy: ["email.crm_workflow"],
+      source: "prerequisite_disabled",
+    } satisfies OperationalControlRow;
+    expect(savedSettingNeeds(waiting)).toBeNull();
+    expect(savedSettingNeeds(control)).toBeNull();
+    expect(switchStandsOn(control)).toBe(true);
+  });
+
+  test("does not call a change that ran out temporary", () => {
+    const expired = {
+      ...control,
+      configuredState: "unavailable",
+      effectiveEnabled: false,
+      expiresAt: 2000,
+      source: "expired_safe_default",
+    } satisfies OperationalControlRow;
+    expect(filterOperationalControls([expired], new Map(), "", "temporary")).toEqual([]);
   });
 
   test("filters a scalable catalog by text and staged state", () => {

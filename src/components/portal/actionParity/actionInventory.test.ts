@@ -98,6 +98,12 @@ test.each([...RECORD_KINDS])("Every action the %s screen names is tried on the s
   ).toEqual([]);
 });
 
+/** Read once, before the tests: the whole backend takes seconds to parse on a slow machine. */
+const REGISTRATIONS = discoverConvexRegistrations(
+  join(PORTAL, "../../../convex"),
+  new Set(["crm/commercialFiles.ts:mutationWithAccess"])
+);
+
 test("Every save on these records is tried, or has a reason why not", () => {
   const tried = new Set(
     [
@@ -106,10 +112,7 @@ test("Every save on these records is tried, or has a reason why not", () => {
       ),
     ].map(([, name]) => name)
   );
-  const saves = discoverConvexRegistrations(
-    join(PORTAL, "../../../convex"),
-    new Set(["crm/commercialFiles.ts:mutationWithAccess"])
-  ).flatMap(({ kind, module, name }) => {
+  const saves = REGISTRATIONS.flatMap(({ kind, module, name }) => {
     const owner = module.replace("crm/", "");
     return kind === "mutation" && MODULES.includes(owner) ? [`${owner}.${name}`] : [];
   });

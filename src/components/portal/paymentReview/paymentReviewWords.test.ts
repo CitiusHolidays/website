@@ -105,14 +105,14 @@ test("payments that somebody marked do not match, so an empty list says how many
   );
 });
 
-test("who is not shown a payment that could not be worked out does not read that all is well", () => {
+test("who is not shown a payment that could not be read does not read that all is well", () => {
   const words = emptyWords("done", {
     checked: false,
     marked: 0,
     unclear: true,
     wholeCompany: false,
   });
-  expect(words).toContain("could not be worked out");
+  expect(words).toBe("Nothing else to check.");
   expect(words).not.toContain("matches");
 });
 

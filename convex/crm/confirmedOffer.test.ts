@@ -114,7 +114,7 @@ describe("Confirmed Offer snapshot", () => {
           travelStartDate: "2026-10-02",
         }
       )
-    ).rejects.toThrow("This query already has a confirmed offer snapshot.");
+    ).rejects.toThrow("This Query already has a Confirmed Offer.");
   });
 
   test("Preserves Sacred Bharat attribution on the immutable snapshot", async () => {

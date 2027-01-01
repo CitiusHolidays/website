@@ -78,7 +78,7 @@ test("Sales can archive an Order Lost decision without losing its detail or Lead
       queryId: ids.active,
       salesStatus: "Proposal in discussion",
     })
-  ).rejects.toThrow("Order Lost is final");
+  ).rejects.toThrow("This Query is already Order Lost. That is final");
 });
 
 test("Archive search and cursor filters retain only matching authorized lost queries", async () => {

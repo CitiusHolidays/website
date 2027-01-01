@@ -45,7 +45,9 @@ export async function updateTravellerTicketSeats(
     .withIndex("by_travellerId", (q) => q.eq("travellerId", args.travellerId))
     .take(MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION + 1);
   if (held.length > MAX_TICKETS_PER_TRAVELLER_SEAT_PROPAGATION) {
-    throw new ConvexError("Traveller has too many tickets for immediate seat propagation");
+    throw new ConvexError(
+      "The seat was not saved, because this traveller has too many tickets. Ask an Admin to look at them."
+    );
   }
   if (held.some((ticket) => ticket.jobCardId !== args.jobCardId)) {
     throw new ConvexError("Traveller ticket relation crosses the selected Job Card");

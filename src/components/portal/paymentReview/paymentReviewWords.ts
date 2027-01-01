@@ -31,11 +31,11 @@ export const KIND_NAMES = {
   booking_without_payment: "Paid, not on its booking",
   invoice_gone: "Paid on a deleted invoice",
   invoice_overpaid: "More received than asked",
-  link_not_checked: "Ended link not closed",
+  link_not_checked: "Expired link still open",
   link_overpaid: "Link paid too much",
-  not_readable: "Could not be worked out",
+  not_readable: "Could not be read",
   other_currency: "Not in rupees",
-  other_currency_added: "Added as rupees",
+  other_currency_added: "Other currency added as rupees",
   refund_not_applied: "Refund not taken off",
   unknown_payment: "Unknown payment",
 } satisfies Record<Kind, string>;
@@ -118,8 +118,8 @@ export function paymentWords(row: PaymentRow) {
     case "not_readable":
       return {
         advice:
-          "Look in Cashfree for the id below, if there is one, and compare it by hand. Tell whoever looks after this site too: the server log says why.",
-        what: `${amount} could not be worked out here, so nobody can say whether it matches.`,
+          "Look for the id below in Cashfree, if there is one, and compare it by hand. Tell an Admin too, so a developer can look for the cause.",
+        what: `${amount} came in, but the CRM could not read its details, so it may or may not match.`,
       };
     case "other_currency":
       return {
@@ -152,7 +152,7 @@ export const invoiceHref = ({ invoiceId }: PaymentRow) =>
 
 /** For somebody who is not shown the row itself. */
 export const UNCLEAR =
-  "A payment could not be worked out, and it may be on an invoice of yours. Ask Finance to look at it.";
+  "The CRM could not read a payment. It may be for one of your invoices. Ask Finance to check it.";
 
 /** "3 are marked as checked", or "" when none is. */
 export function markedWords(marked: number) {
@@ -189,7 +189,8 @@ export function emptyWords(
     return "Nothing is marked as checked.";
   }
   if (unclear) {
-    return `Nothing to check among what could be worked out. ${UNCLEAR}`;
+    // UNCLEAR stands above the list already.
+    return "Nothing else to check.";
   }
   if (marked > 0) {
     const where = wholeCompany ? "" : " on the invoices you can open";
@@ -210,7 +211,7 @@ export function stateWords(state: LookState) {
     case "looking":
       return "Still looking through the payments. This list is not complete yet.";
     case "stopped":
-      return "There is more to look at than fits in one go. This list is not complete. The rest is looked at in the background: open the page again in an hour. If it still says this then, settle some of these first.";
+      return "This list is not complete yet, because there are many payments. Open the page again in an hour. If it still says this, settle some of the payments below first.";
     default:
       return state satisfies never;
   }

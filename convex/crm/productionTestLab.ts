@@ -14,7 +14,11 @@ import {
   query,
 } from "../_generated/server";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
-import { resolveOperationalControls } from "./lib/operationalControls";
+import {
+  catalogEntry,
+  type OperationalControlKey,
+  resolveOperationalControls,
+} from "./lib/operationalControls";
 import {
   assertOperationalTargetIdentity,
   operationalTargetIdentity,
@@ -143,11 +147,15 @@ export function assertProductionTestEffectIsRedacted(effect: string) {
     PAYMENT_CARD_PATTERN.test(effect)
   ) {
     throw new RecipeProbeFailure({
-      detail: "A recorded effect failed the redaction contract.",
+      detail: "A note of this check held personal details, so the check was stopped.",
       recipeId: "redaction",
     });
   }
 }
+
+/** The features by the names they have under Feature controls. */
+const labelsOf = (keys: readonly OperationalControlKey[]) =>
+  keys.map((key) => catalogEntry(key).label).join(", ");
 
 function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
   const byKey = new Map(resolutions.map((resolution) => [resolution.key, resolution]));
@@ -159,7 +167,7 @@ function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
         Effect.try({
           catch: () =>
             new RecipeProbeFailure({
-              detail: "Could not clear the transient recording boundary.",
+              detail: "The notes of this check could not be cleared.",
               recipeId: recipe.id,
             }),
           try: () => {
@@ -174,7 +182,10 @@ function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
             cause instanceof RecipeProbeFailure
               ? cause
               : new RecipeProbeFailure({
-                  detail: cause instanceof Error ? cause.message : "Domain preparation failed.",
+                  detail:
+                    cause instanceof Error
+                      ? `The check could not finish. For a developer: ${cause.message}`
+                      : "The check could not finish.",
                   recipeId: recipe.id,
                 }),
           try: async () => {
@@ -182,14 +193,14 @@ function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
             const missing = recipe.controls.filter((key) => !byKey.has(key));
             if (missing.length > 0) {
               throw new RecipeProbeFailure({
-                detail: `Missing runtime controls: ${missing.join(", ")}`,
+                detail: `The CRM has no setting for: ${labelsOf(missing)}.`,
                 recipeId: recipe.id,
               });
             }
             const paused = recipe.controls.filter((key) => byKey.get(key)?.enabled !== true);
             if (paused.length > 0) {
               return {
-                detail: `Skipped because these live feature controls are paused or blocked: ${paused.join(", ")}`,
+                detail: `Left out, because this is off: ${labelsOf(paused)}.`,
                 recordedEffects: [],
                 status: "skipped" as const,
               };
@@ -201,7 +212,7 @@ function probeLayerFor(resolutions: Array<{ enabled: boolean; key: string }>) {
             });
             const recordedEffects = recordings.get(recipe.id) ?? [];
             return {
-              detail: `Validated ${recipe.controls.length} runtime ${recipe.controls.length === 1 ? "gate" : "gates"}, domain preparation, and final recording boundaries. No business write or external request ran.`,
+              detail: "Everything worked up to sending or saving. Nothing was sent or saved.",
               recordedEffects: [...recordedEffects],
               status: "passed" as const,
             };
@@ -337,7 +348,7 @@ export const beginRun = internalMutation({
           completedAt: now,
           results: run.recipeIds.map((recipeId) => ({
             cleanup: "passed" as const,
-            detail: "The previous run was interrupted before it could record a result.",
+            detail: "This check stopped before it had a result.",
             durationMs: Math.max(0, now - run.startedAt),
             label: registeredProductionTestRecipe(recipeId)?.label ?? recipeId,
             recipeId,
@@ -345,9 +356,9 @@ export const beginRun = internalMutation({
             status: "failed" as const,
             steps: [
               {
-                detail: "The run exceeded the recovery window and was safely closed.",
+                detail: "It had no result after 15 minutes, so it was closed.",
                 id: "interrupted",
-                label: "Interrupted run closed",
+                label: "Close the stopped check",
                 status: "failed" as const,
               },
             ],

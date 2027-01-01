@@ -220,13 +220,13 @@ test("The button behind the question is not busy, because nothing is sent yet", 
 test("Before the last day it can be kept closed, and nothing offers to open it early", async () => {
   server.answers.summary.feedback.opensOn = day(20);
   const part = await mount();
-  expect(part.textContent).toContain(`Closed. It opens by itself on ${shown(day(20))}`);
+  expect(part.textContent).toContain(`Closed. It opens automatically on ${shown(day(20))}`);
   expect(part.textContent).toContain("No answers yet");
   await ask("Keep it closed", part, "Keep it closed");
-  expect(part.textContent).toContain(`It will not open by itself on ${shown(day(20))}`);
+  expect(part.textContent).toContain(`It will not open automatically on ${shown(day(20))}`);
   expect(phoneHasForm(part)).toBe(false);
   await press(`Let it open on ${shown(day(20))}`, part);
-  expect(part.textContent).toContain(`Closed. It opens by itself on ${shown(day(20))}`);
+  expect(part.textContent).toContain(`Closed. It opens automatically on ${shown(day(20))}`);
   expect(server.calls.map(([, { open }]) => open)).toEqual([false, true]);
 });
 

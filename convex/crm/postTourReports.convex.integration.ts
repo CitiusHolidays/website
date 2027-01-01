@@ -287,7 +287,7 @@ test("rechecks reassignment, active status, cancelled alerts and Admin-only reco
 test("stale revisions and invalid submission cannot overwrite or publish a draft", async () => {
   const f = await fixture();
   const saved = await f.save();
-  await expect(f.save("tm", 0)).rejects.toThrow("changed in another session");
+  await expect(f.save("tm", 0)).rejects.toThrow("Somebody else changed this report");
   const content = { ...f.content, performance: { ...f.content.performance, overall: 0 } };
   await expect(
     f.actor("tm").mutation(api.crm.postTourReports.saveDraft, {
@@ -349,7 +349,7 @@ test("a replacement draft cannot be overwritten by a stale form with the same re
       jobCardId: f.jobId,
       reportId: first.id,
     })
-  ).rejects.toThrow("changed in another session");
+  ).rejects.toThrow("Somebody else changed this report");
   await expect(
     f.actor("admin").mutation(api.crm.postTourReports.archive, {
       expectedRevision: 2,

@@ -117,9 +117,7 @@ function ExpenseDocument({
           </RecordSection>
           <RecordSection
             facts={approvalFacts(expense)}
-            help={
-              kept ? "Expenses that entered approval are retained as audit records." : undefined
-            }
+            help={kept ? "Once an expense is submitted, it is kept as a record." : undefined}
             title="Approval"
           />
         </div>

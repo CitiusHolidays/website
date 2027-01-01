@@ -59,7 +59,7 @@ function SaveBar({
           role="alert"
           tabIndex={-1}
         >
-          {error} Your unsaved draft is retained in this browser tab.
+          {error} What you typed stays here until you close or reload this page.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3">

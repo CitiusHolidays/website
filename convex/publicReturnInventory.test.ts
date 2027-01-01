@@ -25,13 +25,16 @@ const SERVER_TO_SERVER = new Set([
   "trips.ts:createTrip",
 ]);
 
-function inventory() {
+function readInventory() {
   return discoverConvexRegistrations(CONVEX_ROOT, ALLOWED_REGISTRATION_FACTORIES).map((entry) => ({
     block: entry.block,
     id: `${entry.file}:${entry.name}`,
     kind: entry.kind,
   }));
 }
+
+/** Read once, before the tests: the whole backend takes seconds to parse on a slow machine. */
+const INVENTORY = readInventory();
 
 function knownInternalReturnGaps() {
   return readFileSync(INTERNAL_RETURN_GAPS_PATH, "utf8")
@@ -53,7 +56,7 @@ describe("Convex export return inventory", () => {
   });
 
   test("Classifies public, internal, and secret-authenticated server entry points", () => {
-    const entries = inventory();
+    const entries = INVENTORY;
     const publicEntries = entries.filter((entry) => !entry.kind.startsWith("internal"));
     const internalEntries = entries.filter((entry) => entry.kind.startsWith("internal"));
     const serverEntries = publicEntries.filter((entry) => SERVER_TO_SERVER.has(entry.id));
@@ -64,7 +67,7 @@ describe("Convex export return inventory", () => {
   });
 
   test("Every public function declares a non-broad root return contract", () => {
-    const publicEntries = inventory().filter((entry) => !entry.kind.startsWith("internal"));
+    const publicEntries = INVENTORY.filter((entry) => !entry.kind.startsWith("internal"));
     for (const entry of publicEntries) {
       expect(entry.block, entry.id).toContain("returns:");
       expect(entry.block, entry.id).not.toMatch(BROAD_ROOT_RETURN);
@@ -72,8 +75,9 @@ describe("Convex export return inventory", () => {
   });
 
   test("Fails on any internal return gap", () => {
-    const currentGaps = inventory()
-      .filter((entry) => entry.kind.startsWith("internal") && !entry.block.includes("returns:"))
+    const currentGaps = INVENTORY.filter(
+      (entry) => entry.kind.startsWith("internal") && !entry.block.includes("returns:")
+    )
       .map((entry) => entry.id)
       .sort();
     const baseline = knownInternalReturnGaps().sort();
@@ -91,7 +95,7 @@ describe("Convex export return inventory", () => {
       "crm/commercialFiles.ts:restoreFile",
       "crm/commercialFiles.ts:restoreProposalHistory",
     ]);
-    const entries = inventory().filter((entry) => ids.has(entry.id));
+    const entries = INVENTORY.filter((entry) => ids.has(entry.id));
     expect(entries).toHaveLength(ids.size);
     for (const entry of entries) {
       expect(entry.block, entry.id).toContain("returns:");
@@ -100,6 +104,6 @@ describe("Convex export return inventory", () => {
   });
 
   test("Does not expose the retired pending approval counter", () => {
-    expect(inventory().map((entry) => entry.id)).not.toContain("crm/approvals.ts:pendingCount");
+    expect(INVENTORY.map((entry) => entry.id)).not.toContain("crm/approvals.ts:pendingCount");
   });
 });

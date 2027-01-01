@@ -42,6 +42,13 @@ const PANEL_TABS = [
 type PanelTab = (typeof PANEL_TABS)[number]["id"];
 const HISTORY_PAGE_SIZE = 12;
 
+/** A run also counts as passed when a check was left out because its feature is off. */
+function passedWords(words: string, results: readonly ProductionTestResult[]) {
+  return results.some(({ status }) => status === "skipped")
+    ? "No check failed, but some were skipped. See the results below. Nothing was sent or created."
+    : `${words} Nothing was sent or created.`;
+}
+
 function useProtectedHistory(canQuery: boolean, tab: PanelTab) {
   const activityVisible = canQuery && tab === "activity";
   const audits = usePaginatedQuery(
@@ -210,9 +217,7 @@ function useOperationalControlsPanel(tab: PanelTab, onUndoClosed: () => void) {
       setRestoration("none");
       setReviewing(false);
     } catch (error) {
-      toast.error(
-        formatConvexError(error, "Could not apply the reviewed change set. Refresh and try again.")
-      );
+      toast.error(formatConvexError(error, "The changes were not applied. Refresh and try again."));
     }
     setApplying(false);
   };
@@ -246,9 +251,9 @@ function useOperationalControlsPanel(tab: PanelTab, onUndoClosed: () => void) {
       setLatestResults(result.run.results);
       setTestNote("");
       if (result.run.status === "passed") {
-        toast.success("Test Lab checks passed. No customer or provider effects were created.");
+        toast.success(passedWords("The checks passed.", result.run.results));
       } else {
-        toast.error("Test Lab completed with failed checks. Review the recorded results below.");
+        toast.error("Some checks failed. See the results below.");
       }
     } catch (error) {
       toast.error(formatConvexError(error, "Could not run the selected Test Lab checks."));
@@ -262,9 +267,9 @@ function useOperationalControlsPanel(tab: PanelTab, onUndoClosed: () => void) {
       const result = await resumeRun({ runId });
       setLatestResults(result.run.results);
       if (result.run.status === "passed") {
-        toast.success("The recovered Test Lab run passed without live effects.");
+        toast.success(passedWords("The test is finished and passed.", result.run.results));
       } else {
-        toast.error("The recovered Test Lab run completed with failed checks.");
+        toast.error("The test is finished, but some checks failed. See the results below.");
       }
     } catch (error) {
       toast.error(formatConvexError(error, "Could not recover that Test Lab run."));
@@ -292,7 +297,7 @@ function useOperationalControlsPanel(tab: PanelTab, onUndoClosed: () => void) {
       setLatestAppliedReceipt(null);
       onUndoClosed();
     } catch (error) {
-      toast.error(formatConvexError(error, "Undo is no longer available for that change."));
+      toast.error(formatConvexError(error, "The change was not undone. Refresh and try again."));
     }
     setUndoPending(false);
   };
@@ -400,8 +405,8 @@ function PanelHeader({
           <Badge label="Admin only" />
         </div>
         <p className="mt-0.5 max-w-3xl text-[length:var(--portal-meta-size)] text-brand-muted">
-          Pause or restore individual live features. Stage any number of changes, review them
-          together, then apply the complete set immediately.
+          Pause a live feature or switch it back on. Choose your changes, review them, then apply
+          them together.
         </p>
       </div>
       {stagedCount > 0 ? (
@@ -410,7 +415,7 @@ function PanelHeader({
           onClick={onReview}
           type="button"
         >
-          Review {stagedCount} staged {stagedCount === 1 ? "change" : "changes"}
+          Review {stagedCount} {stagedCount === 1 ? "change" : "changes"}
         </button>
       ) : null}
     </div>

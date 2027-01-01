@@ -81,7 +81,7 @@ describe("A Word file in the preview", () => {
     const { onError, onPosition } = await openWordFile();
 
     expect(onError.mock.calls).toEqual([
-      ["Preview could not be prepared for this file. Download remains available."],
+      ["This file cannot be shown here. Download it to open it."],
     ]);
     expect(openViewer).not.toHaveBeenCalled();
     expect(onPosition).not.toHaveBeenCalled();

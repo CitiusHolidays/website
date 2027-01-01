@@ -36,13 +36,13 @@ test.each<[string, Opening, string, boolean]>([
   [
     "not open yet",
     BEFORE,
-    "Closed. It opens by itself on 18/01/2027, the last day of the trip.",
+    "Closed. It opens automatically on 18/01/2027, the last day of the trip.",
     false,
   ],
   [
     "not open yet, several groups",
     { ...BEFORE, ...GROUPS },
-    "Closed. It opens by itself from 18/01/2027, each group on its own last day.",
+    "Closed. It opens automatically from 18/01/2027, each group on its own last day.",
     false,
   ],
   ["open", OPEN, "Open to travellers from 18/01/2027. Close it when you have what you need.", true],
@@ -63,25 +63,25 @@ test.each<[string, Opening, string, boolean]>([
   [
     "kept closed",
     KEPT,
-    "Closed on 10/01/2027. It will not open by itself on 18/01/2027, the last day of the trip.",
+    "Closed on 10/01/2027. It will not open automatically on 18/01/2027, the last day of the trip.",
     false,
   ],
   [
     "kept closed, several groups",
     { ...KEPT, ...GROUPS },
-    "Closed on 10/01/2027. It will not open by itself from 18/01/2027, each group on its own last day.",
+    "Closed on 10/01/2027. It will not open automatically from 18/01/2027, each group on its own last day.",
     false,
   ],
   [
     "without dates",
     { ...OPEN, opensOn: null },
-    "Closed. It opens by itself on the last day of the trip. This trip has no dates yet.",
+    "Closed. It opens automatically on the last day of the trip. This trip has no dates yet.",
     false,
   ],
   [
     "a day that could not be read",
     { ...OPEN, opensOn: undefined },
-    "Closed. It opens by itself on the last day of the trip.",
+    "Closed. It opens automatically on the last day of the trip.",
     false,
   ],
 ])("%s", (_name, opening, line, open) => {
@@ -91,7 +91,7 @@ test.each<[string, Opening, string, boolean]>([
 
 test("Midnight in India turns it from closed to open", () => {
   const at = (iso: string) => openingLine({ ...OPEN, today: indianDay(Date.parse(iso)) });
-  expect(at("2027-01-17T18:29:59Z")).toStartWith("Closed. It opens by itself on 18/01/2027");
+  expect(at("2027-01-17T18:29:59Z")).toStartWith("Closed. It opens automatically on 18/01/2027");
   expect(at("2027-01-17T18:30:00Z")).toStartWith("Open to travellers from 18/01/2027");
 });
 

@@ -197,7 +197,7 @@ function lineOf(id: InviteGroupId, people: readonly InviteTraveller[], skips: Sk
     case "open":
       return openLine(people, skips);
     case "sending":
-      return "This changes by itself when each email is out";
+      return "This updates when each email is sent";
     case "unsure":
       return "The email service did not answer. Ask them before you send again";
     default:

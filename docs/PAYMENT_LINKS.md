@@ -130,7 +130,7 @@ Links are asked for in rupees, like the invoice. A payment in another currency i
 - **Not covered:** if the payment's notification never comes, nothing here names the currency, and the link's amount stands as rupees.
 - The link keeps what was paid and what is left of it in `paidInOtherCurrency`. It does not count as open any more, so staff can make a new link. The customer is asked to contact us and not to pay again.
 - Payment review shows it once, as [Not in rupees](PAYMENT_REVIEW.md#what-is-on-it), until it is refunded or marked.
-- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off automatically, also after a correction by hand. So does the first notification of another payment on the link in another currency. A notification that only comes again changes nothing, also when it now names the link, and neither does one about rupees, or **Check status**.
+- Invoices from before this rule are not repaired. Payment review shows them as **Other currency added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off automatically, also after a correction by hand. So does the first notification of another payment on the link in another currency. A notification that only comes again changes nothing, also when it now names the link, and neither does one about rupees, or **Check status**.
 
 ### The invoice
 

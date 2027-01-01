@@ -66,7 +66,7 @@ export async function invalidatePendingExpenseApprovals(
         ? [
             (async () => {
               await ctx.db.patch("approvalRequests", approval._id, {
-                decisionNote: "Invalidated by a material expense or proof change",
+                decisionNote: "This expense or its proof changed, so it has to be submitted again.",
                 status: "Needs Info",
                 updatedAt: now,
               });

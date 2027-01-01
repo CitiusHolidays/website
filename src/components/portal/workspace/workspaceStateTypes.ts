@@ -11,7 +11,7 @@ export type PortalWorkspaceForm = Partial<PortalFormState> & {
   /** The approval a decision window is about, in the words of its row. Only shown, never sent. */
   _decidedRequest?: string;
   _confirmedOfferQueryId?: string;
-  _confirmedOfferState?: "loading" | "missing" | "ready";
+  _confirmedOfferState?: "loading" | "missing" | "ready" | "unconfirmed" | "unreadable";
   _focusedDetailState?: "loading" | "missing" | "ready";
   _linkedProposalCode?: string;
   /** The linked record a field shows when the loaded list does not hold it. */

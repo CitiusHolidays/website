@@ -15,7 +15,7 @@ async function pressSwitch(browser: Browser, label: string, name: string) {
   await main.getByRole("tab", { exact: true, name: "Live controls" }).click();
   await main.getByLabel("Search feature controls").fill(label);
   await main.getByRole("switch", { exact: true, name }).click();
-  await main.getByRole("button", { exact: true, name: "Review 1 staged change" }).click();
+  await main.getByRole("button", { exact: true, name: "Review 1 change" }).click();
   await main.getByLabel("Why are you making this change?").fill("Made-up company");
   await main.getByRole("button", { exact: true, name: "Apply changes now" }).click();
   await expect(page.getByText("1 feature change applied.").first()).toBeVisible();

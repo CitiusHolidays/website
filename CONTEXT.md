@@ -101,8 +101,8 @@ The Admin-selected state of a Live Feature Control, presented as Available or Pa
 _Avoid_: On, Off, deriving the switch position from dependency resolution, presenting a blocked capability as an unconfigured control
 
 **Normal Behavior**:
-The catalog-owned behavior of a Production capability when no Admin override is present. Returning to Normal Behavior is an explicit action and is distinct from choosing Available or Paused.
-_Avoid_: Default, reset without naming the resulting behavior, assuming Normal Behavior means fail-closed
+The catalog-owned behavior of a Production capability when no Admin override is present. Returning to Normal Behavior is an explicit action and is distinct from choosing Available or Paused. Screens call it the default setting and name whether that is on or off.
+_Avoid_: "Default" without naming the result, reset without naming the resulting behavior, assuming Normal Behavior means fail-closed
 
 **Blocked Capability**:
 A capability whose Configured State is Available but whose required Live Feature Control is Paused. Removing the block resumes the capability without rewriting its Configured State.

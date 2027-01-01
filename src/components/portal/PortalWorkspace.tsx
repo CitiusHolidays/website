@@ -96,12 +96,7 @@ function PortalWorkspaceViews({ workspace }: { workspace: PortalWorkspaceModel }
       rowsUpdating={rowsUpdating}
     >
       <div aria-busy={rowsUpdating || undefined}>{renderPortalRoute(workspace.route)}</div>
-      {placesPagination ? null : (
-        <WorkspacePagination
-          countInTitle={header.viewResultCount !== null}
-          pagination={pagination}
-        />
-      )}
+      {placesPagination ? null : <WorkspacePagination pagination={pagination} />}
     </PortalFilterActionsProvider>
   );
 }

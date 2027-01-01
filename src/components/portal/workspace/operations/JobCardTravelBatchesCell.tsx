@@ -121,9 +121,11 @@ function TravelBatchSeries({
 export function JobCardTravelBatchesCell({
   job,
   openModal,
+  canAdd,
   canManage,
   today,
 }: {
+  canAdd: boolean;
   canManage: boolean;
   job: PortalJobCardListRow;
   openModal: PortalModalOpener;
@@ -155,7 +157,7 @@ export function JobCardTravelBatchesCell({
         >
           {travelBatchToggleLabel(expanded, job.travelBatchCount)}
         </Button>
-        {canManage ? (
+        {canAdd ? (
           // A phone card has Add Travel Batch in its More menu, so it lists only the series.
           <Button className="portal-small-btn max-md:hidden!" onClick={addBatch} type="button">
             + Series

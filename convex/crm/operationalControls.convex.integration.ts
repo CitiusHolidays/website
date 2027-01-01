@@ -489,8 +489,8 @@ describe("registered exact-Admin Operational Controls", () => {
     expect(result.run.results).toEqual([
       expect.objectContaining({
         recordedEffects: [
-          expect.stringContaining("Cashfree new-order request suppressed"),
-          expect.stringContaining("Pending booking write suppressed"),
+          "No order was made at Cashfree. It was ready, in INR.",
+          "No booking was saved. Payments already started are not affected.",
         ],
         status: "passed",
       }),

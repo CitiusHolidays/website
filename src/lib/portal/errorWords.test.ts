@@ -3,6 +3,8 @@ import { ConvexError } from "convex/values";
 import { errorAsSent, errorWords } from "./errorWords";
 import { mapMutationError } from "./runMutation";
 
+const SENTENCE = /^[A-Z][a-z]+ .+\.$/;
+
 describe("What a person reads about a failure", () => {
   test("is what the server or our own code wrote for them", () => {
     expect(errorWords(new ConvexError("Choose another date."))).toBe("Choose another date.");
@@ -21,7 +23,23 @@ describe("What a person reads about a failure", () => {
     expect(errorAsSent(new ConvexError("FORBIDDEN"))).toBe("FORBIDDEN");
   });
 
+  test("is a sentence for every code that says more than that it did not work", () => {
+    const codes = [
+      "CORRUPT_OPERATIONAL_CONTROL",
+      "OPERATIONAL_CHANGE_SET_UNDO_UNAVAILABLE",
+      "OPERATIONAL_CONTROL_RELEASE_SETUP_REQUIRED",
+      "OPERATIONAL_CONTROL_TEMPORARY_CHANGE_ACTIVE",
+      "PRODUCTION_TEST_RUN_ALREADY_ACTIVE",
+      "STALE_OPERATIONAL_CHANGE_SET",
+    ];
+    for (const code of codes) {
+      expect(errorWords(new ConvexError(code))).toMatch(SENTENCE);
+      expect(errorAsSent(new ConvexError(code))).toBe(code);
+    }
+  });
+
   test.each([
+    ["a code without words of its own", new ConvexError("OPERATIONAL_CONTROL_COMMAND_CONFLICT")],
     ["a failed request", new TypeError("Failed to fetch")],
     ["a mistake in the code", new TypeError("Cannot read properties of undefined")],
     ["an answer that is not JSON", new SyntaxError("Unexpected token '<'")],

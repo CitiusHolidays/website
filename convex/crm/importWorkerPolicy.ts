@@ -37,11 +37,26 @@ export const ALREADY_THERE_MESSAGE =
 
 /** An explicit create met a holder that appeared after the preview instead of writing to them. */
 export const IMPORT_CONFLICT_MESSAGE =
-  "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.";
+  "While you were uploading, another guest with this passport number or the same details was added to this Job Card. Open that guest and check which details are right. Correct the guest or the sheet, then import the sheet again. Guests who are already in are not added twice.";
+
+/**
+ * Every wording of the clash that a saved import receipt can hold. Receipts from before the batches kept
+ * `conflictedRowIds` say only by this sentence which row met another guest. Without its old words that row
+ * is taken for an update, and the same sheet writes over the other guest. So never take one out, and when
+ * IMPORT_CONFLICT_MESSAGE gets new words, add those of before here.
+ */
+const SAVED_IMPORT_CONFLICT_MESSAGES: ReadonlySet<string> = new Set([
+  IMPORT_CONFLICT_MESSAGE,
+  "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.",
+]);
+
+/** Whether a refused row met another guest, also by a message saved in the words of before. */
+export const isImportConflict = ({ message }: { message: string }) =>
+  SAVED_IMPORT_CONFLICT_MESSAGES.has(message);
 
 /** The earlier receipt does not prove which passport numbers its rows assigned. */
 export const IMPORT_PROVENANCE_INCOMPLETE_MESSAGE =
-  "This row matches a guest by passport number, but an earlier import receipt for this sheet does not record the passport numbers it assigned. Verify the guest on the Job Card and update them directly, or resolve the difference there before importing an updated sheet.";
+  "The guest with this passport number has another name on the Job Card, and we cannot tell if an earlier upload of this sheet put the number there. Open that guest, check the number and correct it by hand.";
 
 /** Refusals that the same sheet can get past later: a group or the guests can change. */
 const RETRYABLE_REFUSALS = new Set([

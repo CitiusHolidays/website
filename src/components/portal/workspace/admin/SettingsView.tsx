@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { PortalTabs } from "@/components/portal/PortalTabs";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { usePortalFilterActions } from "@/components/portal/portalFilterActionsState";
 import { QueryRowActions } from "@/components/portal/QueryRowActions";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
@@ -15,6 +16,7 @@ import { OperationalControlsPanel } from "@/components/portal/settings/Operation
 import { isExactAdmin } from "@/components/portal/settings/operationalControlViewModel";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import { resolveTabId } from "@/lib/portal/portalTabs";
+import { moreRowsFrom } from "@/lib/portal/portalTanStackTableEquivalence";
 import { EmptyState, LoadingPanel } from "../portalAdminHelpers";
 import { filterDropdowns, onboardingActionLabel } from "../portalAdminUtils";
 import type { PortalStaffSettingsRow, SettingsViewProps } from "../portalViewTypes";
@@ -312,6 +314,7 @@ function StaffTab({
   staff: StaffRow[] | undefined;
 }) {
   const [showAllColumns, setShowAllColumns] = useState(false);
+  const { pagination } = usePortalFilterActions();
   const toggleColumns = () => setShowAllColumns((current) => !current);
   return (
     <Panel
@@ -329,7 +332,9 @@ function StaffTab({
       title="Staff access"
     >
       <div id="settings-staff-table">
+        {/* The staff come 50 at a time. Only this tab lists them, so the table loads the rest. */}
         <SelectableDataTable
+          {...moreRowsFrom(pagination)}
           columns={showAllColumns ? allStaffColumns(actions) : compactStaffColumns(actions)}
           compact
           empty="No staff records yet."
@@ -411,7 +416,9 @@ export function SettingsView({
   // The workspace passes undefined while staff rows load, despite the prop type; the table
   // renders its loading state from that, so keep it and leave the tab count off until then.
   const loadedStaff: StaffRow[] | undefined = Array.isArray(staff) ? staff : undefined;
-  const tabs = settingsTabs(canUseLiveControls, loadedStaff?.length);
+  // While there are more to load, their number is not known.
+  const { moreToLoad = false } = usePortalFilterActions();
+  const tabs = settingsTabs(canUseLiveControls, moreToLoad ? undefined : loadedStaff?.length);
   // An unknown tab, or one of the last three for anyone but an exact Admin, falls back to Staff.
   const tab = resolveTabId(
     tabs.map((item) => item.id),

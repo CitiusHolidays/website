@@ -358,7 +358,7 @@ describe("Proposal Handoff", () => {
         ...target,
         commandId: "99999999-9999-4999-8999-999999999992",
       })
-    ).rejects.toThrow("already handed to Sales");
+    ).rejects.toThrow("already sent to Sales");
     expect(tables.proposalQueryHandoffs).toHaveLength(1);
   });
 
@@ -374,7 +374,7 @@ describe("Proposal Handoff", () => {
         proposalRevision: 1,
         queryId: "queries_1",
       })
-    ).rejects.toThrow("Proposal revision is out of date");
+    ).rejects.toThrow("This Proposal has changed since you opened it");
     expect(tables.proposalQueryHandoffs).toHaveLength(0);
     expect(tables.activityLogs).toHaveLength(0);
     expect(tables.notifications).toHaveLength(0);

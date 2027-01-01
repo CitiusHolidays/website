@@ -275,6 +275,7 @@ describe("A link that Edit cannot change reads as its record, with no list loade
     const opened = [];
     const page = await render(
       <JobCardTravelBatchesCell
+        canAdd
         canManage
         job={JOB}
         openModal={(modal, initial) => opened.push({ initial, modal })}

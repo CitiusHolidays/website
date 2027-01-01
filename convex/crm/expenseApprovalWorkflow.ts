@@ -99,7 +99,7 @@ async function requireCurrentExpenseApprovalRequest(
 ) {
   if (!matchesManagerApprovedSnapshot(expense)) {
     throw new ConvexError(
-      "Expense changed after manager approval; resubmit it for manager approval"
+      "This expense changed after the manager approved it, so you cannot decide on it. Ask the person who claimed it to submit it again."
     );
   }
   const approvalRows = await ctx.db
@@ -112,7 +112,9 @@ async function requireCurrentExpenseApprovalRequest(
         approval.status === "Pending" && matchesExpenseApprovalRequest(expense, approval)
     )
   ) {
-    throw new ConvexError("The Finance approval request is stale; resubmit the expense");
+    throw new ConvexError(
+      "You cannot decide on this expense, because what was sent to Finance is out of date. Ask the person who claimed it to open it, change what is needed and submit it again."
+    );
   }
   return approvalRows;
 }

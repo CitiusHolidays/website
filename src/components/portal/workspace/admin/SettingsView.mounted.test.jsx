@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, useState } from "react";
 import { until } from "@/components/portal/portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -21,8 +21,11 @@ mock.module("next/navigation", () => ({
 
 let createRoot;
 let PortalConfirmProvider;
+let PortalFilterActionsProvider;
 let PortalToastProvider;
 let SettingsView;
+let WorkspacePagination;
+let createPortalRouteModel;
 
 beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,6 +44,9 @@ beforeAll(async () => {
   ({ createRoot } = await import("react-dom/client"));
   ({ PortalConfirmProvider } = await import("@/components/portal/PortalConfirmDialog"));
   ({ PortalToastProvider } = await import("@/components/portal/PortalToast"));
+  ({ PortalFilterActionsProvider } = await import("@/components/portal/PortalFilterActions"));
+  ({ WorkspacePagination } = await import("../PortalWorkspaceHeader"));
+  ({ createPortalRouteModel } = await import("../portalRouteLifecycle"));
   ({ SettingsView } = await import("./SettingsView"));
 });
 
@@ -109,7 +115,67 @@ async function mountSettings({ access = admin, search = "", ...props } = {}) {
   };
 }
 
+/** Settings as its page draws it, with staff that come 50 at a time as the server sends them. */
+async function mountStaffPages({ search = "", total }) {
+  currentSearch = search;
+  const everybody = Array.from({ length: total }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0");
+    return { ...staffRow, email: `${number}@example.test`, id: number, name: `Person ${number}` };
+  });
+  const { placesPagination } = createPortalRouteModel("settings", {
+    pagination: {},
+    rowsRequest: { listFilters: {} },
+  });
+  const asked = [];
+  function Page() {
+    const [loaded, setLoaded] = useState(50);
+    const pagination = {
+      canLoadMore: loaded < total,
+      isLoadingMore: false,
+      loadedCount: Math.min(loaded, total),
+      loadMore: () => {
+        asked.push(loaded);
+        setLoaded(loaded + 50);
+      },
+    };
+    return (
+      <PortalToastProvider>
+        <PortalConfirmProvider>
+          <PortalFilterActionsProvider clearAllFilters={noop} pagination={pagination}>
+            <SettingsView
+              access={admin}
+              deleteItem={noop}
+              dropdowns={{ department: ["Sales"] }}
+              openModal={noop}
+              removeStaff={noopMutation}
+              search=""
+              staff={everybody.slice(0, loaded)}
+              startStaffOnboarding={noopMutation}
+            />
+            {placesPagination ? null : <WorkspacePagination pagination={pagination} />}
+          </PortalFilterActionsProvider>
+        </PortalConfirmProvider>
+      </PortalToastProvider>
+    );
+  }
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<Page />));
+  return {
+    asked,
+    container,
+    press: (name) => act(async () => buttonNamed(container, name).click()),
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
 const TRAILING_COUNT = /\d+$/;
+const STAFF_AMOUNT = /50|120|shown\.|loaded so far/;
+const PERSON = /Person \d{3}/;
 
 function tabLabels(container) {
   return [...container.querySelectorAll('[role="tab"]')].map((tab) =>
@@ -177,6 +243,54 @@ describe("Settings view", () => {
     expect(directorHealth.container.textContent).not.toContain("AI answers");
     await directorHealth.unmount();
   });
+
+  test("everybody can be reached when there are more staff than one load brings", async () => {
+    const view = await mountStaffPages({ total: 120 });
+    const people = () => [
+      ...new Set(
+        [...view.container.querySelectorAll("tbody tr")].map(
+          (row) => row.textContent.match(PERSON)[0]
+        )
+      ),
+    ];
+    const said = () => view.container.querySelector('[role="status"]')?.textContent;
+    const reached = new Set(people());
+    expect(said()).toBe("1–25 of 50 loaded so far");
+    // Fifty is not how many staff there are, so the tab does not say it.
+    expect(selectedTab(view.container)).toBe("Staff");
+    for (const next of [
+      "26–50 of 50 loaded so far",
+      "51–75 of 100 loaded so far",
+      "76–100 of 100 loaded so far",
+      "101–120 of 120",
+    ]) {
+      // biome-ignore lint/performance/noAwaitInLoops: one page is opened after the other.
+      await view.press("Next page");
+      expect(said()).toBe(next);
+      for (const name of people()) {
+        reached.add(name);
+      }
+    }
+    expect(reached.size).toBe(120);
+    expect(view.asked).toEqual([50, 100]);
+    expect(selectedTab(view.container)).toBe("Staff120");
+
+    await view.press("Name");
+    await view.press("Name");
+    expect(people()[0]).toBe("Person 120");
+    await view.unmount();
+  });
+
+  for (const tab of ["dropdowns", "workbook"]) {
+    test(`${tab}: neither an amount of staff nor a button that loads them`, async () => {
+      const view = await mountStaffPages({ search: `tab=${tab}`, total: 120 });
+      expect(buttonNamed(view.container, "Load more records")).toBeUndefined();
+      expect(buttonNamed(view.container, "Next page")).toBeUndefined();
+      expect(view.container.textContent).not.toMatch(STAFF_AMOUNT);
+      expect(view.asked).toEqual([]);
+      await view.unmount();
+    });
+  }
 
   test("renders while the staff list is still loading", async () => {
     // The workspace passes undefined until staff rows arrive.

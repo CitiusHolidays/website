@@ -36,7 +36,7 @@ import {
 } from "@/lib/eventPhotoBooth/contracts";
 
 import { loadSourcePhoto, releaseBoothPhoto } from "@/lib/eventPhotoBooth/imageEngine";
-import { errorAsSent } from "@/lib/portal/errorWords";
+import { errorAsSent, errorWords } from "@/lib/portal/errorWords";
 import { EventPhotoBoothPreview } from "./EventPhotoBoothPreview";
 import { Badge, Panel } from "./portalWorkspaceListUi";
 
@@ -72,8 +72,7 @@ export interface EventPhotoBoothEditorProps {
 }
 
 function errorMessage(error: Error) {
-  const message =
-    errorAsSent(error) ?? "The change could not be saved. Your edits are kept; try again.";
+  const sent = errorAsSent(error);
   const messages = {
     ARTWORK_TOO_LARGE: "Choose a smaller background image.",
     ARTWORK_UNAVAILABLE: "A background is unavailable. Replace it, then save and publish again.",
@@ -88,7 +87,11 @@ function errorMessage(error: Error) {
     REVISION_CONFLICT:
       "Another event manager changed the scenes. Your edits are kept here. Load the latest saved draft before saving again.",
   };
-  return Object.entries(messages).find(([code]) => code === message)?.[1] ?? message;
+  return (
+    Object.entries(messages).find(([code]) => code === sent)?.[1] ??
+    errorWords(error) ??
+    "The change could not be saved. Your edits are still on this page. Keep it open and try again."
+  );
 }
 
 async function prepareArtwork(file: File): Promise<ArrayBuffer> {
@@ -937,7 +940,9 @@ function useBoothEditor(props: EventPhotoBoothEditorProps) {
       reportFailure(
         failure instanceof Error
           ? failure
-          : new Error("The draft could not be saved. Your edits are kept; try again.")
+          : new Error(
+              "The draft could not be saved. Your edits are still on this page. Keep it open and try again."
+            )
       );
     }
     setBusy(false);

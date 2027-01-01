@@ -228,6 +228,36 @@ export function controlSwitchedOn(control: OperationalControlRow, state: Persist
   return state === "enabled" || (state === "default" && control.standardEnabled);
 }
 
+/**
+ * Who has to act when the saved setting of a feature is of no use, so that the server falls back to a
+ * safe one. The server refuses a change to a setting that is stored twice, or not at all (revision 0).
+ * While another feature holds this one off, that comes first.
+ */
+export function savedSettingNeeds(control: OperationalControlRow): "admin" | "developer" | null {
+  if (!control.source.endsWith("_safe_default")) {
+    return null;
+  }
+  return control.source === "corrupt_safe_default" || control.revision === 0
+    ? "developer"
+    : "admin";
+}
+
+/** The switch shows a change not applied yet, else what an Admin set, else what the server does. */
+export function switchStandsOn(control: OperationalControlRow, staged?: PersistedControlState) {
+  if (staged === undefined && savedSettingNeeds(control)) {
+    return control.effectiveEnabled === true;
+  }
+  return controlSwitchedOn(
+    control,
+    staged ?? persistedStateForConfiguredState(control.configuredState)
+  );
+}
+
+/** On a timed change that still runs. One that ran out without going back is "unavailable". */
+export function isTemporary(control: OperationalControlRow) {
+  return control.expiresAt !== undefined && control.configuredState !== "unavailable";
+}
+
 export function filterOperationalControls(
   controls: readonly OperationalControlRow[],
   staged: ReadonlyMap<OperationalControlKey, PersistedControlState>,
@@ -243,7 +273,7 @@ export function filterOperationalControls(
       filter === "all" ||
       (filter === "blocked" && control.blockedBy.length > 0) ||
       (filter === "changed" && staged.has(control.key)) ||
-      (filter === "temporary" && control.expiresAt !== undefined) ||
+      (filter === "temporary" && isTemporary(control)) ||
       (filter === "paused" &&
         (staged.get(control.key) === "disabled" ||
           (!staged.has(control.key) && control.configuredState === "paused")));

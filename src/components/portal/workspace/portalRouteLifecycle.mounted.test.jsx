@@ -260,6 +260,28 @@ describe("Mounted portal route lifecycle", () => {
     await mounted.unmount();
   });
 
+  for (const [view, placesPagination] of [
+    // Its staff are loaded for every tab, so under Live controls the button would load the wrong thing.
+    ["settings", true],
+    ["accounts-job-cards", true],
+    ["queries", false],
+    ["flights", false],
+    ["tickets", false],
+  ]) {
+    test(`${view}: ${placesPagination ? "its tabs load more themselves" : "the page loads more"}`, () => {
+      const route = createPortalRouteModel(view, {
+        access: { permissions: [], roles: [] },
+        dateRange: { from: null, to: null },
+        has: () => false,
+        listFilters: {},
+        pagination: { staff: { canLoadMore: false, loadedCount: 14 } },
+        periodFiltered: {},
+        rowsRequest: { dateRange: { from: null, to: null }, listFilters: {}, search: "" },
+      });
+      expect(route.placesPagination).toBe(placesPagination);
+    });
+  }
+
   test("Names the row behind a decision form only while that form saves", () => {
     const savingRowOn = (view, workspace) =>
       createPortalRouteModel(view, {
@@ -291,7 +313,6 @@ describe("Mounted portal route lifecycle", () => {
     expect(mounted.container.querySelector('[data-testid="dependencies"]')?.textContent).toBe(
       "approvals,expenses,jobCards,pnrs,queries,tickets,travellers"
     );
-    expect(mounted.container.textContent).toContain("50 shown.");
     expect(mounted.container.textContent).toContain("Load more records");
     await mounted.unmount();
   });
@@ -301,7 +322,7 @@ describe("Mounted portal route lifecycle", () => {
       <RouteLifecycleHarness gate="ready" pagination={PAGINATION} view="activity" />
     );
     expect(mounted.container.textContent).toContain("Ready route: activity");
-    expect(mounted.container.textContent).not.toContain("0 shown.");
+    expect(mounted.container.textContent).not.toContain("Load more records");
     await mounted.unmount();
   });
 
@@ -309,8 +330,16 @@ describe("Mounted portal route lifecycle", () => {
     const mounted = await mount(
       <WorkspacePagination pagination={{ canLoadMore: true, loadedCount: 0 }} />
     );
-    expect(mounted.container.textContent).toContain("There are more.");
-    expect(mounted.container.textContent).toContain("Load more records");
+    // Nothing but the button: how much is loaded is for the page to say, once.
+    expect(mounted.container.textContent).toBe("Load more records");
+    await mounted.unmount();
+  });
+
+  test("A page with everything loaded has nothing under it", async () => {
+    const mounted = await mount(
+      <WorkspacePagination pagination={{ canLoadMore: false, loadedCount: 14 }} />
+    );
+    expect(mounted.container.textContent).toBe("");
     await mounted.unmount();
   });
 });

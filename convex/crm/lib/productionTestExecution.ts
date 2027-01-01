@@ -25,11 +25,10 @@ import {
   type WorkflowNotificationPlan,
   workflowRoleEmailRecipientAddresses,
 } from "./notifications";
+import { catalogEntry } from "./operationalControls";
 import type { ProductionTestRecipe } from "./productionTestRecipes";
 
 export type RecordProductionTestEffect = (description: string) => Promise<void>;
-
-const REDACTED_RECIPIENT = "recipient-class";
 
 async function recordAll(record: RecordProductionTestEffect, descriptions: readonly string[]) {
   await Promise.all(descriptions.map(record));
@@ -55,19 +54,19 @@ export async function executeProductionTestRecipe(
           if (!prepared.listSearchText.includes(prepared.clientName)) {
             throw new Error("INBOUND_PREPARATION_MISSING_SEARCH_TEXT");
           }
-          await record("CRM lead and handoff writes suppressed; source=Website; contact=redacted");
+          await record("No lead was saved. It was a made-up website enquiry.");
           return "recorded-inbound-intent";
         },
         publishNotification: async (plan) => {
           await recordAll(record, [
-            `Sales bell suppressed; routing=${plan.recipientRoles.join("+")}`,
-            `Sales email suppressed; routing=${plan.recipientRoles.join("+")}; template=${plan.title}`,
-            `Mailbox copy suppressed; recipients=${plan.additionalEmailRecipients.length}; address=redacted`,
+            `Bell notice not sent. It would go to: ${plan.recipientRoles.join(", ")}.`,
+            `Sales email not sent. It would go to: ${plan.recipientRoles.join(", ")}. Title: ${plan.title}.`,
+            `Mailbox copy not sent. Number of addresses: ${plan.additionalEmailRecipients.length}.`,
           ]);
           return { recorded: true };
         },
         recordCreatedIntent: async () => {
-          await record("CRM intake effect receipt suppressed; evidence=Production Test Lab only");
+          await record("Not noted as a real enquiry. Only this check keeps a note of it.");
         },
       });
       return;
@@ -118,17 +117,17 @@ export async function executeProductionTestRecipe(
                 status: event.status,
                 updatedAt: Date.now(),
               };
-              await record(`Auth delivery status isolated; kind=${label}; status=${event.status}`);
+              await record(
+                `${label} email: the result \u201c${event.status}\u201d was noted for this check only.`
+              );
               return outcome;
             },
             resolveControl: async (resolvedKey) => {
-              await record(`Auth routing validated; kind=${label}; control=${resolvedKey}`);
+              await record(`${label} email: found its switch, ${catalogEntry(resolvedKey).label}.`);
               return true;
             },
             sendEmail: async () => {
-              await record(
-                `${label} email suppressed; recipient=${REDACTED_RECIPIENT}; subject=validated`
-              );
+              await record(`${label} email not sent.`);
               return { error: null };
             },
           }
@@ -155,7 +154,7 @@ export async function executeProductionTestRecipe(
         },
         emailTargets: { kind: "roles", roles: recipientRoles },
       };
-      const prepared = prepareWorkflowNotificationBoundary(plan);
+      prepareWorkflowNotificationBoundary(plan);
       const emailRecipients = workflowRoleEmailRecipientAddresses(
         [
           {
@@ -177,8 +176,8 @@ export async function executeProductionTestRecipe(
         recipientRoles
       );
       await recordAll(record, [
-        `CRM bell suppressed; routing=${prepared.bellRouting}; control=${prepared.bellControlKey}`,
-        `Workflow email suppressed; routing=${prepared.emailRouting}; recipients=${emailRecipients.length}; control=${prepared.emailControlKey}`,
+        `Bell notice not sent. It would go to: ${recipientRoles.join(", ")}.`,
+        `CRM email not sent. Number of addresses: ${emailRecipients.length}.`,
       ]);
       return;
     }
@@ -194,9 +193,9 @@ export async function executeProductionTestRecipe(
           system: `Validated ${capability} production prompt`,
           totalTimeoutMs: 10_000,
         },
-        async (prepared) => {
+        async () => {
           await record(
-            `AI provider request suppressed; capability=${prepared.capability}; messages=${prepared.messages.length}; model-candidates=${prepared.models.length}`
+            `The AI was not asked. The question for the ${recipe.kind === "concierge" ? "Concierge" : "Journey Planner"} was ready.`
           );
           return { recorded: true };
         }
@@ -221,16 +220,12 @@ export async function executeProductionTestRecipe(
           travelers: 1,
         },
         {
-          createPendingBooking: async (providerOrder) => {
-            await record(
-              `Pending booking write suppressed; provider-order=${providerOrder.id}; travelers=1; in-flight completion unchanged`
-            );
+          createPendingBooking: async () => {
+            await record("No booking was saved. Payments already started are not affected.");
             return { id: "recorded-booking" };
           },
           createProviderOrder: async (prepared) => {
-            await record(
-              `Cashfree new-order request suppressed; currency=${prepared.currency}; amount=positive; customer=redacted`
-            );
+            await record(`No order was made at Cashfree. It was ready, in ${prepared.currency}.`);
             return { id: "recorded-provider-order" };
           },
         }
@@ -252,16 +247,16 @@ export async function executeProductionTestRecipe(
         throw new Error("DOCUMENT_PREVIEW_PREPARATION_FAILED");
       }
       await recordAll(record, [
-        `Preview conversion suppressed; source=authorized fixture; format=${preparation.previewKind}; operation=${preparation.operation}`,
-        "Preview operation and artifact writes suppressed; content=redacted",
+        `The file was not converted. Kind of file: ${preparation.previewKind}.`,
+        "No preview was saved.",
       ]);
       return;
     }
     case "sacred_bharat_publication": {
       assertEdition001EventPayload({ event: "edition_restarted" });
       await recordAll(record, [
-        "Sacred Bharat / 001 event write suppressed; payload=validated",
-        "Player activity and aggregate writes suppressed",
+        "No visit to Sacred Bharat / 001 was saved.",
+        "No player activity was saved, and no total was changed.",
       ]);
       return;
     }
@@ -272,7 +267,7 @@ export async function executeProductionTestRecipe(
       const controlKey = scheduledJobControlKey(recipe.scheduledJob);
       await executeScheduledJobBoundary(recipe.scheduledJob, async (target) => {
         await record(
-          `Scheduled job execution suppressed; job=${target.job}; mutation=${target.mutationName}; control=${controlKey}; writes=none`
+          `${catalogEntry(controlKey).label} was not run. For a developer: ${target.mutationName}.`
         );
       });
       return;

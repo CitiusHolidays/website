@@ -18,6 +18,7 @@ import {
   locationHelpPlatform,
   needsLocationHelp,
 } from "@/lib/officeCheckIn/presentation";
+import { errorAsSent } from "@/lib/portal/errorWords";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { LocationHelp } from "./LocationHelp";
 import type { CheckInRecord } from "./officeCheckInTypes";
@@ -25,7 +26,7 @@ import type { CheckInRecord } from "./officeCheckInTypes";
 const PROMPT_ID = "office-check-in-away-prompt";
 const SAVE_FAILED = "Your answer wasn't saved. Try again.";
 
-/** Server refusals, in words; anything else shows as the server sent it. */
+/** Server refusals, in words; any other code shows as SAVE_FAILED, and a sentence as it was sent. */
 const REFUSALS = new Map([
   ["ALREADY_REVIEWED", "A manager has already reviewed this check-in, so the answer can't change."],
   [
@@ -39,8 +40,9 @@ const REFUSALS = new Map([
 ]);
 
 function describeFailure<Problem>(problem: Problem) {
-  const text = formatConvexError(problem, SAVE_FAILED);
-  return REFUSALS.get(text) ?? text;
+  return (
+    REFUSALS.get(errorAsSent(problem)?.trim() ?? "") ?? formatConvexError(problem, SAVE_FAILED)
+  );
 }
 
 type Phase = { kind: "idle" } | { kind: "locating" | "saving"; reason: AwayReason };

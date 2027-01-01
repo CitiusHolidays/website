@@ -20,6 +20,9 @@ const EXCLUDED_DIRECTORIES = new Set([
 ]);
 const TEST_FILE_PATTERN = /(?:\.test|\.convex\.integration)\.[cm]?[jt]sx?$/;
 
+/** A mock is an object named `db`, so a file without that word has none and is not parsed. */
+const NAMES_A_DB = /\bdb\b/;
+
 type MockMethod = keyof typeof LEGACY_PARAMETER_COUNTS;
 
 interface Rewrite {
@@ -129,7 +132,10 @@ function rewriteForProperty(
   return { file, method, position: firstParameter.getStart(sourceFile) };
 }
 
-export function legacyExplicitTableMockRewritesInSource(source: string, file: string) {
+export function legacyExplicitTableMockRewritesInSource(source: string, file: string): Rewrite[] {
+  if (!NAMES_A_DB.test(source)) {
+    return [];
+  }
   const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const declarations = callableDeclarations(sourceFile);
   const rewrites: Rewrite[] = [];

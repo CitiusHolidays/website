@@ -20,6 +20,20 @@ export const JOB_CARD_MODALS = new Set([
  * @typedef {{ id: string, queryId?: string, queryIds?: string[], updatedAt?: string | number | Date }} LinkedProposal
  */
 
+/** Why no Job Card can be opened for the chosen Query, in the form and when it is saved. */
+export const OFFER_BLOCKERS = {
+  missing:
+    "This order has no Confirmed Offer saved, so no Job Card can be opened for it. Tell an Admin, so a developer can repair it.",
+  unconfirmed:
+    "This order is not confirmed by Sales yet, so you cannot open a Job Card for it. Ask Sales.",
+  unreadable:
+    "This Query was deleted or is not open to you, so you cannot open a Job Card for it. Ask Sales.",
+};
+
+/** The server opens a Job Card on the same two statuses (convex/crm/jobCardCreation.ts). */
+const isConfirmed = ({ contractingStatus, salesStatus }) =>
+  [contractingStatus, salesStatus].includes("Order Confirmed");
+
 function focusedCreationQuery(queryId, queries, focusedQueryDetail) {
   if (!focusedQueryDetail) {
     return queries.find((query) => query.id === queryId);
@@ -27,6 +41,26 @@ function focusedCreationQuery(queryId, queries, focusedQueryDetail) {
   return focusedQueryDetail.id === queryId && focusedQueryDetail.row?.id === queryId
     ? focusedQueryDetail.row
     : undefined;
+}
+
+/** Where a Query stands on its way to a Job Card. One that cannot be read says nothing of its offer. */
+function offerState(query) {
+  if (!query || query.confirmedOffer === undefined) {
+    return "loading";
+  }
+  if (!isConfirmed(query)) {
+    return "unconfirmed";
+  }
+  return query.confirmedOffer ? "ready" : "missing";
+}
+
+function waitingPatch(form, state) {
+  if (form._confirmedOfferState === state) {
+    return null;
+  }
+  return state === "loading"
+    ? { _confirmedOfferState: state }
+    : { _confirmedOfferState: state, approxMargin: "", profitPerPax: "", proposalId: "" };
 }
 
 /**
@@ -37,18 +71,10 @@ export function jobCardProposalLinkPatch({ form, modal, queries = [], focusedQue
     return null;
   }
   const linkedQuery = focusedCreationQuery(form.queryId, queries, focusedQueryDetail);
-  if (focusedQueryDetail?.id === form.queryId && focusedQueryDetail.row === null) {
-    return form._confirmedOfferState === "missing"
-      ? null
-      : { _confirmedOfferState: "missing", approxMargin: "", profitPerPax: "", proposalId: "" };
-  }
-  if (!linkedQuery || linkedQuery.confirmedOffer === undefined) {
-    return form._confirmedOfferState === "loading" ? null : { _confirmedOfferState: "loading" };
-  }
-  if (!linkedQuery.confirmedOffer) {
-    return form._confirmedOfferState === "missing"
-      ? null
-      : { _confirmedOfferState: "missing", approxMargin: "", profitPerPax: "", proposalId: "" };
+  const isGone = focusedQueryDetail?.id === form.queryId && focusedQueryDetail.row === null;
+  const state = isGone ? "unreadable" : offerState(linkedQuery);
+  if (state !== "ready") {
+    return waitingPatch(form, state);
   }
   if (form._confirmedOfferQueryId === form.queryId) {
     return form._confirmedOfferState === "ready"

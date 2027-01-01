@@ -150,7 +150,7 @@ export function FinanceView({
       <div className="space-y-5">
         <Panel title="Finance totals are still updating">
           <p className="text-brand-muted text-sm">
-            The totals, Outstanding payments and Tour-wise P&amp;L show here by themselves once
+            The totals, Outstanding payments and Tour-wise P&amp;L show here automatically once
             every invoice and expense is counted. Until then you can work with the invoices below.
           </p>
         </Panel>

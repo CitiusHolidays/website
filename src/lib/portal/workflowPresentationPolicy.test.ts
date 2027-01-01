@@ -31,7 +31,10 @@ describe("Portal workflow presentation policy", () => {
         ...ASSIGNED,
         contractingStatus: "Date/Destination Change Required",
       })
-    ).toEqual({ label: "Blocked: Sales revision required", tone: "danger" });
+    ).toEqual({
+      label: "Waiting for Sales to change the dates or the destination",
+      tone: "danger",
+    });
     expect(getContractingAttention({ ...ASSIGNED, proposal: { status: "Sent" } })).toEqual({
       label: "With Sales: awaiting Sales Decision",
       tone: "info",

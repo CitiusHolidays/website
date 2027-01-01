@@ -73,6 +73,12 @@ export interface PortalRouteModel {
   view: string;
 }
 
+/**
+ * Each tab of these loads the rest of its own list, or has none. Settings loads its staff for every
+ * tab, and only the staff table may offer more of them.
+ */
+const PAGES_LOADING_BY_TAB = new Set(["AccountsJobCardView", "SettingsView"]);
+
 interface PortalNavigationMemory {
   historyPathname: string | null;
   readyView: string | null;
@@ -576,7 +582,7 @@ export function createPortalRouteModel(
       workspace.calendarOpen
         ? undefined
         : resolvePortalRoutePagination(view, workspace.pagination),
-    placesPagination: ["AccountsJobCardView", "HotelRoomingView"].includes(definition.component),
+    placesPagination: PAGES_LOADING_BY_TAB.has(definition.component),
     view,
   });
 }

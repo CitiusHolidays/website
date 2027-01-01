@@ -131,10 +131,10 @@ function PlacesDialog({
 
 function wordsFor(siteIds: readonly string[], hasEndDate: boolean) {
   if (siteIds.length === 0) {
-    return "None chosen. Choose the temples this trip visits, and they are lit in its travellers' sacred places passport after it ends.";
+    return "None chosen. Choose the temples this trip visits. They light up in its travellers' Sacred Bharat passport after it ends.";
   }
   return hasEndDate
-    ? "Lit in the passport of every traveller who joined, the day after the trip ends."
+    ? "The day after the trip ends, these places light up in the Sacred Bharat passport of every traveller who joined this trip with their invite."
     : "This trip has no end date yet, so nothing is lit until it has one.";
 }
 

@@ -18,6 +18,7 @@ import {
   createInitialModalForm,
   JOB_CARD_MODALS,
   jobCardProposalLinkPatch,
+  OFFER_BLOCKERS,
 } from "@/lib/portal/modalLifecycle";
 import { modalSubmission } from "@/lib/portal/modalSubmission";
 import { openNewRecordTab } from "@/lib/portal/newRecordTab";
@@ -194,16 +195,20 @@ function modalAuthorityBlocker(modal: string | null, form: PortalWorkspaceForm) 
   if (["loading", "missing"].includes(String(form._focusedDetailState ?? ""))) {
     return "Wait for the current record to load before saving.";
   }
-  if (modal !== "jobCard" || form.entityId) {
+  // Without a Query the field itself asks for one.
+  if (
+    modal !== "jobCard" ||
+    form.entityId ||
+    !form.queryId ||
+    form._confirmedOfferState === "ready"
+  ) {
     return null;
   }
-  if (form._confirmedOfferState === "loading") {
+  // No state yet is the moment before the chosen Query is looked at.
+  if (!form._confirmedOfferState || form._confirmedOfferState === "loading") {
     return "Wait for the Confirmed Offer to load before opening the Job Card.";
   }
-  if (form._confirmedOfferState !== "ready") {
-    return "This Query has no Confirmed Offer. A Job Card cannot be opened.";
-  }
-  return null;
+  return OFFER_BLOCKERS[form._confirmedOfferState];
 }
 
 function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchParams) {

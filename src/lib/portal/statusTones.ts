@@ -219,7 +219,10 @@ const DOMAIN_STATUS_MAP = {
       "danger",
       "Change in destination: the trip needs a different destination"
     ),
-    "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
+    "Date/Destination Change Required": presentation(
+      "danger",
+      "Waiting for Sales to change the dates or the destination"
+    ),
     "Order Confirmed": presentation("positive", "Order confirmed: operations handoff"),
     "Order Lost": presentation("danger", "Order lost: no further work"),
     "Proposal in progress": presentation("progress", "Proposal in progress: costing underway"),
@@ -242,7 +245,10 @@ const DOMAIN_STATUS_MAP = {
       "danger",
       "Change in destination: the trip needs a different destination"
     ),
-    "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
+    "Date/Destination Change Required": presentation(
+      "danger",
+      "Sales changed the dates or the destination and asked Contracting for a new Proposal"
+    ),
     "Order Confirmed": presentation("positive", "Order confirmed"),
     "Order Lost": presentation("danger", "Order lost: sales closed"),
     "Proposal in discussion": presentation("progress", "Under Discussion: sales review underway"),

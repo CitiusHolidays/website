@@ -50,7 +50,7 @@ const MESSAGES = {
   forbidden: "You do not have access to payment links for this invoice.",
   invalid: "Check the payment link details and try again.",
   noAnswer:
-    "Cashfree did not answer, so the link may or may not exist. Press the button again: it will not make a second one. Or press Check status on the link below.",
+    "Cashfree did not answer, so we do not know yet if the link was made. Press the button again: it will not make a second one. Or press Check status on the link below.",
   notConfigured: "Payment links are not set up on this site yet. Nothing was sent.",
   signedOut: "Sign in again to use payment links.",
   stillOpen:

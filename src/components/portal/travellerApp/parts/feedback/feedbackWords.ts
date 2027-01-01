@@ -64,18 +64,18 @@ export function openingLine(opening: Opening) {
       return `${closed} Travellers cannot send feedback or add photos.`;
     }
     return day
-      ? `${closed} It will not open by itself ${onTheDay(opening, day)}.`
-      : `${closed} It will not open by itself on the last day of the trip.`;
+      ? `${closed} It will not open automatically ${onTheDay(opening, day)}.`
+      : `${closed} It will not open automatically on the last day of the trip.`;
   }
   if (!inApp) {
     return NOT_IN_APP;
   }
   if (!day) {
-    return `Closed. It opens by itself on the last day of the trip.${opensOn === null ? " This trip has no dates yet." : ""}`;
+    return `Closed. It opens automatically on the last day of the trip.${opensOn === null ? " This trip has no dates yet." : ""}`;
   }
   return isOpen(opening)
     ? `Open to travellers from ${day}${opening.severalGroups ? ", each group on its own last day" : ""}. Close it when you have what you need.`
-    : `Closed. It opens by itself ${onTheDay(opening, day)}.`;
+    : `Closed. It opens automatically ${onTheDay(opening, day)}.`;
 }
 
 /** The button that takes a closing back. It promises only what happens then. */

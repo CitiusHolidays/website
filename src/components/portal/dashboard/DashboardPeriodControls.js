@@ -19,7 +19,7 @@ function dashboardPeriodSummary(dateRange) {
     return "30d";
   }
   if (presetId === "mtd") {
-    return "MTD";
+    return "This month";
   }
   return formatPeriodLabel(dateRange);
 }

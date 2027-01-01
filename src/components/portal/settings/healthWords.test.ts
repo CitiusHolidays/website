@@ -28,7 +28,7 @@ describe("health in words", () => {
       "Failed",
       "Stopped early",
       "Usual time",
-      "9 in 10 within",
+      "9 of 10 took under",
     ]);
   });
 

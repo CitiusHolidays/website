@@ -439,44 +439,25 @@ export function PortalWorkspaceHeader({ workspace }: { workspace: PortalWorkspac
 }
 
 /**
- * Loads more on a page whose content is not one main table; a main table pages for itself.
- * `countInTitle` keeps the loaded amount for screen readers only: the title already shows it.
+ * Loads more on a page whose content is not one main table; a main table pages for itself. The page
+ * says how much is loaded: a number here would count records, not what the page shows of them.
  */
-export function WorkspacePagination({
-  countInTitle = false,
-  pagination,
-}: {
-  countInTitle?: boolean;
-  pagination?: PortalPaginationSlice;
-}) {
+export function WorkspacePagination({ pagination }: { pagination?: PortalPaginationSlice }) {
   const { tablesPaging = 0 } = usePortalFilterActions();
-  if (
-    tablesPaging > 0 ||
-    !(pagination && (pagination.loadedCount || pagination.canLoadMore || pagination.isLoadingMore))
-  ) {
+  if (tablesPaging > 0 || !(pagination?.canLoadMore || pagination?.isLoadingMore)) {
     return null;
   }
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
-      <span
-        aria-live="polite"
-        className={countInTitle ? "sr-only" : "text-brand-muted text-xs"}
-        role="status"
+    <div className="flex justify-center pt-4">
+      <Button
+        aria-busy={pagination.isLoadingMore || undefined}
+        className="portal-small-btn bg-white"
+        disabled={pagination.isLoadingMore}
+        onClick={pagination.loadMore}
+        type="button"
       >
-        {pagination.loadedCount ?? 0} shown.{" "}
-        {pagination.canLoadMore ? "There are more." : "That is all of them."}
-      </span>
-      {pagination.canLoadMore || pagination.isLoadingMore ? (
-        <Button
-          aria-busy={pagination.isLoadingMore || undefined}
-          className="portal-small-btn bg-white"
-          disabled={pagination.isLoadingMore}
-          onClick={pagination.loadMore}
-          type="button"
-        >
-          {pagination.isLoadingMore ? "Loading more…" : "Load more records"}
-        </Button>
-      ) : null}
+        {pagination.isLoadingMore ? "Loading more…" : "Load more records"}
+      </Button>
     </div>
   );
 }

@@ -56,7 +56,7 @@ export function getContractingAttention(
       row.contractingStatus || ""
     )
   ) {
-    return { label: "Blocked: Sales revision required", tone: "danger" };
+    return { label: "Waiting for Sales to change the dates or the destination", tone: "danger" };
   }
   if (row.proposal?.status === "Rejected") {
     return { label: "Blocked: proposal rejected", tone: "danger" };

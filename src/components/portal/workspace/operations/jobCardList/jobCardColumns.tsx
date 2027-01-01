@@ -1,5 +1,6 @@
 import { ShortText } from "@/components/portal/ShortText";
 import { formatDisplayDate as formatDate } from "@/lib/formatDate";
+import { jobCardHolderActions } from "@/lib/portal/jobCardActions";
 import { type JobCardOwnerInput, nearDaysToGo } from "@/lib/portal/jobCardListPresentation";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import {
@@ -170,6 +171,7 @@ export function jobCardColumns({
       label: "Travel in Series",
       render: (row) => (
         <JobCardTravelBatchesCell
+          canAdd={jobCardHolderActions(row, actions.visibility).addTravelBatch}
           canManage={actions.visibility.canManageTravelBatches}
           job={row}
           openModal={actions.openModal}

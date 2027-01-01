@@ -35,13 +35,13 @@ describe("Query status transitions", () => {
         queryId: "query_1",
         salesStatus: "Date/Destination Change Required",
       })
-    ).toThrow("Order Confirmed is final");
+    ).toThrow("This Query is already Order Confirmed. That is final");
     expect(() =>
       assertConfirmedQueryIsTerminal(current, {
         queryId: "query_1",
         salesStatus: "Order Confirmed",
       })
-    ).toThrow("Order Confirmed is final");
+    ).toThrow("This Query is already Order Confirmed. That is final");
     expect(() =>
       assertConfirmedQueryIsTerminal(
         {
@@ -53,7 +53,7 @@ describe("Query status transitions", () => {
           salesStatus: "Order Lost",
         }
       )
-    ).toThrow("Order Confirmed is final");
+    ).toThrow("This Query is already Order Confirmed. That is final");
   });
 
   test("Maps Sales Decision outcomes to canonical status transitions", () => {
@@ -89,7 +89,7 @@ describe("Query status transitions", () => {
       new ConvexError("Select a lost reason.")
     );
     expect(() => patch({ contractingStatus: "Order Lost" })).toThrow(
-      new ConvexError("Contracting Progress cannot set a terminal Sales Decision.")
+      new ConvexError("Only Sales can confirm or lose an order, with Sales Decision.")
     );
     expect(patch({ lostReason: "Competition", salesStatus: "Order Lost" })).toMatchObject({
       contractingStatus: "Order Lost",

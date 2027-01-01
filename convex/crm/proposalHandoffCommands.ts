@@ -139,10 +139,12 @@ async function assertFreshHandoff(
   handoff: FreshProposalHandoff
 ) {
   if (target.proposalRevision !== handoff.currentRevision) {
-    throw new ConvexError("Proposal revision is out of date. Refresh and try again.");
+    throw new ConvexError("This Proposal has changed since you opened it. Refresh and try again.");
   }
   if (["Accepted", "Rejected"].includes(handoff.proposal.status)) {
-    throw new ConvexError("This Proposal can no longer be handed to Sales");
+    throw new ConvexError(
+      "This Proposal is already accepted or rejected, so it cannot be sent to Sales."
+    );
   }
   const outcome = finalOrderOutcome(handoff.query);
   if (outcome) {
@@ -161,9 +163,7 @@ async function assertFreshHandoff(
     )
     .unique();
   if (existingHandoff) {
-    throw new ConvexError(
-      "This Proposal revision was already handed to Sales for the selected Query"
-    );
+    throw new ConvexError("This version of the Proposal was already sent to Sales for this Query.");
   }
 }
 

@@ -24,16 +24,16 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Paid, not on its booking | the same, when a booking with that order was saved after the notice and does not have the payment | the same |
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
 | Not in rupees | a payment on one of our links in another currency. Only rupees are added automatically. Staff may have added it to Received already, so look there first | it is refunded |
-| Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, which also takes the wrong amount off. Part of it refunded: the wrong amount comes off, and the rest is **Not in rupees** |
+| Other currency added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, which also takes the wrong amount off. Part of it refunded: the wrong amount comes off, and the rest is **Not in rupees** |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
 | Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
 | Refund not taken off | `paymentLinks.unappliedRefundMinor` | somebody marks it |
 | Paid on a deleted invoice | a link with money whose invoice is gone | it is refunded |
-| Ended link not closed | a link past its end that is still open | **Check status** or **Cancel link** on the invoice closes it |
+| Expired link still open | a link past its end that is still open | **Check status** or **Cancel link** on the invoice closes it |
 
 - The extra on a link has no row of its own when the invoice's row already covers all of it.
 - A refund that names only its order comes off that order's payments one after another, by payment id. With two payments of the same amount nobody can say which one went back, so look at the whole order in Cashfree.
-- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). They are not repaired automatically, and a notice that only comes again leaves the invoice and the mark alone. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
+- **Other currency added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). They are not repaired automatically, and a notice that only comes again leaves the invoice and the mark alone. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
 
 ### What is not on it
 
@@ -66,7 +66,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 9. An invoice or an order is worked out once for each read, however many links or payments lead to it.
 10. Records are worked through one after another. The first of a page, or of a step of the job, is always finished, and the heaviest one there can be fits into one read by itself. The next is begun only while there is room. So every page and step ends later than it began.
 11. The job goes on at once only after a step that got further, and for at most 1,000 steps. Otherwise it waits for its next ten minutes.
-12. A record with far more notices than a real one has cannot stop the others. A link with too many to count shows all the same, and its mark ends at its next change. An order with more than 100 notices, a payment with more than 20, or a record that fails is one row, **Could not be worked out**, with the Cashfree order id where there is one. It cannot be marked. Who sees only some invoices is not shown that row unless it is an invoice of theirs, and is told that something could not be worked out.
+12. A record with far more notices than a real one has cannot stop the others. A link with too many to count shows all the same, and its mark ends at its next change. An order with more than 100 notices, a payment with more than 20, or a record that fails is one row, **Could not be read**, with the Cashfree order id where there is one. It cannot be marked. Who sees only some invoices is not shown that row unless it is an invoice of theirs, and is told that something could not be worked out.
 
 The page says **Every payment on record matches** only after the server said that nothing is left to look at, and only when nobody marked a payment. Otherwise it says how many are marked, with a button that shows them. While it is loading, when a part could not be read, and when there is more than 20 pages (about 2,000 records), it says that the list is not complete. The home line does the same.
 
