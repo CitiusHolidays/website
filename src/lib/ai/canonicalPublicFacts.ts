@@ -27,7 +27,7 @@ const LEAD_FIELDS = [
   "travel purpose",
   "budget band, if available",
   "hotel category or comfort level",
-  "visa/passport constraints for international travel",
+  "visa needs for international travel",
   "event agenda, branding, and delegate profile for MICE groups",
 ] as const;
 
@@ -155,6 +155,7 @@ function adaptPilgrimageProgramme(slug: string) {
     departures: programme?.departures?.batches.flatMap(({ dates }) => dates) ?? [],
     difficulty: requireString(quickFacts, "difficulty", `${sourceId}.quickFacts`),
     duration: requireString(quickFacts, "duration", `${sourceId}.quickFacts`),
+    groupSize: requireString(quickFacts, "groupSize", `${sourceId}.quickFacts`),
     health: requireStrings(info, "medicalRequirements", `${sourceId}.info`),
     included: requireStrings(details, "inclusions", `${sourceId}.details`),
     maxAltitude: requireString(quickFacts, "maxAltitude", `${sourceId}.quickFacts`),
@@ -227,7 +228,7 @@ function pilgrimagesSection(): PublicFactSection {
       ...PILGRIMAGE_PROGRAMMES.flatMap(({ slug, type }) => {
         const programme = adaptPilgrimageProgramme(slug);
         return [
-          `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`,
+          `${programme.title} (${type}): ${programme.summary}. Duration ${programme.duration}. Group size ${programme.groupSize}. Route ${programme.route}. Season ${programme.bestTime}. Difficulty ${programme.difficulty}. Highest point ${programme.maxAltitude}. Departures: ${programme.departures.join("; ")}.`,
           `For the ${type} programme, who can go: ${programme.whoCanGo.join("; ")}.`,
           `For the ${type} programme, health: ${programme.health.join("; ")}.`,
           `For the ${type} programme, included: ${programme.included.join("; ")}.`,

@@ -11,6 +11,7 @@ import {
 import { conciergeInstructions, systemPrompt } from "./citiusTravelAssistant";
 
 const JACKET = /jacket/i;
+const PASSPORT = /passport/i;
 const NOT_ENGLISH_RULE = "Do not answer in English.";
 const BOUNDARY_THEN_LANGUAGE =
   /# This question touches a boundary[\s\S]+# This question is not in English/;
@@ -85,6 +86,27 @@ describe("The facts the Concierge is given", () => {
     expect(systemPrompt).toContain(
       "health and fitness, insurance, clothing, and any minimum group"
     );
+  });
+});
+
+describe("What the team needs from a visitor", () => {
+  test("never includes a passport, health or payment details", () => {
+    expect(section("offices")).toContain("What the team needs");
+    expect(section("offices")).not.toMatch(PASSPORT);
+    expect(systemPrompt).toContain(
+      "Never ask for passport, health or payment details, here or on the Contact page."
+    );
+  });
+});
+
+describe("The size of a group", () => {
+  test("is given as on the page of each programme", () => {
+    for (const { quickFacts, title } of [kailashMansarovarTrail, kailashAerialTrail]) {
+      const line = section("pilgrimages")
+        .split("\n")
+        .find((candidate) => candidate.startsWith(`${title} (`));
+      expect(line).toContain(`Group size ${quickFacts.groupSize}.`);
+    }
   });
 });
 
