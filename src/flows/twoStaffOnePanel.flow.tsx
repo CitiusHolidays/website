@@ -16,16 +16,19 @@ const inDays = (days: number) =>
 
 async function fileTrip({ db }: MutationCtx) {
   const trip = { travelEndDate: inDays(70), travelStartDate: inDays(50) };
-  const jobCardId = await db.insert("jobCards", {
-    ...filed,
-    ...trip,
-    clientName: "Kapok Traders",
-    confirmedPax: 6,
-    destination: "Bali",
-    jobCode: "JC-1",
-    queryType: "MICE",
-    status: "In Operations",
-  });
+  const addJob = (jobCode: string) =>
+    db.insert("jobCards", {
+      ...filed,
+      ...trip,
+      clientName: "Kapok Traders",
+      confirmedPax: 6,
+      destination: "Bali",
+      jobCode,
+      queryType: "MICE",
+      status: "In Operations",
+    });
+  // The first one goes in groups. In the second one everybody travels together.
+  const [jobCardId, together] = await Promise.all([addJob("JC-1"), addJob("JC-2")]);
   const [north] = await Promise.all(
     ["North", "South"].map((code) =>
       db.insert("travelBatches", {
@@ -82,13 +85,28 @@ async function fileTrip({ db }: MutationCtx) {
       phone: "+919800000099",
     }),
   ]);
-  return { dev, hotelId, kavi, meera, tara, trip: `${jobCardId}~${north}` };
+  if (!north) {
+    throw new Error("The trip has no group");
+  }
+  return {
+    dev,
+    hotelId,
+    jobCardId,
+    kavi,
+    meera,
+    north,
+    tara,
+    together,
+    trip: `${jobCardId}~${north}`,
+  };
 }
 type Trip = Awaited<ReturnType<typeof fileTrip>>;
 
 /** Every panel that is walked. Another one is a line here, with the address it opens at. */
 const PANELS = {
   children: ({ trip }: Trip) => `children.${trip}`,
+  dates: ({ together }: Trip) => `dates.${together}`,
+  group: ({ north, trip }: Trip) => `group.${trip}.${north}`,
   hotel: ({ hotelId, trip }: Trip) => `hotel.${trip}.${hotelId}`,
 };
 type PanelName = keyof typeof PANELS;
@@ -166,7 +184,7 @@ const atPlace = (names: readonly string[], place: number) => names[place] ?? "";
 
 // This reads the screen in this process, so the runner that draws in another browser leaves it out.
 const panels: readonly PanelName[] =
-  getFlowRuntime().mode === "memory" ? ["children", "hotel"] : [];
+  getFlowRuntime().mode === "memory" ? ["children", "dates", "group", "hotel"] : [];
 for (const panel of panels) {
   for (const { isCutOff, line } of LINES) {
     defineFlow(
@@ -373,4 +391,145 @@ if (panels.includes("hotel")) {
       expect(stored?.phone).toBe(hers);
     });
   });
+}
+
+/** A day as it is typed into a field. */
+const typedDay = (days: number) => inDays(days).split("-").reverse().join("/");
+
+/** What is stored of the dates that a panel sets. */
+const storedDates = (office: ReturnType<typeof openOffice>, panel: "dates" | "group", trip: Trip) =>
+  office.file(async ({ db }) => {
+    const row =
+      panel === "dates"
+        ? await db.get("jobCards", trip.together)
+        : await db.get("travelBatches", trip.north);
+    return [row?.travelStartDate, row?.travelEndDate];
+  });
+
+for (const panel of ["dates", "group"] as const) {
+  if (!panels.includes(panel)) {
+    continue;
+  }
+  for (const { isCutOff, line } of LINES) {
+    defineFlow(
+      `${panel}, ${line}: told, then saved again, the untouched date is the colleague's`,
+      async () => {
+        await withPanel(panel, async ({ office, open, trip }) => {
+          const asha = await open("asha");
+          await asha.type("travelStartDate", typedDay(52));
+          if (isCutOff) {
+            asha.cutOff();
+          }
+          const bina = await open("bina");
+          await bina.type("travelStartDate", typedDay(55));
+          await bina.type("travelEndDate", typedDay(75));
+          expect(await bina.save()).toBe("");
+          bina.close();
+          expect(await asha.save()).toContain("Someone else saved that");
+          expect(await storedDates(office, panel, trip)).toEqual([inDays(55), inDays(75)]);
+          expect(await asha.save()).toBe("");
+          asha.close();
+          expect(await storedDates(office, panel, trip)).toEqual([inDays(52), inDays(75)]);
+        });
+      }
+    );
+
+    defineFlow(
+      `${panel}, ${line}: a date that no longer fits the colleague's other one is not stored`,
+      async () => {
+        await withPanel(panel, async ({ office, open, trip }) => {
+          const asha = await open("asha");
+          await asha.type("travelEndDate", typedDay(60));
+          if (isCutOff) {
+            asha.cutOff();
+          }
+          const bina = await open("bina");
+          await bina.type("travelStartDate", typedDay(65));
+          expect(await bina.save()).toBe("");
+          bina.close();
+          expect(await asha.save()).toContain("must be on or before");
+          expect(await asha.save()).toContain("must be on or before");
+          asha.close();
+          expect(await storedDates(office, panel, trip)).toEqual([inDays(65), inDays(70)]);
+        });
+      }
+    );
+  }
+
+  defineFlow(`${panel}: Save without a change closes the panel and sends nothing`, async () => {
+    await withPanel(panel, async ({ office, open }) => {
+      const page = await open("asha");
+      expect(await page.save()).toBe("");
+      page.close();
+      // Every save writes a line here, and this made-up office starts without any.
+      expect(await office.file(({ db }) => db.query("activityLogs").collect())).toEqual([]);
+    });
+  });
+}
+
+if (panels.includes("group")) {
+  /** The trip is postponed: its dates are gone, and the group keeps the old ones out of sight. */
+  const postpone = (office: ReturnType<typeof openOffice>, { jobCardId }: Trip) =>
+    office.file(({ db }) =>
+      db.patch("jobCards", jobCardId, { travelEndDate: "", travelStartDate: "" })
+    );
+
+  for (const { isCutOff, line } of LINES) {
+    defineFlow(
+      `group, ${line}: new dates of a postponed group are not overwritten in silence`,
+      async () => {
+        await withPanel("group", async ({ office, open, trip }) => {
+          await postpone(office, trip);
+          const setDates = async (name: string, start: number, end: number) => {
+            const page = await open(name);
+            expect(page.values().travelStartDate).toBe("");
+            await page.type("travelStartDate", typedDay(start));
+            await page.type("travelEndDate", typedDay(end));
+            return page;
+          };
+          const asha = await setDates("asha", 90, 99);
+          if (isCutOff) {
+            asha.cutOff();
+          }
+          const bina = await setDates("bina", 110, 120);
+          // Nobody else changed them, so the old dates out of sight are no clash.
+          expect(await bina.save()).toBe("");
+          bina.close();
+          expect(await asha.save()).toContain("Someone else saved that");
+          expect(await storedDates(office, "group", trip)).toEqual([inDays(110), inDays(120)]);
+          expect(await asha.save()).toBe("");
+          asha.close();
+          expect(await storedDates(office, "group", trip)).toEqual([inDays(90), inDays(99)]);
+        });
+      }
+    );
+  }
+
+  defineFlow(
+    "group: one that only shows what the trip has gets its own at the first Save",
+    async () => {
+      await withPanel("group", async ({ office, open, trip }) => {
+        await office.file(({ db }) =>
+          db.patch("travelBatches", trip.north, {
+            destination: "",
+            travelEndDate: "",
+            travelStartDate: "",
+          })
+        );
+        const page = await open("asha");
+        expect(page.values().destination).toBe("Bali");
+        await page.type("travelEndDate", typedDay(72));
+        await page.type("destination", "Lombok");
+        expect(await page.save()).toBe("");
+        page.close();
+        const stored = await office.file(({ db }) => db.get("travelBatches", trip.north));
+        // With its last day alone it would still show the dates of the trip.
+        expect(stored).toMatchObject({
+          destination: "Lombok",
+          travelEndDate: inDays(72),
+          travelStartDate: inDays(50),
+        });
+      });
+    }
+  );
 }

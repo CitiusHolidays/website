@@ -210,15 +210,20 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       await settled();
     },
     /** Presses Save: an empty text when it was saved, and otherwise what the panel says. */
-    save: async (label = "Save") => {
+    save: async () => {
       const before = finished;
-      const button = [...place.querySelectorAll("button")].find((one) => words(one) === label);
+      const button = place.querySelector<HTMLButtonElement>('button[type="submit"]');
       button?.click();
       const told = () => words(place.querySelector('[role="alert"]'));
       await pause();
       await until("An answer to Save", () => !button?.disabled && (finished > before || told()));
       await settled();
       return finished > before ? "" : told();
+    },
+    /** Types this very text, such as a day written as DD/MM/YYYY. */
+    type: async (name: string, text: string) => {
+      typeInto(fieldNamed(name), text);
+      await until(`${name} changing`, () => shownIn(fieldNamed(name)) === text);
     },
     /** What every field shows. */
     values: () => Object.fromEntries(fields().map((field) => [nameOf(field), shownIn(field)])),

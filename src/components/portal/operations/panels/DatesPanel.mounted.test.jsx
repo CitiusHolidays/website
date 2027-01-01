@@ -13,7 +13,11 @@ let container;
 let parts;
 let root;
 
-mock.module("convex/react", () => ({ useMutation: () => nothing, useQuery: nothing }));
+mock.module("convex/react", () => ({
+  useMutation: () => nothing,
+  usePaginatedQuery: () => ({ loadMore: nothing, results: [], status: "Exhausted" }),
+  useQuery: nothing,
+}));
 mock.module("@/components/portal/useDueSoonMutation", () => ({
   useDueSoonMutation: () => (args) => {
     saved.push(args);
@@ -188,7 +192,14 @@ test("A trip that is over can get another first day without being asked about it
   await press("Save the dates");
   await until(() => saved.length > 0);
   expect(question()).toBeNull();
-  expect(saved).toMatchObject([{ travelEndDate: "2026-12-08", travelStartDate: "2026-12-02" }]);
+  // The end stays as it was, so it is not sent.
+  expect(saved).toEqual([
+    {
+      jobCardId: "jobCards_1",
+      seen: { travelStartDate: "2026-12-01" },
+      travelStartDate: "2026-12-02",
+    },
+  ]);
 });
 
 test("Whoever may not set the dates gets no form", async () => {
