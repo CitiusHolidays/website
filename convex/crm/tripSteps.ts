@@ -300,13 +300,13 @@ function namesMissing(
 }
 
 /** People of one group whose passport ends within six months of the way home, or has wrong dates. */
-const runningOut = (
+function runningOut(
   endingSoon: EndingSoon,
   batchId: Id<"travelBatches"> | undefined,
-  lastDay: string | null,
-  today: string
-) =>
-  endingSoon.flatMap(({ issueDate, traveller }) => {
+  nearExpiries: readonly string[] | undefined,
+  { lastDay, today }: { lastDay: string | null; today: string }
+) {
+  const named = endingSoon.flatMap(({ issueDate, traveller }) => {
     if (!lastDay || traveller.travelBatchId !== batchId) {
       return [];
     }
@@ -318,6 +318,15 @@ const runningOut = (
     });
     return state === "fine" ? [] : [{ fullName: traveller.fullName, id: traveller._id, state }];
   });
+  // The saved numbers know of more people than one answer names.
+  const counted = (nearExpiries ?? []).filter((expiryDate) =>
+    blocksDeparture({ expiryDate, referenceDate: today, travelDate: lastDay })
+  );
+  return {
+    passportsRunningOut: named,
+    passportsRunningOutTotal: Math.max(named.length, counted.length),
+  };
+}
 
 const isOwnedBy = (access: PortalAccess, ownerId: string | undefined) =>
   Boolean(ownerId) && (ownerId === access.staffId || ownerId === access.authUserId);
@@ -464,7 +473,6 @@ async function departuresOf(
   });
   return departures.map((departure) => {
     const { batch, startDate } = departure;
-    const lastDay = startDate && (departure.endDate ?? startDate);
     const saved = countsOf(batch?._id);
     const own =
       departure === withFiles
@@ -506,7 +514,6 @@ async function departuresOf(
       withoutTicket: saved.withoutTicket,
       withRoom: saved.withRoom,
     };
-    const passportsRunningOut = runningOut(endingSoon, batch?._id, lastDay, today);
     return {
       ...labelsOf(access, job, batch),
       canAddPassports,
@@ -520,16 +527,10 @@ async function departuresOf(
       endDate: departure.endDate,
       extraBeds: saved.extraBeds,
       isPostponed,
-      passportsRunningOut,
-      passportsRunningOutTotal: steps.has("passports")
-        ? Math.max(
-            passportsRunningOut.length,
-            // The saved numbers know of more than the names that one answer reads.
-            (saved.nearExpiries ?? []).filter((expiryDate) =>
-              blocksDeparture({ expiryDate, referenceDate: today, travelDate: lastDay })
-            ).length
-          )
-        : 0,
+      ...runningOut(endingSoon, batch?._id, steps.has("passports") ? saved.nearExpiries : [], {
+        lastDay: startDate && (departure.endDate ?? startDate),
+        today,
+      }),
       startDate,
       status: departure.status,
       steps: isCounting ? [] : tripSteps(facts, today).filter(({ step }) => steps.has(step)),

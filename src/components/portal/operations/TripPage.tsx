@@ -11,6 +11,7 @@ import {
   fullDay,
   hasEnded,
   inDays,
+  inOrder,
   isReady,
   mayAddPassports,
   mayReadPassports,
@@ -38,7 +39,7 @@ import { isGoing, isInGroup, useTripGroups, useTripPeople } from "./useTrip";
 const DAYS_KEPT = 90;
 
 /** What the one main button says, on the first thing that needs a person. */
-function verbOf({ kind, text }: TripNeed) {
+function verbOf({ count, kind, text }: TripNeed) {
   switch (kind) {
     case "children":
       return "Fill in";
@@ -47,7 +48,7 @@ function verbOf({ kind, text }: TripNeed) {
     case "dates":
       return "Add dates";
     case "expiry":
-      return "Look at it";
+      return count === 1 ? "Look at it" : "Look at them";
     case "people":
       return text.startsWith("The sheet") ? "Choose the sheet again" : "Look at it";
     case "passports":
@@ -74,8 +75,8 @@ function Steps({ isFirst, trip }: { isFirst: boolean; trip: Departure }) {
   // What is about the whole trip stands beside its first group only.
   const extras = tripExtras(trip, reader, today).filter(({ kind }) => isFirst || kind !== "people");
   const needs = [...tripSteps(trip, reader), ...extras];
-  const first =
-    needs.find(({ mark }) => mark === "act") ?? needs.find(({ mark }) => mark === "todo");
+  // The same first thing as on To do.
+  const [first] = inOrder(needs).filter(({ mark }) => mark === "act" || mark === "todo");
   return (
     <ul className="ops-steps">
       {needs.map((need) => (
@@ -222,7 +223,7 @@ function useIsNew(groups: readonly Departure[], trip: Departure | undefined) {
   const [passports] = tripSteps(trip, reader);
   return (
     groups.every(({ travellers }) => travellers === 0) &&
-    ["Waiting for Google Drive", "Waiting for its passports"].includes(passports?.text ?? "")
+    (passports?.case === "nobodyYet" || passports?.case === "driveMissing")
   );
 }
 

@@ -99,7 +99,7 @@ before the marks has no way back.
   for a reader who sees one group.
 - To do does not count on any email. The daily reminders (`jobs.run_workflow_nudges`) can be switched off, and
   are off on live. So To do itself says who has no ticket 14 days before departure, which visas were asked for
-  and are not back by then (`visas_not_back`), and which passports expire too soon, for everybody on the trip.
+  and are not back by then (`visas_not_back`), and which passports have ended or are ending soon, for everybody on the trip.
   A trip whose query says "Not required" for ticketing has no `tickets` step.
 - A missing ticket is work only for who has `manage:ticketing`. Everybody else who may see it reads the same
   number under way, `waiting_for_ticketing`, from 28 days before departure, with `daysLate`: "Waiting for
@@ -124,9 +124,12 @@ Fields of a group: `jobCardId`, `jobCode`, `clientName`, `destination`, `operati
 `startDate`, `endDate`, `daysToGo`, `confirmedPax`, `travellers`, `travelBatchId` (null without a batch),
 `batchCode`, `batchReference`, `emptyGroup`, `trip`, `extraBeds` (children on an extra bed: show it before the list goes to the
 hotel), `isMine` (the reader is its Operations owner), `isPostponed`, `tourManagerName`, `childrenToSettle` (children
-without a guardian on the trip or without consent), `visasOnArrival` (they count as done) and `passportsRunningOut` (`id` and `fullName` of people
-whose passport ends within six months of the trip). The last two are empty for a reader who may not open
-passports. `withoutPassport` and `withoutRoom` name the people when one or two are missing; for more, the
+without a guardian on the trip or without consent), `visasOnArrival` (they count as done) and `passportsRunningOut` (`id`, `fullName` and `state` of at
+most fifty people whose passport ends within six months of the way home, or cannot end when it says) with
+`passportsRunningOutTotal` for all of them. `state` is `endingSoon`, `ended` or `looksWrong`: before its issue
+date, or more than twenty years ago (`lib/passportDates.ts`). The issue date is opened on the server and never
+sent. These are empty for a reader who may not open passports. An end further ahead than 550 days after the
+start is not opened here, so an issue date after such a day shows only in an import and in the passport check. `withoutPassport` and `withoutRoom` name the people when one or two are missing; for more, the
 count says enough.
 
 Fields of a step: `step`, `state`, `dueDate`, `daysLate`, `done`, `total`, `needs` and `underWay` (lists of
