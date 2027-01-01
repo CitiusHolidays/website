@@ -1525,9 +1525,11 @@
     padding-left: 44px;
   }
 
+  /* A fieldset is as wide as its longest row unless it is told otherwise, and then nothing scrolls. */
   .chips {
     display: flex;
     gap: 8px;
+    min-width: 0;
     padding: 4px 20px;
     margin: 14px -20px 0;
     overflow-x: auto;
