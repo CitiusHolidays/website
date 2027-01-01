@@ -54,7 +54,7 @@ const LINE_BREAK = /\r?\n/;
  * An address ends at a space, at the full stop of a Hindi sentence, and where a comma starts the next
  * one. An address inside another one belongs to it.
  */
-const HTTPS_LINK = /(?<![a-z\d+.-])https:\/\/(?:(?![,;]https?:\/\/)[^\s<>"।॥])+/gi;
+const HTTPS_LINK = /(?<![a-z\d+.-])https:\/\/(?:(?![,;](?:https?:\/\/|www\.))[^\s<>"।॥])+/gi;
 const SENTENCE_MARK = /[.,;:!?'’”]$/;
 const OPENED_BY = new Map([
   [")", "("],

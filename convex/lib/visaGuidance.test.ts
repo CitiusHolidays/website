@@ -102,9 +102,9 @@ test("a link keeps its own brackets and the address inside it, and a comma parts
     expect(fields({ whereToApply: link })).toEqual([]);
     expect(hrefs(link)).toEqual([link]);
   }
-  expect(fields({ whereToApply: "https://a.example.test,http://b.example.test" })).toEqual([
-    "whereToApply",
-  ]);
+  for (const second of ["http://b.example.test", "www.b.example.test"]) {
+    expect(fields({ whereToApply: `https://a.example.test,${second}` })).toEqual(["whereToApply"]);
+  }
 });
 
 test("Where to apply keeps its lines", () => {
@@ -132,6 +132,13 @@ test("the day belongs to the words it was put in for, and to who put it in", () 
   expect(withCheck({ ...VISA, checkedOn: "" }, { draft: first }, "Ravi")).not.toHaveProperty(
     "checkedBy"
   );
+});
+
+test("a part saved without the words of its check takes the words it had", () => {
+  const saved = { ...VISA, checkedBy: "Asha" };
+  const reworded = withCheck({ ...VISA, howLong: "Four" }, { draft: saved }, "Ravi");
+  expect(reworded).toMatchObject({ checkedBy: "Asha", checkedWords: visaWords(VISA) });
+  expect(reworded && changedSinceCheck(reworded)).toBe(true);
 });
 
 test("publishing needs the passport and the day, and nothing of a part that is empty", () => {
