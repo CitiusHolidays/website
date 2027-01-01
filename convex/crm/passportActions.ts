@@ -29,6 +29,7 @@ import { enforcePortalFileDownloadLimit } from "./lib/portalFileDownloadLimit";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { passportDocumentResultValidator } from "./operationsReturnContracts";
 import { normalizePassportExpiryDate } from "./passportExpiry";
+import { seenVersionArgs } from "./seenValues";
 
 const MAX_PASSPORT_FILE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_PASSPORT_MIME_TYPES = new Set([
@@ -336,6 +337,7 @@ export const getPassportFile = action({
 
 export const removePassport = action({
   args: {
+    ...seenVersionArgs,
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -350,9 +352,7 @@ export const removePassport = action({
 
     const deletedStorageId: Id<"_storage"> | null = await ctx.runMutation(
       internal.crm.passport.deletePassportMetadata,
-      {
-        travellerId: args.travellerId,
-      }
+      args
     );
 
     if (deletedStorageId) {

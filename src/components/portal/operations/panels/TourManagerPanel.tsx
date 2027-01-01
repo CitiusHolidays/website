@@ -19,6 +19,7 @@ import {
 } from "../useManagers";
 import { PanelBody, PanelMessage, Problem, type TripPanelProps, useSave } from "./panelParts";
 import { useSaveAgain } from "./useSaveAgain";
+import { useSeenVersion, versionSent } from "./useSeenVersion";
 
 /** "Farah Khan", "Farah Khan and Omar Ali" */
 const listOf = (names: readonly string[]) =>
@@ -58,6 +59,7 @@ function ReportingNote({
   const remove = useDueSoonMutation(api.crm.ops.removeTourManager);
   const { confirm } = usePortalConfirm();
   const save = useSave();
+  const version = useSeenVersion(assignment.version);
   const report = useTyped(assignment.reportingInstructions);
   const notes = useTyped(assignment.notes);
   useReportUnsavedChanges(report.isChanged || notes.isChanged);
@@ -79,6 +81,7 @@ function ReportingNote({
       }
     });
     if (isSaved) {
+      version.lookAgain();
       report.clear();
       notes.clear();
       finish({ message: "The note is saved.", next: thing?.key });
@@ -90,8 +93,16 @@ function ReportingNote({
       message: `${assignment.name} no longer leads this group, and stops seeing it.`,
       title: `Take ${first} off this trip?`,
     });
-    if (agreed && (await save.run(() => remove({ tourManagerId: assignment.id })))) {
+    if (!agreed) {
+      return;
+    }
+    const isOff = await save.run(() =>
+      remove({ ...versionSent(version), tourManagerId: assignment.id })
+    );
+    if (isOff) {
       finish({ message: `${assignment.name} is off this trip.`, next: thing?.key });
+    } else {
+      version.lookAgain();
     }
   };
   return (

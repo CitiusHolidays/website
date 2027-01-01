@@ -15,6 +15,7 @@ import type { Hotel } from "../useHotels";
 import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
 import { useSaveAgain } from "./useSaveAgain";
+import { showSaved, useSeenVersion, versionSent } from "./useSeenVersion";
 import { YES_NO, yesNo } from "./yesNo";
 
 function draftFrom(hotel: Hotel | null, trip: Departure) {
@@ -50,27 +51,36 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const remove = useMutation(api.crm.ops.removeHotel);
   const groups = useTripGroups(trip.jobCardId) ?? [];
   const save = useSave();
-  const [before] = useState(() => draftFrom(hotel, trip));
+  const version = useSeenVersion(hotel?.version);
+  const [shownVersion, setShownVersion] = useState(version.seen);
+  const [before, setBefore] = useState(() => draftFrom(hotel, trip));
   const [draft, setDraft] = useState(before);
-  /** The hotel as the server has it. A new one is here once it is made, so that it is made once. */
-  const keptRef = useRef(hotel && { draft: before, id: String(hotel.id) });
+  if (version.seen !== shownVersion) {
+    const shown = showSaved(draft, before, draftFrom(hotel, trip));
+    setShownVersion(version.seen);
+    setBefore(shown.before);
+    setDraft(shown.draft);
+  }
+  /** A new hotel once the server has made it, so that it is made once. */
+  const madeRef = useRef<{ draft: Draft; id: string } | null>(null);
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const rooms = tripThing("rooms", trip);
   const send = async () => {
     const isSaved = await save.run(async () => {
-      if (!keptRef.current) {
+      let kept = hotel ? { draft: before, id: String(hotel.id) } : madeRef.current;
+      if (!kept) {
         // The server makes every hotel without early check in and late check out.
         const { earlyCheckIn: _early, lateCheckout: _late, ...texts } = asSaved(draft);
         const { id } = await create({ ...texts, jobCardId: trip.jobCardId });
-        keptRef.current = { draft: { ...draft, earlyCheckIn: "no", lateCheckout: "no" }, id };
+        kept = { draft: { ...draft, earlyCheckIn: "no", lateCheckout: "no" }, id };
+        madeRef.current = kept;
       }
-      const { draft: kept, id: hotelId } = keptRef.current;
       // Every field of the form is compared here, so a new one is never sent without what was seen.
-      const changes = changedFields({ current: asSaved(draft), opened: asSaved(kept) });
+      const changes = changedFields({ current: asSaved(draft), opened: asSaved(kept.draft) });
       if (changes) {
-        await update({ ...changes.fields, hotelId, seen: changes.seen });
+        await update({ ...changes.fields, hotelId: kept.id, seen: changes.seen });
       }
     });
     if (isSaved) {
@@ -87,8 +97,13 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
       message: `${hotel.name} leaves this trip.`,
       title: "Delete this hotel?",
     });
-    if (agreed && (await save.run(() => remove({ hotelId: hotel.id })))) {
+    if (!agreed) {
+      return;
+    }
+    if (await save.run(() => remove({ ...versionSent(version), hotelId: hotel.id }))) {
       finish({ message: `${hotel.name} is deleted.`, next: rooms });
+    } else {
+      version.lookAgain();
     }
   };
   return (

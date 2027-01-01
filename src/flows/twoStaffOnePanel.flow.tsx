@@ -94,6 +94,15 @@ async function fileTrip({ db }: MutationCtx) {
     status: "Not Started",
     travellerId: kavi,
   });
+  const leaderId = await db.insert("tourManagerAssignments", {
+    ...filed,
+    callingStatus: "Pending",
+    jobCardId,
+    name: "Farah Khan",
+    notes: "Speaks Gujarati",
+    status: "Assigned",
+    travelBatchId: north,
+  });
   if (!north) {
     throw new Error("The trip has no group");
   }
@@ -102,6 +111,7 @@ async function fileTrip({ db }: MutationCtx) {
     hotelId,
     jobCardId,
     kavi,
+    leaderId,
     meera,
     north,
     omar,
@@ -113,7 +123,11 @@ async function fileTrip({ db }: MutationCtx) {
 type Trip = Awaited<ReturnType<typeof fileTrip>>;
 
 /** Panels with presses and no form. */
-const PRESSED = { visas: ({ trip }: Trip) => `visas.${trip}` };
+const PRESSED = {
+  leader: ({ trip }: Trip) => `tourManager.${trip}`,
+  table: ({ jobCardId }: Trip) => `table.${jobCardId}`,
+  visas: ({ trip }: Trip) => `visas.${trip}`,
+};
 /** Every panel that is walked. Another one is a line here, with the address it opens at. */
 const PANELS = {
   children: ({ trip }: Trip) => `children.${trip}`,
@@ -739,6 +753,153 @@ if (getFlowRuntime().mode === "memory") {
           expect(asha.finished()).toBe(isForAll && !isCutOff ? 1 : 0);
           asha.close();
           backend.close();
+        });
+      });
+    }
+  }
+}
+
+type Office = ReturnType<typeof openOffice>;
+type BinasLine = Awaited<ReturnType<Office["signInLive"]>>["backend"];
+
+/** Every press that deletes: what it is called, what Bina changes of it, and what is stored then. */
+const DELETES = {
+  hotel: {
+    change: (bina: BinasLine, { hotelId }: Trip) =>
+      bina.client.mutation(api.crm.ops.updateHotel, { hotelId, phone: "+919800000077" }),
+    panel: "hotel",
+    presses: ["Delete", "Delete"],
+    stored: async (office: Office, { hotelId }: Trip) =>
+      (await office.file(({ db }) => db.get("hotels", hotelId)))?.phone,
+    theirs: "+919800000077",
+  },
+  leader: {
+    change: (bina: BinasLine, { leaderId }: Trip) =>
+      bina.client.mutation(api.crm.ops.updateTourManager, {
+        notes: "Knows the hotel",
+        tourManagerId: leaderId,
+      }),
+    panel: "leader",
+    presses: ["Take Farah off", "Take Farah off"],
+    stored: async (office: Office, { leaderId }: Trip) =>
+      (await office.file(({ db }) => db.get("tourManagerAssignments", leaderId)))?.notes,
+    theirs: "Knows the hotel",
+  },
+  passport: {
+    change: async (bina: BinasLine, { kavi }: Trip, office: Office) => {
+      await office.file(async ({ db }) => {
+        const passport = await db
+          .query("passportDetails")
+          .withIndex("by_travellerId", (q) => q.eq("travellerId", kavi))
+          .unique();
+        if (passport) {
+          await db.patch("passportDetails", passport._id, { lastFour: "7777", updatedAt: 2 });
+        }
+      });
+      // Written past the server, so a save of hers has to tell the open panels.
+      await bina.client.mutation(api.crm.travellers.update, { travellerId: kavi });
+    },
+    panel: "person",
+    presses: ["Delete the passport", "Delete the passport"],
+    stored: async (office: Office, { kavi }: Trip) =>
+      (
+        await office.file(({ db }) =>
+          db
+            .query("passportDetails")
+            .withIndex("by_travellerId", (q) => q.eq("travellerId", kavi))
+            .unique()
+        )
+      )?.lastFour,
+    theirs: "7777",
+  },
+  person: {
+    change: (bina: BinasLine, { kavi }: Trip) =>
+      bina.client.mutation(api.crm.travellers.update, {
+        specialRequests: "Wheelchair",
+        travellerId: kavi,
+      }),
+    panel: "person",
+    presses: ["Delete from the trip", "Delete"],
+    stored: async (office: Office, { kavi }: Trip) =>
+      (await office.file(({ db }) => db.get("travellers", kavi)))?.specialRequests,
+    theirs: "Wheelchair",
+  },
+  several: {
+    change: (bina: BinasLine, { kavi }: Trip) =>
+      bina.client.mutation(api.crm.travellers.update, {
+        specialRequests: "Wheelchair",
+        travellerId: kavi,
+      }),
+    panel: "table",
+    presses: ["Delete", "Delete"],
+    stored: async (office: Office, { kavi }: Trip) =>
+      (await office.file(({ db }) => db.get("travellers", kavi)))?.specialRequests,
+    theirs: "Wheelchair",
+  },
+} as const;
+
+async function filePassport({ db }: MutationCtx, { kavi }: Trip) {
+  await Promise.all([
+    db.insert("passportDetails", {
+      ...filed,
+      encryptedPayload: "made up",
+      lastFour: "1111",
+      travellerId: kavi,
+    }),
+    db.patch("travellers", kavi, { hasPassportScan: true, passportCheckStatus: "pending" }),
+  ]);
+}
+
+if (getFlowRuntime().mode === "memory") {
+  for (const [name, one] of Object.entries(DELETES)) {
+    const start = async ({ office, open, trip }: Awaited<ReturnType<typeof setDesk>>) => {
+      await office.file((ctx) => filePassport(ctx, trip));
+      const asha = await open("asha");
+      if (name === "several") {
+        await asha.choose([trip.dev, trip.kavi]);
+      }
+      const [button, answer] = one.presses;
+      const press = () => asha.press(button, answer);
+      return { asha, press };
+    };
+
+    defineFlow(`delete ${name}: untouched, it goes at the first press`, async () => {
+      await withPanel(one.panel, async (desk) => {
+        const { asha, press } = await start(desk);
+        await press();
+        expect(asha.problem()).toBe("");
+        expect(await one.stored(desk.office, desk.trip)).toBeUndefined();
+      });
+    });
+
+    for (const { isCutOff, line } of LINES) {
+      defineFlow(`delete ${name}, ${line}: not over what Bina changed since`, async () => {
+        await withPanel(one.panel, async (desk) => {
+          const [{ asha, press }, { backend }] = await Promise.all([
+            start(desk),
+            desk.office.signInLive("bina"),
+          ]);
+          if (isCutOff) {
+            asha.cutOff();
+          }
+          await one.change(backend, desk.trip, desk.office);
+          backend.close();
+          if (!isCutOff) {
+            await asha.hear();
+          }
+          if (name === "several" && !isCutOff) {
+            // The table knows already, so it says so before it asks.
+            await asha.press(one.presses[0]);
+            expect(asha.problem()).toContain("Kavi Sen was changed since you chose them");
+          } else {
+            await press();
+            expect(asha.problem()).toContain("changed meanwhile");
+          }
+          expect(await one.stored(desk.office, desk.trip)).toBe(one.theirs);
+          await asha.hear();
+          await press();
+          expect(asha.problem()).toBe("");
+          expect(await one.stored(desk.office, desk.trip)).toBeUndefined();
         });
       });
     }

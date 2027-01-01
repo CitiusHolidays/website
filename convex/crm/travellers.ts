@@ -75,7 +75,11 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
-import { endPassportCheckOnRename, forgetVisaDeskNote } from "./passportDetailsWrite";
+import {
+  endPassportCheckOnRename,
+  forgetVisaDeskNote,
+  passportDetailsOf,
+} from "./passportDetailsWrite";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
   canReadPassportExpiryInStaffWorkspace,
@@ -87,6 +91,7 @@ import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
 import { leaveRoomOfGroup } from "./roomPlaces";
 import {
+  assertNotChangedSince,
   assertStillAsSeen,
   type SeenValues,
   seenDate,
@@ -94,6 +99,7 @@ import {
   seenLink,
   seenMutation,
   seenText,
+  seenVersionArgs,
   versionOf,
 } from "./seenValues";
 import { staffValuesAfter, typedValues } from "./staffValues";
@@ -1106,6 +1112,11 @@ export const getRoomCountSummary = query({
   returns: roomCountSummaryResultValidator,
 });
 
+async function passportVersionOf(ctx: QueryCtx, travellerId: Id<"travellers">) {
+  const passport = await passportDetailsOf(ctx, travellerId);
+  return passport ? versionOf(passport) : "";
+}
+
 export const getListRow = query({
   args: {
     travellerId: v.string(),
@@ -1138,6 +1149,9 @@ export const getListRow = query({
     return {
       ...scopedPublicTraveller(access, jobAccess.grant, traveller, job, travelBatch),
       ...(await travellerGuardianFacts(ctx, traveller, jobAccess.scope)),
+      passportVersion: canReadPassportInStaffWorkspace(access, jobAccess.grant)
+        ? await passportVersionOf(ctx, traveller._id)
+        : "",
       room: (await roomsOfPeople(ctx, [traveller])).get(traveller._id) ?? "",
     };
   },
@@ -1715,7 +1729,8 @@ export const updateCallingStatus = seenMutation({
 export async function deleteTravellerRecord(
   ctx: MutationCtx,
   access: PortalAccess,
-  travellerId: Id<"travellers">
+  travellerId: Id<"travellers">,
+  seenVersion?: string
 ) {
   const traveller = await ctx.db.get("travellers", travellerId);
   if (!traveller) {
@@ -1723,6 +1738,11 @@ export async function deleteTravellerRecord(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  assertNotChangedSince(
+    traveller,
+    seenVersion,
+    "This person was changed meanwhile, so they were not deleted. Look again, then delete them if they should still go."
+  );
   if (scope.kind === "batches") {
     // Deleting a guardian also edits their minors, who can travel in another group.
     const minors = await minorsCoveredBy(ctx, travellerId);
@@ -1908,6 +1928,7 @@ export const continueTravellerCleanup = internalMutation({
 
 export const remove = mutation({
   args: {
+    ...seenVersionArgs,
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -1916,14 +1937,38 @@ export const remove = mutation({
       throw new ConvexError("Invalid traveller id");
     }
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
-    await deleteTravellerRecord(ctx, access, travellerId);
+    await deleteTravellerRecord(ctx, access, travellerId, args.seenVersion);
     return { id: travellerId };
   },
   returns: travellerIdResultValidator,
 });
 
+/** Nobody of them goes when one was changed since the screen showed them, so this comes before the first. */
+async function assertNobodyChangedSince(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  ids: readonly Id<"travellers">[],
+  seenVersions: Readonly<Record<string, string>>
+) {
+  await mapInBoundedBatches(ids, async (id) => {
+    const traveller = await ctx.db.get("travellers", id);
+    if (!traveller) {
+      return;
+    }
+    const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+    assertInGroup(scope, traveller);
+    assertNotChangedSince(
+      traveller,
+      seenVersions[id],
+      "Some of these people were changed meanwhile, so they were not deleted. Look again, then delete them if they should still go."
+    );
+  });
+}
+
 export const removeMany = mutation({
   args: {
+    /** As `seenVersion`, for each of them. */
+    seenVersions: v.optional(v.record(v.string(), v.string())),
     travellerIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
@@ -1936,6 +1981,9 @@ export const removeMany = mutation({
         throw new ConvexError("Invalid traveller id");
       }
       ids.push(travellerId);
+    }
+    if (args.seenVersions) {
+      await assertNobodyChangedSince(ctx, access, ids, args.seenVersions);
     }
     // One at a time: deleting a guardian also edits their minors, who can be in the same batch.
     await mapInBoundedBatches(

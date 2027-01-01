@@ -258,6 +258,23 @@ export function assertStillAsSeen(
  */
 export const versionOf = ({ updatedAt }: { updatedAt: number }) => String(updatedAt);
 
+/** A delete says with this which state its person saw. Without it nothing is compared, as before. */
+export const seenVersionArgs = { seenVersion: v.optional(v.string()) };
+
+/**
+ * Refuses to delete what somebody changed since this person saw it. Call it after the access checks.
+ * The words name nobody: an error is logged.
+ */
+export function assertNotChangedSince(
+  row: { updatedAt: number },
+  seenVersion: string | undefined,
+  refusal: string
+) {
+  if (seenVersion !== undefined && seenVersion !== versionOf(row)) {
+    throw new ConvexError(refusal);
+  }
+}
+
 /**
  * For a command whose fields are all required: with `seen`, only the fields it names were changed,
  * and every other one keeps the stored value whatever the page sent for it.

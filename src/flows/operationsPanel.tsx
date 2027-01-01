@@ -5,8 +5,11 @@ import {
   OperationsContext,
   type OperationsState,
 } from "@/components/portal/operations/operationsContext";
+import { PeopleTable } from "@/components/portal/operations/people/PeopleTable";
+import { changePeopleView, tripOfPerson } from "@/components/portal/operations/people/peopleState";
 import { ShownThing } from "@/components/portal/operations/ThingPanel";
 import { tripReaderOf } from "@/components/portal/operations/tripReader";
+import { useTripPeople } from "@/components/portal/operations/useTrip";
 import { PortalAccessProvider } from "@/components/portal/PortalAccessContext";
 import { PortalConfirmProvider } from "@/components/portal/PortalConfirmDialog";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
@@ -94,6 +97,18 @@ const optionsOnScreen = () =>
     (option) => !option.closest("[data-closed]")
   );
 
+/** Everybody of a trip in the table of its page. */
+function TableOfTrip({ jobCardId }: { jobCardId: string }) {
+  const { isComplete, people } = useTripPeople(jobCardId);
+  return (
+    <PeopleTable
+      isWhole={isComplete}
+      lines={people.map((person) => ({ person, trip: tripOfPerson(person) }))}
+      tableKey={jobCardId}
+    />
+  );
+}
+
 type Live = Awaited<ReturnType<ReturnType<typeof openOffice>["signInLive"]>>;
 
 /** `thing` is the panel's address, such as `children.<trip>`. */
@@ -136,7 +151,10 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
         <PortalToastProvider>
           <PortalConfirmProvider>
             <OperationsContext value={state}>
-              {state.thing ? <ShownThing thing={state.thing} withClose={false} /> : null}
+              {state.thing?.kind === "table" ? <TableOfTrip jobCardId={state.thing.trip} /> : null}
+              {state.thing && state.thing.kind !== "table" ? (
+                <ShownThing thing={state.thing} withClose={false} />
+              ) : null}
             </OperationsContext>
           </PortalConfirmProvider>
         </PortalToastProvider>
@@ -162,7 +180,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     await until(`The list of ${nameOf(field)}`, () => optionsOnScreen().length > 0);
     return optionsOnScreen().filter((option) => words(option) !== shown);
   };
-  await until("The panel", () => fields().length > 0 || place.querySelector(".ops-names"));
+  await until("The panel", () => fields().length > 0 || place.querySelector(".ops-names, tbody"));
   await settled();
   return {
     /** Gives the field its first or second other value, and answers what it then shows. */
@@ -207,6 +225,11 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       await until("The list closing", () => optionsOnScreen().length === 0);
       return others.length;
     },
+    /** Ticks these people in the table. Every page of a process shares the ticks, as tabs do not. */
+    choose: async (ids: readonly string[]) => {
+      changePeopleView(state.thing?.trip ?? "", { chosen: new Set(ids) });
+      await settled();
+    },
     close: () => {
       if (isOpen) {
         isOpen = false;
@@ -222,14 +245,27 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       await backend.resume();
       await settled();
     },
-    /** Presses a button by its name, in the question on screen if there is one, and waits. */
-    press: async (name: string) => {
-      const button = await until(`The button ${name}`, () =>
-        [
-          ...(document.querySelector('[role="alertdialog"]') ?? place).querySelectorAll("button"),
-        ].find((one) => !one.disabled && (one.getAttribute("aria-label") ?? words(one)) === name)
-      );
-      button.click();
+    /** Presses a button by its name and answers the question that comes with the other one, if given. */
+    press: async (name: string, answer?: string) => {
+      const buttonIn = (part: Element | null, called: string) =>
+        [...(part?.querySelectorAll("button") ?? [])].find(
+          (one) => !one.disabled && (one.getAttribute("aria-label") ?? words(one)) === called
+        );
+      const question = () => document.querySelector('[role="alertdialog"]');
+      (await until(`The button ${name}`, () => buttonIn(place, name))).click();
+      if (answer) {
+        const button = await until(
+          `The answer ${answer}`,
+          () =>
+            buttonIn(question(), answer) ??
+            question()?.querySelector("[data-testid=portal-confirm-hold]")
+        );
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        // What deletes has to be held.
+        const held = { bubbles: true, button: 0, isPrimary: true, pointerId: 1 };
+        button.dispatchEvent(new PointerEvent("pointerdown", held));
+        await until("The question closing", () => !question());
+      }
       await settled();
       await settled();
     },

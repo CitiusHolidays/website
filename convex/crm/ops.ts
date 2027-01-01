@@ -48,6 +48,7 @@ import {
 } from "./paginationPolicy";
 import { requestRoomFill } from "./roomFillRequests";
 import {
+  assertNotChangedSince,
   assertStillAsSeen,
   type SeenValues,
   seenDate,
@@ -55,6 +56,8 @@ import {
   seenLink,
   seenMutation,
   seenText,
+  seenVersionArgs,
+  versionOf,
 } from "./seenValues";
 import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
@@ -146,6 +149,7 @@ const publicHotel = (hotel: Doc<"hotels">, job: Doc<"jobCards">) => ({
   specialInstructions: hotel.specialInstructions ?? "",
   travelBatchId: hotel.travelBatchId ?? null,
   travellerNote: hotel.travellerNote ?? "",
+  version: versionOf(hotel),
 });
 
 export const listHotels = query({
@@ -327,7 +331,8 @@ async function deleteHotelRecord(
   ctx: MutationCtx,
   access: PortalAccess,
   hotelId: Id<"hotels">,
-  deferredNotifications?: NotificationEntityIdentity[]
+  deferredNotifications?: NotificationEntityIdentity[],
+  seenVersion?: string
 ) {
   const hotel = await ctx.db.get("hotels", hotelId);
   if (!hotel) {
@@ -335,6 +340,11 @@ async function deleteHotelRecord(
   }
   const { scope } = await requireWritableJob(ctx, access, hotel.jobCardId);
   assertInGroup(scope, hotel);
+  assertNotChangedSince(
+    hotel,
+    seenVersion,
+    "This hotel was changed meanwhile, so it was not deleted. Look again, then delete it if it should still go."
+  );
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",
@@ -350,6 +360,7 @@ async function deleteHotelRecord(
 export const removeHotel = mutation({
   args: {
     hotelId: v.string(),
+    ...seenVersionArgs,
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
@@ -357,7 +368,7 @@ export const removeHotel = mutation({
     if (!hotelId) {
       throw new ConvexError("Invalid hotel id");
     }
-    await deleteHotelRecord(ctx, access, hotelId);
+    await deleteHotelRecord(ctx, access, hotelId, undefined, args.seenVersion);
     return { id: hotelId };
   },
   returns: hotelIdResultValidator,
@@ -408,6 +419,7 @@ const publicTourManager = (row: Doc<"tourManagerAssignments">, job: Doc<"jobCard
   staffId: row.staffId ?? ("" as const),
   status: row.status,
   travelBatchId: row.travelBatchId ?? null,
+  version: versionOf(row),
 });
 
 export const listTourManagers = query({
@@ -1193,7 +1205,8 @@ async function deleteTourManagerRecord(
   deferred?: {
     jobCardIds: Set<Id<"jobCards">>;
     notifications: NotificationEntityIdentity[];
-  }
+  },
+  seenVersion?: string
 ) {
   const tourManager = await ctx.db.get("tourManagerAssignments", id);
   if (!tourManager) {
@@ -1202,6 +1215,11 @@ async function deleteTourManagerRecord(
   if (tourManager.jobCardId && !(await mayAssignOn(ctx, access, tourManager.jobCardId))) {
     throw new ConvexError("FORBIDDEN");
   }
+  assertNotChangedSince(
+    tourManager,
+    seenVersion,
+    "What is saved about this tour manager on the trip was changed meanwhile, so they still lead it. Look again, then take them off if that is still right."
+  );
   if (tourManager.jobCardId) {
     const before = await ctx.db.get("jobCards", tourManager.jobCardId);
     await releaseJobTourManagerLink(ctx, tourManager.jobCardId, id, Date.now(), {
@@ -1234,6 +1252,7 @@ async function deleteTourManagerRecord(
 
 export const removeTourManager = mutation({
   args: {
+    ...seenVersionArgs,
     tourManagerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -1242,7 +1261,7 @@ export const removeTourManager = mutation({
     if (!id) {
       throw new ConvexError("Invalid Tour Manager id");
     }
-    await deleteTourManagerRecord(ctx, access, id);
+    await deleteTourManagerRecord(ctx, access, id, undefined, args.seenVersion);
     return { id };
   },
   returns: tourManagerIdResultValidator,
