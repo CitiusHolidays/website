@@ -137,7 +137,6 @@ describe("passports that wait", () => {
     await h.drop(trip, [passportPage(ASHA)]);
     const [row] = await h.all("travellers");
     await h.drop(trip, [smudgedPage({ ...ASHA, birth: "1989-05-06", number: "Z7100007" })]);
-    const [{ reason }] = await h.waiting(trip);
     const open = await opened(h, trip);
     expect(open.candidates).toEqual([{ fullName: "ASHA MENON", id: row._id }]);
     const save = (replaceDiffering: boolean) =>
@@ -167,12 +166,10 @@ describe("passports that wait", () => {
       number: ASHA.number,
     });
     expect(await shown()).toBe(first);
-    const [again] = await h.waiting(trip);
     // Why it had waited is still true.
-    expect(again.reason).toEqual({
-      code: reason.code,
-      words: `Waiting again: somebody took back what was decided. ${reason.words}`,
-    });
+    expect((await opened(h, trip)).reason).toBe(
+      `Waiting again: somebody took back what was decided. ${open.reason}`
+    );
   });
 
   test("a word typed over somebody's number asks first, and attaches nothing by itself", async () => {
@@ -269,7 +266,7 @@ describe("Undo with the number the press answered", () => {
     if (answer.status !== "saved") {
       throw new Error("It asked a question");
     }
-    return { ...answer, id: open.id };
+    return { ...answer, id: open.id, reason: open.reason };
   };
   const waitingTrip = async () => {
     const h = await tripHarness();
@@ -280,12 +277,13 @@ describe("Undo with the number the press answered", () => {
 
   test("a passport that was settled waits again, also after Drive has given it its name", async () => {
     const { h, trip } = await waitingTrip();
-    const [{ reason }] = await h.waiting(trip);
-    const { id, revision } = await settleAsNew(h, trip);
+    const { id, reason, revision } = await settleAsNew(h, trip);
     await h.settle();
     expect(await takeBack(h, id, revision)).toEqual({ travellerKept: false });
     expect(await h.all("travellers")).toEqual([]);
-    expect(await h.waiting(trip)).toMatchObject([{ id, reason: { code: reason.code } }]);
+    expect(await h.waiting(trip)).toMatchObject([
+      { id, reason: { words: expect.stringContaining(reason) } },
+    ]);
   });
 
   test("not a passport waits again, is listed until then, and a second tab is told", async () => {
