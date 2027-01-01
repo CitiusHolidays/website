@@ -88,6 +88,7 @@ function OutstandingTable({
   filtersActive: boolean;
   overview: PortalFinanceOverview | undefined;
 }) {
+  const { current, openRecord } = useRecordDrawer();
   return (
     <SelectableDataTable<PortalFinanceOutstandingRow>
       {...moreRowsFrom(overview?.outstandingPagination)}
@@ -96,6 +97,8 @@ function OutstandingTable({
       empty="No outstanding balances."
       filtersActive={filtersActive}
       loadingRows={LOADING_ROWS}
+      onOpenRow={(row, options) => openRecord({ id: String(row.id), kind: "invoice" }, options)}
+      openRowId={current?.kind === "invoice" ? current.id : null}
       rowAttention={outstandingAttention}
       rowLabel={(row) => `${row.clientName ?? ""} ${row.jobCode ?? ""}`.trim()}
       rows={overview?.outstanding}

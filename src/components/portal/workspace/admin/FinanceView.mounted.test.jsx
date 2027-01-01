@@ -275,6 +275,22 @@ describe("Finance", () => {
     expect(openRecord).toHaveBeenCalledTimes(2);
   });
 
+  test("a line of Outstanding payments opens its invoice, by mouse and by keyboard", async () => {
+    const openRecord = mock(noop);
+    const { table } = await mount({
+      drawer: { current: { id: "inv-1", kind: "invoice" }, openRecord },
+    });
+    const row = table().querySelector("tbody tr");
+    expect(row.textContent).toContain("Acme Group");
+    expect(row.getAttribute("aria-current")).toBe("true");
+    act(() => row.lastElementChild.click());
+    act(() => row.querySelector("button[data-record-opener]").click());
+    expect(openRecord.mock.calls.map(([link]) => link)).toEqual([
+      { id: "inv-1", kind: "invoice" },
+      { id: "inv-1", kind: "invoice" },
+    ]);
+  });
+
   test("an address opens the invoices, where a total of every invoice leads", async () => {
     const { choose, selected, table } = await mount({ address: "tab=invoices" });
     expect(selected()).toBe("Invoices");
