@@ -52,7 +52,7 @@ export default function MiceExhibitionDeck({ items }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 aria-label="Show previous event photo"
                 className="grid size-11 cursor-pointer place-items-center rounded-full border border-public-ink/18 bg-public-surface text-public-night shadow-xs transition-colors duration-200 fine-hover:hover:border-public-night focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2 active:scale-[0.96]"

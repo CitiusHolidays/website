@@ -39,7 +39,7 @@ function ProcessStep({ index, isLast, step }) {
       <div
         className={`${isLast ? "" : "pb-12"} pt-2 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-x-8 xl:row-span-3 xl:grid-cols-1 xl:grid-rows-subgrid xl:pt-0 xl:pb-0`}
       >
-        <h3 className="text-balance font-heading font-semibold text-white text-xl leading-snug tracking-[-0.02em]">
+        <h3 className="wrap-break-word text-balance font-heading font-semibold text-white text-xl leading-snug tracking-[-0.02em]">
           {step.title}
         </h3>
         <p className="mt-2.5 max-w-[56ch] text-pretty text-base text-white/80 leading-7 md:mt-0 xl:mt-3 xl:text-[0.9375rem]">
