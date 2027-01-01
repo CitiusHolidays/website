@@ -49,7 +49,7 @@ test("a payment not in rupees says what is left of it, and to look at Received b
   });
   const part = paymentWords(row({ ...paid, refundedMinor: 2000 }));
   expect(part.what).toContain("INV-7, and USD 20 was refunded.");
-  expect(part.advice).toContain("already includes the USD 30 left, mark");
+  expect(part.advice).toContain("If Received on INV-7 already counts only the USD 30 left, mark");
   expect(part.advice).toContain("refund the rest in Cashfree");
 });
 
