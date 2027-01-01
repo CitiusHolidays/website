@@ -203,6 +203,98 @@ describe("days", () => {
   });
 });
 
+describe("A test that changes what all tests share needs a second reader until it puts it back", () => {
+  const path = "src/lib/portal/dayGroups.test.ts";
+  const OLD = 'test("one", () => {});\n';
+  const inNew = (code: string) => needed(file(path, code.split("\n"), { status: "added" }));
+  const inOld = (code: string) => needed(edit(path, OLD, `${OLD}${code}\n`));
+  const SET = 'process.env.PAY_KEY = "x";';
+
+  test.each([
+    ["a setting", `test("two", () => { ${SET} });`],
+    ["a setting by its name in brackets", 'test("two", () => { process.env["PAY_KEY"] = "x"; });'],
+    ["a setting it removes", 'test("two", () => { delete process.env.PAY_KEY; });'],
+    ["a setting through the runner", 'test("two", () => { vi.stubEnv("PAY_KEY", "x"); });'],
+    [
+      "a setting under a second name",
+      'test("two", () => { const env = process.env; env.PAY_KEY = "x"; });',
+    ],
+    [
+      "another setting than the one it puts back",
+      `test("two", () => { try { ${SET} } finally { delete process.env.OTHER; } });`,
+    ],
+    [
+      "a setting that only the test beside it puts back",
+      `test("two", () => { try { ${SET} } finally { delete process.env.PAY_KEY; } }); test("three", () => { ${SET} });`,
+    ],
+  ])("%s, in an old file and in a new one", (_what, code) => {
+    expect(inOld(code)).toBe(true);
+    expect(inNew(code)).toBe(true);
+  });
+
+  test.each([
+    ["the clock", 'test("two", () => { vi.useFakeTimers(); });'],
+    ["a global", 'test("two", () => { globalThis.fetch = fake; });'],
+    ["a method", 'test("two", () => { spyOn(console, "error"); });'],
+  ])("%s, in an old file", (_what, code) => {
+    expect(inOld(code)).toBe(true);
+  });
+
+  test.each([
+    [
+      "in a finally",
+      `test("two", () => { try { ${SET} } finally { delete process.env.PAY_KEY; } });`,
+    ],
+    [
+      "without the delete word",
+      `test("two", () => { try { ${SET} } finally { Reflect.deleteProperty(process.env, "PAY_KEY"); } });`,
+    ],
+    [
+      "when a promise ends",
+      `test("two", () => { ${SET} return run().finally(() => { delete process.env.PAY_KEY; }); });`,
+    ],
+    [
+      "through the runner",
+      'test("two", () => { vi.stubEnv("PAY_KEY", "x"); check(); vi.unstubAllEnvs(); });',
+    ],
+    [
+      "at its end",
+      `test("two", () => { ${SET} check(); if (was) { process.env.PAY_KEY = was; } else { delete process.env.PAY_KEY; } });`,
+    ],
+    [
+      "with the real clock",
+      'test("two", () => { try { setSystemTime(5); } finally { setSystemTime(); } });',
+    ],
+  ])("but not when it puts it back %s", (_what, code) => {
+    expect(inOld(code)).toBe(false);
+    expect(inNew(code)).toBe(false);
+  });
+
+  test.each([
+    ["after each test", "afterEach(() => { delete process.env.PAY_KEY; });"],
+    [
+      "with a helper",
+      "function restore(name, value) { process.env[name] = value; }\nafterEach(() => { restore('PAY_KEY', was); });",
+    ],
+    [
+      "with a helper it hands over",
+      "const restore = () => { process.env = was; };\nafterEach(restore);",
+    ],
+    [
+      "under a second name",
+      "const env = fromPartial(process.env);\nafterEach(() => { for (const key of KEYS) { env[key] = was[key]; } });",
+    ],
+  ])("nor in a new file that puts it back %s", (_what, code) => {
+    expect(inNew(`${code}\ntest("two", () => { ${SET} });`)).toBe(false);
+  });
+
+  test("and a copy of the settings is its own", () => {
+    expect(
+      inNew('test("two", () => { const env = { ...process.env }; env.PAY_KEY = "x"; });')
+    ).toBe(false);
+  });
+});
+
 describe("A second reader is not needed", () => {
   test("for plain documents and new test files", () => {
     expect(needed(file("docs/UX_MAP.md"))).toBe(false);

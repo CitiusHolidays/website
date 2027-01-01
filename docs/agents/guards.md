@@ -26,6 +26,7 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `invoice-money` | Writing an invoice's amounts | `convex/crm/invoiceCommands.ts` |
 | `booking-money` | Writing what a booking costs, has paid or was refunded | `convex/bookings.ts` |
 | `payment-link-money` | Writing a payment link's amount or status | `convex/crm/paymentLinkLedger.ts` |
+| `unbooked-payment` | Writing a payment that no booking has | `convex/unbookedPayments.ts` |
 | `staff-sign-in` | Writing which sign-in or email a staff member has | `convex/crm/staff.ts` |
 | `record-deletes` | Deleting a record away from the code that clears what hangs off it | The file the message names |
 | `unnamed-table` | A write whose table no guard can see | Name the table in the call |
@@ -67,5 +68,7 @@ a rule forgotten inside the owner's own file all get past. `KNOWN_ESCAPES` in
   formatting and React Doctor, for every tool alike.
 - `bun run review:needed` compares the change with main and says whether a second reader is needed,
   why, and what to read first. Only documents, added tests, comments and code layout pass, each
-  proven by `config/guards/harmless.ts`. Words and class names always need a reader. The owner
-  approves every merge.
+  proven by `config/guards/harmless.ts`. Words and class names always need a reader. So does
+  a new test that changes `process.env`, and one added to an old file that changes the clock or a
+  global, until it puts it back in a `finally`, an `afterEach` or at its own end. The owner approves
+  every merge.

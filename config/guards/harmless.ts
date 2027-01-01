@@ -157,14 +157,222 @@ function weakens(tokens: readonly string[]) {
   );
 }
 
+/** Calls that change the clock, a method or the settings for every test, and what undoes each. */
+const CHANGED_BY_CALL = new Map([
+  ["setSystemTime", "useRealTimers"],
+  ["spyOn", "restore"],
+  ["stubEnv", "unstubAllEnvs"],
+  ["stubGlobal", "unstubAllGlobals"],
+  ["useFakeTimers", "useRealTimers"],
+]);
+/** Objects that all tests of a run share. */
+const SHARED =
+  /^(?:process\.env|globalThis|global|window|document|navigator|console|Date|Math|JSON|Object|Array|Promise|[A-Z]\w*\.prototype)\b/;
+const ANYTHING = /^/;
+const SETTINGS = /^(?:process\.env\b|unstubAllEnvs$)/;
+const AFTER_HOOKS = new Set(["afterAll", "afterEach", "onTestFinished"]);
+const ASSIGNS = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.BarBarEqualsToken,
+  ts.SyntaxKind.QuestionQuestionEqualsToken,
+]);
+
+const UNDOES = new Set(CHANGED_BY_CALL.values());
+/** What only hands its argument on, seen as another type. */
+const HANDS_ON = new Set(["fromAny", "fromPartial"]);
+const PATH_START = /[.[]/;
+const IN_BRACKETS = /\["(\w+)"\]/g;
+
+/** `process.env` behind a cast, or null when it is anything else, such as a copy. */
+function settingsBehind(node: ts.Expression | undefined): boolean {
+  if (!node) {
+    return false;
+  }
+  if (ts.isAsExpression(node) || ts.isParenthesizedExpression(node)) {
+    return settingsBehind(node.expression);
+  }
+  return ts.isCallExpression(node) && HANDS_ON.has(node.expression.getText())
+    ? settingsBehind(node.arguments[0])
+    : node.getText() === "process.env";
+}
+
+/** Every second name a file gives to `process.env`. */
+function settingsNames(source: ts.SourceFile) {
+  const names = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && settingsBehind(node.initializer)) {
+      names.add(node.name.getText());
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return names;
+}
+
+/** A target as it is compared: one name for the settings, one way to write a property. */
+function plainTarget(node: ts.Expression, settings: ReadonlySet<string>) {
+  const text = node.getText().replace(IN_BRACKETS, ".$1");
+  const [name = ""] = text.split(PATH_START, 1);
+  return settings.has(name) ? `process.env${text.slice(name.length)}` : text;
+}
+
+/** What a piece of code changes that all tests share: `process.env.NAME`, or a call's undoing. */
+function sharedChange(node: ts.Node, settings: ReadonlySet<string>): string | null {
+  const isChange =
+    ts.isDeleteExpression(node) ||
+    (ts.isBinaryExpression(node) && ASSIGNS.has(node.operatorToken.kind));
+  if (isChange) {
+    const target = ts.isDeleteExpression(node) ? node.expression : node.left;
+    const isProperty =
+      ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target);
+    const text = plainTarget(target, settings);
+    return isProperty && SHARED.test(text) ? text : null;
+  }
+  if (!ts.isCallExpression(node)) {
+    return null;
+  }
+  const { arguments: args, expression } = node;
+  const name = ts.isPropertyAccessExpression(expression)
+    ? expression.name.text
+    : expression.getText();
+  const [first, key] = args;
+  const holder = first ? plainTarget(first, settings) : "";
+  if (name === "deleteProperty" && key && SHARED.test(holder)) {
+    return ts.isStringLiteralLike(key) ? `${holder}.${key.text}` : `${holder}[${key.getText()}]`;
+  }
+  if ((name === "assign" || name === "defineProperty") && SHARED.test(holder)) {
+    return holder;
+  }
+  return CHANGED_BY_CALL.get(name) ?? null;
+}
+
+/** What a call such as `vi.unstubAllEnvs()` or `spy.mockRestore()` puts back. */
+function undoneBy({ arguments: args, expression }: ts.CallExpression) {
+  const name = ts.isPropertyAccessExpression(expression)
+    ? expression.name.text
+    : expression.getText();
+  // Without a time it puts the real clock back.
+  if (name === "setSystemTime" && args.length === 0) {
+    return "useRealTimers";
+  }
+  const undone = name === "mockRestore" || name === "restoreAllMocks" ? "restore" : name;
+  return UNDOES.has(undone) ? undone : null;
+}
+
+/** True in a `finally`, in something that runs after the tests, or in a helper those call. */
+function runsAfter(node: ts.Node, helpers: ReadonlySet<string>) {
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    const { parent } = child;
+    const isFinally = ts.isTryStatement(parent) && parent.finallyBlock === child;
+    const isHook =
+      ts.isCallExpression(parent) &&
+      parent.expression !== child &&
+      (AFTER_HOOKS.has(parent.expression.getText()) ||
+        (ts.isPropertyAccessExpression(parent.expression) &&
+          parent.expression.name.text === "finally"));
+    if (isFinally || isHook || helpers.has(functionName(child) ?? "")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The name of `function name() {}` or `const name = () => {}`. */
+function functionName(node: ts.Node) {
+  if (ts.isFunctionDeclaration(node)) {
+    return node.name?.text ?? null;
+  }
+  const isFunction = ts.isArrowFunction(node) || ts.isFunctionExpression(node);
+  return isFunction && ts.isVariableDeclaration(node.parent) ? node.parent.name.getText() : null;
+}
+
+/** The functions of a file that are only used to clean up: nothing else names them. */
+function cleaningHelpers(source: ts.SourceFile) {
+  const after = new Set<string>();
+  const elsewhere = new Set<string>();
+  const visit = (node: ts.Node) => {
+    const isOwnName =
+      ts.isFunctionDeclaration(node.parent ?? node) ||
+      ts.isVariableDeclaration(node.parent ?? node);
+    if (ts.isIdentifier(node) && !isOwnName) {
+      (runsAfter(node, new Set()) ? after : elsewhere).add(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return new Set(Array.from(after).filter((name) => !elsewhere.has(name)));
+}
+
+/** Whether what is put back covers a change: the same property, or any of that object by a key. */
+function putsBack(restored: ReadonlySet<string>, change: string) {
+  const holder = change.startsWith("process.env") ? "process.env" : change.split(".")[0];
+  return Array.from(restored).some(
+    (text) => text === change || text === holder || text.startsWith(`${holder}[`)
+  );
+}
+
+/** The test a piece of code is in, or the whole file when it is in none. */
+function testAround(node: ts.Node): ts.Node {
+  let around = node;
+  while (!ts.isSourceFile(around)) {
+    const name = ts.isCallExpression(around) ? calledName(around.expression) : null;
+    if (name === "test" || name === "it") {
+      return around;
+    }
+    around = around.parent;
+  }
+  return around;
+}
+
+/** Whether new test code changes something all tests share and does not put it back afterwards. */
+function leavesChanged(source: ts.SourceFile, added: readonly ts.Node[], reach = ANYTHING) {
+  // What one test puts back says nothing about the test beside it. What runs after each test does.
+  const restored = new Map<ts.Node, Set<string>>([[source, new Set()]]);
+  const changed: { around: ts.Node; change: string }[] = [];
+  const settings = settingsNames(source);
+  const helpers = cleaningHelpers(source);
+  const visit = (node: ts.Node, isNew: boolean) => {
+    const isAdded = isNew || added.includes(node);
+    const undone = ts.isCallExpression(node) ? undoneBy(node) : null;
+    const change = undone ?? sharedChange(node, settings);
+    if (change) {
+      const around = testAround(node);
+      const isAfterChange =
+        ts.isDeleteExpression(node) &&
+        changed.some(
+          (earlier) => earlier.around === around && putsBack(new Set([change]), earlier.change)
+        );
+      if (undone || isAfterChange || runsAfter(node, helpers)) {
+        restored.set(around, (restored.get(around) ?? new Set()).add(change));
+      } else if (isAdded) {
+        changed.push({ around, change });
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, isAdded));
+  };
+  visit(source, added.includes(source));
+  return changed.some(
+    ({ around, change }) =>
+      reach.test(change) &&
+      ![around, source].some((place) => putsBack(restored.get(place) ?? new Set(), change))
+  );
+}
+
 const WEAKER = "It adds a test that is switched off, runs alone or replaces a module.";
+const LEAVES_CHANGED =
+  "It adds a test that changes settings, the clock or a global for other tests and does not put it back.";
 
 /** Why a new test file is not proven harmless, or null when it is. */
 export function newTestDoubt(path: string, text: string): string | null {
   if (!CODE.test(path) || isBroken(path, text)) {
     return "It adds a test file that cannot be read as code.";
   }
-  return weakens(tokensOf(parse(path, text))) ? WEAKER : null;
+  const source = parse(path, text);
+  if (weakens(tokensOf(source))) {
+    return WEAKER;
+  }
+  // Every file runs with its own globals, clock and modules. Only the settings reach the next one.
+  return leavesChanged(source, [source], SETTINGS) ? LEAVES_CHANGED : null;
 }
 
 /** A new test, or something only new code can use. Anything that runs by itself is not. */
@@ -202,11 +410,11 @@ interface Part {
 }
 
 /**
- * The tokens of all that is new, when every old statement is still there, unchanged and in order,
+ * All that is new, when every old statement is still there, unchanged and in order,
  * and all that is new is tests. Null when it is not.
  */
-function addedTests(old: Part, next: Part): string[] | null {
-  const added: string[] = [];
+function addedTests(old: Part, next: Part): ts.Statement[] | null {
+  const added: ts.Statement[] = [];
   let place = 0;
   for (const statement of next.statements) {
     const expected = old.statements[place];
@@ -224,7 +432,7 @@ function addedTests(old: Part, next: Part): string[] | null {
       place += 1;
       added.push(...(inside ?? []));
     } else if (isNewTest(statement)) {
-      added.push(...tokens);
+      added.push(statement);
     } else {
       return null;
     }
@@ -248,5 +456,8 @@ export function testDoubt(path: string, { after, before }: Contents): string | n
   if (!added) {
     return "It changes a test that is already there, so something may no longer be checked.";
   }
-  return weakens(added) ? WEAKER : null;
+  if (weakens(added.flatMap((statement) => tokensOf(next, statement)))) {
+    return WEAKER;
+  }
+  return leavesChanged(next, added) ? LEAVES_CHANGED : null;
 }
