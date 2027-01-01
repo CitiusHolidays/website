@@ -20,6 +20,8 @@ reader is checked without anybody asking.
   `convex/lib/phoneNumber.ts`. Amounts: `readAmount` in `src/lib/portal/paymentLinkPresentation.ts`.
 - **It only tidies text** that something after it judges: add it to `TIDIES` in
   `src/lib/textReaders/readerRules.ts` with the reason.
+- **It takes a key of ours apart,** such as the part of an address that opens a panel: give the whole text
+  back as `key` in the answer, and look up what it names.
 - **It needs more than the text:** say what else to give it in `OTHER_ARGUMENTS`, same file.
 - **It threw a TypeError or RangeError, or took over 1.5 seconds:** bound the length first.
 - `TAKES_JUNK` holds the old faults. It may only get shorter.

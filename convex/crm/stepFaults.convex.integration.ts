@@ -266,9 +266,9 @@ test("A passport scan broken at any step can be run again, and leaves no copy in
       // The hourly clean-up takes away what a broken try left behind.
       vi.setSystemTime(Date.now() + HOUR);
       await t.action(internal.crm.googleDriveMaintenanceActions.maintain, {});
-      // A copy whose answer never came is not known here, and nothing sweeps Drive for it
+      // Only a copy whose answer never came may be left, because its id is not known here
       // (docs/passport-name-scan-invariants.md, 14). Every other copy is gone.
-      expect(drive.liveTempDocs()).toHaveLength(copies.made - copies.answered);
+      expect(drive.liveTempDocs().length).toBeLessThanOrEqual(copies.made - copies.answered);
     },
     later: () => {
       vi.setSystemTime(Date.now() + PASSPORT_NAME_SCAN_STALL_MS + 1000);

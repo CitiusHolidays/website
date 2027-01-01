@@ -68,6 +68,10 @@ function saysNothing(answer: Answer): boolean {
   return !answer;
 }
 
+/** The text handed back as a key, in parts: what it names is looked up afterwards, and may not exist. */
+const isOnlyAKey = (answer: Answer, text: string) =>
+  isRuntimeObject(answer) && !Array.isArray(answer) && "key" in answer && answer.key === text;
+
 /** The answer, or what is wrong with the way it came. */
 function ask(reader: TextReader, text: string): { answer?: Answer; fault?: string } {
   const read = loadedReaders.get(keyOf(reader));
@@ -125,7 +129,8 @@ describe("Readers of outside text", () => {
         return [`${what}: answered ${said}, which is no value`];
       }
       const known = TAKES_JUNK[reader.name]?.junk.includes(what);
-      return what in JUNK_TEXT && !(known || mayAnswer(reader.name) || saysNothing(answer))
+      return what in JUNK_TEXT &&
+        !(known || mayAnswer(reader.name) || saysNothing(answer) || isOnlyAKey(answer, text))
         ? [`${what}: took it for the value ${JSON.stringify(answer)?.slice(0, 80)}`]
         : [];
     });
