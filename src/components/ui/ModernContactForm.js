@@ -281,7 +281,9 @@ function useModernContactForm(initialValues, intent) {
   });
   useFieldsOnBack(formRef);
   useEffect(() => {
-    formLoadedAtRef.current ||= Date.now();
+    if (formLoadedAtRef.current === 0) {
+      formLoadedAtRef.current = Date.now();
+    }
   }, []);
   // A longer place can make the message a line longer.
   useEffect(() => {
