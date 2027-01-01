@@ -34,7 +34,6 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
-import { queryActionFlags } from "./queryActions";
 import { QUERY_COMMERCIAL_PROJECTION_VERSION } from "./queryCommercialProjection";
 import { isInLane, laneRanges, readsDepartment } from "./queryLanes";
 import { LEAD_STAGES, type LeadStage } from "./queryValidators";
@@ -422,10 +421,7 @@ export async function handleQueryListPage(
       isInShownSet(access, row, args.show)
   );
   const visibleRows = args.needsJobCard ? await withoutJobCards(ctx, readableRows) : readableRows;
-  const page = await mapInBoundedBatches(visibleRows, async (row) => ({
-    ...toQueryListRow(row),
-    ...(await queryActionFlags(ctx, access, row)),
-  }));
+  const page = visibleRows.map(toQueryListRow);
   return { ...sourcePage, page };
 }
 
@@ -454,7 +450,6 @@ export async function handleQueryGetListRow(
     canManageJobCards && canCreateJobCardFromConfirmedQuery(access, creatorStaff);
   return {
     ...publicQuery(row),
-    ...(await queryActionFlags(ctx, access, row)),
     attachmentCount: row.attachmentCount ?? row.attachmentPreview?.length ?? 0,
     attachments: (row.attachmentPreview ?? []).map((attachment) => ({
       ...attachment,

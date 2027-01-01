@@ -6,7 +6,7 @@ import { latestPublishedPlan, publicPlan } from "../lib/publishedPlan";
 import { tripCover } from "../lib/tripCover";
 import { type AppSurface, requireAppPilotForSurface } from "./appPilot";
 import { loadCommercialChainFilesForEntryPoint } from "./commercialRecordChainReads";
-import { jobCardActionFlags } from "./jobCardActions";
+import { jobCardHolderFlags } from "./jobCardActions";
 import { getChecklistTasksWithFallback } from "./jobCardChecklist";
 import { isExternalTourManagerAccess, PERMISSIONS, publicJobCard, requireStaff } from "./lib";
 import { officeAnnouncementsFor } from "./officeAnnouncementReads";
@@ -132,7 +132,7 @@ export async function handleGetCommandCenter(
     throw new ConvexError("FORBIDDEN");
   }
   requireAppPilotForSurface(job, args.surface);
-  const flags = await jobCardActionFlags(ctx, access, job, linkedQuery);
+  const flags = await jobCardHolderFlags(ctx, access, job, linkedQuery);
   const linkedProposalId = job.proposalId;
   const [
     proposal,

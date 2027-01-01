@@ -1,7 +1,6 @@
 import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { currencyAmountsValidator, expenseCurrencyValidator } from "./financeValidators";
-import { invoiceActionFlagFields } from "./invoiceActions";
 import {
   foodPreferenceValidator,
   paymentTypeValidator,
@@ -18,7 +17,6 @@ const reviewStatusValidator = v.union(
 );
 
 export const invoiceOutputValidator = v.object({
-  ...invoiceActionFlagFields,
   balanceAmount: v.number(),
   clientName: v.string(),
   createdAt: isoDateTimeValidator,

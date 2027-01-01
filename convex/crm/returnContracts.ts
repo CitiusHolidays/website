@@ -2,12 +2,10 @@ import { paginationResultValidator } from "convex/server";
 import { type Infer, v } from "convex/values";
 import { destinationCoverValidator } from "../lib/customerAppCovers";
 import { publishedPlanFields } from "../lib/publishedPlan";
-import { jobCardActionFlagsValidator } from "./jobCardActions";
 import { JOB_CARD_STATUS } from "./jobCardConstants";
 import { leaveTypeValidator } from "./leavePolicy";
 import { officeAnnouncementValidator } from "./officeAnnouncementReads";
 import { leaveOutputValidator } from "./peopleWorkflowReturnContracts";
-import { queryActionFlagsValidator } from "./queryActions";
 import {
   contractingStatusValidator,
   leadStageValidator,
@@ -212,9 +210,7 @@ export const queryTravelUndatedResultValidator = v.object({
   count: v.number(),
   moreExist: v.boolean(),
 });
-export const queryListPageResultValidator = paginationResultValidator(
-  queryListRowValidator.extend(queryActionFlagsValidator.fields)
-);
+export const queryListPageResultValidator = paginationResultValidator(queryListRowValidator);
 const stageTotalValidator = v.union(
   v.object({ count: v.number(), status: v.literal("available") }),
   v.object({
@@ -242,10 +238,7 @@ export const queryStageTotalsResultValidator = v.union(
     stages: v.array(v.object({ stage: leadStageValidator, total: stageTotalValidator })),
   })
 );
-export const queryGetListRowResultValidator = v.union(
-  queryDetailRowValidator.extend(queryActionFlagsValidator.fields),
-  v.null()
-);
+export const queryGetListRowResultValidator = v.union(queryDetailRowValidator, v.null());
 export const queryIdResultValidator = v.object({ id: v.id("queries") });
 export const salesPipelineMoveResultValidator = v.object({
   fromStage: v.string(),
@@ -263,7 +256,13 @@ export const queryCreateResultValidator = v.object({
   queryCode: v.string(),
 });
 
+const jobCardHolderFlagFields = {
+  canEdit: v.optional(v.boolean()),
+  canMoveOn: v.optional(v.boolean()),
+};
+
 export const jobCardDetailRowValidator = v.object({
+  ...jobCardHolderFlagFields,
   clientName: v.string(),
   collaboratorStaffIds: v.array(v.string()),
   confirmedPax: v.number(),
@@ -298,6 +297,7 @@ export const jobCardDetailRowValidator = v.object({
 });
 
 export const jobCardListRowValidator = v.object({
+  ...jobCardHolderFlagFields,
   clientName: v.string(),
   confirmedPax: v.number(),
   contractingOwnerId: v.string(),
@@ -327,11 +327,7 @@ export const jobCardListRowValidator = v.object({
   updatedAt: isoDateTimeStringValidator,
 });
 
-export const jobCardListPageResultValidator = paginationResultValidator(
-  jobCardListRowValidator.extend(jobCardActionFlagsValidator.fields)
-);
-export const assignedJobCardsPageResultValidator =
-  paginationResultValidator(jobCardListRowValidator);
+export const jobCardListPageResultValidator = paginationResultValidator(jobCardListRowValidator);
 export const jobCardGetListRowResultValidator = v.union(jobCardDetailRowValidator, v.null());
 export const jobCardIdResultValidator = v.object({ id: v.id("jobCards") });
 export const jobCardDeletionStatusValidator = v.union(
@@ -451,7 +447,7 @@ export const jobCardCommandCenterResultValidator = v.object({
   destinationCover: destinationCoverValidator,
   hotels: v.array(v.object({ id: v.id("hotels") })),
   invoices: v.array(v.object({ balanceAmount: v.number(), id: v.id("invoices") })),
-  jobCard: jobCardDetailRowValidator.extend(jobCardActionFlagsValidator.fields),
+  jobCard: jobCardDetailRowValidator,
   /** Others to call on this trip, and which of them travellers see. */
   localContacts: v.optional(v.array(tripContactValidator)),
   /** For Citius Connect: what Operations sent to travellers in the caller's groups. */

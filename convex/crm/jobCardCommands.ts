@@ -3,20 +3,17 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync, scheduleJobInvoiceMetricSync } from "./financeMetricSync";
+import { assertMayActOnJobCard, JOB_CARD_HOLDER_GATES } from "./jobCardActions";
 
-import {
-  assertMayActOnJobCard,
-  assertMayAssignJobCard,
-  assertMayDeleteJobCard,
-  JOB_CARD_ASSIGNERS,
-  JOB_CARD_HOLDER_GATES,
-} from "./jobCardActions";
 import { JOB_CARD_STATUS as JOB_CARD_STATUS_DEFINITION } from "./jobCardConstants";
 
 export const JOB_CARD_STATUS = JOB_CARD_STATUS_DEFINITION;
 
 import {
   assertDateRangeOrder,
+  canEditContractingRecord,
+  canEditOperationsRecord,
+  canSeeJobCardRecord,
   createActivity,
   deleteJobCardCascade,
   editorPatch,
@@ -29,10 +26,12 @@ import {
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { tripEndMark } from "./lib/retentionSchedule";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
+import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
 import { notifyJobCardTripChange } from "./queryNotifications";
 import { tripDetailsChange } from "./queryStatusPolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
 import { wantTripFolder } from "./tripPassportFolders";
 
 interface JobCardTripDetails {
@@ -178,7 +177,11 @@ export async function handleAddCollaborator(
     staffId: string;
   }
 ) {
-  const access = await requireAnyPermission(ctx, JOB_CARD_HOLDER_GATES.share.permissions);
+  const access = await requireAnyPermission(ctx, [
+    PERMISSIONS.MANAGE_JOB_CARDS,
+    PERMISSIONS.MANAGE_OPERATIONS,
+    PERMISSIONS.MANAGE_CONTRACTING,
+  ]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -198,7 +201,13 @@ export async function handleAddCollaborator(
     throw new ConvexError("Staff member not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayActOnJobCard(ctx, access, "share", job, linkedQuery);
+  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
+    throw new ConvexError("Only assigned SPOCs and heads can add collaborators");
+  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const collaborators = new Set((job.collaboratorStaffIds ?? []).map(String));
   collaborators.add(String(staffId));
   await Promise.all([
@@ -231,7 +240,11 @@ export async function handleRemoveCollaborator(
     staffId: string;
   }
 ) {
-  const access = await requireAnyPermission(ctx, JOB_CARD_HOLDER_GATES.unshare.permissions);
+  const access = await requireAnyPermission(ctx, [
+    PERMISSIONS.MANAGE_JOB_CARDS,
+    PERMISSIONS.MANAGE_OPERATIONS,
+    PERMISSIONS.MANAGE_CONTRACTING,
+  ]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -245,7 +258,13 @@ export async function handleRemoveCollaborator(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayActOnJobCard(ctx, access, "unshare", job, linkedQuery);
+  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
+    throw new ConvexError("Only assigned SPOCs and heads can remove collaborators");
+  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   await patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
     collaboratorStaffIds: (job.collaboratorStaffIds ?? []).filter(
       (id) => String(id) !== String(staffId)
@@ -263,7 +282,7 @@ export async function handleAssignOperationsOwner(
     staffId: string;
   }
 ) {
-  const access = await requireHeadOrAdmin(ctx, JOB_CARD_ASSIGNERS.operations);
+  const access = await requireHeadOrAdmin(ctx, ["Operations Head"]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -285,7 +304,7 @@ export async function handleAssignOperationsOwner(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayAssignJobCard(ctx, access, "operations", job, linkedQuery);
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
@@ -322,7 +341,7 @@ export async function handleAssignContractingOwner(
     staffId: string;
   }
 ) {
-  const access = await requireHeadOrAdmin(ctx, JOB_CARD_ASSIGNERS.contracting);
+  const access = await requireHeadOrAdmin(ctx, ["Contracting Head", "Operations Head"]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -346,7 +365,7 @@ export async function handleAssignContractingOwner(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayAssignJobCard(ctx, access, "contracting", job, linkedQuery);
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
@@ -405,7 +424,8 @@ export async function handleJobCardRemove(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayDeleteJobCard(ctx, access, job, linkedQuery);
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
+  await assertJobCardHasNoLinkMoney(ctx, id);
   await createActivity(ctx, access, {
     action: "deleted",
     entityId: id,

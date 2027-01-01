@@ -94,7 +94,7 @@ test.each([...RECORD_KINDS])("Every action the %s screen names is tried on the s
   ]);
   expect(
     named.filter((id) => !known.has(id)),
-    `${SCREENS[kind]} names an action that nothing tries. Give its save a gate and a flag in convex/crm/${kind}Actions.ts and add it to actionParity/recordActions.ts. ${HELP}`
+    `${SCREENS[kind]} names an action that nothing tries. Add it to actionParity/recordActions.ts with the save it ends in. ${HELP}`
   ).toEqual([]);
 });
 
@@ -116,7 +116,7 @@ test("Every save on these records is tried, or has a reason why not", () => {
   expect(saves.length).toBeGreaterThan(30);
   expect(
     saves.filter((save) => !(tried.has(save) || SAVES_WITHOUT_A_FLAG.has(save))),
-    `A save that nothing tries. If a screen offers it on a record, give it a gate and a flag and add it to actionParity/recordActions.ts. If not, say why in SAVES_WITHOUT_A_FLAG. ${HELP}`
+    `A save that nothing tries. If a screen offers it on a record, add it to actionParity/recordActions.ts. If not, say why in SAVES_WITHOUT_A_FLAG. ${HELP}`
   ).toEqual([]);
   expect(
     [...SAVES_WITHOUT_A_FLAG.keys()].filter((save) => !saves.includes(save)),

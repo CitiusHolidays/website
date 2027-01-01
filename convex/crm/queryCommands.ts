@@ -22,12 +22,6 @@ import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { buildQueryListSearchText, markListSearchDirty } from "./listSearch";
 import { refreshProposalLinkProjections } from "./proposalLinkProjection";
 import {
-  assertMayDecideQuery,
-  assertMayEditQuery,
-  assertMayProgressQuery,
-  assertMaySubmitQuery,
-} from "./queryActions";
-import {
   handleQueryCreate as handleQueryCreateImplementation,
   resolveSalesOwnerSelection,
 } from "./queryCreation";
@@ -43,6 +37,7 @@ import {
   tellEachPersonOnce,
 } from "./queryNotifications";
 import {
+  assertConfirmedQueryIsTerminal,
   assertRevisionHasActualChange,
   assertSalesDecisionFieldsAllowed,
   buildContractingProgressPatch,
@@ -221,7 +216,9 @@ export async function handleQueryUpdate(ctx: MutationCtx, args: QueryUpdateArgs)
   if (!current) {
     throw new ConvexError("Query not found");
   }
-  assertMayEditQuery(access, current);
+  if (!canSeeQueryRecord(access, current)) {
+    throw new ConvexError("FORBIDDEN");
+  }
   assertInboundQuerySourceUnchanged(current, args.source);
   validateQueryUpdate(access, args);
   assertStillAsSeen(args, seenQueryFields(current));
@@ -365,7 +362,15 @@ export async function handleSubmitToContracting(
   if (!current) {
     throw new ConvexError("Query not found");
   }
-  assertMaySubmitQuery(access, current);
+  if (!canSeeQueryRecord(access, current)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  const outcome = finalOrderOutcome(current);
+  if (outcome) {
+    throw new ConvexError(
+      `${current.queryCode} is already ${outcome === "Order Confirmed" ? "confirmed" : "lost"}, so it can't be submitted to Contracting.`
+    );
+  }
   const now = Date.now();
   const stages = {
     contractingStatus: "Query Received" as const,
@@ -415,7 +420,11 @@ export async function handleUpdateContractingProgress(
   if (!current) {
     throw new ConvexError("Query not found");
   }
-  assertMayProgressQuery(access, current);
+  if (!canSeeQueryRecord(access, current)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+
+  assertConfirmedQueryIsTerminal(current, args);
   assertStillAsSeen(args, {
     contractingAirlinesCost: seenMoney("Airlines Cost", current.contractingAirlinesCost),
     contractingLandCost: seenMoney("Land Cost", current.contractingLandCost),
@@ -457,7 +466,9 @@ export async function handleApplySalesDecision(
   if (!current) {
     throw new ConvexError("Query not found");
   }
-  assertMayEditQuery(access, current);
+  if (!canSeeQueryRecord(access, current)) {
+    throw new ConvexError("FORBIDDEN");
+  }
   const confirmationRequested = args.salesStatus === "Order Confirmed";
   const receipt =
     confirmationRequested && args.commandId
@@ -477,7 +488,7 @@ export async function handleApplySalesDecision(
     return { id: replayedId };
   }
 
-  assertMayDecideQuery(access, current);
+  assertConfirmedQueryIsTerminal(current, args);
   const seenDecision = { ...args, seen };
   assertStillAsSeen(seenDecision, {
     ...seenTripFields(current),

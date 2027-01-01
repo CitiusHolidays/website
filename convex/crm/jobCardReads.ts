@@ -3,7 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { type AppSurface, isAppPilotOn, requireAppPilotForSurface } from "./appPilot";
 import { CLOSED_JOB_CARD_STATUS, DEPARTURE_WINDOW_DAYS, listSet } from "./figureLists";
-import { jobCardActionFlags } from "./jobCardActions";
+import { jobCardHolderFlags } from "./jobCardActions";
 import { getVisibleJob } from "./jobCardVisibility";
 import {
   canSeeJobCardRecord,
@@ -112,7 +112,7 @@ export async function handleJobCardListPage(
     const linkedQuery = (job.queryId && queryById.get(String(job.queryId))) || null;
     return {
       ...projectJobCardListRow(job, linkedQuery),
-      ...(await jobCardActionFlags(ctx, access, job, linkedQuery)),
+      ...(await jobCardHolderFlags(ctx, access, job, linkedQuery)),
     };
   });
   return { ...sourcePage, page };

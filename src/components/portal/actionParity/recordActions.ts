@@ -8,8 +8,8 @@ import type { Colleagues, RecordKind } from "./world.fixture";
  * add here when a screen gets a new action or the server a new save. See docs/ACTION_FLAGS.md.
  */
 export interface RecordActionCheck {
-  /** Any of these on the row means the action is allowed. */
-  flags: readonly string[];
+  /** Where the row carries the server's own answer: any of these on it means the action is allowed. */
+  flags?: readonly string[];
   save: (ctx: MutationCtx, id: string, colleagues: Colleagues) => Promise<object | null>;
 }
 
@@ -21,7 +21,6 @@ export const RECORD_ACTIONS = {
         ctx.runMutation(api.crm.approvals.decide, { approvalId, status: "Approved" }),
     },
     delete: {
-      flags: ["canDelete"],
       save: (ctx, approvalId) => ctx.runMutation(api.crm.approvals.remove, { approvalId }),
     },
     details: {
@@ -45,18 +44,15 @@ export const RECORD_ACTIONS = {
   },
   invoice: {
     delete: {
-      flags: ["canDelete"],
       save: (ctx, invoiceId) => ctx.runMutation(api.crm.finance.removeInvoice, { invoiceId }),
     },
     edit: {
-      flags: ["canEdit"],
       save: (ctx, invoiceId) =>
         ctx.runMutation(api.crm.finance.updateInvoice, { dueDate: "2027-03-01", invoiceId }),
     },
   },
   jobCard: {
     "assign-Contracting": {
-      flags: ["canAssignContracting"],
       save: (ctx, jobCardId, { contracting }) =>
         ctx.runMutation(api.crm.jobCards.assignContractingOwner, {
           jobCardId,
@@ -64,7 +60,6 @@ export const RECORD_ACTIONS = {
         }),
     },
     "assign-Operations": {
-      flags: ["canAssignOperations"],
       save: (ctx, jobCardId, { operations }) =>
         ctx.runMutation(api.crm.jobCards.assignOperationsOwner, {
           jobCardId,
@@ -72,7 +67,6 @@ export const RECORD_ACTIONS = {
         }),
     },
     "assign-Ticketing": {
-      flags: ["canAssignTicketing"],
       save: (ctx, jobCardId, { ticketing }) =>
         ctx.runMutation(api.crm.ticketing.assignTicketingOwner, {
           jobCardId,
@@ -80,7 +74,6 @@ export const RECORD_ACTIONS = {
         }),
     },
     delete: {
-      flags: ["canDelete"],
       save: (ctx, jobCardId) => ctx.runMutation(api.crm.jobCards.remove, { jobCardId }),
     },
     edit: {
@@ -94,24 +87,20 @@ export const RECORD_ACTIONS = {
         ctx.runMutation(api.crm.jobCards.updateStatus, { jobCardId, status: "In Operations" }),
     },
     share: {
-      flags: ["canShare"],
       save: (ctx, jobCardId, { someone }) =>
         ctx.runMutation(api.crm.jobCards.addCollaborator, { jobCardId, staffId: someone.id }),
     },
     "travel-batch": {
-      flags: ["canTravelBatch"],
       save: (ctx, jobCardId) =>
         ctx.runMutation(api.crm.jobCards.createTravelBatch, { confirmedPax: 1, jobCardId }),
     },
     unshare: {
-      flags: ["canUnshare"],
       save: (ctx, jobCardId, { someone }) =>
         ctx.runMutation(api.crm.jobCards.removeCollaborator, { jobCardId, staffId: someone.id }),
     },
   },
   leave: {
     approve: {
-      flags: ["canApproveFinal", "canApproveHead", "canApproveHr"],
       save: (ctx, leaveId) =>
         ctx.runMutation(api.crm.leave.decide, { leaveId, status: "Approved" }),
     },
@@ -124,14 +113,12 @@ export const RECORD_ACTIONS = {
       save: (ctx, leaveId) => ctx.runMutation(api.crm.leave.update, { leaveId, reason: "Wedding" }),
     },
     reject: {
-      flags: ["canReject"],
       save: (ctx, leaveId) =>
         ctx.runMutation(api.crm.leave.decide, { leaveId, status: "Rejected" }),
     },
   },
   query: {
     assign: {
-      flags: ["canAssign"],
       save: (ctx, queryId, { contracting }) =>
         ctx.runMutation(api.crm.queries.assignQueryTeams, {
           contractingStaffId: contracting.id,
@@ -140,7 +127,6 @@ export const RECORD_ACTIONS = {
         }),
     },
     decision: {
-      flags: ["canDecide"],
       save: (ctx, queryId) =>
         ctx.runMutation(api.crm.queries.applySalesDecision, {
           lostReason: "Price",
@@ -149,16 +135,13 @@ export const RECORD_ACTIONS = {
         }),
     },
     delete: {
-      flags: ["canDelete"],
       save: (ctx, queryId) => ctx.runMutation(api.crm.queries.remove, { queryId }),
     },
     edit: {
-      flags: ["canEdit"],
       save: (ctx, queryId) =>
         ctx.runMutation(api.crm.queries.update, { notes: "Changed", queryId }),
     },
     status: {
-      flags: ["canUpdateStatus"],
       save: (ctx, queryId) =>
         ctx.runMutation(api.crm.queries.updateContractingProgress, {
           contractingLandCost: 10,
@@ -166,7 +149,6 @@ export const RECORD_ACTIONS = {
         }),
     },
     submit: {
-      flags: ["canSubmit"],
       save: (ctx, queryId) => ctx.runMutation(api.crm.queries.submitToContracting, { queryId }),
     },
   },

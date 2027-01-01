@@ -32,7 +32,7 @@ import {
   type JobCardActionVisibility,
   jobCardCloseQuestion,
   jobCardDeleteMessage,
-  jobCardOffers,
+  jobCardHolderActions,
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
@@ -123,8 +123,9 @@ export function JobCardRowActions({
   const { confirm } = usePortalConfirm();
   const convex = useConvex();
   const jobCardId = String(job.id);
-  const offers = jobCardOffers(job, visibility);
-  const assignNow = jobCardOwnerToAssign(job, offers);
+  const { canManage, canManageTravelBatches } = visibility;
+  const may = jobCardHolderActions(job, visibility);
+  const assignNow = jobCardOwnerToAssign(job, visibility);
 
   const assign = (kind: JobCardOwnerKind) => openModal(JOB_CARD_ASSIGN[kind].modal, { jobCardId });
   const copyCode = () =>
@@ -168,7 +169,7 @@ export function JobCardRowActions({
         openModal("commercialFiles", { entityId: jobCardId, entryPoint: "jobCard" })
       ),
       menuButton(Copy, "Copy job card code", copyCode),
-      offers.edit &&
+      may.edit &&
         menuButton(Pencil, "Edit", () =>
           openModal("jobCard", { entityId: jobCardId, focusedDetailType: "jobCard" })
         ),
@@ -176,33 +177,33 @@ export function JobCardRowActions({
     [
       ...JOB_CARD_OWNER_KINDS.map(
         (kind) =>
-          offers[JOB_CARD_ASSIGN[kind].allowed] &&
+          visibility[JOB_CARD_ASSIGN[kind].allowed] &&
           kind !== assignNow &&
           menuButton(ASSIGN_ICON[kind], `Assign ${JOB_CARD_ASSIGN[kind].team}`, () => assign(kind))
       ),
-      offers.share &&
+      canManage &&
         menuButton(Share2, "Share", () => openModal("addJobCardCollaborator", { jobCardId })),
-      offers.unshare &&
+      canManage &&
         job.hasCollaborators &&
         menuButton(UserMinus, "Unshare", () =>
           openModal("removeJobCardCollaborator", { jobCardId })
         ),
     ],
     [
-      offers.travelBatch &&
+      canManageTravelBatches &&
         menuButton(Layers, "Add Travel Batch", () =>
           openModal(
             TRAVEL_BATCH_MODAL,
             buildTravelBatchModalInitial({ job: { ...job, id: jobCardId } })
           )
         ),
-      offers.moveOn &&
+      may.moveOn &&
         nextStatus &&
         menuButton(CircleCheck, `Move to ${nextStatus}`, () => moveOn(nextStatus), isMoving(job)),
     ],
     feedbackLinks(jobCardId),
     [
-      offers.remove && (
+      canManage && (
         <DeleteButton
           className="portal-danger-btn"
           key="delete"

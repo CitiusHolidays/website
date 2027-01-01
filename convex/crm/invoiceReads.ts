@@ -1,7 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { FIRST_DUE_DATE, listSet } from "./figureLists";
-import { invoiceActionFlags } from "./invoiceActions";
 import { getVisibleJob } from "./jobCardVisibility";
 import { PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import {
@@ -25,7 +24,6 @@ async function presentInvoiceListRow(
     return null;
   }
   return {
-    ...(await invoiceActionFlags(ctx, access, invoice)),
     balanceAmount: invoice.balanceAmount,
     clientName: job.clientName ?? "",
     createdAt: new Date(invoice.createdAt).toISOString(),

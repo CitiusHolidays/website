@@ -3,7 +3,6 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
-import { assertMayActOnJobCard, JOB_CARD_HOLDER_GATES } from "./jobCardActions";
 import { DEFAULT_CHECKLIST } from "./jobCardConstants";
 import {
   assertDateExists,
@@ -93,7 +92,10 @@ function buildTravelBatchPayload(
 }
 
 export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTravelBatchArgs) {
-  const access = await requireAnyPermission(ctx, JOB_CARD_HOLDER_GATES.travelBatch.permissions);
+  const access = await requireAnyPermission(ctx, [
+    PERMISSIONS.MANAGE_JOB_CARDS,
+    PERMISSIONS.MANAGE_OPERATIONS,
+  ]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -103,7 +105,15 @@ export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTrav
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayActOnJobCard(ctx, access, "travelBatch", job, linkedQuery);
+  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
+    throw new ConvexError(
+      "Only assigned SPOCs, collaborators, and heads can create Travel Batches"
+    );
+  }
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const confirmedPax = args.confirmedPax ?? job.confirmedPax;
   if (confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");

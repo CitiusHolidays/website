@@ -3,7 +3,7 @@ import {
   JOB_CARD_ASSIGN,
   JOB_CARD_OWNER_KINDS,
   jobCardActionVisibility,
-  jobCardOffers,
+  jobCardHolderActions,
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
@@ -33,16 +33,18 @@ export function jobCardRecordActions(
   { access, formLinks, job, openForm }: JobCardActionsInput,
   { askToClose, copyCode, move, remove }: JobCardCommands
 ) {
-  const offers = jobCardOffers(job, jobCardActionVisibility(access));
+  const visibility = jobCardActionVisibility(access);
+  const { canManage, canManageTravelBatches } = visibility;
+  const may = jobCardHolderActions(job, visibility);
   const { id: jobCardId } = job;
 
-  const assignNow = jobCardOwnerToAssign(job, offers);
+  const assignNow = jobCardOwnerToAssign(job, visibility);
   const assignAction = (kind: (typeof JOB_CARD_OWNER_KINDS)[number]): RecordAction => ({
     id: `assign-${kind}`,
     label: `Assign ${JOB_CARD_ASSIGN[kind].team}`,
     onSelect: () => openForm(JOB_CARD_ASSIGN[kind].modal, { jobCardId }),
   });
-  const status = offers.moveOn ? nextJobCardStatus(job.status) : null;
+  const status = may.moveOn ? nextJobCardStatus(job.status) : null;
   const moveOn: RecordAction | null = status && {
     id: "move-on",
     label: `Move to ${status}`,
@@ -55,7 +57,7 @@ export function jobCardRecordActions(
             }),
     pendingLabel: "Moving…",
   };
-  const edit: RecordAction | null = offers.edit
+  const edit: RecordAction | null = may.edit
     ? {
         id: "edit",
         label: "Edit",
@@ -75,26 +77,27 @@ export function jobCardRecordActions(
     { id: "copy", label: "Copy job card code", onSelect: copyCode },
     edit,
     ...JOB_CARD_OWNER_KINDS.map(
-      (kind) => offers[JOB_CARD_ASSIGN[kind].allowed] && kind !== assignNow && assignAction(kind)
+      (kind) =>
+        visibility[JOB_CARD_ASSIGN[kind].allowed] && kind !== assignNow && assignAction(kind)
     ),
-    offers.share && {
+    canManage && {
       id: "share",
       label: "Share",
       onSelect: () => openForm("addJobCardCollaborator", { jobCardId }),
     },
-    offers.unshare &&
+    canManage &&
       job.collaboratorStaffIds.length > 0 && {
         id: "unshare",
         label: "Unshare",
         onSelect: () => openForm("removeJobCardCollaborator", { jobCardId }),
       },
-    offers.travelBatch && {
+    canManageTravelBatches && {
       id: "travel-batch",
       label: "Add Travel Batch",
       onSelect: () => openForm(TRAVEL_BATCH_MODAL, buildTravelBatchModalInitial({ job })),
     },
     main !== moveOn && moveOn,
-    offers.remove && { danger: true, id: "delete", label: "Delete", onSelect: remove },
+    canManage && { danger: true, id: "delete", label: "Delete", onSelect: remove },
   ];
   return { edit, main, menu: menu.filter((action) => action !== false && action !== null) };
 }

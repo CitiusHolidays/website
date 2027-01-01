@@ -1,17 +1,16 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import { mutation, type QueryCtx, query } from "../_generated/server";
-import {
-  APPROVAL_DECIDE_PERMISSIONS,
-  APPROVAL_DELETE_PERMISSIONS,
-  approvalActionFlags,
-  assertMayDecideApproval,
-  requireCurrentExpenseApproval,
-} from "./approvalActions";
+import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
+import { isAllowed } from "./actionGates";
+import { APPROVAL_DECIDE_PERMISSIONS, assertMayDecideApproval } from "./approvalActions";
 import { expenseRejectionReason } from "./expenseLifecycle";
 import { resetExpenseApprovalPatch } from "./expenseMaterialIntegrity";
-import { getApprovalExpense } from "./expensePolicy";
+import {
+  getApprovalExpense,
+  matchesExpenseApprovalRequest,
+  matchesManagerApprovedSnapshot,
+} from "./expensePolicy";
 import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
@@ -47,8 +46,8 @@ async function publicApproval(
 ) {
   const expense = await getApprovalExpense(ctx, approval);
   return {
-    ...(await approvalActionFlags(ctx, access, approval)),
     amount: approval.amount ?? 0,
+    canDecide: await isAllowed(() => assertMayDecideApproval(ctx, access, approval)),
     createdAt: new Date(approval.createdAt).toISOString(),
     currency: expense ? (expense.currency ?? "INR") : undefined,
     decidedAt: approval.decidedAt ? new Date(approval.decidedAt).toISOString() : null,
@@ -75,6 +74,32 @@ async function readableApproval(
   const row = await publicApproval(ctx, access, approval);
   const readsAll = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
   return readsAll || row.entityType !== "expense" || row.expense ? row : null;
+}
+
+async function requireCurrentExpenseApproval(ctx: MutationCtx, approval: Doc<"approvalRequests">) {
+  if (approval.entityType !== "expense") {
+    return null;
+  }
+  const expenseId = ctx.db.normalizeId("expenseEntries", approval.entityId);
+  if (!expenseId) {
+    throw new ConvexError("Expense not found");
+  }
+  const expense = await ctx.db.get("expenseEntries", expenseId);
+  if (!expense) {
+    throw new ConvexError("Expense not found");
+  }
+  if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
+    throw new ConvexError("Manager approval is required before Finance approval");
+  }
+  if (!matchesManagerApprovedSnapshot(expense)) {
+    throw new ConvexError(
+      "Expense changed after manager approval; resubmit it for manager approval"
+    );
+  }
+  if (!matchesExpenseApprovalRequest(expense, approval)) {
+    throw new ConvexError("The Finance approval request is stale; resubmit the expense");
+  }
+  return { expense, expenseId };
 }
 
 function expenseDecisionPatch(
@@ -253,7 +278,10 @@ export const remove = mutation({
     approvalId: v.string(),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, APPROVAL_DELETE_PERMISSIONS);
+    const access = await requireAnyPermission(ctx, [
+      PERMISSIONS.APPROVE_EXPENSES,
+      PERMISSIONS.MANAGE_STAFF,
+    ]);
     const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
     if (!approvalId) {
       throw new ConvexError("Invalid approval id");

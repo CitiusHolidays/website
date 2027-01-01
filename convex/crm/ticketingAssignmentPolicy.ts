@@ -2,8 +2,8 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
-import { assertMayAssignJobCard, JOB_CARD_ASSIGNERS } from "./jobCardActions";
 import { createActivity, publishWorkflowNotification, requireHeadOrAdmin } from "./lib";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
 
 export async function assertTicketingTeamStaff(ctx: MutationCtx, staffId: Id<"staffUsers">) {
   const staff = await ctx.db.get("staffUsers", staffId);
@@ -26,7 +26,7 @@ export async function handleAssignTicketingOwner(
     staffId: string;
   }
 ) {
-  const access = await requireHeadOrAdmin(ctx, JOB_CARD_ASSIGNERS.ticketing);
+  const access = await requireHeadOrAdmin(ctx, ["Head of Ticketing"]);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -41,7 +41,7 @@ export async function handleAssignTicketingOwner(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  await assertMayAssignJobCard(ctx, access, "ticketing", job, linkedQuery);
+  await assertWholeJobCard(ctx, access, job, linkedQuery);
   const ownerName = staff.name.trim();
   await Promise.all([
     ctx.db.patch("jobCards", jobCardId, {

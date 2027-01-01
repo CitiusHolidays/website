@@ -47,7 +47,6 @@ import { PERMISSIONS, requireStaff } from "./lib";
 import { isOperationStalled } from "./operationTimePolicy";
 import { assertReferenceNow } from "./referenceTimePolicy";
 import {
-  assignedJobCardsPageResultValidator,
   checklistTaskIdResultValidator,
   jobCardCommandCenterResultValidator,
   jobCardCreateResultValidator,
@@ -100,7 +99,7 @@ export const listMyAssignedPage = query({
     status: v.optional(JOB_CARD_STATUS),
   },
   handler: handleMyAssignedJobCardsPage,
-  returns: assignedJobCardsPageResultValidator,
+  returns: jobCardListPageResultValidator,
 });
 
 export const getListRow = query({

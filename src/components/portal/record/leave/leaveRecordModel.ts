@@ -1,5 +1,10 @@
 import { formatDisplayDate } from "@/lib/formatDate";
-import { deleteLeaveMessage, leaveFormFields } from "../../workspace/admin/leaveRowModel";
+import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import {
+  deleteLeaveMessage,
+  leaveFormFields,
+  leaveOffers,
+} from "../../workspace/admin/leaveRowModel";
 import {
   type LeaveDecision,
   type LeaveListRow,
@@ -42,7 +47,7 @@ export function leaveFacts(row: LeaveListRow): RecordFact[] {
 /** What the Leave page offers for the same request: the next approval leads, the rest is under More. */
 export function leaveActions(
   row: LeaveListRow,
-  { decideLeave, deleteItem, openModal, removeLeave }: RecordWorkspace,
+  { access, decideLeave, deleteItem, has, openModal, removeLeave }: RecordWorkspace,
   { decide, savingAction }: ReturnType<typeof useRowDecisions>
 ) {
   const id = String(row.id);
@@ -67,7 +72,11 @@ export function leaveActions(
   const [approve, ...laterStages] = leaveApprovalActions(row).map(({ key, label }) =>
     decision(key, label, "Approved")
   );
-  const edit: RecordAction | null = row.canEdit
+  const offers = leaveOffers(row, {
+    access: access ?? {},
+    canManageLeave: has(P.MANAGE_LEAVE),
+  });
+  const edit: RecordAction | null = offers.edit
     ? {
         id: "edit",
         label: "Edit leave",
@@ -76,7 +85,7 @@ export function leaveActions(
         pendingLabel: "Saving…",
       }
     : null;
-  const remove = row.canDelete
+  const remove = offers.remove
     ? deleteRecordAction({
         args: { leaveId: id },
         confirmMessage: deleteLeaveMessage(row),

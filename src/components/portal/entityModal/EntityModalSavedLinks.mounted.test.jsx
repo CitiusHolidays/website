@@ -206,7 +206,6 @@ async function _saveAfter(opened, change) {
 const ON_A_JOB = { id: "row_1", jobCardId: "job_9", jobCode: "JC/AB/099" };
 const INVOICE = { ...ON_A_JOB, expectedAmount: 10, invoiceNumber: "INV-1", receivedAmount: 0 };
 const LEAVE = {
-  canEdit: true,
   endDate: "2027-02-18",
   id: "leave_1",
   leaveType: "Casual",

@@ -44,13 +44,10 @@ export function deleteRecordAction<Args extends DeleteArgs>({
 export function editAndDelete<Args extends DeleteArgs>(
   allowed: boolean,
   {
-    canDelete = true,
     edit,
     noun,
     ...remove
   }: Omit<Parameters<typeof deleteRecordAction<Args>>[0], "label"> & {
-    /** The server's answer for this record, where its row carries one. */
-    canDelete?: boolean;
     edit: () => void;
     noun: string;
   }
@@ -58,7 +55,7 @@ export function editAndDelete<Args extends DeleteArgs>(
   return allowed
     ? {
         main: { id: "edit", label: `Edit ${noun}`, onSelect: edit },
-        menu: canDelete ? [deleteRecordAction({ ...remove, label: `Delete ${noun}` })] : [],
+        menu: [deleteRecordAction({ ...remove, label: `Delete ${noun}` })],
       }
     : { main: null, menu: [] };
 }

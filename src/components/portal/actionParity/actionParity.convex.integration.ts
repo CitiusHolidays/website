@@ -69,12 +69,12 @@ function problemOf(
   accepted: boolean,
   offer: Awaited<ReturnType<typeof readOffer>>,
   action: string,
-  flags: readonly string[]
+  flags: readonly string[] | undefined
 ): Problem | null {
   if (!offer) {
     return accepted ? "open to who cannot see it" : null;
   }
-  if (flags.some((flag) => offer.allowed.has(flag)) !== accepted) {
+  if (flags && flags.some((flag) => offer.allowed.has(flag)) !== accepted) {
     return "flag is wrong";
   }
   if (offer.ids.includes(action) === accepted) {
@@ -85,11 +85,11 @@ function problemOf(
 
 const HELP = {
   "allowed, but hidden":
-    "The server allows it and says so in the flag. Show it by that flag, or write down in knownGaps.ts why it stays hidden.",
+    "The server takes it from this person, and the screen does not show it. A new action: show it. An old one: what a role is shown is the owner's to decide, so write down in knownGaps.ts why it stays hidden.",
   "flag is wrong":
-    "The flag and the save disagree. Let both ask the same gate in convex/crm/<record>Actions.ts, never a copy of its conditions.",
+    "The flag on the row and the save disagree. Let both ask the same gate, as in convex/crm/jobCardActions.ts, never a copy of its conditions.",
   "offered, but refused":
-    "Offer it only when the flag on the row is true. The flag already knows what the server will say.",
+    "A new action: offer it by a flag on the row that asks the same gate as the save. An old one: what a role is shown is the owner's to decide, so write it down in knownGaps.ts with what the refusal tells them.",
   "open to who cannot see it":
     "The save went through for a person who cannot read the record. Check in its gate that they see it.",
 } satisfies Record<Problem, string>;
@@ -216,7 +216,7 @@ describe("What a screen offers is what the server accepts", () => {
       ]);
       expect(
         [...offeredIds].filter((id) => !known.has(id)),
-        `The ${kind} screen offers an action this test does not know. Give the save a gate and a flag in convex/crm/${kind}Actions.ts, then add the action to recordActions.ts. See docs/ACTION_FLAGS.md.`
+        `The ${kind} screen offers an action this test does not know. Add it to recordActions.ts with the save it ends in. See docs/ACTION_FLAGS.md.`
       ).toEqual([]);
       expect(
         Object.keys(RECORD_ACTIONS[kind]).filter((id) => !offeredIds.has(id)),
@@ -230,7 +230,7 @@ describe("What a screen offers is what the server accepts", () => {
       ).toEqual([]);
       await expect(
         answers,
-        `The server lets other people do something with a ${kind} than before, or in another state. By mistake? Mend the gate in convex/crm/${kind}Actions.ts. On purpose? Run this test with -u, read the change in actionParity/answers/${kind}.txt line by line, and commit it. See docs/ACTION_FLAGS.md.`
+        `The server lets other people do something with a ${kind} than before, or in another state. By mistake? Mend the rule the save asks. On purpose? Run this test with -u, read the change in actionParity/answers/${kind}.txt line by line, and commit it. See docs/ACTION_FLAGS.md.`
       ).toMatchFileSnapshot(`./answers/${kind}.txt`);
     },
     60_000

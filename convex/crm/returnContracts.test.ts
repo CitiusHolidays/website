@@ -22,26 +22,6 @@ const JOB_CARD_ID = "jobCards_1";
 const PROPOSAL_ID = "proposals_1";
 const ATTACHMENT_ID = "queryAttachments_1";
 
-const QUERY_FLAGS = {
-  canAssign: true,
-  canDecide: true,
-  canDelete: false,
-  canEdit: true,
-  canSubmit: true,
-  canUpdateStatus: false,
-};
-const JOB_CARD_FLAGS = {
-  canAssignContracting: true,
-  canAssignOperations: true,
-  canAssignTicketing: true,
-  canDelete: false,
-  canEdit: true,
-  canMoveOn: true,
-  canShare: true,
-  canTravelBatch: true,
-  canUnshare: true,
-};
-
 function buildQueryRecord(overrides: RuntimeObject = {}) {
   return {
     _id: QUERY_ID,
@@ -91,7 +71,6 @@ function buildQueryListRow(overrides: RuntimeObject = {}) {
   return {
     // SAFETY: This test controls the asserted value at the framework boundary below.
     ...projectQueryListRow(fromAny<never, unknown>(row)),
-    ...QUERY_FLAGS,
     acceptedProposalId: null,
     attachmentCount: Number(row.attachmentCount),
     attachments: row.attachmentPreview.map((attachment: any) => ({
@@ -111,7 +90,6 @@ function buildQueryDetailRow(overrides: RuntimeObject = {}) {
   return {
     // SAFETY: This test controls the asserted value at the framework boundary below.
     ...publicQuery(fromAny<never, unknown>(row)),
-    ...QUERY_FLAGS,
     acceptedProposalId: null,
     attachmentCount: Number(row.attachmentCount),
     attachments: row.attachmentPreview.map((attachment: any) => ({
@@ -285,44 +263,36 @@ describe("Job card return contracts", () => {
       continueCursor: "cursor_3",
       isDone: false,
       // SAFETY: This test controls the asserted value at the framework boundary below.
-      page: [
-        {
-          ...projectJobCardListRow(fromAny<never, unknown>(buildJobCardRecord())),
-          ...JOB_CARD_FLAGS,
-        },
-      ],
+      page: [projectJobCardListRow(fromAny<never, unknown>(buildJobCardRecord()))],
     });
 
     assertMatchesReturnContract(jobCardListPageResultValidator, {
       continueCursor: "",
       isDone: true,
       page: [
-        {
-          ...projectJobCardListRow(
-            // SAFETY: This test controls the asserted value at the framework boundary below.
-            fromAny<never, unknown>(
-              buildJobCardRecord({
-                collaboratorStaffIds: ["staffUsers_2"],
-                lastEditedAt: Date.parse(ISO),
-                lastEditedByName: "Nina Shah",
-                paymentTerms: {
-                  label: "70%-100% advance",
-                  maxAdvancePercent: 100,
-                  minAdvancePercent: 70,
-                },
-                preDepartureChecklist: [{ done: false, key: "handover", label: "Handover" }],
-                proposalId: PROPOSAL_ID,
-                ticketingRequired: true,
-                ticketingScope: "Both",
-                tourManagerName: "Ravi Kumar",
-                travelBatchCount: 2,
-              })
-            ),
-            // SAFETY: This test controls the asserted value at the framework boundary below.
-            fromAny<never, unknown>(buildQueryRecord({ ticketingScope: "Both" }))
+        projectJobCardListRow(
+          // SAFETY: This test controls the asserted value at the framework boundary below.
+          fromAny<never, unknown>(
+            buildJobCardRecord({
+              collaboratorStaffIds: ["staffUsers_2"],
+              lastEditedAt: Date.parse(ISO),
+              lastEditedByName: "Nina Shah",
+              paymentTerms: {
+                label: "70%-100% advance",
+                maxAdvancePercent: 100,
+                minAdvancePercent: 70,
+              },
+              preDepartureChecklist: [{ done: false, key: "handover", label: "Handover" }],
+              proposalId: PROPOSAL_ID,
+              ticketingRequired: true,
+              ticketingScope: "Both",
+              tourManagerName: "Ravi Kumar",
+              travelBatchCount: 2,
+            })
           ),
-          ...JOB_CARD_FLAGS,
-        },
+          // SAFETY: This test controls the asserted value at the framework boundary below.
+          fromAny<never, unknown>(buildQueryRecord({ ticketingScope: "Both" }))
+        ),
       ],
     });
   });
@@ -345,7 +315,6 @@ describe("Job card return contracts", () => {
         page: [
           {
             ...projectJobCardListRow(fromAny<never, unknown>(buildJobCardRecord())),
-            ...JOB_CARD_FLAGS,
             status: "Archived",
           },
         ],
@@ -371,10 +340,7 @@ describe("Job card return contracts", () => {
       hotels: [{ id: "hotels_1" }],
       invoices: [{ balanceAmount: 1000, id: "invoices_1" }],
       // SAFETY: This test controls the asserted value at the framework boundary below.
-      jobCard: {
-        ...publicJobCard(fromAny<never, unknown>(buildJobCardRecord())),
-        ...JOB_CARD_FLAGS,
-      },
+      jobCard: publicJobCard(fromAny<never, unknown>(buildJobCardRecord())),
       proposal: null,
       query: null,
       rooming: [{ id: "roomingListEntries_1" }],

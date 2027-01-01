@@ -162,7 +162,7 @@ export function LeaveView({
     });
   };
   const decisions: LeaveDecisionState = { onDecide: handleLeaveDecision, savingAction };
-  const actions = { canManageLeave, decisions, deleteItem, openModal, removeLeave };
+  const actions = { access, canManageLeave, decisions, deleteItem, openModal, removeLeave };
 
   return (
     <div className="space-y-4">

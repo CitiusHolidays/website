@@ -6,7 +6,10 @@ import { finalOrderOutcome } from "./contractingPipelinePolicy";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   CONTRACTING_TEAM_ROLES,
+  canSeeQueryRecord,
   createActivity,
+  hasRole,
+  isDirectorOrAdmin,
   type PortalAccess,
   publishWorkflowNotification,
   TICKETING_TEAM_ROLES,
@@ -14,16 +17,15 @@ import {
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { publishWorkNotification } from "./lib/notifications";
 import { refreshProposalLinkProjections } from "./proposalLinkProjection";
-import {
-  assertMayAssignQueryTeams,
-  isHeadAssignmentAccess,
-  isSalesAssignmentAccess,
-} from "./queryActions";
 import { stageChangeStamps } from "./queryStatusPolicy";
 import { TICKETING_SCOPES, type TicketingScope } from "./queryValidators";
 import { assertStillAsSeen, type SeenValues, seenLink, seenText } from "./seenValues";
 
-async function loadQueryForAssignment(ctx: MutationCtx, queryIdRaw: string) {
+async function loadVisibleQueryForAssignment(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  queryIdRaw: string
+) {
   const queryId = ctx.db.normalizeId("queries", queryIdRaw);
   if (!queryId) {
     throw new ConvexError("Invalid query id");
@@ -31,6 +33,9 @@ async function loadQueryForAssignment(ctx: MutationCtx, queryIdRaw: string) {
   const query = await ctx.db.get("queries", queryId);
   if (!query) {
     throw new ConvexError("Query not found");
+  }
+  if (!canSeeQueryRecord(access, query)) {
+    throw new ConvexError("FORBIDDEN");
   }
   return { query, queryId };
 }
@@ -81,18 +86,46 @@ function normalizedTicketingScope(scope: string | undefined): TicketingScope | u
   return TICKETING_SCOPES.find((candidate) => candidate === value);
 }
 
+function isHeadAssignmentAccess(access: PortalAccess) {
+  return (
+    isDirectorOrAdmin(access) ||
+    hasRole(access, "Contracting Head") ||
+    hasRole(access, "Operations Head") ||
+    hasRole(access, "Head of Ticketing")
+  );
+}
+
+function isSalesAssignmentAccess(access: PortalAccess) {
+  return (
+    hasRole(access, "Sales") || hasRole(access, "Sales Head") || hasRole(access, "Sales Cement")
+  );
+}
+
+function hasExistingAssignment(query: {
+  contractingOwnerId?: string;
+  ticketingOwnerId?: string;
+  ticketingScope?: string;
+}) {
+  return Boolean(query.contractingOwnerId || query.ticketingOwnerId || query.ticketingScope);
+}
+
 function assertAssignmentAccess(
   access: PortalAccess,
-  current: Doc<"queries">,
+  current: Parameters<typeof hasExistingAssignment>[0],
   options: {
     contractingStaffId?: string;
     ticketingScope?: TicketingScope;
     ticketingStaffId?: string;
   }
 ) {
-  assertMayAssignQueryTeams(access, current);
   if (isHeadAssignmentAccess(access)) {
     return;
+  }
+  if (!(isSalesAssignmentAccess(access) && access.permissions.includes("manage:queries"))) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  if (hasExistingAssignment(current)) {
+    throw new ConvexError("Only heads can reassign query teams.");
   }
   if (options.ticketingStaffId) {
     throw new ConvexError("Only heads can assign ticketing SPOCs.");
@@ -178,7 +211,11 @@ export async function applyQueryTeamAssignments(
     throw new ConvexError("Select a contracting and/or ticketing SPOC.");
   }
 
-  const { queryId, query: current } = await loadQueryForAssignment(ctx, args.queryId);
+  const { queryId, query: current } = await loadVisibleQueryForAssignment(
+    ctx,
+    access,
+    args.queryId
+  );
 
   assertAssignmentAccess(access, current, {
     contractingStaffId,
