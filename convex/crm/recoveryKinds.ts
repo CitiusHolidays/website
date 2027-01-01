@@ -25,6 +25,16 @@ const DIRECTOR_ROLES = ["Admin", "Director Cement", "Directors"];
 /** As for exports (`PASSENGER_EXPORT_KINDS`): the two that no sheet can bring back in. */
 const EXPORT_ONLY_KINDS = ["exceptions", "insurance"];
 
+const ONE_PERSONS_EMAIL_ROLES = ["Admin", "Directors"];
+
+/**
+ * Who also reads here about a failed email to one named person that was not for them. It gives no more
+ * than that: who receives an update, and who may send it again, stays with the update itself.
+ */
+export function readsOnePersonsEmail(access: Pick<RecoveryAccess, "roles"> | null | undefined) {
+  return ONE_PERSONS_EMAIL_ROLES.some((role) => access?.roles?.includes(role));
+}
+
 const RULES = {
   email: ({ permissions }) => permissions.has("view:emailDeliveryStatus"),
   exports: ({ access }) =>

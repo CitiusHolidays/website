@@ -55,13 +55,15 @@ Assignment helpers are intentionally narrower than raw page access:
 | Action | Allowed roles |
 | --- | --- |
 | Assign contracting on a query | Admin, Directors, Director Cement, Contracting Head, Operations Head |
-| Assign ticketing on a query | Admin, Directors, Director Cement, Head of Ticketing |
+| Assign ticketing on a query | Admin, Directors, Director Cement, Contracting Head, Operations Head, Head of Ticketing |
 | Assign operations on a job card | Admin, Directors, Director Cement, Operations Head |
 | Assign ticketing on a job card | Admin, Directors, Director Cement, Head of Ticketing |
 | Assign tour managers | Admin, Directors, Director Cement, Operations Head |
 | Start or stop a Job Card's tour manager app pilot | Admin, Directors, Director Cement, Operations Head, the Job Card's Operations owner |
 | Manage Accounts job-card creator access | Admin, Directors, Director Cement, Accounts Head |
 | Create job cards from Accounts | Accounts, Accounts Head, Admin, Directors, Director Cement |
+
+Assigning ticketing on a query also sets the Ticketing SPOC of the Job Cards linked to it. The Contracting Head and the Operations Head reach a Job Card's Ticketing SPOC only that way: the assignment on the Job Card itself refuses them.
 
 Sales users can use the initial Sales query assignment form but cannot perform head/director assignment actions. That is why `listTeamOptions` exists: users with a team-picker permission can load active staff dropdown options without receiving full Team Directory access.
 
@@ -161,3 +163,34 @@ can archive/restore this new report. Legacy note moderation and traveller
 request/consent permissions are unchanged. Submission alerts use actual Directors,
 Finance Head function and related Sales/Contracting owners, with no automatic
 Admin or team expansion. See [the report contract](POST_TOUR_FEEDBACK.md).
+
+## Deleting a staff member
+
+Settings deletes a staff member only when they own no open work (owner decision, December 2026).
+`removeStaff` refuses on the server, by the same list the question shows before Delete
+(`convex/crm/staffOpenWork.ts`). The list is worked out when it is asked for, and nothing is handed
+over by itself. Admin and Directors delete staff, and each of them can hand over every kind below.
+
+| Blocks while open | Handed over in |
+| --- | --- |
+| Sales Rep, Contracting SPOC or Ticketing SPOC of a query that is undecided, or confirmed without a Job Card yet, because the Job Card copies its team | Edit query, Assign teams |
+| Contracting, Operations or Ticketing SPOC of a Job Card that is not Closed | The Assign forms of the Job Card |
+| Sales Rep of the query behind such a Job Card | Edit query |
+| SPOC of a travel series that is not Closed, on such a Job Card | Travel in Series column, Edit |
+| Tour Manager with an Assigned place on such a Job Card | Edit tour manager |
+| Expenses and leave requests that wait for their approval | An Admin or Director decides them |
+| Reporting manager or Leave head approver of active staff | Edit staff |
+| Leave final authority of active staff | Leave workbook tab: upload the leave matrix with another name |
+
+- **Never blocks:** closed, lost and decided records, ticketing that is not required, and fields that
+  only say who made, checked, shared or decided something. Neither do duties somebody else can do
+  as well: collaborators, the leave copy to HR, and the Job Card creator named on a confirmed query.
+- **An owner without an id** counts by name, as in record access. A query made for a Sales Rep who
+  has no login yet carries the rep's name and its maker's login, so it is the rep's and not the
+  maker's. A name that nobody on the staff has now is an earlier name, and then the login decides.
+- **Limits:** a kind is counted to 50 and then says "more than". Only records of the person are read,
+  up to 800 confirmed orders, 1000 tour manager places and 200 open records for each duty and status. Past that
+  the question and the refusal say that not every record could be looked at, and nobody is deleted.
+  Records of other people never count, also when they name their owner without an id.
+- **Switching somebody off** in Edit staff is not refused, and their work stays in their name.
+- **External tour managers** keep their own rule: their login is managed from their profile.

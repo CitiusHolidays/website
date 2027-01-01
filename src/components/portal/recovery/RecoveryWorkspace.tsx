@@ -1,17 +1,21 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these handlers.
 "use client";
 
-import { type RecoveryKind, recoveryKindsFor } from "@convex/crm/recoveryKinds";
+import {
+  type RecoveryKind,
+  readsOnePersonsEmail,
+  recoveryKindsFor,
+} from "@convex/crm/recoveryKinds";
 import { useRouter, useSearchParams } from "next/navigation";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
 import { PortalPageMessage } from "@/components/portal/PortalPageMessage";
 import { PortalSelectFilter } from "@/components/portal/PortalSelectFilter";
 import { Button } from "@/components/ui/application-button";
 import { RecoveryLoadingPanes, RecoveryPanes } from "./RecoveryPanes";
-import { allClearWords, KIND_LABELS, kindLabel, NOTHING_WORDS } from "./recoveryWords";
+import { allClearWords, KIND_LABELS, kindLabel, nothingWords } from "./recoveryWords";
 import { useRecoveryList, useRetry, useStuckKinds } from "./useRecovery";
 
-function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
+function RecoveryOfKind({ everyones, kind }: { everyones: boolean; kind: RecoveryKind }) {
   const { canLookBack, lookBack, looking, rows } = useRecoveryList(kind);
   const { busyId, press } = useRetry();
   const more =
@@ -40,7 +44,11 @@ function RecoveryOfKind({ kind }: { kind: RecoveryKind }) {
       ) : null}
       {rows?.length === 0 ? (
         <div className="py-10 text-center text-brand-muted text-sm">
-          <p>{canLookBack ? "Nothing recent you can see here is stuck." : NOTHING_WORDS[kind]}</p>
+          <p>
+            {canLookBack
+              ? "Nothing recent you can see here is stuck."
+              : nothingWords(kind, everyones)}
+          </p>
           {more}
         </div>
       ) : null}
@@ -52,9 +60,10 @@ const ALL_KINDS = "all";
 
 /** One page for work that got stuck: one choice of kind, one list, and the retry each kind has. */
 export default function RecoveryWorkspace() {
-  const kinds = recoveryKindsFor(usePortalServerAccess());
+  const access = usePortalServerAccess();
+  const kinds = recoveryKindsFor(access);
   return kinds.length > 0 ? (
-    <StuckWork kinds={kinds} />
+    <StuckWork everyones={readsOnePersonsEmail(access)} kinds={kinds} />
   ) : (
     <PortalPageMessage
       body="It shows imports, exports, email and other work that you can start or retry yourself."
@@ -64,7 +73,14 @@ export default function RecoveryWorkspace() {
   );
 }
 
-function StuckWork({ kinds }: { kinds: readonly RecoveryKind[] }) {
+function StuckWork({
+  everyones,
+  kinds,
+}: {
+  /** They also read about email to one other person. */
+  everyones: boolean;
+  kinds: readonly RecoveryKind[];
+}) {
   const router = useRouter();
   const asked = useSearchParams().get("kind");
   const { counts, first } = useStuckKinds();
@@ -98,7 +114,7 @@ function StuckWork({ kinds }: { kinds: readonly RecoveryKind[] }) {
           value={kind ?? ALL_KINDS}
         />
       </div>
-      {kind ? <RecoveryOfKind key={kind} kind={kind} /> : null}
+      {kind ? <RecoveryOfKind everyones={everyones} key={kind} kind={kind} /> : null}
       {kind === undefined ? (
         <section aria-busy aria-label="Recovery">
           <p className="sr-only" role="status">
@@ -109,7 +125,7 @@ function StuckWork({ kinds }: { kinds: readonly RecoveryKind[] }) {
       ) : null}
       {kind === null && counts ? (
         <p className="py-10 text-center text-brand-muted text-sm" role="status">
-          {allClearWords(counts)}
+          {allClearWords(counts, everyones)}
         </p>
       ) : null}
     </>

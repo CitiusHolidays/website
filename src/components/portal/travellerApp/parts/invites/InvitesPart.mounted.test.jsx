@@ -597,7 +597,9 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   await ask("Take access away: Traveller 0");
   expect(dialog().getAttribute("data-testid")).toBe("portal-record-drawer");
   // Everyone who loses the trip is named before the press.
-  expect(dialog().textContent).toContain("closes at once for Traveller 0 and Synthetic Organiser");
+  expect(dialog().textContent).toContain(
+    "Traveller 0 and Synthetic Organiser can't open the trip again"
+  );
   await press("Take access away", dialog());
   expect(calls).toEqual([]);
   expect(dialog().querySelector("textarea").getAttribute("aria-invalid")).toBe("true");

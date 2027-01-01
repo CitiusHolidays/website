@@ -20,6 +20,8 @@ import { filterDropdowns, onboardingActionLabel } from "../portalAdminUtils";
 import type { PortalStaffSettingsRow, SettingsViewProps } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge, Panel } from "../portalWorkspaceListUi";
+import { refusedInOneLine } from "./refusedInOneLine";
+import { StaffOpenWorkGate } from "./StaffOpenWorkGate";
 
 type StaffRow = PortalStaffSettingsRow;
 type BadgeTone = "blue" | "gray" | "green" | "red";
@@ -132,7 +134,15 @@ function StaffRowActions({
     setIsSending(false);
   };
   const remove = () => {
-    deleteItem(row.email, removeStaff, { staffId: String(row.id) });
+    const staffId = String(row.id);
+    deleteItem(
+      row.email,
+      (args: { staffId: string }) => refusedInOneLine(removeStaff(args)),
+      { staffId },
+      {
+        gate: (contents) => <StaffOpenWorkGate staffId={staffId}>{contents}</StaffOpenWorkGate>,
+      }
+    );
   };
 
   return (

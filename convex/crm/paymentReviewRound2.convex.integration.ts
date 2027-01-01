@@ -167,7 +167,7 @@ describe("new stories", () => {
     expect((await c.list()).rows).toMatchObject([{ checked: null, kind: "link_overpaid" }]);
   });
 
-  test("a marked dollar payment whose bare number is added as rupees later", async () => {
+  test("a marked dollar payment stays marked: the link's own notice adds nothing to the invoice", async () => {
     const c = await company();
     await c.pay(c.mice.linkId, 9900, "usd", "USD");
     await c.mark((await c.list()).rows[0].id);
@@ -178,7 +178,7 @@ describe("new stories", () => {
       orderId: "order-usd",
     });
     const { rows } = await c.list();
-    expect(rows.filter(({ checked }) => !checked)).toHaveLength(1);
+    expect(rows).toMatchObject([{ checked: {}, kind: "other_currency" }]);
   });
 
   test("switched off for long, on again: nothing that came in between is lost", async () => {

@@ -32,7 +32,10 @@ function subscribeToWidth(onChange: () => void) {
 const isSideBySide = () => window.matchMedia(SIDE_BY_SIDE).matches;
 const onServer = () => true;
 
-function stateWords({ retry, running }: RecoveryRow) {
+function stateWords({ retry, running, standing }: RecoveryRow) {
+  if (standing) {
+    return standing;
+  }
   if (running) {
     return "On its way again";
   }

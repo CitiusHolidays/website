@@ -101,7 +101,7 @@ function longDate(value: string) {
   return day ? LONG_DATE.format(new Date(`${day}T00:00:00Z`)) : "";
 }
 
-function dateRange(start: string, end: string) {
+export function dateRange(start: string, end: string) {
   const [from, to] = [longDate(start), longDate(end)];
   if (!(from || to)) {
     return "Dates to follow";
@@ -164,6 +164,16 @@ function staysOf(itinerary: ItineraryEntry[]) {
   return stays.map(({ day, detail, name }) => ({ day, detail, name }));
 }
 
+/** The days of a trip booked on the site. */
+export const daysOfBookedTrip = (itinerary: readonly ItineraryEntry[]): PackDay[] =>
+  itinerary.map(({ accommodation, day, desc, location, meals, title }) => ({
+    date: "",
+    day,
+    details: [location, accommodation, meals].filter(Boolean),
+    text: desc,
+    title,
+  }));
+
 /** A pack for a booked trip that is confirmed, still to come and has a day plan. */
 export function packForBooking({ booking, category, trip }: BookedTrip): ArrivalPack | null {
   if (booking.status !== "confirmed" || category !== "upcoming" || trip.itinerary.length === 0) {
@@ -171,13 +181,7 @@ export function packForBooking({ booking, category, trip }: BookedTrip): Arrival
   }
   return {
     dates: dateRange(trip.startDate, trip.endDate),
-    days: trip.itinerary.map((entry) => ({
-      date: "",
-      day: entry.day,
-      details: [entry.location, entry.accommodation, entry.meals].filter(Boolean),
-      text: entry.desc,
-      title: entry.title,
-    })),
+    days: daysOfBookedTrip(trip.itinerary),
     destination: "",
     flights: trip.itinerary
       .filter((entry) => ITINERARY_FLIGHT.test(`${entry.title} ${entry.desc}`))
@@ -199,19 +203,24 @@ export function isTripOver(
   );
 }
 
+/** The published plan of a trip the office confirmed: its days, or the text when it has none. */
+export function planOfConfirmedTrip({ itinerary }: Pick<ConfirmedTrip, "itinerary">) {
+  const content = itinerary?.content.trim() ?? "";
+  const days = itinerary?.days?.map(dayFromStore) ?? daysFromText(content);
+  return { days, planText: days.length > 0 ? "" : content };
+}
+
 /** A pack for a trip the office confirmed, until its last day in India, once its plan is out. */
 export function packForConfirmedTrip(trip: ConfirmedTrip, now: number): ArrivalPack | null {
   const content = trip.itinerary?.content.trim() ?? "";
   if (!content || isTripOver(trip, now)) {
     return null;
   }
-  const days = trip.itinerary?.days?.map(dayFromStore) ?? daysFromText(content);
   return {
     dates: dateRange(trip.travelStartDate, trip.travelEndDate),
-    days,
+    ...planOfConfirmedTrip(trip),
     destination: trip.destination,
     flights: [],
-    planText: days.length > 0 ? "" : content,
     stays: [],
     title: trip.itinerary?.title || trip.destination,
     travellers: trip.confirmedPax ?? null,

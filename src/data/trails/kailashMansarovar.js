@@ -121,7 +121,7 @@ export const kailashMansarovarTrail = {
     {
       description:
         "The frozen lake associated with Goddess Parvati. A moment of profound feminine divine energy.",
-      location: "En route to Drolma La",
+      location: "On the descent from Drolma La",
       significance: "Divine feminine grace",
       title: "Gaurikunda",
     },

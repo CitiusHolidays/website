@@ -10,14 +10,23 @@ import type { PortalInvoiceListRow } from "@/components/portal/workspace/portalV
 import { useActiveOperationReferenceNow } from "@/components/portal/workspace/usePortalReferenceClock";
 import { Button } from "@/components/ui/application-button";
 import type { PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
-import { type LeftToAsk, leftToAsk, linkStage } from "@/lib/portal/paymentLinkPresentation";
+import {
+  type InvoiceSums,
+  invoiceSums,
+  type LeftToAsk,
+  leftToAsk,
+  linkStage,
+} from "@/lib/portal/paymentLinkPresentation";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PaymentLinkForm } from "./PaymentLinkForm";
 import { PaymentLinkMade } from "./PaymentLinkMade";
 import { type PaymentLink, PaymentLinkRow } from "./PaymentLinkRow";
 import { type MadeLink, type PaymentLinkFormState, usePaymentLinkForm } from "./usePaymentLinkForm";
 
-type LinkInvoice = Pick<PortalInvoiceListRow, "balanceAmount" | "clientName" | "invoiceNumber">;
+type LinkInvoice = Pick<
+  PortalInvoiceListRow,
+  "balanceAmount" | "clientName" | "invoiceNumber" | "receivedAmount"
+>;
 
 interface LinksAnswer {
   canManage: boolean;
@@ -26,8 +35,7 @@ interface LinksAnswer {
 }
 
 const TITLE = "Payment links";
-const ADDED_BY_ITSELF =
-  "Money paid on a link is added to this invoice by itself. Do not type it in too.";
+const RUPEES_ADDED = "Payments in rupees are added to this invoice automatically.";
 const SWITCHED_OFF =
   "New links are switched off. An Admin can turn on “Cashfree payment links” in Settings, under Live feature controls.";
 
@@ -85,6 +93,7 @@ function LinkList({
   now,
   onFinding,
   sending,
+  sums,
 }: {
   /** Sets the list off from the form above it. */
   apart: boolean;
@@ -94,6 +103,7 @@ function LinkList({
   onFinding: (id: string, finding: PaymentLinkFinding | null) => void;
   /** A new link's request is on its way: it is the newest one here. */
   sending: boolean;
+  sums: InvoiceSums;
 }) {
   return links.length > 0 ? (
     <div className={apart ? "mt-6 border-brand-border border-t pt-3.5" : ""}>
@@ -106,6 +116,7 @@ function LinkList({
             manage={manage}
             now={now}
             onFinding={(finding) => onFinding(link.id, finding)}
+            sums={sums}
           />
         ))}
       </RecordRows>
@@ -189,7 +200,7 @@ function PaymentLinks({
           </Button>
         ) : null
       }
-      help={canManage && (editing || links.length > 0) ? ADDED_BY_ITSELF : undefined}
+      help={canManage && (editing || links.length > 0) ? RUPEES_ADDED : undefined}
       title={TITLE}
     >
       <NewLink
@@ -214,6 +225,7 @@ function PaymentLinks({
         now={now}
         onFinding={(linkId, finding) => setFindings((all) => ({ ...all, [linkId]: finding }))}
         sending={edit.saving}
+        sums={invoiceSums(invoice, links)}
       />
     </RecordSection>
   );

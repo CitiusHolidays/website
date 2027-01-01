@@ -7,7 +7,7 @@ import {
   passportCheckStatusValidator,
   passportCorrectionReasonValidator,
 } from "./crm/lib/passportCheckRules";
-import { paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
+import { otherCurrencyValidator, paymentLinkStatusValidator } from "./crm/lib/paymentLinkMoney";
 import { staffRoleValidator } from "./crm/lib/rolePolicy";
 import { officeCheckInTables } from "./crm/officeCheckInValidators";
 import {
@@ -1303,7 +1303,11 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_approvalStatus", ["approvalStatus"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_createdBy_and_clientRef", ["createdBy", "clientRef"]),
+    .index("by_createdBy_and_clientRef", ["createdBy", "clientRef"])
+    .index("by_managerApproverStaffId_and_managerReviewStatus", [
+      "managerApproverStaffId",
+      "managerReviewStatus",
+    ]),
 
   e2eRuns: defineTable({
     completedAt: v.optional(v.number()),
@@ -1659,6 +1663,8 @@ export default defineSchema({
     linkId: v.string(),
     notifyEmail: v.boolean(),
     notifySms: v.boolean(),
+    /** Paid on the link in a currency that is not the invoice's. It is in none of the amounts below. */
+    paidInOtherCurrency: v.optional(otherCurrencyValidator),
     phoneEnding: v.string(),
     purpose: v.string(),
     /** What is with Citius now: payments less refunds. The invoice holds exactly this much of it. */
@@ -1670,6 +1676,8 @@ export default defineSchema({
     recipientDigest: v.optional(v.string()),
     refundedMinor: v.number(),
     status: paymentLinkStatusValidator,
+    /** Where the link stood when money first decided its status, for money that turns out not to count. */
+    statusBeforeMoney: v.optional(paymentLinkStatusValidator),
     /** Refunded, but not taken off the invoice, because staff had already lowered its received amount. */
     unappliedRefundMinor: v.optional(v.number()),
     updatedAt: v.number(),
@@ -1711,6 +1719,23 @@ export default defineSchema({
     .index("by_kind_and_createdAt", ["kind", "createdAt"])
     .index("by_createdAt", ["createdAt"]),
 
+  // Payments Cashfree took for a website order (`cit_bk_`) that no booking here had (unbookedPayments).
+  // One row for each payment, and no personal data. Whether it still needs somebody is worked out when
+  // it is read: a booking may carry it by now, or the money may have gone back.
+  unbookedPayments: defineTable({
+    /** Absent when what came was not an amount. */
+    amountMinor: v.optional(v.number()),
+    /** When this row was written, which is later than `paidAt`. */
+    createdAt: v.number(),
+    currency: v.string(),
+    orderId: v.string(),
+    /** When we first heard of the payment. */
+    paidAt: v.number(),
+    paymentId: v.string(),
+  })
+    .index("by_paymentId", ["paymentId"])
+    .index("by_createdAt", ["createdAt"]),
+
   // Payments of Payment review that somebody marked as checked (crm/paymentReview). It moves no money.
   paymentReviewChecks: defineTable({
     checkedAt: v.number(),
@@ -1730,7 +1755,7 @@ export default defineSchema({
   // (crm/paymentReviewJob). Ids only: what is wrong is worked out from the live records.
   paymentReviewFinds: defineTable({
     lookedAt: v.number(),
-    /** A booking, payment notice, invoice or link, as `booking:<id>`. */
+    /** A booking, payment notice, invoice, link or payment without a booking, as `booking:<id>`. */
     source: v.string(),
   })
     .index("by_source", ["source"])
@@ -1921,6 +1946,22 @@ export default defineSchema({
     .index("by_operationsOwnerId", ["operationsOwnerId"])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
     .index("by_status", ["status"])
+    // The open Job Cards of one person, and those that name an owner without an id.
+    .index("by_contractingOwnerId_and_status_and_name", [
+      "contractingOwnerId",
+      "status",
+      "contractingOwnerName",
+    ])
+    .index("by_operationsOwnerId_and_status_and_name", [
+      "operationsOwnerId",
+      "status",
+      "operationsOwnerName",
+    ])
+    .index("by_ticketingOwnerId_and_status_and_name", [
+      "ticketingOwnerId",
+      "status",
+      "ticketingOwnerName",
+    ])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
     .index("by_travelEndDate", ["travelEndDate"])
@@ -3040,6 +3081,23 @@ export default defineSchema({
     ])
     .index("by_ticketingOwnerId", ["ticketingOwnerId"])
     .index("by_ticketingOwnerId_and_createdAt", ["ticketingOwnerId", "createdAt"])
+    // One person's queries by outcome, and those that name an owner without an id.
+    .index("by_salesOwnerId_and_salesStatus_and_name", [
+      "salesOwnerId",
+      "salesStatus",
+      "salesOwnerName",
+    ])
+    .index("by_salesOwnerName_and_salesStatus", ["salesOwnerName", "salesStatus"])
+    .index("by_contractingOwnerId_and_salesStatus_and_name", [
+      "contractingOwnerId",
+      "salesStatus",
+      "contractingOwnerName",
+    ])
+    .index("by_ticketingOwnerId_and_salesStatus_and_name", [
+      "ticketingOwnerId",
+      "salesStatus",
+      "ticketingOwnerName",
+    ])
     .index("by_queryType_createdAt", ["queryType", "createdAt"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"])
@@ -3433,6 +3491,8 @@ export default defineSchema({
     .index("by_staffId", ["staffId"])
     .index("by_status", ["status"])
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_headApproverStaffId_and_status", ["headApproverStaffId", "status"])
+    .index("by_finalAuthorityStaffId_and_status", ["finalAuthorityStaffId", "status"])
     .index("by_headReviewStatus", ["headReviewStatus"])
     .index("by_hrReviewStatus", ["hrReviewStatus"])
     .index("by_startDate", ["startDate"])
@@ -3653,7 +3713,8 @@ export default defineSchema({
     ])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
-    .index("by_staffId_and_status_and_jobCardId", ["staffId", "status", "jobCardId"]),
+    .index("by_staffId_and_status_and_jobCardId", ["staffId", "status", "jobCardId"])
+    .index("by_staffId_and_status_and_name", ["staffId", "status", "name"]),
 
   travelBatches: defineTable({
     batchCode: v.string(),
@@ -3694,6 +3755,21 @@ export default defineSchema({
     .index("by_travelEndDate", ["travelEndDate"])
     .index("by_jobCardId_and_createdAt", ["jobCardId", "createdAt"])
     .index("by_batchReference", ["batchReference"])
+    .index("by_contractingOwnerId_and_status_and_name", [
+      "contractingOwnerId",
+      "status",
+      "contractingOwnerName",
+    ])
+    .index("by_operationsOwnerId_and_status_and_name", [
+      "operationsOwnerId",
+      "status",
+      "operationsOwnerName",
+    ])
+    .index("by_ticketingOwnerId_and_status_and_name", [
+      "ticketingOwnerId",
+      "status",
+      "ticketingOwnerName",
+    ])
     .index("by_status", ["status"])
     .index("by_createdAt", ["createdAt"])
     .index("by_travelStartDate", ["travelStartDate"]),
@@ -3840,6 +3916,8 @@ export default defineSchema({
     mergeConflictFields: v.optional(v.array(v.string())),
     mergedIntoProfileId: v.optional(v.id("userProfiles")),
     name: v.string(),
+    /** When the person typed `name` in their Account. Without it the name came from their login. */
+    nameTypedAt: v.optional(v.number()),
     passportDetailsEncrypted: v.optional(v.string()),
     phoneNumber: v.optional(v.string()),
     sacredBharatLeaderboardOptOut: v.optional(v.boolean()),

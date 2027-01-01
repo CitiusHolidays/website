@@ -204,6 +204,29 @@ async function finds(ctx: Ctx, { after, limit }: Range): Promise<Item[]> {
   }));
 }
 
+async function unbooked(ctx: Ctx, range: Range): Promise<Item[]> {
+  const { after, until } = range;
+  const payments = () => ctx.db.query("unbookedPayments");
+  const rows = await inOrder(
+    range,
+    (limit) =>
+      payments()
+        .withIndex("by_createdAt", (q) =>
+          q.eq("createdAt", after.at).gt("_creationTime", after.created)
+        )
+        .take(limit),
+    (limit) =>
+      payments()
+        .withIndex("by_createdAt", (q) => q.gt("createdAt", after.at).lte("createdAt", until))
+        .take(limit)
+  );
+  return rows.map(({ _creationTime, _id, createdAt }) => ({
+    at: createdAt,
+    created: _creationTime,
+    source: `unbooked:${_id}`,
+  }));
+}
+
 interface List {
   /** Only what is past the present time belongs to it. */
   endsNow?: boolean;
@@ -229,6 +252,7 @@ export const JOB_LISTS: readonly List[] = [
     read: (ctx: Ctx, range: Range) => paidLinks(ctx, status, range),
   })),
   { name: "invoice", read: changedInvoices },
+  { name: "unbooked", read: unbooked },
 ];
 
 /**

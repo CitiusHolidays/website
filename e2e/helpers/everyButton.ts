@@ -19,7 +19,7 @@ import {
  * what other journeys read, so each is left to the spec that savingButtons.ts names for it.
  */
 const WRITES =
-  /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
+  /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Resend|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
 /** A menu's lines that only copy text, or say why something is not possible. */
 const QUIET_LINES = /^(?:Copy|Retained)/;
 
@@ -55,7 +55,10 @@ async function everyKindOf(part: Locator) {
       const isChosen = ["aria-pressed", "aria-selected"].some(
         (state) => button.getAttribute(state) === "true"
       );
+      // Recovery's names: the one whose explanation is open beside them has nothing more to open.
+      const isOpenName = button.matches("[data-recovery-name][aria-current='true']");
       const isLeftOut =
+        isOpenName ||
         button.matches(":disabled, [aria-disabled='true'], [role='tab'], [data-record-opener]") ||
         !button.checkVisibility({ visibilityProperty: true });
       const name = (button.getAttribute("aria-label") ?? button.innerText)

@@ -192,7 +192,7 @@ Every refusal is `{ "code": "…", "error": "words for the customer" }`. Branch 
 | `payment_processing` | 409 | A payment for this invoice went through, and its notice is on the way | Show that payment. Do not offer to pay |
 | `payment_unconfirmed` | 409 | An earlier page may or may not exist | Send the same id again in two minutes |
 | `request_used` | 409 | The page of this `requestId` is closed | Offer Pay again, with a new id |
-| `link_out_of_date` | 409 | Open staff links together ask for more than is due, or Cashfree does not know it. Staff have to cancel it | Ask the customer to contact us |
+| `link_out_of_date` | 409 | Open staff links together ask for more than is due, or Cashfree does not know it, or an earlier page was paid in another currency. Staff have to cancel it | Ask the customer to contact us |
 | `too_many_tries` | 429 | Five refused pages in a day, or 60 links on the invoice | Ask the customer to contact us |
 | `provider_refused` | 502 | Cashfree does not accept the details or the amount | Ask the customer to contact us |
 | `provider_unavailable` | 503 | Cashfree is busy or did not answer. The customer was given no page, so nothing was charged | Send the same id again |

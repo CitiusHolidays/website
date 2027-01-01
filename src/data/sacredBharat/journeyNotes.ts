@@ -63,7 +63,7 @@ export const JOURNEY_NOTES = new Map(
     },
     "kailash-mansarovar": {
       background: "Legendary Himalayan quest, abode of Shiva; highest difficulty pilgrimage.",
-      bestSeason: "May to Sep",
+      bestSeason: "Jun to Sep",
       estimatedDays: 14,
       nearestAirport: "Kathmandu (KTM) / Lucknow (LKO) via route",
     },

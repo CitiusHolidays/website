@@ -71,8 +71,16 @@ the steps.
 **Recovery** opens on the first kind of work that has something stuck, and its picker has the number of
 each kind (`crm/recovery:counts`, from the newest 200 of each). People who may see email delivery find what failed there under **Email**, only for updates they may read
 (`convex/crm/emailRetry.ts`): the reason in plain words, never an address or a text of the provider.
-They can send a failed email once more. It goes to those it did not reach, who are still active and may
-still see the record; the claim checks that again. `retriedAt` is set in the same transaction, so a second
+
+An email to one named person also shows to Admin and Directors, with that person's name
+(`readsOnePersonsEmail`; Director Cement is not meant). An email to a role, to whoever has a kind of
+work, or to two or more people shows only to those it was for. This is Recovery's reading alone: who
+receives an update, the bell, Activity and who may send it again stay with `canReceiveNotification`.
+So an Admin reads that only the person can send it again, or that nobody can when that person may not
+see email delivery (such as Sales).
+
+The people an update was for can send a failed email once more. It goes to those it did not reach, who
+are still active and may still see the record; the claim checks that again. `retriedAt` is set in the same transaction, so a second
 press, also from another window, queues nobody, and the retry is never offered twice. Nothing is sent
 again by itself.
 

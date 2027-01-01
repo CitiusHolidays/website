@@ -2,23 +2,22 @@
 
 import { BedDouble, ChevronLeft, Compass, Plane } from "lucide-react";
 import { AnimatePresence, m, useIsPresent } from "motion/react";
-import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
-import { accountPaymentsHref } from "../../lib/account/accountAddress";
-import { packForBooking, packForConfirmedTrip } from "../../lib/account/arrivalPack";
+import { packForBooking } from "../../lib/account/arrivalPack";
 import {
   closeAccountTrip,
   openAccountTrip,
   restoreListScroll,
   useAccountAddress,
 } from "../../lib/account/useAccountAddress";
+import { useLocalClock } from "../../lib/account/useLocalClock";
 import { isRuntimeBoolean, isRuntimeObject, isRuntimeString } from "../../lib/runtimeValues";
 import {
   ACCOUNT_CONTAINER_VARIANTS,
+  BookedDayPlan,
   CoverImage,
   EmptyInfoCard,
-  ItinerarySnapshot,
   JourneyOverviewCard,
   PastJourneyCard,
   TravelInfoCard,
@@ -26,12 +25,14 @@ import {
 } from "./AccountUi";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import {
+  bookingStatusLabel,
   formatAccountAmount,
   formatAccountDateRange,
   getTripDestination,
   getTripNights,
 } from "./accountPresentation";
-import { TripReminder, useTripReminders } from "./TripReminder";
+import { ConfirmedTrip, inOrderOfUse, isUnderWay } from "./ConfirmedTrip";
+import { useTripReminders } from "./TripReminder";
 
 const NO_JOURNEYS = Object.freeze([]);
 const PAID_BOOKING_STATUSES = new Set(["confirmed", "refunded"]);
@@ -93,7 +94,7 @@ export function JourneyPaymentCard({ booking, invoice }) {
   );
 }
 
-function JourneyDetail({ booking, hasArrivalPacks, onBack, tripKey }) {
+function JourneyDetail({ booking, hasArrivalPacks, onBack, referenceNow, tripKey }) {
   const { trip, booking: bookingData } = booking;
   const nights = getTripNights(trip);
 
@@ -129,9 +130,11 @@ function JourneyDetail({ booking, hasArrivalPacks, onBack, tripKey }) {
         </div>
       </section>
 
-      {hasArrivalPacks && packForBooking(booking) ? <ArrivalPackButton tripKey={tripKey} /> : null}
-      <JourneyPaymentCard booking={bookingData} invoice={booking.invoice} />
-      <ItinerarySnapshot trip={trip} />
+      <p className="font-heading font-semibold text-[var(--account-night)] text-xl leading-snug tracking-[-0.015em]">
+        Booking status: {bookingStatusLabel(bookingData.status)}
+      </p>
+
+      <BookedDayPlan booking={bookingData} referenceNow={referenceNow} trip={trip} />
       <div className="grid gap-4 lg:grid-cols-2">
         <TravelInfoCard icon={<Plane size={18} />} title="Flights and PNR">
           <TravelInfoPlaceholder kind="flight" trip={trip} />
@@ -140,6 +143,8 @@ function JourneyDetail({ booking, hasArrivalPacks, onBack, tripKey }) {
           <TravelInfoPlaceholder kind="stay" trip={trip} />
         </TravelInfoCard>
       </div>
+      {hasArrivalPacks && packForBooking(booking) ? <ArrivalPackButton tripKey={tripKey} /> : null}
+      <JourneyPaymentCard booking={bookingData} invoice={booking.invoice} />
     </m.div>
   );
 }
@@ -220,12 +225,15 @@ function ConfirmedTripPackets({
   reminders,
 }) {
   const payable = new Set(payableJourneyIds);
+  const clock = useLocalClock(referenceNow);
+  const { lead, trips } = inOrderOfUse(packets, clock);
+  const isNow = Boolean(lead && lead === trips[0] && isUnderWay(lead, clock));
   if (!(packets.length || hasMore)) {
     return null;
   }
   return (
     <section aria-labelledby="confirmed-trip-packets-heading">
-      <div className="mb-4">
+      <div className={`mb-8 sm:mb-10 ${isNow ? "max-sm:sr-only" : ""}`}>
         <h2
           className="account-display text-2xl text-[var(--account-ink)] sm:text-3xl"
           id="confirmed-trip-packets-heading"
@@ -236,82 +244,19 @@ function ConfirmedTripPackets({
           A read-only record of your confirmed travel.
         </p>
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {packets.map((packet) => (
-          <article className="account-card rounded-2xl p-6" key={packet.confirmedOfferId}>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                {packet.queryCode ? (
-                  <p className="text-[var(--account-muted)] text-xs">{packet.queryCode}</p>
-                ) : null}
-                <h3 className="account-display mt-1 text-2xl text-[var(--account-ink)]">
-                  {packet.destination}
-                </h3>
-                <p className="mt-1 text-[var(--account-muted)] text-xs">
-                  {packet.entitlement?.role === "organizer"
-                    ? "Organizer access"
-                    : "Traveller access"}
-                </p>
-              </div>
-              <span className="rounded-full bg-[var(--account-success-bg)] px-3 py-1.5 font-semibold text-[var(--account-success)] text-xs">
-                Confirmed
-              </span>
-            </div>
-            <dl className="mt-5 grid grid-cols-2 gap-4 border-[var(--account-border)] border-t pt-4 text-sm">
-              <div>
-                <dt className="text-[var(--account-muted)] text-xs">Travel dates</dt>
-                <dd className="mt-1 text-[var(--account-ink)]">
-                  {formatAccountDateRange(packet.travelStartDate, packet.travelEndDate)}
-                </dd>
-              </div>
-              {packet.confirmedPax === undefined ? null : (
-                <div>
-                  <dt className="text-[var(--account-muted)] text-xs">Travellers</dt>
-                  <dd className="mt-1 text-[var(--account-ink)]">{packet.confirmedPax}</dd>
-                </div>
-              )}
-              <div>
-                <dt className="text-[var(--account-muted)] text-xs">Job card</dt>
-                <dd className="mt-1 text-[var(--account-ink)]">
-                  {packet.jobCode || "In preparation"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--account-muted)] text-xs">Preparation status</dt>
-                <dd className="mt-1 text-[var(--account-ink)]">
-                  {packet.jobStatus || "Confirmed offer received"}
-                </dd>
-              </div>
-            </dl>
-            {packet.itinerary ? (
-              <details className="mt-5 border-[var(--account-border)] border-t pt-4">
-                <summary className="cursor-pointer font-medium text-[var(--account-ink)] text-sm">
-                  {packet.itinerary.title}
-                </summary>
-                <p className="mt-3 whitespace-pre-wrap text-[var(--account-muted)] text-sm leading-6">
-                  {packet.itinerary.content || "Your frozen itinerary is being finalized."}
-                </p>
-              </details>
-            ) : null}
-            {hasArrivalPacks && packForConfirmedTrip(packet, referenceNow) ? (
-              <div className="mt-5 border-[var(--account-border)] border-t pt-5">
-                <ArrivalPackButton tripKey={packet.tripKey} />
-              </div>
-            ) : null}
-            <TripReminder referenceNow={referenceNow} reminders={reminders} trip={packet} />
-            {payable.has(packet.confirmedOfferId) ? (
-              <Link
-                className="account-focus mt-5 inline-flex min-h-11 items-center rounded-full border border-[var(--account-night)] px-4 font-semibold text-[var(--account-night)] text-sm transition-colors hover:bg-[var(--account-night)] hover:text-white"
-                href={accountPaymentsHref({ tripKey: packet.tripKey })}
-              >
-                Invoices and payments
-              </Link>
-            ) : null}
-            <p className="mt-5 text-[var(--account-muted)] text-xs leading-5">
-              This packet reflects the confirmed Citius record and cannot change staff, payment,
-              passport, or visa records.
-            </p>
-          </article>
+      <div>
+        {trips.map((trip) => (
+          <ConfirmedTrip
+            canPay={payable.has(trip.confirmedOfferId)}
+            hasArrivalPacks={hasArrivalPacks}
+            isLarge={trip === (lead ?? trips[0])}
+            isLead={trip === lead}
+            isNow={isNow && trip === lead}
+            key={trip.confirmedOfferId}
+            referenceNow={referenceNow}
+            reminders={reminders}
+            trip={trip}
+          />
         ))}
       </div>
       {loadError ? (
@@ -351,7 +296,10 @@ function JourneyOverview({
   payableJourneyIds,
   upcomingBookings,
 }) {
-  const [primaryJourney] = upcomingBookings;
+  // An unpaid booking may start first, but it never leads while a confirmed one is waiting.
+  const isConfirmed = ({ booking }) => booking.status === "confirmed";
+  const primaryJourney = upcomingBookings.find(isConfirmed) ?? upcomingBookings[0];
+  const otherJourneys = upcomingBookings.filter((journey) => journey !== primaryJourney);
   return (
     <m.div
       animate="visible"
@@ -401,11 +349,12 @@ function JourneyOverview({
             <JourneyOverviewCard
               booking={primaryJourney}
               onOpen={onOpenBooking}
+              referenceNow={referenceNow}
               tripKey={primaryJourney.tripKey}
             />
             {upcomingBookings.length > 1 ? (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {upcomingBookings.slice(1).map((booking) => (
+                {otherJourneys.map((booking) => (
                   <PastJourneyCard
                     booking={booking}
                     key={booking.booking.id}
@@ -524,6 +473,7 @@ function SelectedJourney({ bookingId, hasArrivalPacks, loadJourneyDetail, refere
       booking={detail}
       hasArrivalPacks={hasArrivalPacks}
       onBack={closeAccountTrip}
+      referenceNow={referenceNow}
       tripKey={tripKey}
     />
   ) : (

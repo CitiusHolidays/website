@@ -39,7 +39,7 @@ describe("ending payment links after an invoice's sums changed", () => {
       closedLinksNews({ closed, paid, stillOpen });
     expect(news(0, 0, 0)).toBeNull();
     expect(news(1, 0, 0)?.act).toBe(false);
-    expect(news(1, 1, 0)?.text).toContain("do not type it in");
+    expect(news(1, 1, 0)?.text).toContain("do not add them yourself");
     expect(news(1, 1, 1)?.text).toContain("Cancel link");
   });
 });

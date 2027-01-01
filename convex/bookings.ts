@@ -26,6 +26,7 @@ import {
   bookingPaymentId,
   findBookingByOrderId,
   findBookingByPaymentId,
+  isBookingOrderId,
   orderIdFields,
   paymentIdFields,
 } from "./lib/bookingProviderIds";
@@ -47,6 +48,7 @@ import {
   myBookingsResultValidator,
   pendingBookingResultValidator,
 } from "./publicReturnContracts";
+import { scheduleUnbookedPayment } from "./unbookedPayments";
 
 const VALID_CURRENCIES = new Set(["INR", "USD"]);
 
@@ -822,6 +824,9 @@ async function applyBookingPaymentTransition(ctx: MutationCtx, args: BookingTran
   if (!booking) {
     if (args.transition === "refunded") {
       await recordRefundWithoutBooking(ctx, args);
+    }
+    if (args.transition === "confirmed" && isBookingOrderId(args.orderId)) {
+      await scheduleUnbookedPayment(ctx, args);
     }
     return BOOKING_NOT_FOUND;
   }

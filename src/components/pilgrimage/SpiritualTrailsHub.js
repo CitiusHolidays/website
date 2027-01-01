@@ -57,21 +57,24 @@ function RouteRow({ trail }) {
   );
 }
 
-/** A route that is not open yet: one line, the whole line a link. */
+/**
+ * A route that is not open yet: one line, the whole line a link. Its columns go by the room the text
+ * has, so enlarged text stacks them instead of running them together.
+ */
 function RouteLine({ trail }) {
   return (
-    <li className="border-public-ink/12 border-t last:border-b">
+    <li className="@container border-public-ink/12 border-t last:border-b">
       <Link
-        className="group grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 py-4 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2 md:grid-cols-[13rem_minmax(0,1fr)_auto]"
+        className="group grid @max-[16rem]:grid-cols-1 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 py-4 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2 md:@min-[34rem]:grid-cols-[13rem_minmax(0,1fr)_auto]"
         href={`/pilgrimage/${trail.slug}`}
       >
         <h4 className="font-heading font-semibold text-citius-blue text-lg tracking-[-0.015em] underline decoration-citius-blue/30 underline-offset-4 transition-colors duration-200 fine-hover:group-hover:decoration-citius-blue">
           {trail.title}
         </h4>
-        <p className="col-span-2 row-start-2 text-pretty text-public-ink/78 text-sm leading-6 md:col-span-1 md:col-start-2 md:row-start-1">
+        <p className="@max-[16rem]:col-span-1 col-span-2 row-start-2 text-pretty text-public-ink/78 text-sm leading-6 md:@min-[34rem]:col-span-1 md:@min-[34rem]:col-start-2 md:@min-[34rem]:row-start-1">
           {trail.subtitle}
         </p>
-        <span className="text-public-orange-ink text-sm md:col-start-3 md:row-start-1">
+        <span className="text-public-orange-ink text-sm md:@min-[34rem]:col-start-3 md:@min-[34rem]:row-start-1">
           Coming soon
         </span>
       </Link>

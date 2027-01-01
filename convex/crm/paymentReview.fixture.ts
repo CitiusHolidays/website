@@ -22,8 +22,8 @@ const ISSUER = "https://payment-review.test";
 export const DUE = 12_500_000;
 const CONTROL = "payments.payment_review" as const;
 
-function harness() {
-  const t = convexTest({ modules, schema, transactionLimits: true });
+function harness(functions: typeof modules) {
+  const t = convexTest({ modules: functions, schema, transactionLimits: true });
   rateLimiterTest.register(t, "rateLimiter");
   return t;
 }
@@ -75,8 +75,8 @@ export async function setSwitch(t: Harness, state: "disabled" | "enabled") {
 }
 
 /** One person in each role, an MICE and a Cement Job Card with an invoice each, and a booked trip. */
-export async function company({ on = true } = {}) {
-  const t = harness();
+export async function company({ functions = modules, on = true } = {}) {
+  const t = harness(functions);
   const ids = await t.run(async (ctx) => {
     await Promise.all(
       ALL_ROLES.map(async (role) => {
@@ -232,6 +232,11 @@ export async function company({ on = true } = {}) {
       after = await places();
     } while (after !== before);
   };
+  /** Lets this much time pass, with everything that was to run in it. */
+  const later = async (time: number) => {
+    vi.advanceTimersByTime(time);
+    await t.finishInProgressScheduledFunctions();
+  };
   const event = (body: typeof api.crm.paymentLinkEvents.recordCashfreeLinkEvent._args.event) =>
     t.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, {
       event: body,
@@ -290,7 +295,7 @@ export async function company({ on = true } = {}) {
     } while (cursor && pages < MAX_PAGES);
     return { complete: cursor === null, total: open.size };
   };
-  return { ...ids, as, book, event, list, mark, pay, refund, runJob, t, undo, waiting };
+  return { ...ids, as, book, event, later, list, mark, pay, refund, runJob, t, undo, waiting };
 }
 export type Company = Awaited<ReturnType<typeof company>>;
 

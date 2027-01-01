@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import type { FormEvent } from "react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { usePortalServerAccess } from "@/components/portal/PortalAccessContext";
-import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { type PortalConfirmGate, usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import type { PipelineMode } from "@/components/portal/pipeline/pipelineModel";
 import type { JsonValue } from "@/lib/jsonValue";
@@ -838,13 +838,14 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     label: string,
     mutation: MutationLike<Args>,
     args: Args,
-    options: { confirmMessage?: string } = {}
+    options: { confirmMessage?: string; gate?: PortalConfirmGate } = {}
   ) => {
     setError("");
     const confirmMessage = options.confirmMessage || `Delete ${label}? This cannot be undone.`;
     await confirm({
       confirmLabel: "Delete",
       danger: true,
+      gate: options.gate,
       message: confirmMessage,
       onConfirm: () =>
         runMutation({ label, showToast: toast, successMessage: `${label} deleted` }, () =>

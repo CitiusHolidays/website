@@ -32,4 +32,4 @@ Object.assign(globalThis, {
   window: accountPage,
 });
 
-export const { createRoot } = await import("react-dom/client");
+export const { createRoot, hydrateRoot } = await import("react-dom/client");

@@ -1,7 +1,7 @@
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
 import { whatDirectorsHave } from "../../helpers/directors";
-import { expectNothingDead, openMain } from "../../helpers/everyButton";
+import { expectNothingDead, type Known, openMain } from "../../helpers/everyButton";
 import { workspaceOf } from "../../helpers/workspacePages";
 
 /** everyButton.spec.ts presses what Directors have. Each other role presses what they do not. */
@@ -12,12 +12,18 @@ for (const role of E2E_ROLE_PROFILE_KEYS.filter((key) => key !== "admin")) {
     openAs,
   }) => {
     test.setTimeout(240_000);
-    const page = await openAs(role, { saveData: true });
+    // Read first, and closed: a tab left open behind shares its address in memory, and would open the
+    // records of the one in front too.
     const admin = await openAs("admin", { saveData: true });
+    const known = new Map<string, Known | undefined>();
     for (const target of pages) {
-      const known = await whatDirectorsHave(target, (own) => openMain(admin, own));
+      known.set(target.href, await whatDirectorsHave(target, (own) => openMain(admin, own)));
+    }
+    await admin.close();
+    const page = await openAs(role, { saveData: true });
+    for (const target of pages) {
       await test.step(target.label, () =>
-        expectNothingDead(page, role, () => openMain(page, target), known)
+        expectNothingDead(page, role, () => openMain(page, target), known.get(target.href))
       );
     }
   });

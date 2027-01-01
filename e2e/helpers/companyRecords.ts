@@ -61,6 +61,16 @@ const COMPANY_RECORDS = {
   "/portal/post-tour-feedback": [{ none: ["sales", "hr", ...CEMENT], text: "JC/ES/001" }],
   "/portal/proposals": [{ none: CEMENT, text: "P-0001" }],
   "/portal/queries": [QUERY],
+  // Who may send each failed email again is adminOnly.spec.ts's part.
+  "/portal/recovery": [
+    {
+      none: everyoneBut("admin", "leave-head", "ticketing-head"),
+      readOnly: true,
+      text: "Query team assignment updated",
+    },
+    { none: everyoneBut("admin"), readOnly: true, text: "Operations assignment" },
+    { none: everyoneBut("admin", "ticketing-head"), readOnly: true, text: "Ticketing assignment" },
+  ],
   "/portal/reports": [{ readOnly: true, text: "Journey Office" }],
   "/portal/seat-allocation": [{ text: "12A" }],
   "/portal/settings": [
@@ -83,8 +93,7 @@ const NOT_A_LIST = {
   "/portal/activity": "notices.spec.ts",
   "/portal/event-photo-booth": "sidebar.spec.ts opens it",
   "/portal/office-check-in": "newScreens.spec.ts",
-  "/portal/payment-review": "off until an Admin switches it on",
-  "/portal/recovery": "sidebar.spec.ts opens it",
+  "/portal/payment-review": "adminOnly.spec.ts, which switches it on",
 } satisfies Record<string, string>;
 
 const isNewPage = (href: string) =>

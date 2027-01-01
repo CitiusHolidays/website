@@ -10,16 +10,26 @@ import { formatProfileUpdateError, readJsonError } from "@/lib/userFacingErrors"
 import { ACCOUNT_CONTAINER_VARIANTS, ProfileAlert, ProfileField, ProfileInput } from "./AccountUi";
 import { PhoneMessagesChoice } from "./PhoneMessagesChoice";
 
+const formDetails = (user) => ({
+  name: user.name || "",
+  phoneNumber: user.phoneNumber || "",
+});
+
+// Only what was changed in this form: newer details may have been saved somewhere else meanwhile.
+const changedDetails = (shown, typed) => ({
+  name: typed.name === shown.name.trim() ? undefined : typed.name,
+  phoneNumber: typed.phoneNumber === shown.phoneNumber.trim() ? undefined : typed.phoneNumber,
+});
+
 function createProfileState(user) {
   return {
     isEditingProfile: false,
     isSavingProfile: false,
     profileAlert: null,
-    profileForm: {
-      name: user.name || "",
-      phoneNumber: user.phoneNumber || "",
-    },
+    profileForm: formDetails(user),
     savedProfileData: undefined,
+    /** What the form showed when it was opened. */
+    shownDetails: formDetails(user),
   };
 }
 
@@ -41,10 +51,10 @@ function profileReducer(state, action) {
 
 // Kept outside the component so the handler needs no try/finally, which React Compiler cannot
 // compile. This request never throws, so the caller always unlocks after awaiting it.
-async function putProfile(name, phoneNumber) {
+async function putProfile(changes) {
   try {
     const response = await fetch("/api/profile", {
-      body: JSON.stringify({ name, phoneNumber }),
+      body: JSON.stringify(changes),
       headers: {
         "Content-Type": "application/json",
       },
@@ -103,7 +113,14 @@ function savedAlert({ answer, answerProblem, ended }) {
 /** `phoneMessages`: this person can be asked about messages on their phone. */
 export function AccountProfilePanel({ phoneMessages = false, user }) {
   const [state, dispatch] = useReducer(profileReducer, user, createProfileState);
-  const { savedProfileData, profileForm, isEditingProfile, isSavingProfile, profileAlert } = state;
+  const {
+    savedProfileData,
+    profileForm,
+    isEditingProfile,
+    isSavingProfile,
+    profileAlert,
+    shownDetails,
+  } = state;
   const profileData = savedProfileData ?? user;
   const formRef = useRef(null);
   const savingRef = useRef(false);
@@ -128,10 +145,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       patch: {
         isEditingProfile: false,
         profileAlert: null,
-        profileForm: {
-          name: profileData.name || "",
-          phoneNumber: profileData.phoneNumber || "",
-        },
+        profileForm: formDetails(profileData),
       },
       type: "patch",
     });
@@ -189,7 +203,9 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
 
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
-    const result = await putProfile(trimmedName, trimmedPhone);
+    const result = await putProfile(
+      changedDetails(shownDetails, { name: trimmedName, phoneNumber: trimmedPhone })
+    );
     const answerProblem = result.ok ? await saveMessagesAnswer(messagesAnswer, trimmedPhone) : null;
     savingRef.current = false;
 
@@ -217,10 +233,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
           answerProblem,
           ended: result.phoneMessagesEnded,
         }),
-        profileForm: {
-          name: result.user?.name || "",
-          phoneNumber: result.user?.phoneNumber || "",
-        },
+        profileForm: formDetails(result.user ?? {}),
         savedProfileData: {
           ...profileData,
           ...result.user,
@@ -234,10 +247,8 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       patch: {
         isEditingProfile: true,
         profileAlert: null,
-        profileForm: {
-          name: profileData.name || "",
-          phoneNumber: profileData.phoneNumber || "",
-        },
+        profileForm: formDetails(profileData),
+        shownDetails: formDetails(profileData),
       },
       type: "patch",
     });
