@@ -67,7 +67,7 @@ for (const role of ["ticketing", "ticketing-head"] as const) {
     ).toBeVisible();
     const row = main.locator("tr").filter({ hasText: "Journey Traveller" });
     await expect(row.getByText("Received", { exact: true })).toBeVisible();
-    await expect(row.getByText(/^\d{4}-\d{2}-\d{2}$/)).toBeVisible();
+    await expect(row.getByText(/^\d{1,2} [A-Z][a-z]+ \d{4}$/)).toBeVisible();
     await expect(heads.getByRole("button", { exact: true, name: "Kind of room" })).toBeVisible();
     await expect(main).not.toContainText(/Compared|Not compared|No picture|Z0000000/);
 

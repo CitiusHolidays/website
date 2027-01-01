@@ -1,7 +1,7 @@
 import { PENDING_VISA_STATUSES } from "@convex/crm/figureLists";
 import { useSyncExternalStore } from "react";
 import { getPassportExpiryInfo } from "@/lib/portal/passportExpiry";
-import { type Departure, groupLabel, type TripReader } from "@/lib/portal/tripNeeds";
+import { type Departure, fullDay, groupLabel, type TripReader } from "@/lib/portal/tripNeeds";
 import { lookUp } from "../lookUp";
 import { isGoing, type Person } from "../useTrip";
 import {
@@ -121,20 +121,23 @@ const visaText = ({ person }: PersonLine) =>
 /**
  * What a column or a filter asks of the reader. "expiry" is wider than "passports": Ticketing books
  * against the date (owner's decision, 7 November 2026) and sees nothing else of a passport. "received"
- * is for those alone, because the passport's own state says more to the others.
+ * is for those alone, because the passport's own state says more to the others. "managers" is the right to
+ * the page of tour managers: its calling board was the one place that showed the guest type to lookers.
  */
-type Need = "expiry" | "passports" | "payment" | "received" | "rooming";
+type Need = "expiry" | "managers" | "passports" | "payment" | "received" | "rooming";
 type TableReader = Pick<
   TripReader,
-  "readsExpiry" | "readsPassports" | "seesPayment" | "seesRooming"
+  "readsExpiry" | "readsPassports" | "seesManagers" | "seesPayment" | "seesRooming"
 >;
 function isMet(
   need: Need | undefined,
-  { readsExpiry, readsPassports, seesPayment, seesRooming }: TableReader
+  { readsExpiry, readsPassports, seesManagers, seesPayment, seesRooming }: TableReader
 ) {
   switch (need) {
     case "payment":
       return seesPayment;
+    case "managers":
+      return seesManagers;
     case "rooming":
       return seesRooming;
     case "passports":
@@ -152,6 +155,8 @@ export interface PeopleColumn {
   id: string;
   label: string;
   needs?: Need;
+  /** What the column sorts by, when that is not what stands in the cell. */
+  order?: (line: PersonLine) => string;
   /** What stands in the cell, and what the column sorts by. */
   text: (line: PersonLine) => string;
   tone?: (text: string) => "act" | "go" | "ok" | "";
@@ -168,6 +173,10 @@ const TONES = {
   "To correct": "act",
 } satisfies Record<string, "act" | "go" | "ok">;
 const tone = (text: string) => lookUp(TONES, text) ?? "";
+
+const A_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** "23 June 2032". What an old sheet left that is no day stays as it is. */
+const dayOf = (text: string) => (A_DAY.test(text) ? fullDay(text) : text);
 
 const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   { id: "trip", label: "Trip", text: ({ trip }) => trip.clientName },
@@ -212,6 +221,7 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   {
     id: "guest",
     label: "Guest type",
+    needs: "managers",
     text: ({ person }) => recorded(person, "guestType", person.guestType),
   },
   {
@@ -224,7 +234,8 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
     id: "exp",
     label: "Passport runs out",
     needs: "expiry",
-    text: ({ person }) => person.passportExpiryDate,
+    order: ({ person }) => person.passportExpiryDate,
+    text: ({ person }) => dayOf(person.passportExpiryDate),
   },
   {
     id: "note",
@@ -393,6 +404,7 @@ export function linesOnShow(
   const byName = (left: PersonLine, right: PersonLine) =>
     left.person.fullName.localeCompare(right.person.fullName);
   const column = PEOPLE_COLUMNS.find(({ id }) => id === sort);
+  const order = column?.order ?? column?.text;
   const turn = sortsDown ? -1 : 1;
   const fitting = lines.filter(fits);
   if (keepsOrder && !sort) {
@@ -402,8 +414,8 @@ export function linesOnShow(
     if (sort === "name") {
       return byName(left, right) * turn;
     }
-    return column
-      ? column.text(left).localeCompare(column.text(right)) * turn || byName(left, right)
+    return order
+      ? order(left).localeCompare(order(right)) * turn || byName(left, right)
       : rank(left) - rank(right) || byName(left, right);
   });
 }

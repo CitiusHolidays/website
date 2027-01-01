@@ -8,6 +8,7 @@ import {
   getPermissionsForRoles,
 } from "@/lib/portal/permissions";
 import { type Departure, tripSteps } from "@/lib/portal/tripNeeds";
+import { EXTERNAL_TOUR_MANAGER_PERMISSIONS } from "../../../../convex/crm/lib/rolePolicy";
 import { lookFacts, outsideManagerFacts, staffManagerFacts } from "./panels/readOnlyFacts";
 import { allowedColumns, allowedFilters } from "./people/peopleState";
 import { tripReaderOf } from "./tripReader";
@@ -19,13 +20,18 @@ import type { Person } from "./useTrip";
  * that shows to a role without its right.
  */
 type Access = Parameters<typeof tripReaderOf>[0];
-const accessOf = (roles: string[], externalTourManager = false) =>
+const accessOf = (roles: string[], permissions = getPermissionsForRoles(roles)) =>
   fromPartial<NonNullable<Access>>({
     allowed: true,
-    externalTourManager,
-    permissions: getPermissionsForRoles(roles),
+    externalTourManager: false,
+    permissions,
     roles,
   });
+/** The server gives their login fewer rights than the role of the same name has (`staffAccess.ts`). */
+const OUTSIDE = {
+  ...accessOf(["Tour Manager"], [...EXTERNAL_TOUR_MANAGER_PERMISSIONS]),
+  externalTourManager: true,
+};
 const may = (access: Access, permission: string) =>
   access?.permissions?.includes(permission) === true;
 
@@ -39,6 +45,7 @@ const RIGHTS = {
   rooming: (access: Access) => may(access, P.VIEW_OPERATIONS) || may(access, P.MANAGE_TRAVELLERS),
   scans: canViewPassportScansInWorkspace,
   "tour manager choice": canAssignTourManagers,
+  "tour managers": (access: Access) => may(access, P.VIEW_TOUR_MANAGERS),
   visas: (access: Access) => may(access, P.VIEW_VISA),
 } satisfies Record<string, (access: Access) => boolean>;
 type Right = keyof typeof RIGHTS;
@@ -49,7 +56,7 @@ const COLUMNS = {
   exp: "expiry",
   food: "anybody",
   group: "anybody",
-  guest: "anybody",
+  guest: "tour managers",
   hub: "anybody",
   kind: "anybody",
   mail: "anybody",
@@ -101,7 +108,7 @@ const OUTSIDE_MANAGER = {
 const ACCESSES = [
   ...Object.keys(ROLE_PERMISSIONS).map((role) => [role, accessOf([role])] as const),
   ["Ticketing who also leads trips", accessOf(["Ticketing", "Tour Manager"])] as const,
-  ["Outside tour manager", accessOf(["Tour Manager"], true)] as const,
+  ["Outside tour manager", OUTSIDE] as const,
 ].filter(([, access]) => may(access, P.VIEW_TRAVELLERS));
 
 const allowed = (rights: Readonly<Record<string, Right>>, access: Access) =>

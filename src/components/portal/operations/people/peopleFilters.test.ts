@@ -11,7 +11,13 @@ import {
   shownColumns,
 } from "./peopleState";
 
-const OFFICE = { readsExpiry: true, readsPassports: true, seesPayment: true, seesRooming: true };
+const OFFICE = {
+  readsExpiry: true,
+  readsPassports: true,
+  seesManagers: true,
+  seesPayment: true,
+  seesRooming: true,
+};
 const TICKETING = { ...OFFICE, readsPassports: false, seesPayment: false, seesRooming: false };
 const TOUR_MANAGER = { ...TICKETING, readsExpiry: false };
 
@@ -121,4 +127,32 @@ test("The kind of room is a column for everybody, there from the start for who o
       reader !== OFFICE
     );
   }
+});
+
+test("A column switched on before shows nobody a guest type without the page of tour managers", () => {
+  const outside = { ...TOUR_MANAGER, seesManagers: false };
+  const switchedOn = (reader: typeof OFFICE) =>
+    shownColumns(reader, true, ["guest", "ticket"], false).map(({ id }) => id);
+  expect(switchedOn(TOUR_MANAGER)).toEqual(["ticket", "guest"]);
+  expect(switchedOn(outside)).toEqual(["ticket"]);
+});
+
+test("The day a passport runs out is written out, and sorted by the day", () => {
+  const runsOut = allowedColumns(OFFICE, true).find(({ id }) => id === "exp");
+  const lines = ["2032-06-23", "2031-12-01", "2032-02-05", ""].map((day) =>
+    line(day, { passportExpiryDate: day })
+  );
+  expect(lines.map((one) => runsOut?.text(one))).toEqual([
+    "23 June 2032",
+    "1 December 2031",
+    "5 February 2032",
+    "",
+  ]);
+  expect(runsOut?.text(line("old", { passportExpiryDate: "JUN 2032" }))).toBe("JUN 2032");
+  const sorted = (sortsDown: boolean) =>
+    linesOnShow(lines, { chosen: new Set(), filters: {}, search: "", sort: "exp", sortsDown }).map(
+      ({ person }) => person.passportExpiryDate
+    );
+  expect(sorted(false)).toEqual(["", "2031-12-01", "2032-02-05", "2032-06-23"]);
+  expect(sorted(true)).toEqual(["2032-06-23", "2032-02-05", "2031-12-01", ""]);
 });
