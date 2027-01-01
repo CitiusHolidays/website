@@ -123,30 +123,6 @@ function roomOfTraveller(
   };
 }
 
-/** How many of these people travel and have a room, given in the CRM or only typed on the person. */
-export function countWithRoom({
-  entries,
-  hotels,
-  people,
-  travellers,
-}: {
-  entries: readonly Doc<"roomingListEntries">[];
-  hotels: readonly Doc<"hotels">[];
-  /** Those to count, out of `travellers`: everybody of the trip. */
-  people: readonly Doc<"travellers">[];
-  travellers: readonly Doc<"travellers">[];
-}) {
-  const entryOf = new Map(entries.map((entry) => [entry.travellerId, entry]));
-  const isHotelText = hotelTextsAmong(travellers.filter(isTravelling), hotels);
-  return people.filter((person) => {
-    const { place } = roomOfTraveller(person, entryOf.get(person._id) ?? null, {
-      isHotelText: isHotelText(person),
-      sameRoom: () => undefined,
-    });
-    return isTravelling(person) && Boolean(place?.room);
-  }).length;
-}
-
 export async function loadTripRooms(ctx: QueryCtx, job: Doc<"jobCards">): Promise<TripRooms> {
   const [travellers, entries, hotels] = await Promise.all([
     ctx.db

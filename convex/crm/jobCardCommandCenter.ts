@@ -9,9 +9,11 @@ import { loadCommercialChainFilesForEntryPoint } from "./commercialRecordChainRe
 import { jobCardHolderFlags } from "./jobCardActions";
 import { getChecklistTasksWithFallback } from "./jobCardChecklist";
 import { isExternalTourManagerAccess, PERMISSIONS, publicJobCard, requireStaff } from "./lib";
+import { hotelTextsAmong } from "./lib/hotelText";
+import { writtenRoom } from "./lib/roomText";
+import { isTravelling } from "./lib/travellerCounting";
 import { officeAnnouncementsFor } from "./officeAnnouncementReads";
 import { publicProposalAttachment } from "./proposalAttachments";
-import { countWithRoom } from "./roomPlaces";
 import {
   resolveTravellerGroupScope,
   type TravellerGroupScope,
@@ -49,6 +51,17 @@ function publicOperationalProposalSummary(
     proposalCode: proposal.proposalCode,
     status: proposal.status,
   };
+}
+
+/** How many of `people` travel and have a room, as the trip page counts them. `everybody`: of the trip. */
+function countWithRoom(
+  people: readonly Doc<"travellers">[],
+  everybody: readonly Doc<"travellers">[],
+  hotels: readonly Pick<Doc<"hotels">, "name">[]
+) {
+  const isHotelText = hotelTextsAmong(everybody.filter(isTravelling), hotels);
+  return people.filter((one) => isTravelling(one) && writtenRoom(one) !== null && !isHotelText(one))
+    .length;
 }
 
 /** Published plans within the caller's groups: the trip's first, then each Travel Batch's own. */
@@ -287,6 +300,6 @@ export async function handleGetCommandCenter(
     })),
     visaRecords: visaRecords.map((visa) => ({ status: visa.status })),
     wholeTrip: args.surface === "connect" ? undefined : travellerScope.kind === "jobCard",
-    withRoom: countWithRoom({ entries: rooming, hotels, people, travellers }),
+    withRoom: countWithRoom(people, travellers, hotels),
   };
 }

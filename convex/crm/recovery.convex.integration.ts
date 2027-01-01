@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { type Actor, actor, harness, NOW, seed } from "./appTrip.fixture";
 import { ALL_ROLES, ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import { recoveryKindsFor } from "./recoveryKinds";
@@ -103,6 +103,46 @@ describe("what is stuck", () => {
     ]);
     // They started one, on a trip that is not theirs any more.
     expect(await list(t, "ops-other", "imports")).toEqual([]);
+  });
+
+  test("an import shows exactly while rows of its sheet are missing, whatever became of the same sheet", async () => {
+    const t = harness();
+    const { jobCardId } = await seed(t);
+    const [mine, other] = await Promise.all([
+      stuckImport(t, jobCardId, "ops-head", "partial"),
+      stuckImport(t, jobCardId, "ops-other", "partial"),
+    ]);
+    const set = (id: typeof mine, fields: Partial<Doc<"passengerImportOperations">>) =>
+      t.run((ctx) => ctx.db.patch("passengerImportOperations", id, fields));
+    const whole = { processed: 52, remaining: 0 };
+    const part = { processed: 40, remaining: 12 };
+    const own = {
+      everyRowIn: [whole, { status: "partial" }],
+      partly: [part, { status: "partial" }],
+      stalled: [part, { status: "running" }],
+      stalledAtTheEnd: [whole, { status: "running" }],
+    } as const;
+    const others = {
+      anotherSheetWhole: [whole, { sourceDigest: "another", status: "completed" }],
+      sameSheetPartly: [part, { sourceDigest: "digest", status: "partial" }],
+      sameSheetWhole: [whole, { sourceDigest: "digest", status: "completed" }],
+    } as const;
+    const shown: string[] = [];
+    for (const [mineIs, [rows, fields]] of Object.entries(own)) {
+      for (const [otherIs, [otherRows, otherFields]] of Object.entries(others)) {
+        await set(mine, { ...rows, ...fields });
+        await set(other, { ...otherRows, ...otherFields });
+        if ((await list(t, "ops-head", "imports")).length > 0) {
+          shown.push(`${mineIs}, ${otherIs}`);
+        }
+      }
+    }
+    expect(shown).toEqual([
+      "partly, anotherSheetWhole",
+      "partly, sameSheetPartly",
+      "stalled, anotherSheetWhole",
+      "stalled, sameSheetPartly",
+    ]);
   });
 
   test("work without progress counts as stopped; work under way and finished work do not show", async () => {

@@ -108,9 +108,11 @@ function OutstandingTable({
 
 function PnlTable({
   filtersActive,
+  opensJobCards,
   overview,
 }: {
   filtersActive: boolean;
+  opensJobCards: boolean;
   overview: PortalFinanceOverview | undefined;
 }) {
   return (
@@ -121,6 +123,11 @@ function PnlTable({
       empty="No Job Cards available."
       filtersActive={filtersActive}
       loadingRows={LOADING_ROWS}
+      rowHref={
+        opensJobCards
+          ? (row) => `/portal/job-cards/${encodeURIComponent(String(row.id))}`
+          : undefined
+      }
       rowLabel={(row) => `${row.clientName ?? ""} ${row.jobCode ?? ""}`.trim()}
       rows={overview?.pnl}
     />
@@ -183,7 +190,11 @@ export function FinanceView({
           {tab === "outstanding" ? (
             <OutstandingTable filtersActive={detailsFiltered} overview={overview} />
           ) : (
-            <PnlTable filtersActive={detailsFiltered} overview={overview} />
+            <PnlTable
+              filtersActive={detailsFiltered}
+              opensJobCards={invoices.has(P.VIEW_JOB_CARDS)}
+              overview={overview}
+            />
           )}
         </div>
       )}
