@@ -16,6 +16,8 @@ import {
 import { ConciergeContactHandoff } from "./ConciergeContactHandoff";
 import TurnstileWidget from "./TurnstileWidget";
 import { useChatbotConversation } from "./useChatbotConversation";
+import { useFollowBottom } from "./useFollowBottom";
+import { useSecurityTokens } from "./useSecurityTokens";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
 
@@ -93,49 +95,45 @@ function chatPanelHeightClass(isMinimized, avoidsMobileBottomBar) {
 
 export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, openerRef }) {
   const [isMinimized, setIsMinimized] = useState(false);
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
   const closeButtonRef = useRef(null);
   const announcedTerminalKeys = useRef(new Set());
-  const turnstileTokenRef = useRef("");
-  const readTurnstileToken = () => turnstileTokenRef.current;
-  const handleTurnstileVerify = (token) => {
-    turnstileTokenRef.current = token;
-  };
-  const clearTurnstileToken = () => {
-    turnstileTokenRef.current = "";
-  };
-  const consumeTurnstileToken = () => {
-    turnstileTokenRef.current = "";
-    setTurnstileGeneration((current) => current + 1);
-  };
+  const { checkKey, checkProps, isBoxShown, takeSecurityToken } = useSecurityTokens();
   const {
+    answerAgain,
     messages,
     input,
     isLoading,
     inputRows,
     errorMessage,
-    messagesContainerRef,
     cancelActiveRequest,
     clearConversation,
     handleInputChange,
     handleSubmit,
-    regenerateLastResponse,
-    retryLastResponse,
     setInput,
   } = useChatbotConversation({
-    getTurnstileToken: readTurnstileToken,
-    onTurnstileConsumed: consumeTurnstileToken,
+    isBoxShown,
+    takeSecurityToken: TURNSTILE_SITE_KEY ? takeSecurityToken : undefined,
     turnstileRequired: Boolean(TURNSTILE_SITE_KEY),
   });
 
-  const handleClose = () => {
-    cancelActiveRequest();
-    onClose();
+  const { attach, follow, handleScroll } = useFollowBottom(messages);
+  const submitQuestion = (event) => {
+    // Enter does nothing while an answer is under way, so it must not move someone who is reading.
+    if (input.trim() && !isLoading) {
+      follow();
+    }
+    handleSubmit(event);
   };
+  const askAgain = () => {
+    follow();
+    answerAgain();
+  };
+
+  // An answer under way carries on, so it is there when the window is opened again.
   const handleOpenChange = (nextOpen) => {
     if (!nextOpen) {
-      handleClose();
+      onClose();
     }
   };
   const toggleMinimized = () => setIsMinimized((current) => !current);
@@ -174,7 +172,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
         isMinimized={isMinimized}
         messages={messages}
         onClear={handleClear}
-        onClose={handleClose}
+        onClose={onClose}
         onToggleMinimize={toggleMinimized}
       />
 
@@ -190,7 +188,8 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
         <div className="flex min-h-0 flex-1 flex-col">
           <div
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-            ref={messagesContainerRef}
+            onScroll={handleScroll}
+            ref={attach}
           >
             <div
               className={
@@ -202,8 +201,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
                 errorMessage={errorMessage}
                 isLoading={isLoading}
                 messages={messages}
-                onRegenerate={regenerateLastResponse}
-                onRetry={retryLastResponse}
+                onAnswerAgain={askAgain}
               />
             </div>
           </div>
@@ -213,11 +211,9 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
             <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
               <TurnstileWidget
                 appearance="interaction-only"
-                key={turnstileGeneration}
-                onError={clearTurnstileToken}
-                onExpire={clearTurnstileToken}
-                onVerify={handleTurnstileVerify}
+                key={checkKey}
                 siteKey={TURNSTILE_SITE_KEY}
+                {...checkProps}
               />
             </div>
           ) : null}
@@ -227,7 +223,7 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
             isLoading={isLoading}
             onCancel={cancelActiveRequest}
             onInputChange={handleInputChange}
-            onSubmit={handleSubmit}
+            onSubmit={submitQuestion}
           />
         </div>
       )}

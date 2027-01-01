@@ -1,18 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { answerFigures, emailFailureWords, emailFigures, type Health } from "./healthWords";
+import { answerFigures, emailFailureWords, emailFigures } from "./healthWords";
 
-type Answers = Health["answers"][number];
-const NONE: Answers = {
-  failed: 0,
-  feature: "concierge",
-  finished: 0,
-  lastAt: null,
-  slowMs: null,
-  stopped: 0,
-  typicalMs: null,
-  withFacts: 0,
-  withoutFacts: 0,
-};
+const NONE = { failed: 0, finished: 0, slowMs: null, stopped: 0, typicalMs: null };
 const values = (figures: { value: string }[]) => figures.map(({ value }) => value);
 
 describe("health in words", () => {
@@ -33,11 +22,14 @@ describe("health in words", () => {
     ]);
   });
 
-  test("Answers without a record of the facts are told apart from those that did not use them", () => {
-    const facts = (over: Partial<Answers>) => answerFigures({ ...NONE, ...over }).at(-1)?.value;
-    expect(facts({ finished: 5 })).toBe("Unknown");
-    expect(facts({ finished: 5, withFacts: 3, withoutFacts: 1 })).toBe("3 of 4, 1 unknown");
-    expect(facts({ finished: 4, withFacts: 3, withoutFacts: 1 })).toBe("3 of 4");
+  test("Answers show five figures, and nothing about the facts", () => {
+    expect(answerFigures(NONE).map(({ label }) => label)).toEqual([
+      "Answered",
+      "Failed",
+      "Stopped early",
+      "Usual time",
+      "9 in 10 within",
+    ]);
   });
 
   test("Failed answers alone give a count and no time", () => {
@@ -45,7 +37,6 @@ describe("health in words", () => {
       "0",
       "2",
       "0",
-      "Unknown",
       "Unknown",
       "Unknown",
     ]);

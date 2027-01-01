@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { boundStoredMessages, messagesToSend } from "./useChatbotConversation";
+import { messagesToSend } from "./chatbotStream";
+import { boundStoredMessages } from "./useChatbotConversation";
 
 describe("Chat history persistence bounds", () => {
   test("Keeps only the most recent messages and caps part text", () => {
@@ -25,6 +26,17 @@ describe("Chat history persistence bounds", () => {
       },
     ]);
     expect(longMessage[0]?.parts[0].text).toHaveLength(8000);
+  });
+
+  test("Keeps words and errors, and drops the tool and progress parts older chats hold", () => {
+    const parts = ["tool", "status", "reasoning", "text", "error"].map((type) => ({
+      id: type,
+      text: type,
+      type,
+    }));
+    expect(
+      boundStoredMessages([{ id: "old", parts, role: "assistant" }])[0].parts.map(({ id }) => id)
+    ).toEqual(["text", "error"]);
   });
 });
 
@@ -54,6 +66,12 @@ describe("What a question sends to the server", () => {
     expect(sent[0]).toMatchObject({ id: "message-2", role: "user" });
     expect(sent.at(-1).id).toBe("message-20");
     expect(sentIds(conversation(61)).at(-1)).toBe("message-60");
+  });
+
+  test("cuts one very long message, and always ends with the question", () => {
+    const sent = messagesToSend(conversation(3, "a".repeat(5000)));
+    expect(sent.map(({ parts }) => parts[0].text.length)).toEqual([4000, 4000, 4000]);
+    expect(sent.at(-1).role).toBe("user");
   });
 
   test("fits long answers in any script into the 64 KB the server reads", () => {

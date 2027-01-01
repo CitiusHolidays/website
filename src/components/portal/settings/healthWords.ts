@@ -83,16 +83,9 @@ export const ANSWER_NAMES = {
   journeyPlanner: "Sacred Bharat journey planner",
 } satisfies Record<Answers["feature"], string>;
 
-function factsValue({ finished, withFacts, withoutFacts }: Answers) {
-  const known = withFacts + withoutFacts;
-  if (known === 0) {
-    return UNKNOWN;
-  }
-  const unknown = finished - known;
-  return `${count(withFacts)} of ${count(known)}${unknown > 0 ? `, ${count(unknown)} unknown` : ""}`;
-}
+type AnswerCounts = Pick<Answers, "failed" | "finished" | "slowMs" | "stopped" | "typicalMs">;
 
-export function answerFigures(answers: Answers): Figure[] {
+export function answerFigures(answers: AnswerCounts): Figure[] {
   const { failed, finished, slowMs, stopped, typicalMs } = answers;
   const known = failed + finished + stopped > 0;
   const orUnknown = (value: number) => (known ? count(value) : UNKNOWN);
@@ -102,6 +95,5 @@ export function answerFigures(answers: Answers): Figure[] {
     { label: "Stopped early", value: orUnknown(stopped) },
     { label: "Usual time", value: typicalMs === null ? UNKNOWN : seconds(typicalMs) },
     { label: "9 in 10 within", value: slowMs === null ? UNKNOWN : seconds(slowMs) },
-    { label: "Looked up approved facts", value: factsValue(answers) },
   ];
 }

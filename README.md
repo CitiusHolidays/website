@@ -304,7 +304,8 @@ target-aware codegen refreshes the reviewed surface during an authorized build o
 | `convex:dev` | Convex dev deployment |
 | `convex:codegen` | Regenerate Convex API types |
 | `convex:typecheck` | Type-check the Convex project independently |
-| `ai:benchmark` | Run the fixed non-sensitive AI runtime benchmark |
+| `ai:benchmark` | Run the fixed non-sensitive AI runtime benchmark (uses the daily free requests) |
+| `ai:models-check` | Check that OpenRouter still offers our free models (no key, no requests used) |
 | `auth:schema:generate` | Regenerate Better Auth Convex schema |
 | `optimize-images` | Batch image optimization |
 

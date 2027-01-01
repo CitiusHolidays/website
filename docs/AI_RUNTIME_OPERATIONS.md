@@ -23,9 +23,13 @@ boolean `allowed` plus finite non-negative `remaining` and `retryAfterSec` value
 fails closed; telemetry persistence remains best effort and cannot replace or break a user stream.
 
 An exact Admin reads the last 7 days under **Settings, Health** (`convex/crm/health.ts`): answers,
-failures, time taken and, for Concierge, whether a finished answer looked up the approved facts
-(`usedApprovedFacts`). An answer recorded before that field, and every Journey Planner answer, reads
-"Unknown".
+failures, answers stopped early and time taken. One question is one record, however many models were
+asked, and its time runs from the start of the first model request to the last word. An answer that
+the browser asks for again after a cut is a second question. Failed holds the questions no model
+answered, the ones asked after the day's allowance was used up and the answers a model broke off
+with an error; Stopped early holds the visitor's Stop, a closed tab and answers that ran out of time
+after their first words. The answers the site gives without a model (a greeting, thanks, how to reach
+an office) are not recorded.
 
 The shared AI bucket is the first compatibility pilot for the exactly pinned
 `@convex-dev/rate-limiter@0.4.3` component. The app-owned `aiRuntime.consumeRateLimit` mutation keeps
@@ -45,8 +49,12 @@ deletion are separate approvals.
 
 Concierge company, service, destination, contact, and published pilgrimage facts come through
 `src/lib/ai/canonicalPublicFacts.ts`. That adapter projects the same versioned modules consumed by
-the public UI; it does not copy another tool-only catalog. Tool results include source identity and
-version. Missing or conflicting facts require Citius-team confirmation.
+the public UI; it does not copy another catalog. All of them are in the model's instructions, so an
+answer costs one request and no lookup step. A test keeps the sheet small. Missing or conflicting
+facts require Citius-team confirmation.
+
+Greetings, thanks and "what is your phone number" are answered by the site itself
+(`src/lib/ai/siteAnswers.ts`) and cost no request.
 
 Run `bun run ai:grounding-check` for the deterministic, provider-free grounding gate. Its fixed cases
 cover company claims, all eleven services, destination spelling/content, office contacts, published
@@ -54,20 +62,72 @@ pilgrimage fields, live commercial uncertainty, visa/legal limits, and restricte
 The command needs no provider key, network, Convex target, or customer data and must score `1`.
 
 This gate deliberately contains no RAG, vector store, embedding, CMS replication, or private data.
-Production retrieval remains direct structured lookup. A future retrieval system requires separate
+The facts are few enough to send whole. A future retrieval system requires separate
 product, privacy, source-freshness, deletion, index, target, and benchmark authority.
 
-## Provider-attempt ownership
+## How an answer travels
 
-`src/lib/ai/runtimePolicy.ts` owns the typed attempt plan: model order, fallback flag, remaining route
-budget, minimum useful budget, and per-attempt timeout. `src/lib/ai/providerStream.ts` owns the
-existing AI SDK Web Stream boundary, pre-commit fallback, post-commit terminal behavior,
-interruption, and telemetry finalization.
+1. `src/app/api/chat/route.js` checks the pause switch and the security check side by side. Both must
+   pass before the question counts against the visitor's limit. The switch is read once more, last,
+   before the model is asked. The Journey Planner route does the same. The security token works once.
+   While the switch is off it is still sent to Cloudflare and used up, but nothing counts against the
+   visitor's limit and no model is asked.
+2. `src/lib/ai/providerStream.ts` asks the first model in `src/lib/ai/runtimePolicy.ts`. It asks the
+   next one when nobody asked so far can be counted on: each has failed, or has said nothing for 1.8
+   seconds. The first to speak gives the whole answer and the others are stopped. A refusal (404,
+   429) moves on at once, also while an earlier model is still silent, and
+   `modelAvailability.ts` leaves that model alone for a while. That memory is per server process.
+3. In the browser, `src/lib/ai/answerClient.ts` reads the stream and `answerReveal.ts` draws it, once
+   per frame. `answerPace.ts` holds every rule for how fast words appear. The provider sends words
+   in bursts; the pace spreads a burst over the wait for the next one and never delays the end by
+   more than about a tenth of a second.
+4. One question is one request. If an answer is cut off, its whole words stay, the window says
+   "Connection interrupted", and Retry asks the question again from the start. The browser never asks
+   again by itself. A line that says nothing for 15 seconds between words, or 25 before them, counts
+   as cut off; the server gives up on a silent model before that (12 seconds, `gapTimeoutMs`). The
+   Journey Planner does the same. `/api/chat` takes only conversations that end in a visitor's
+   question and refuses others with a 400.
+5. The chat is saved in the tab when an answer ends or the page is left, not while words appear.
+6. Cloudflare refuses a security token after 5 minutes. `src/lib/ai/securityTokens.ts` asks for a new
+   one after 4, and keeps the old one until it comes. A token older than 4 minutes 40 seconds, for
+   example after the computer slept, is thrown away and a new one is asked for at once; the question
+   waits for it, usually about a second.
+   Cloudflare does not always say when a check died with the connection. So a question starts a new
+   check unless one began less than 3 seconds ago, and the browser's `online` event starts one at
+   once. A check that began before the question and is still silent after its 3 seconds is replaced
+   once; the new one has the full 12 seconds again, because on a slow line a check may take that
+   long. So a question on a dead line fails after 15 seconds at the most. A box that a person is ticking is left alone.
 
-The 2026-08-12 Effect pilot review retained plain TypeScript here. Wrapping only `startAttempt` in
-Effect would not own `ReadableStream` cancellation or backpressure and would add a second lifecycle
-without reducing the stream state machine. Deterministic tests instead prove that timeout and client
-disconnect clean up the active attempt and never start a fallback after output commits.
+Stop, a closed tab, and leaving the page stop the request to the model. On Vercel this needs
+`supportsCancellation` for both routes in `vercel.json`. A local server cannot prove that setting:
+after a deploy, press Stop during a long answer and check that the telemetry row says `interrupted`.
+
+## What one question may cost
+
+One question costs at most **3 model requests**. The rule is `maxModelRequests` in
+`src/lib/ai/runtimePolicy.ts`, and only the server applies it. Nothing in a request can change it.
+
+- Regenerate and Retry are new questions, so each may cost up to 3 again.
+- One visitor (one address) can ask 20 questions in 10 minutes, so 60 model requests at the very most,
+  and needs a new security token for each. A copy of a request that the network sends twice is
+  refused, because its token is already used.
+
+## Free models and the daily allowance
+
+Only `:free` models are allowed; the policy refuses to load with any other. OpenRouter counts free
+requests per account and UTC day: 50, or 1,000 once the account has ever bought 10 dollars of
+credit. Every site and script that uses the same account shares them.
+
+- **A model is no longer free.** Visitors notice nothing, because the next one answers. Staff see
+  `fallback: true` on most telemetry rows. `bun run ai:models-check` names the missing model from
+  the public catalogue, without a key or a request. Run it before each release and when fallbacks
+  rise.
+- **Choosing a replacement.** Only NVIDIA models: the privacy policy names NVIDIA as the company that
+  receives what visitors type, and a test holds the two together. Another company needs the owner's
+  approval and new policy text first. Try the model with the real instructions and
+  `reasoning.effort: "none"`; some models refuse that setting.
+- **The allowance is used up.** No other model is tried. The visitor gets the office numbers and the
+  contact button at once, and telemetry says `finishReason: "free-allowance-used-up"`.
 
 ## Rotation
 
@@ -82,8 +142,9 @@ disconnect clean up the active attempt and never start a fallback after output c
 Live checks require separate authorization and valid deployment access.
 
 - Open Concierge, submit a non-sensitive travel question, confirm streaming completes, and verify a repeated burst eventually returns the safe rate-limit response.
+- Press Stop during a long answer and confirm that the telemetry row says `interrupted`.
 - Open Sacred Bharat Journey Planner, request a non-sensitive itinerary, and confirm its separate bucket streams a result.
-- Verify the deployment logs and telemetry contain feature, model, latency, terminal state, use of the approved facts, and token counts only—no prompt, response, raw client key, capability, or salt.
+- Verify the deployment logs and telemetry contain feature, model, latency, terminal state, and token counts only—no prompt, response, raw client key, capability, or salt.
 - Temporarily test an unconfigured preview environment and confirm both routes show the actionable unavailable response without exposing the missing key name or value.
 - Confirm the salt change creates new privacy-safe hashes and that expired buckets remain cleanup-eligible.
 

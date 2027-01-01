@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,6 +22,7 @@ beforeAll(() => {
   globalThis.sessionStorage = dom.window.sessionStorage;
   globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
     value: dom.window.navigator,
@@ -42,7 +43,6 @@ function assistantMessage(text, terminalState = "generating") {
   return {
     id: "assistant-1",
     parts: [{ id: "text-1", text, type: "text" }],
-    requestId: "assistant-1",
     role: "assistant",
     terminalState,
   };
@@ -113,7 +113,7 @@ describe("Mounted AI clients", () => {
           errorMessage: "",
           isLoading: true,
           messages: [assistantMessage("First")],
-          onRetry: () => undefined,
+          onAnswerAgain: () => undefined,
         })
       );
     });
@@ -125,7 +125,7 @@ describe("Mounted AI clients", () => {
           errorMessage: "",
           isLoading: true,
           messages: [assistantMessage("First and second")],
-          onRetry: () => undefined,
+          onAnswerAgain: () => undefined,
         })
       );
     });
@@ -152,8 +152,7 @@ describe("Mounted AI clients", () => {
           errorMessage,
           isLoading,
           messages,
-          onRegenerate: () => undefined,
-          onRetry: () => undefined,
+          onAnswerAgain: () => undefined,
         })
       );
     await act(() => {
@@ -164,7 +163,7 @@ describe("Mounted AI clients", () => {
             {
               ...assistantMessage("First"),
               parts: [
-                { id: "reasoning-1", status: "working", type: "reasoning" },
+                { id: "status", text: "Taking a little longer than usual", type: "status" },
                 { id: "text-1", text: "First", type: "text" },
               ],
             },
@@ -248,7 +247,7 @@ describe("Mounted AI clients", () => {
       );
     });
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      "Citius Concierge response could not be completed."
+      "Citius Concierge could not complete that response. Please try again."
     );
     await act(() => {
       failedRoot.render(
@@ -273,6 +272,34 @@ describe("Mounted AI clients", () => {
     await act(async () => failedRoot.unmount());
   });
 
+  test("A failure is announced with its reason, without the reference", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const limited = {
+      id: "assistant-limited",
+      parts: [{ id: "error", text: "Please try again shortly. Reference: req_1", type: "error" }],
+      role: "assistant",
+      terminalState: "failed",
+    };
+    const announce = (message) =>
+      act(() => {
+        root.render(
+          React.createElement(ChatbotAnnouncement, {
+            announcedTerminalKeys: { current: new Set() },
+            errorMessage: "",
+            isActive: true,
+            isLoading: false,
+            messages: [message],
+          })
+        );
+      });
+    await announce(limited);
+    expect(container.textContent).toBe("Please try again shortly.");
+    await announce(assistantMessage("Half", "interrupted"));
+    expect(container.textContent).toBe("Citius Concierge response could not be completed.");
+    await act(async () => root.unmount());
+  });
+
   test("Journey Planner formatted output does not mount unsafe HTML", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -289,81 +316,148 @@ describe("Mounted AI clients", () => {
     await act(async () => root.unmount());
   });
 
-  test("Visible cancellation preserves partial output with a cancelled terminal state", async () => {
-    const capture = streamingFetchCapture();
-    globalThis.fetch = capture.fetchImpl;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    let conversation;
+  async function mountConversation(options) {
+    const root = createRoot(document.createElement("div"));
+    const mounted = { conversation: null, root };
     function Harness() {
-      conversation = useChatbotConversation();
+      mounted.conversation = useChatbotConversation(options);
       return null;
     }
     await act(async () => root.render(React.createElement(Harness)));
-    await act(() => {
-      conversation.setInput("Plan a retreat");
-    });
+    return mounted;
+  }
+
+  async function startQuestion(mounted, text) {
+    await act(async () => mounted.conversation.setInput(text));
     let pending;
     await act(async () => {
-      pending = conversation.handleSubmit({ preventDefault: () => undefined });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      pending = mounted.conversation.handleSubmit({ preventDefault: () => undefined });
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    // Wrapped, because returning the promise itself would wait for the whole answer.
+    return { pending };
+  }
+
+  const lastText = ({ conversation }) =>
+    conversation.messages.at(-1).parts.find((part) => part.type === "text")?.text;
+
+  test("Stop keeps the words on screen, stops the request, and frees the next question", async () => {
+    const capture = streamingFetchCapture();
+    globalThis.fetch = capture.fetchImpl;
+    const mounted = await mountConversation();
+    const { pending } = await startQuestion(mounted, "Plan a retreat");
     expect(capture.getSignal().aborted).toBe(false);
-    await act(async () => {
-      conversation.cancelActiveRequest();
-      await pending;
+    const shown = lastText(mounted);
+    expect("Partial answer").toStartWith(shown);
+    await act(async () => mounted.conversation.cancelActiveRequest());
+    expect(capture.getSignal().aborted).toBe(true);
+    expect(mounted.conversation.isLoading).toBe(false);
+    expect(mounted.conversation.messages.at(-1).terminalState).toBe("cancelled");
+    expect(lastText(mounted)).toBe(shown);
+
+    const next = completedFetchCapture();
+    globalThis.fetch = next.fetchImpl;
+    await startQuestion(mounted, "And Goa?");
+    await until(() => !mounted.conversation.isLoading);
+    expect(mounted.conversation.messages).toHaveLength(4);
+    expect(lastText(mounted)).toBe("Answer 1");
+    await act(async () => pending);
+    expect(lastText(mounted)).toBe("Answer 1");
+    await act(async () => mounted.root.unmount());
+  });
+
+  test("A box left unticked gives the question back, and a cut answer keeps its words", async () => {
+    let requests = 0;
+    let tokens = [];
+    globalThis.fetch = (url) => {
+      if (url !== "/api/chat") {
+        return Promise.resolve(new Response(null));
+      }
+      requests += 1;
+      const half = 'data: {"type":"text-delta","delta":"Half of an answer th"}\n\n';
+      return Promise.resolve(new Response(half));
+    };
+    const options = {
+      isBoxShown: () => true,
+      takeSecurityToken: () => Promise.resolve(tokens.shift() ?? ""),
+      turnstileRequired: true,
+    };
+    const mounted = await mountConversation(options);
+    await startQuestion(mounted, "Kerala?");
+    await until(() => !mounted.conversation.isLoading);
+    expect(requests).toBe(0);
+    expect(mounted.conversation.messages).toHaveLength(1);
+    expect(mounted.conversation.errorMessage).toContain("security check");
+
+    tokens = ["one"];
+    await act(async () => mounted.conversation.answerAgain());
+    await until(() => !mounted.conversation.isLoading);
+    expect(requests).toBe(1);
+    expect(lastText(mounted)).toBe("Half of an answer");
+    expect(mounted.conversation.messages.at(-1).terminalState).toBe("interrupted");
+    expect(mounted.conversation.errorMessage).toBe("");
+    await act(async () => mounted.root.unmount());
+  });
+
+  test("A check that does not come, with no box to tick, is a failed answer like any other", async () => {
+    globalThis.fetch = mock(() => Promise.resolve(new Response(null)));
+    const mounted = await mountConversation({
+      isBoxShown: () => false,
+      takeSecurityToken: () => Promise.resolve(""),
+      turnstileRequired: true,
     });
-    const assistant = conversation.messages.at(-1);
-    expect(assistant.terminalState).toBe("cancelled");
-    expect(assistant.parts.find((part) => part.type === "text")?.text).toBe("Partial answer");
-    await act(async () => root.unmount());
+    await startQuestion(mounted, "Kerala?");
+    await until(() => !mounted.conversation.isLoading);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(mounted.conversation.errorMessage).toBe("");
+    const answer = mounted.conversation.messages.at(-1);
+    expect(answer.terminalState).toBe("failed");
+    expect(answer.parts.map(({ text }) => text)).toEqual([
+      "Citius Concierge could not complete that response. Please try again.",
+    ]);
+    await act(async () => mounted.root.unmount());
   });
 
   test("Component unmount aborts an active request", async () => {
     const capture = streamingFetchCapture();
     globalThis.fetch = capture.fetchImpl;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    let conversation;
-    function Harness() {
-      conversation = useChatbotConversation();
-      return null;
-    }
-    await act(async () => root.render(React.createElement(Harness)));
-    await act(async () => conversation.setInput("Plan another retreat"));
-    let pending;
-    await act(async () => {
-      pending = conversation.handleSubmit({ preventDefault: () => undefined });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await act(async () => root.unmount());
+    const mounted = await mountConversation();
+    const { pending } = await startQuestion(mounted, "Plan another retreat");
+    await act(async () => mounted.root.unmount());
     expect(capture.getSignal().aborted).toBe(true);
     await pending;
+  });
+
+  test("The chat is saved when an answer is done, not while its words appear", async () => {
+    const capture = streamingFetchCapture();
+    globalThis.fetch = capture.fetchImpl;
+    const mounted = await mountConversation();
+    const { pending } = await startQuestion(mounted, "Plan a retreat");
+    expect(sessionStorage.length).toBe(0);
+    window.dispatchEvent(new window.Event("pagehide"));
+    expect(sessionStorage.getItem("citius-chat-history:v5")).toContain("Plan a retreat");
+    await act(async () => mounted.conversation.cancelActiveRequest());
+    expect(sessionStorage.getItem("citius-chat-history:v5")).toContain("cancelled");
+    await act(async () => pending);
+    await act(async () => mounted.root.unmount());
   });
 
   test("A completed answer can be regenerated without duplicating the user turn", async () => {
     const capture = completedFetchCapture();
     globalThis.fetch = capture.fetchImpl;
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    let conversation;
-    function Harness() {
-      conversation = useChatbotConversation();
-      return null;
-    }
-    await act(async () => root.render(React.createElement(Harness)));
-    await act(async () => conversation.setInput("Plan a leadership retreat"));
-    await act(async () => conversation.handleSubmit({ preventDefault: () => undefined }));
+    const mounted = await mountConversation();
+    await startQuestion(mounted, "Plan a leadership retreat");
+    await until(() => !mounted.conversation.isLoading);
     expect(capture.getRequestCount()).toBe(1);
-    expect(conversation.messages).toHaveLength(2);
+    expect(mounted.conversation.messages).toHaveLength(2);
 
-    await act(async () => conversation.regenerateLastResponse());
+    await act(async () => mounted.conversation.answerAgain());
 
     expect(capture.getRequestCount()).toBe(2);
-    expect(conversation.messages).toHaveLength(2);
-    expect(conversation.messages.at(-1).parts.at(-1).text).toBe("Answer 2");
+    expect(mounted.conversation.messages).toHaveLength(2);
+    expect(lastText(mounted)).toBe("Answer 2");
     expect(sessionStorage.length).toBeGreaterThan(0);
     expect(localStorage.length).toBe(0);
-    await act(async () => root.unmount());
+    await act(async () => mounted.root.unmount());
   });
 });

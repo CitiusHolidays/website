@@ -38,7 +38,6 @@ export function ChatbotComposer({
         <textarea
           aria-label="Chat message"
           className="block min-h-11 w-full resize-none overflow-y-auto bg-transparent px-2.5 py-2 text-[16px] text-public-ink leading-6 placeholder:text-public-muted/80 focus:outline-none sm:text-[15px]"
-          disabled={isLoading}
           id="citius-concierge-message"
           onChange={onInputChange}
           onKeyDown={handleKeyDown}

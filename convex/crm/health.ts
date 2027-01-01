@@ -91,6 +91,12 @@ function percentile(sorted: number[], share: number) {
   return sorted.length > 0 ? sorted[Math.ceil(sorted.length * share) - 1] : null;
 }
 
+/**
+ * No page shows these any more. A Health page left open since before that still does, and stops
+ * working without them. With zeros it says "Unknown". They can go one release later.
+ */
+const NO_FACTS_COUNT = { withFacts: 0, withoutFacts: 0 };
+
 function answerHealth(all: AnswerRow[], feature: AnswerRow["feature"]) {
   const rows = all.filter((row) => row.feature === feature);
   const finished = rows.filter(({ terminalState }) => terminalState === "completed");
@@ -103,8 +109,7 @@ function answerHealth(all: AnswerRow[], feature: AnswerRow["feature"]) {
     slowMs: percentile(times, 0.9),
     stopped: rows.filter(({ terminalState }) => terminalState === "interrupted").length,
     typicalMs: percentile(times, 0.5),
-    withFacts: finished.filter(({ usedApprovedFacts }) => usedApprovedFacts === true).length,
-    withoutFacts: finished.filter(({ usedApprovedFacts }) => usedApprovedFacts === false).length,
+    ...NO_FACTS_COUNT,
   };
 }
 

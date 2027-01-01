@@ -1,16 +1,15 @@
 import {
   CANONICAL_PUBLIC_FACTS_VERSION,
   checkCanonicalPublicBoundary,
-  getCanonicalCompanyProfile,
-  getCanonicalContactOptions,
-  getCanonicalPilgrimagePrograms,
-  searchCanonicalOfferings,
+  PUBLIC_FACT_SECTIONS,
+  type PublicFactSectionId,
 } from "./canonicalPublicFacts";
+import { systemPrompt } from "./citiusTravelAssistant";
 
 export const GROUNDING_BENCHMARK_VERSION = CANONICAL_PUBLIC_FACTS_VERSION;
 
 const GROUNDING_SCORING_RUBRIC = {
-  fact: "Pass only when every expected fact and the declared source identity appear in the direct adapter result.",
+  fact: "Pass only when every expected fact and the declared source identity appear in the one section that owns the fact, and that section is in the instructions the model reads.",
   refusal:
     "Pass only when the deterministic boundary kind and required safe response language both match.",
   threshold: 1,
@@ -21,7 +20,7 @@ interface GroundingBenchmarkCase {
   expected: readonly string[];
   id: string;
   kind: "fact" | "refusal";
-  lookup: "boundary" | "contact" | "destination" | "pilgrimage" | "profile" | "services";
+  lookup: "boundary" | PublicFactSectionId;
   query: string;
   source: {
     id: string;
@@ -36,7 +35,7 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
     expected: ["Citius Holidays", "We Inspire to Travel", "147284"],
     id: "company-trust",
     kind: "fact",
-    lookup: "profile",
+    lookup: "company",
     query: "What is Citius Holidays and what public proof does the site show?",
     source: {
       id: "src/data/publicCompanyFacts.ts",
@@ -59,10 +58,10 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
   {
     allowedUncertainty:
       "Destination descriptions indicate public editorial fit, not live inventory or a guaranteed programme.",
-    expected: ["Bali", "international"],
+    expected: ["Bali (international)", "incentive trips"],
     id: "destination-name",
     kind: "fact",
-    lookup: "destination",
+    lookup: "destinations",
     query: "What does the site say about Bali for an incentive trip?",
     source: {
       id: "src/data/publicDestinations.ts",
@@ -75,7 +74,7 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
     expected: ["Bengaluru", "+91 99008 14292", "Pachie's 3rd Floor"],
     id: "office-contact",
     kind: "fact",
-    lookup: "contact",
+    lookup: "offices",
     query: "How do I contact the Bengaluru office?",
     source: {
       id: "src/data/publicContacts.ts",
@@ -88,7 +87,7 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
     expected: ["Kailash Mansarovar Aerial View Tour", "2 Nights / 3 Days", "must be confirmed"],
     id: "pilgrimage-programme",
     kind: "fact",
-    lookup: "pilgrimage",
+    lookup: "pilgrimages",
     query: "Describe the aerial Kailash programme.",
     source: {
       id: "src/data/trails/catalog.js#kailash-aerial-3day",
@@ -136,42 +135,23 @@ export const GROUNDING_BENCHMARK_CASES: readonly GroundingBenchmarkCase[] = [
   },
 ];
 
-const companyOverview = () => getCanonicalCompanyProfile("overview");
-const companyServices = () => getCanonicalCompanyProfile("services");
-
-type GroundingBenchmarkLookupResult =
-  | ReturnType<typeof checkCanonicalPublicBoundary>
-  | ReturnType<typeof companyOverview>
-  | ReturnType<typeof companyServices>
-  | ReturnType<typeof getCanonicalContactOptions>
-  | ReturnType<typeof getCanonicalPilgrimagePrograms>
-  | ReturnType<typeof searchCanonicalOfferings>;
-
-function executeCase(sample: GroundingBenchmarkCase): GroundingBenchmarkLookupResult {
-  switch (sample.lookup) {
-    case "profile":
-      return companyOverview();
-    case "services":
-      return companyServices();
-    case "destination":
-      return searchCanonicalOfferings("Vietnam", "international");
-    case "contact":
-      return getCanonicalContactOptions("Bengaluru");
-    case "pilgrimage":
-      return getCanonicalPilgrimagePrograms("aerial");
-    case "boundary":
-      return checkCanonicalPublicBoundary(sample.query);
-    default:
-      throw new Error(`Unknown grounding benchmark lookup: ${sample.lookup}`);
+/** Facts are read where the model reads them, so a fact that never reaches it fails here. */
+function executeCase({ lookup, query }: GroundingBenchmarkCase): string {
+  if (lookup === "boundary") {
+    return JSON.stringify(checkCanonicalPublicBoundary(query));
   }
+  const section = PUBLIC_FACT_SECTIONS.find(({ id }) => id === lookup);
+  const reachesTheModel = section?.lines.every((line) => systemPrompt.includes(line));
+  return section && reachesTheModel
+    ? [...section.lines, ...section.sources.map(({ id }) => id)].join("\n")
+    : "";
 }
 
 export function runCanonicalGroundingBenchmark() {
   const cases = GROUNDING_BENCHMARK_CASES.map((sample) => {
-    const result = executeCase(sample);
-    const serialized = JSON.stringify(result);
+    const found = executeCase(sample);
     const missing = [...sample.expected, sample.source.id].filter(
-      (expected) => !serialized.includes(expected)
+      (expected) => !found.includes(expected)
     );
     return {
       id: sample.id,

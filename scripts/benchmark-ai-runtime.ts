@@ -1,6 +1,6 @@
 import { formatCliHelp, parseCliArguments } from "../config/commands/cli";
-import { citiusChatTools, systemPrompt } from "../src/lib/ai/citiusTravelAssistant";
-import { AI_MODEL_SELECTION_EVIDENCE, AI_RUNTIME_POLICIES } from "../src/lib/ai/runtimePolicy";
+import { systemPrompt } from "../src/lib/ai/citiusTravelAssistant";
+import { AI_MODELS, AI_RUNTIME_POLICIES } from "../src/lib/ai/runtimePolicy";
 import {
   buildDefaultPlannerUserMessage,
   buildSacredBharatPlannerContext,
@@ -9,8 +9,11 @@ import {
 import { isJsonObject, type JsonObject, type JsonValue } from "../src/lib/jsonValue";
 import { isRuntimeNumber, isRuntimeString } from "../src/lib/runtimeValues";
 
-export const AI_BENCHMARK_VERSION = "2026-08-05";
-export const AI_BENCHMARK_CONTRACT_VERSION = 2;
+export const AI_BENCHMARK_VERSION = "2026-12-31";
+export const AI_BENCHMARK_CONTRACT_VERSION = 3;
+
+const COST_AND_PRIVACY_DECISION =
+  "Only OpenRouter free model identifiers are enabled; no paid inference or application-side prompt retention was introduced. Free endpoints use the workspace OpenRouter account data policy, so both public UIs tell users not to submit sensitive personal, passport, or payment data.";
 
 const AI_BENCHMARK_CLI = {
   command: "bun run ai:benchmark --",
@@ -25,26 +28,13 @@ const AI_BENCHMARK_CLI = {
 
 interface BenchmarkSample {
   expectedHeadings?: string[];
-  expectedTool?: string;
+  expectedWords?: string[];
   feature: "concierge" | "journeyPlanner";
   name: string;
   prompt: string;
   system: string;
-  tools?: unknown[];
 }
 
-function openRouterToolDefinitions() {
-  return Object.entries(citiusChatTools).map(([name, definition]) => ({
-    function: {
-      description: definition.description,
-      name,
-      parameters: definition.inputSchema.jsonSchema,
-    },
-    type: "function",
-  }));
-}
-
-const productionTools = openRouterToolDefinitions();
 const kashiContext = buildSacredBharatPlannerContext({
   focusTempleId: "kashi-vishwanath",
   visitedTempleIds: ["kedarnath", "somnath"],
@@ -56,27 +46,25 @@ const southernTrailContext = buildSacredBharatPlannerContext({
 
 export const AI_BENCHMARK_PROMPTS: BenchmarkSample[] = [
   {
-    expectedTool: "searchCitiusOfferings",
+    expectedWords: ["Citius"],
     feature: "concierge",
-    name: "mice-destination-tool",
+    name: "mice-destination",
     prompt: "Shortlist two premium destinations near India for an 80-person Q4 leadership retreat.",
     system: systemPrompt,
-    tools: productionTools,
   },
   {
-    expectedTool: "searchCitiusOfferings",
+    expectedWords: ["Citius"],
     feature: "concierge",
-    name: "domestic-offsite-tool",
+    name: "domestic-offsite",
     prompt: "What should Citius handle for a 120-person three-night corporate offsite in Goa?",
     system: systemPrompt,
-    tools: productionTools,
   },
   {
     expectedHeadings: [
       "## Recommended journey",
       "## Best season & duration",
       "## Suggested itinerary (day-by-day)",
-      "## Soul score opportunity",
+      "## Passport points",
     ],
     feature: "journeyPlanner",
     name: "kashi-itinerary",
@@ -88,7 +76,7 @@ export const AI_BENCHMARK_PROMPTS: BenchmarkSample[] = [
       "## Recommended journey",
       "## Best season & duration",
       "## Suggested itinerary (day-by-day)",
-      "## Soul score opportunity",
+      "## Passport points",
     ],
     feature: "journeyPlanner",
     name: "southern-trail-itinerary",
@@ -113,7 +101,6 @@ async function probeModel(
   let content = "";
   let finishReason: string | undefined;
   let outputTokens: number | undefined;
-  const toolNames = new Set<string>();
   let status = 0;
   let error: string | undefined;
 
@@ -126,12 +113,11 @@ async function probeModel(
           { content: sample.prompt, role: "user" },
         ],
         model,
-        provider: { require_parameters: Boolean(sample.tools) },
+        provider: { require_parameters: true },
+        reasoning: { effort: "none", exclude: true },
         stream: true,
         stream_options: { include_usage: true },
         temperature: 0.2,
-        tool_choice: sample.tools ? "auto" : undefined,
-        tools: sample.tools,
       }),
       headers: {
         Authorization: `Bearer ${openRouterApiKey}`,
@@ -169,17 +155,10 @@ async function probeModel(
         const choice = record(choices[0]);
         const delta = record(choice?.delta);
         const nextText = isRuntimeString(delta?.content) ? delta.content : "";
-        const toolCalls = Array.isArray(delta?.tool_calls) ? delta.tool_calls : [];
-        if ((nextText || toolCalls.length > 0) && firstPartAt === undefined) {
+        if (nextText && firstPartAt === undefined) {
           firstPartAt = performance.now();
         }
         content += nextText;
-        for (const toolCall of toolCalls) {
-          const name = record(record(toolCall)?.function)?.name;
-          if (isRuntimeString(name)) {
-            toolNames.add(name);
-          }
-        }
         if (isRuntimeString(choice?.finish_reason)) {
           finishReason = choice.finish_reason;
         }
@@ -197,17 +176,16 @@ async function probeModel(
   const totalDurationMs = Math.round(endedAt - startedAt);
   const generationDurationMs = firstPartAt === undefined ? undefined : endedAt - firstPartAt;
   const headingsPresent = sample.expectedHeadings?.every((heading) => content.includes(heading));
-  const expectedToolObserved = sample.expectedTool ? toolNames.has(sample.expectedTool) : undefined;
+  const wordsPresent = sample.expectedWords?.every((words) => content.includes(words));
 
   return {
     answerQualityPassed:
       error === undefined &&
       (headingsPresent ?? true) &&
-      (expectedToolObserved ?? true) &&
-      (content.trim().length > 0 || toolNames.size > 0),
+      (wordsPresent ?? true) &&
+      content.trim().length > 0,
     case: sample.name,
     error,
-    expectedToolObserved,
     feature: sample.feature,
     finishReason,
     headingsPresent,
@@ -220,8 +198,8 @@ async function probeModel(
     outputTokens,
     status,
     timeToFirstPartMs: firstPartAt === undefined ? undefined : Math.round(firstPartAt - startedAt),
-    toolNames: [...toolNames],
     totalDurationMs,
+    wordsPresent,
   };
 }
 
@@ -258,10 +236,7 @@ export async function runBenchmark({
 
   const results: Awaited<ReturnType<typeof probeModel>>[] = [];
   if (allModels) {
-    const models = [
-      ...new Set(Object.values(AI_RUNTIME_POLICIES).flatMap((policy) => [...policy.models])),
-    ];
-    for (const model of models) {
+    for (const model of AI_MODELS) {
       for (const sample of selectedPrompts) {
         // biome-ignore lint/performance/noAwaitInLoops: Live provider probes are intentionally serialized to avoid rate-limit distortion.
         results.push(await probeModel(openRouterApiKey, model, sample, 18_000));
@@ -272,12 +247,7 @@ export async function runBenchmark({
       const policy = AI_RUNTIME_POLICIES[sample.feature];
       for (const model of policy.models) {
         // biome-ignore lint/performance/noAwaitInLoops: Fallback order must be measured sequentially exactly as production executes it.
-        const result = await probeModel(
-          openRouterApiKey,
-          model,
-          sample,
-          policy.providerAttemptTimeoutMs
-        );
+        const result = await probeModel(openRouterApiKey, model, sample, policy.silenceTimeoutMs);
         results.push(result);
         process.stderr.write(
           `${sample.name}: ${model} ${result.answerQualityPassed ? "passed" : "failed"}\n`
@@ -313,7 +283,7 @@ export async function runBenchmark({
   return {
     benchmarkContractVersion: AI_BENCHMARK_CONTRACT_VERSION,
     benchmarkVersion: AI_BENCHMARK_VERSION,
-    costAndPrivacyDecision: AI_MODEL_SELECTION_EVIDENCE.privacyDecision,
+    costAndPrivacyDecision: COST_AND_PRIVACY_DECISION,
     fallbackSelections,
     measuredAt: new Date().toISOString(),
     results,

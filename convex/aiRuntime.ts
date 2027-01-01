@@ -119,6 +119,7 @@ export const recordTelemetry = mutation({
     outputTokens: v.optional(v.number()),
     secret: v.string(),
     terminalState: terminalStateValidator,
+    // Only the old website sends it, during a release. Refusing it would lose those records.
     usedApprovedFacts: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {

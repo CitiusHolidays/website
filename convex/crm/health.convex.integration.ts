@@ -120,7 +120,7 @@ describe("sign-in emails", () => {
   });
 });
 
-test("AI answers: how many, how fast, failed, and with the approved facts when recorded", async () => {
+test("AI answers: how many, how fast, failed, and zeros for a page left open since before", async () => {
   const t = await setUp();
   const times = [900, 1000, 1100, 9000];
   await Promise.all([
@@ -137,8 +137,9 @@ test("AI answers: how many, how fast, failed, and with the approved facts when r
     slowMs: 9000,
     stopped: 1,
     typicalMs: 1000,
-    withFacts: 2,
-    withoutFacts: 1,
+    // Whatever old rows hold.
+    withFacts: 0,
+    withoutFacts: 0,
   });
   expect(planner).toMatchObject({ failed: 0, finished: 0, lastAt: null, typicalMs: null });
 });

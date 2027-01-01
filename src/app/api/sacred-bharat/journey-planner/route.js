@@ -1,6 +1,5 @@
 import { executeAiProviderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { streamText } from "ai";
+import { askFreeModel } from "@/lib/ai/freeModel";
 import { createAiProviderResponse } from "@/lib/ai/providerStream";
 import { AI_RUNTIME_POLICIES } from "@/lib/ai/runtimePolicy";
 import { consumeSharedAiRateLimit, recordAiTelemetry } from "@/lib/ai/runtimeService";
@@ -9,6 +8,7 @@ import {
   buildSacredBharatPlannerContext,
   sacredBharatJourneyPlannerSystemPrompt,
 } from "@/lib/ai/sacredBharatJourneyPlanner";
+import { allowanceUsedUpAnswer } from "@/lib/ai/siteAnswers";
 import { getClientIp, isAllowedSiteOrigin } from "@/lib/contact/spam-guard";
 import {
   isTurnstileConfigured,
@@ -110,16 +110,14 @@ export async function handleJourneyPlannerRequest(
       });
     }
 
-    const unavailableResponse = await journeyPlannerAvailabilityResponse(resolveControl);
+    // Side by side, and both must agree before this request counts against the visitor's limit.
+    const [unavailableResponse, botProtectionResponse] = await Promise.all([
+      journeyPlannerAvailabilityResponse(resolveControl),
+      journeyPlannerBotProtectionResponse(req, bodyResult.value, turnstileVerifier),
+    ]);
     if (unavailableResponse) {
       return unavailableResponse;
     }
-
-    const botProtectionResponse = await journeyPlannerBotProtectionResponse(
-      req,
-      bodyResult.value,
-      turnstileVerifier
-    );
     if (botProtectionResponse) {
       return botProtectionResponse;
     }
@@ -170,7 +168,6 @@ export async function handleJourneyPlannerRequest(
       wishlistTrailSlugs,
     });
 
-    const openrouter = createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY });
     const userMessage = buildDefaultPlannerUserMessage(context);
     return await executeAiProviderOrchestration(
       {
@@ -181,43 +178,28 @@ export async function handleJourneyPlannerRequest(
         system: sacredBharatJourneyPlannerSystemPrompt(context),
         totalTimeoutMs: PLANNER_POLICY.totalTimeoutMs,
       },
-      async (providerBoundary) => {
+      async ({ maxOutputTokens, messages, system }) => {
         const boundaryUnavailableResponse =
           await journeyPlannerAvailabilityResponse(resolveControl);
         if (boundaryUnavailableResponse) {
           return boundaryUnavailableResponse;
         }
         return createAiProviderResponse({
+          allowanceUsedUpAnswer: allowanceUsedUpAnswer("Plan this route with Citius"),
           feature: "journeyPlanner",
-          minimumAttemptMs: PLANNER_POLICY.minimumAttemptMs,
-          models: providerBoundary.models,
           onError: () => "Journey planner could not complete that response. Please try again.",
           onTelemetry: recordAiTelemetry,
-          providerAttemptTimeoutMs: PLANNER_POLICY.providerAttemptTimeoutMs,
+          policy: PLANNER_POLICY,
           signal: req.signal,
-          startAttempt: ({ model, signal, timeoutMs }) =>
-            streamText({
-              abortSignal: signal,
-              maxOutputTokens: providerBoundary.maxOutputTokens,
-              maxRetries: PLANNER_POLICY.maxRetries,
-              messages: providerBoundary.messages,
-              model: openrouter.chat(model, {
-                extraBody: { provider: { require_parameters: true } },
-              }),
-              providerOptions: {
-                openrouter: {
-                  reasoning: { effort: "none", exclude: true },
-                  usage: { include: true },
-                },
-              },
-              system: providerBoundary.system,
+          startModel: ({ model, signal }) =>
+            askFreeModel({
+              instructions: system,
+              maxOutputTokens,
+              messages,
+              model,
+              signal,
               temperature: 0.4,
-              timeout: {
-                chunkMs: Math.min(PLANNER_POLICY.chunkTimeoutMs, timeoutMs),
-                totalMs: timeoutMs,
-              },
             }),
-          totalTimeoutMs: providerBoundary.totalTimeoutMs,
         });
       }
     );

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { fromPartial } from "@total-typescript/shoehorn";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../test-helpers/runChild";
 import {
   AI_BENCHMARK_CONTRACT_VERSION,
@@ -13,21 +12,12 @@ const root = resolve(import.meta.dir, "..");
 
 describe("Production AI benchmark configuration", () => {
   test("Uses a versioned prompt contract with both production features", () => {
-    expect(AI_BENCHMARK_VERSION).toBe("2026-08-05");
-    expect(AI_BENCHMARK_CONTRACT_VERSION).toBe(2);
+    expect(AI_BENCHMARK_VERSION).toBe("2026-12-31");
+    expect(AI_BENCHMARK_CONTRACT_VERSION).toBe(3);
     expect(new Set(AI_BENCHMARK_PROMPTS.map((sample) => sample.feature))).toEqual(
       new Set(["concierge", "journeyPlanner"])
     );
-    expect(
-      AI_BENCHMARK_PROMPTS.filter((sample) => sample.feature === "concierge").every((sample) =>
-        sample.tools?.some(
-          (tool) =>
-            // SAFETY: This test controls the asserted value at the framework boundary below.
-            fromPartial<{ function?: { name?: string } }>(tool).function?.name ===
-            "searchCitiusOfferings"
-        )
-      )
-    ).toBe(true);
+    expect(AI_BENCHMARK_PROMPTS.every(({ system }) => system.includes("Citius"))).toBe(true);
   });
 
   test("Rejects an invalid feature filter instead of running an empty benchmark", () => {
