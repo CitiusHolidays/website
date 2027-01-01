@@ -102,7 +102,7 @@ function sexOptions(saved: string) {
 }
 
 /** The date field of the workspace, for dates that need all four digits of their year. */
-function FullDateInput({
+export function FullDateInput({
   onChange,
   ...field
 }: ComponentProps<typeof Input> & { onChange: (value: string) => void }) {

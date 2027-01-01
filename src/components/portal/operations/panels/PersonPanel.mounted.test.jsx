@@ -301,14 +301,14 @@ test.each([
     "looksWrong",
     "The passport dates look wrong: it is saved as ending on 1 June 2033. Look at the passport. Correct the dates",
   ],
-  ["ended", "This passport has ended, on 1 June 2033. Ask for the new one."],
+  ["ended", "This passport has ended, on 1 June 2033. Ask for the new one. Type the new dates"],
   [
     "endingSoon",
-    "This passport is ending soon, on 1 June 2033. That is less than six months after the trip. Ask the visa desk if they can travel.",
+    "This passport is ending soon, on 1 June 2033. That is less than six months after the trip. Ask the visa desk if they can travel. Type the new dates",
   ],
   [
     "endsBeforeTripOver",
-    "This passport is ending soon, on 1 June 2033. That is before the trip is over. Ask for the new one.",
+    "This passport is ending soon, on 1 June 2033. That is before the trip is over. Ask for the new one. Type the new dates",
   ],
 ])("The person says why the day of their passport needs somebody: %s", async (state, words) => {
   await open({ runningOut: [{ fullName: "ASHA RAO", id: "travellers_1", state }] });
@@ -316,7 +316,7 @@ test.each([
   expect(sent).toEqual([]);
   if (state === "looksWrong") {
     await pressNamed("Correct the dates");
-    expect(opened).toEqual(["compare.jobCards_1.travellers_1"]);
+    expect(opened).toEqual(["expiry.jobCards_1.wrong.travellers_1"]);
   }
 });
 

@@ -128,7 +128,7 @@ export async function patchPassportTraveller(
 
 type PassportCheck = Pick<
   Doc<"passportDetails">,
-  "checkedAt" | "checkedBy" | "checkReason" | "checkStatus" | "checkWarnings"
+  "checkedAt" | "checkedBy" | "checkedByName" | "checkReason" | "checkStatus" | "checkWarnings"
 > & { checkRevision: number };
 
 /**

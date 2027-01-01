@@ -22,6 +22,7 @@ function TripRow({ isShown, toDo }: { isShown: boolean; toDo: TripToDo }) {
       <button
         aria-current={isShown || undefined}
         className="ops-todo-row"
+        data-trip={tripKey(toDo.trip)}
         onClick={() => chooseTrip(tripKey(toDo.trip))}
         type="button"
       >
@@ -120,34 +121,50 @@ function useChosenTrip() {
     setKept(next);
   }
   const chosen = toDo.find(({ trip }) => tripKey(trip) === (asked || next));
-  return { chosen, forget: () => setKept(""), shown: chosen ?? toDo[0] };
+  return { chosen, forget: () => setKept(""), key: asked || next, shown: chosen ?? toDo[0] };
+}
+
+/**
+ * The keyboard goes with what is on screen: to the steps where they take the place of the list, and on
+ * the way back to the trip that was open, or to the heading when it is not in the list any more.
+ */
+function useFocusWithTrip(key: string) {
+  const stepsRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const before = useRef(key);
+  useEffect(() => {
+    const left = before.current;
+    before.current = key;
+    const { activeElement } = document;
+    if (key) {
+      // On a phone the list goes, and with it the button that was pressed.
+      if (activeElement?.matches(".ops-todo-row") && activeElement.getClientRects().length === 0) {
+        stepsRef.current?.focus();
+      }
+    } else if (left) {
+      const rows = document.querySelectorAll<HTMLElement>(".ops-todo-row");
+      const row = [...rows].find(({ dataset }) => dataset.trip === left);
+      (row ?? headingRef.current)?.focus();
+    }
+  }, [key]);
+  return { headingRef, stepsRef };
 }
 
 /** What to do first: the trips on the left, and the steps of one of them in order on the right. */
 export function ToDoView() {
   const { chooseTrip, reader, toDo } = useOperations();
   const nothing = useNothingToShow();
-  const { chosen, forget, shown } = useChosenTrip();
-  const stepsRef = useRef<HTMLElement>(null);
-  const chosenKey = chosen ? tripKey(chosen.trip) : "";
-  useEffect(() => {
-    // On a phone the list goes, and with it the button that was pressed.
-    const { activeElement } = document;
-    if (
-      chosenKey &&
-      activeElement?.matches(".ops-todo-row") &&
-      activeElement.getClientRects().length === 0
-    ) {
-      stepsRef.current?.focus();
-    }
-  }, [chosenKey]);
+  const { chosen, forget, key, shown } = useChosenTrip();
+  const { headingRef, stepsRef } = useFocusWithTrip(key);
   if (nothing) {
     return nothing;
   }
   return (
     <div className="ops-duo" data-chosen={chosen ? true : undefined}>
       <section aria-label="Trips" className="ops-todo-list">
-        <h1 className="ops-list-title">{headline(toDo, reader)}</h1>
+        <h1 className="ops-list-title" ref={headingRef} tabIndex={-1}>
+          {headline(toDo, reader)}
+        </h1>
         <ul>
           {toDo.map((one) => (
             <TripRow isShown={one === shown} key={tripKey(one.trip)} toDo={one} />

@@ -194,6 +194,12 @@ export const tripKey = ({ jobCardId, travelBatchId }: TripPlace) =>
 export const tripThing = (kind: string, trip: TripPlace, id = "") =>
   [kind, tripKey(trip), id].filter(Boolean).join(".");
 
+/** Which people a list of To do is about: their dates look wrong, or their passport ends. */
+export type DatesList = "ending" | "wrong";
+/** The two dates of one of them, as the side panel opens them. */
+export const datesThing = (trip: TripPlace, list: DatesList, personId: string) =>
+  tripThing("expiry", trip, `${list}.${personId}`);
+
 const NUMBERED_BATCH = /^B0*(\d+)$/;
 /** "Group 1" for the travel batch the CRM calls B01, or the name somebody gave it. */
 export const groupLabel = (batchCode: string, batchReference: string) => {
@@ -670,12 +676,14 @@ function passportDateNeeds(trip: Departure, startDate: string, today: string): T
   const due = addDays(startDate, -PASSPORT_DAYS);
   const needOf = (
     what: "passportDatesWrong" | "passportsEnding",
-    which: string,
+    which: DatesList,
     people: Departure["passportsRunningOut"],
     count: number,
     text: string
   ): TripNeed[] => {
     const [first] = people;
+    const thingOfOne = (id: string) =>
+      which === "wrong" ? datesThing(trip, which, id) : tripThing("person", trip, id);
     return first
       ? [
           {
@@ -687,8 +695,7 @@ function passportDateNeeds(trip: Departure, startDate: string, today: string): T
             late: due < today,
             mark: "act",
             text,
-            thing:
-              count === 1 ? tripThing("person", trip, first.id) : tripThing("expiry", trip, which),
+            thing: count === 1 ? thingOfOne(first.id) : tripThing("expiry", trip, which),
           },
         ]
       : [];

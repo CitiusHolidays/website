@@ -3,7 +3,11 @@
 import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import { action } from "../_generated/server";
-import { encryptPassportFields, passportNumberFacts } from "../lib/encryption";
+import {
+  decryptPassportDetails,
+  encryptPassportFields,
+  passportNumberFacts,
+} from "../lib/encryption";
 import { isRuntimeNumber } from "../lib/runtimeValues";
 import {
   checkedPassportFields,
@@ -16,7 +20,8 @@ import {
   passportVerificationProblem,
   shownTravellerNameValidator,
 } from "./lib/passportCheckRules";
-import { passportFieldNames } from "./lib/passportFields";
+import { passportDatesProblems } from "./lib/passportDates";
+import { knownPassportFields, passportFieldNames } from "./lib/passportFields";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { indiaCalendarDate } from "./referenceTimePolicy";
 import { normalizeIsoDate } from "./travellerGuardianPolicy";
@@ -88,4 +93,56 @@ export const decidePassportCheck = action({
     v.object({ revision: v.number(), status: passportCheckDecisionValidator }),
     v.object({ duplicateOf: v.string() })
   ),
+});
+
+/**
+ * Saves the issue date and the expiry date of one passport, and nothing else: for somebody who has the
+ * passport in hand and puts a wrong day right. The other details keep their very words. Like a
+ * decision, the dates are checked and encrypted here, so no mutation sees them in the clear.
+ */
+export const savePassportDates = action({
+  args: {
+    expiryDate: v.string(),
+    /** Blank only where no issue date is saved. */
+    issueDate: v.string(),
+    /** The revision `openPassportCheck` returned with the dates that were on screen. */
+    revision: v.number(),
+    travellerId: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ revision: number }> => {
+    const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
+    if (!(access?.allowed && access.permissions.includes(PERMISSIONS.MANAGE_VISA))) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    const { revision, travellerId } = args;
+    const payload: string = await ctx.runQuery(internal.crm.passportCheck.detailsForDates, {
+      revision,
+      travellerId,
+    });
+    const stored = knownPassportFields({ ...decryptPassportDetails(payload) });
+    const dates = { expiryDate: args.expiryDate.trim(), issueDate: args.issueDate.trim() };
+    const { expiryDate, issueDate } = passportDatesProblems(
+      dates,
+      stored,
+      indiaCalendarDate(Date.now())
+    );
+    const problem = [issueDate, expiryDate].filter(Boolean).join(" ");
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    if (
+      dates.expiryDate === (stored.expiryDate ?? "") &&
+      dates.issueDate === (stored.issueDate ?? "")
+    ) {
+      throw new ConvexError("These dates are saved already. Type the ones on the passport.");
+    }
+    return {
+      revision: await ctx.runMutation(internal.crm.passportCheck.recordPassportDates, {
+        encryptedPayload: encryptPassportFields({ ...stored, ...dates }),
+        revision,
+        travellerId,
+      }),
+    };
+  },
+  returns: v.object({ revision: v.number() }),
 });

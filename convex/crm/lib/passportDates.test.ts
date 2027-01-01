@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { passportDateState } from "../passportExpiry";
-import { looksWrong } from "./passportDates";
+import { looksWrong, passportDatesProblems } from "./passportDates";
 
+/** "DD/MM/YYYY" holds no digits. */
+const A_YEAR = /\d{4}/;
 const TODAY = "2027-01-01";
 const TRIP = { lastDay: "2027-01-20", today: TODAY };
 
@@ -44,5 +46,51 @@ describe("What a passport's dates say", () => {
     expect(passportDateState({ expiryDate: "2028-04-18", issueDate: "2029-04-18", ...TRIP })).toBe(
       "looksWrong"
     );
+  });
+});
+
+describe("What is wrong with two typed dates", () => {
+  const GOOD = { expiryDate: "2031-04-18", issueDate: "2021-04-19" };
+  const of = (changes: Partial<typeof GOOD>, stored = {}) =>
+    passportDatesProblems({ ...GOOD, ...changes }, stored, TODAY);
+
+  test("nothing, for a passport that ends after it was issued, also one that has ended", () => {
+    expect(of({})).toEqual({});
+    expect(of({ expiryDate: "2026-04-18", issueDate: "2016-04-19" })).toEqual({});
+  });
+
+  test.each([
+    ["no date", { expiryDate: "" }, "expiryDate", "Type the expiry date."],
+    ["not a day", { expiryDate: "2031-02-31" }, "expiryDate", "not a real date"],
+    ["still long ago", { expiryDate: "1931-04-18" }, "expiryDate", "still more than twenty years"],
+    ["before the issue date", { expiryDate: "2021-04-18" }, "expiryDate", "end after its issue"],
+    ["on the issue date", { expiryDate: "2021-04-19" }, "expiryDate", "end after its issue"],
+    ["not a day of issue", { issueDate: "2021-02-31" }, "issueDate", "not a real date"],
+    ["issued tomorrow", { issueDate: "2027-01-02" }, "issueDate", "in the future"],
+  ] as const)("%s is said at its own field", (_what, changes, field, words) => {
+    const problems = of(changes);
+    expect(Object.keys(problems)).toEqual([field]);
+    expect(problems[field]).toContain(words);
+  });
+
+  test("both dates still wrong are both said", () => {
+    expect(Object.keys(of({ expiryDate: "1931-04-18", issueDate: "2031-04-19" })).sort()).toEqual([
+      "expiryDate",
+      "issueDate",
+    ]);
+  });
+
+  test("an issue date nobody knows may stay unknown, a saved one is never emptied", () => {
+    expect(of({ issueDate: "" })).toEqual({});
+    expect(of({ issueDate: "" }, { issueDate: "2021-04-19" }).issueDate).toContain("left empty");
+  });
+
+  test("no sentence holds a date, because a refusal is logged", () => {
+    const said = JSON.stringify([
+      of({ expiryDate: "1931-04-18", issueDate: "2031-04-19" }),
+      of({ expiryDate: "2031-02-31", issueDate: "2021-02-31" }),
+      of({ expiryDate: "2021-04-18" }),
+    ]);
+    expect(said).not.toMatch(A_YEAR);
   });
 });

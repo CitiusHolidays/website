@@ -280,6 +280,7 @@ p.ops-notice {
   /* The way back stays clear of the bar on top when a phone shows a trip. */
   scroll-margin-top: 5rem;
 }
+.ops-list-title:focus,
 .ops-todo-trip:focus {
   outline: none;
 }
