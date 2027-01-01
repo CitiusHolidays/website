@@ -10,8 +10,21 @@ to write a probe for each step by hand. `test-helpers/faultHarness.ts` breaks ev
 | `finalRefusalsAreFinal` | A refusal that is called final is never tried again. It fails when something staff can change would have let the same request through. |
 | `letActionsCross`, `crossEveryStep` in `actionCrossings.ts` | Find the steps of a Convex action, and every `fetch` in it. |
 
-It is connected to payment links (`src/lib/paymentLinks/gatewayFaults.convex.integration.ts`), and to
-guest imports, passport scans from Drive and staff sign-in (`convex/crm/stepFaults.convex.integration.ts`).
+## What it covers
+
+| Work | Test |
+| --- | --- |
+| Payment links that staff make, check and cancel, and Cashfree's notices | `src/lib/paymentLinks/gatewayFaults.convex.integration.ts` |
+| A customer paying their own invoice | `src/lib/paymentLinks/customerPaymentFaults.convex.integration.ts` |
+| Messages to a guest's phone | `convex/phoneMessageFaults.convex.integration.ts` |
+| Guest imports, passport scans from Drive, staff sign-in | `convex/crm/stepFaults.convex.integration.ts` |
+
+Deleting staff and the buttons on Recovery are one transaction each, so they have no step to break.
+
+Still to connect, each with a pretend service that exists already and a test of about 100 lines: staff
+emails (`notificationEmails.dispatchNotificationEmail`), the email after an account is deleted
+(`accountDeletionEmail.sendConfirmation`), app sign-in links (`customerAppSignInDelivery`), and keeping
+or removing a phone at the message service (`customerPhoneContactActions.sync` and `remove`).
 
 A failure names the step and how to repeat it: `FAULT="3 after" bunx vitest run --config
 vitest.convex.config.mts <file>` runs only that fault.
