@@ -462,7 +462,8 @@ is stored. It runs cases 1 to 12; `RANDOM_CASES=13-200` runs others.
 41. **Undo gives back what was there, or is refused.** *V, "undo of an automatic step": "removes a
     traveller it made, and the passport waits with its picture"; "keeps a traveller staff worked on
     since, without the passport"; "puts a completed traveller back as staff had them"; "is refused once
-    somebody checked the passport"; and "not a passport, and back".*
+    somebody checked the passport"; "not a passport, and back"; and "Not a passport taken back has its
+    name and details again".*
 42. **Files put into the folder are found, and an incomplete listing changes nothing.** *U: "are found by
     the next sweep, read once, and told to the trip's owner"; "a listing cut short changes nothing, and
     an ended trip is not looked into".*

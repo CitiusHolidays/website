@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useId, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
+import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { mapMutationError } from "@/lib/portal/runMutation";
@@ -70,6 +71,9 @@ function WhoseField({
   );
 }
 
+const KEPT_WITHOUT =
+  "Undone. The person stays on the trip without this passport, because somebody worked on them since.";
+
 function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Opened }) {
   const { finish } = useOperations();
   const formId = useId();
@@ -78,6 +82,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   const takeBack = useMutation(api.crm.tripPassports.undo);
   const notForThisTrip = useMutation(api.crm.tripPassports.notForThisTrip);
   const { confirm } = usePortalConfirm();
+  const toast = usePortalToast();
   const waiting = useQuery(api.crm.tripPassports.listWaiting, { jobCardId: trip.jobCardId });
   const save = useSave();
   const [first] = useState(() => ({
@@ -95,13 +100,20 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   const [differs, setDiffers] = useState<readonly string[]>([]);
   useReportUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(first));
 
+  const undo = async (revision: number) => {
+    const answer = await takeBack({ fileId: opened.id, revision });
+    if (answer.travellerKept) {
+      toast.success(KEPT_WITHOUT);
+    }
+    return answer;
+  };
   const goOn = (message: string, revision?: number) => {
     const next = waiting?.passports.find(({ id }) => id !== opened.id);
     // After the last one the passports of the trip show, all settled.
     finish({
       message,
       next: next ? tripThing("doubt", trip, next.id) : tripThing("passports", trip),
-      undo: revision === undefined ? undefined : () => takeBack({ fileId: opened.id, revision }),
+      undo: revision === undefined ? undefined : () => undo(revision),
       undoneTo: tripThing("doubt", trip, opened.id),
     });
   };

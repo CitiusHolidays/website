@@ -85,9 +85,10 @@ one traveller.
     send the same call with `replaceDiffering: true`.
 - `crm/tripPassports:markNotPassport` (mutation, works) `{ fileId, revision }` gives `{ revision }`, the
   one `undo` asks for, and is refused when somebody settled the passport since. Also for a file
-  that is done: the traveller stays on the trip and loses the passport. What was read goes at once. The
-  CRM's copy and the file the CRM put into Drive go ten minutes later, and until then `undo` takes it
-  back. After that `undo` is refused with a sentence, and the file can be dropped again.
+  that is done: the traveller stays on the trip and loses the passport. What was
+  read stays on the file, encrypted, for as long as the picture, and no list, sheet or search shows it. What
+  was read, the CRM's copy and the file the CRM put into Drive go together ten minutes later, and until then
+  `undo` brings all of it back. After that `undo` is refused with a sentence, and the file can be dropped again.
   `listFiles` says `canTakeBack` for as long.
 - `crm/tripPassports:notForThisTrip` (mutation, works) `{ fileId, revision }` gives `{ travellerKept }`. For
   "This passport is not for this trip". **Ask once before calling it: it cannot be undone.** `revision` is the one

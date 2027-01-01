@@ -608,7 +608,12 @@ export async function undoPassport(
   if (isCleared(file)) {
     return "copy_gone";
   }
-  if (file.status === "dismissed" || (file.status === "done" && file.outcome === "same_passport")) {
+  if (file.status === "dismissed") {
+    // What was read is still on it. It waits for the press alone, which is not a reason of its own.
+    await moveFile(ctx, file, { ...waiting, reason: undefined });
+    return "undone";
+  }
+  if (file.status === "done" && file.outcome === "same_passport") {
     await moveFile(ctx, file, waiting);
     return "undone";
   }

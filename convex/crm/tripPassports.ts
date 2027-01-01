@@ -32,6 +32,7 @@ import {
   reasonWords,
   settleResultValidator,
   settleTargetValidator,
+  TAKEN_BACK_WORDS,
   tripFileValidator,
   tripProgressValidator,
   waitingPassportValidator,
@@ -222,13 +223,14 @@ export const listWaiting = query({
       passports: await Promise.all(
         rows.slice(0, WAITING_SHOWN).map(async (file) => {
           const code = file.reason ?? "undone";
+          const words = file.reason ? reasonWords(code, file.reasonFields) : TAKEN_BACK_WORDS;
           return {
             addedAt: file.createdAt,
             candidates: await namesOf(ctx, file.candidateTravellerIds ?? []),
             givenNames: file.givenNames ?? "",
             id: file._id,
             mimeType: file.mimeType,
-            reason: { code, words: reasonWords(code, file.reasonFields) },
+            reason: { code, words },
             revision: file.revision,
             surname: file.surname ?? "",
           };
@@ -291,16 +293,15 @@ export const openWaiting = mutation({
       message: "Passport details opened",
       metadata: { operation: "settle", sourceType: "trip_passport" },
     });
-    const reason = file.failureCode && file.status === "failed" ? null : (file.reason ?? "undone");
+    const waitsFor = file.reason ? reasonWords(file.reason, file.reasonFields) : TAKEN_BACK_WORDS;
     return {
       candidates,
       differingFields: file.reasonFields ?? [],
       fields: fields ?? {},
       givenNames: file.givenNames ?? "",
       id: file._id,
-      reason: reason
-        ? reasonWords(reason, file.reasonFields)
-        : failureWords(file.failureCode ?? "read_failed"),
+      reason:
+        file.failureCode && file.status === "failed" ? failureWords(file.failureCode) : waitsFor,
       revision: file.revision,
       surname: file.surname ?? "",
       travelBatches: batches.map((batch) => ({
@@ -403,8 +404,8 @@ export const settle = internalMutation({
 });
 
 /**
- * This file is not a passport. Its reading goes at once; the CRM's copy and the file the CRM put into
- * Drive a few minutes later, so that a wrong click can be undone. A traveller who had it loses the
+ * This file is not a passport. Its reading, the CRM's copy and the file the CRM put into Drive go together
+ * a few minutes later, so that a wrong click can be undone. Until then no answer holds what was read. A traveller who had it loses the
  * passport and stays on the trip (owner, 31 December 2026).
  */
 export const markNotPassport = mutation({
@@ -429,7 +430,6 @@ export const markNotPassport = mutation({
       throw new ConvexError(STALE_REVISION);
     }
     await moveFile(ctx, file, {
-      ...NO_READING,
       dueAt: undefined,
       failureCode: undefined,
       settledBy: staffId,

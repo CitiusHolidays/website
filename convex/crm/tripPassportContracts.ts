@@ -46,6 +46,9 @@ const REASON_WORDS = {
   which_group: "This trip has several travel batches. Choose the one this traveller is in.",
 } as const satisfies Record<TripPassportReason, string>;
 
+/** For one that waits without a reason of its own: only "Not a passport" taken back leaves it so. */
+export const TAKEN_BACK_WORDS = "Waiting again: somebody took back Not a passport.";
+
 /** Why a file waits, in words staff read. It names fields and never holds a value. */
 export function reasonWords(
   reason: TripPassportReason,

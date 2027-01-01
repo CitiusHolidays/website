@@ -247,8 +247,10 @@ test("operations: not a passport, and a passport that was settled, are both take
   await button(page, "Undo, file 1").click();
   await expect(button(page, "Not a passport")).toBeVisible();
 
-  await panel.getByLabel("Surname").fill("Latecomer");
-  await panel.getByLabel("Given names").fill("Journey");
+  // With what was read from it, and the reason it waits now.
+  await expect(panel.getByRole("heading", { name: "Journey Latecomer" })).toBeVisible();
+  await expect(panel).toContainText("Waiting again: somebody took back Not a passport.");
+
   await button(page, "Save and add").click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();
   await undo.first().click();

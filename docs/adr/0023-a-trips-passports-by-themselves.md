@@ -93,7 +93,7 @@ A waiting passport shows its reason in plain words and its picture. Confirm, cor
 traveller, not a passport, and undo are one call each. Settling one with the picture beside it is the
 staff check: it is marked verified when the fields are complete and possible and nobody else has the
 number. Otherwise it is saved as Not checked, with the reason. A file that is not a passport leaves the person
-named on it on the trip; its copies go ten minutes later, so that a wrong click can be undone.
+named on it on the trip; its copies and what was read go ten minutes later, so that a wrong click can be undone.
 
 "This passport is not for this trip" deletes it at once: the CRM's copy, the file the CRM put into Drive,
 what was read, and the traveller made from it unless staff worked on them. It needs the authority that

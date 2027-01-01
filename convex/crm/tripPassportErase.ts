@@ -62,7 +62,7 @@ export const isInOurDrive = ({ driveServer }: File) => isMadeHere({ server: driv
 const isOurs = (file: File) => file.actorStaffId !== undefined;
 
 /**
- * Deletes what the CRM holds of a file that is not wanted: its copy, and the file in Drive when the
+ * Deletes what the CRM holds of a file that is not wanted: what was read, its copy, and the file in Drive when the
  * CRM made it. The row stays, dismissed, so the numbers add up and the sweep does not take somebody's
  * own file in again.
  */
@@ -80,6 +80,7 @@ export async function clearCopies(ctx: MutationCtx, file: File) {
   }
   await deleteStorageFile(ctx, file.storageId, "trip passport");
   await moveFile(ctx, file, {
+    ...NO_READING,
     storageId: undefined,
     ...propertiesWhen(ours, () => ({
       driveAccount: undefined,
@@ -129,6 +130,8 @@ export async function eraseFile(ctx: MutationCtx, file: File) {
 
 /** Why a file waits, when that says nothing against its being the guest's own. Any other reason does. */
 const NOTHING_AGAINST = new Set<string | undefined>([
+  // Taken back after "Not a passport".
+  undefined,
   "already_verified",
   "birth_year_unclear",
   "check_digits_wrong",
@@ -219,7 +222,7 @@ export async function isFileTouchedSince(ctx: QueryCtx, file: File, olderThan: n
 
 /**
  * A passport or a guest goes: so do the files the guest's passport came from, here and in Drive, and
- * any file still waiting that is surely theirs. `olderThan` leaves what arrived since alone.
+ * any file still waiting, or marked as not a passport a moment ago, that is surely theirs. `olderThan` leaves what arrived since alone.
  */
 export async function forgetTripPassports(
   ctx: MutationCtx,
@@ -230,22 +233,25 @@ export async function forgetTripPassports(
   }
 ) {
   const { olderThan = Number.POSITIVE_INFINITY, passports, traveller } = input;
-  const [theirs, waiting, stored] = await Promise.all([
+  const onTrip = (status: "dismissed" | "waiting") =>
+    ctx.db
+      .query("tripPassportFiles")
+      .withIndex("by_jobCardId_and_status", (q) =>
+        q.eq("jobCardId", traveller.jobCardId).eq("status", status)
+      )
+      .collect();
+  const [theirs, waiting, dismissed, stored] = await Promise.all([
     ctx.db
       .query("tripPassportFiles")
       .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
       .collect(),
-    ctx.db
-      .query("tripPassportFiles")
-      .withIndex("by_jobCardId_and_status", (q) =>
-        q.eq("jobCardId", traveller.jobCardId).eq("status", "waiting")
-      )
-      .collect(),
+    onTrip("waiting"),
+    onTrip("dismissed"),
     Promise.all(passports.map(({ encryptedPayload }) => readPassportPayload(encryptedPayload))),
   ]);
   const theirPassports = stored.flatMap((fields) => fields ?? []);
   const held = await Promise.all(
-    waiting.map(async (file) =>
+    [...waiting, ...dismissed].map(async (file) =>
       (await isSurelyTheirs(file, traveller, theirPassports)) ? file : null
     )
   );

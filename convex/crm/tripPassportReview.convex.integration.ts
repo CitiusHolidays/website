@@ -12,7 +12,7 @@ import {
   type TripHarness,
   tripHarness,
 } from "../../test-helpers/tripPassportHarness";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { readPassportPayload } from "./passportDetailsWrite";
 
@@ -293,6 +293,74 @@ describe("Undo with the number the press answered", () => {
     expect(await taken(h, trip)).toEqual([]);
     await expect(takeBack(h, row.id, revision)).rejects.toThrow("changed while you were looking");
     expect(await h.waiting(trip)).toHaveLength(1);
+  });
+
+  const HELD = [
+    "detailsCiphertext",
+    "detailsRead",
+    "detailsWarnings",
+    "givenNames",
+    "nameSource",
+    "reason",
+    "storageId",
+    "surname",
+  ] as const;
+
+  test("Not a passport taken back has its name and details again", async () => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [passportPage(ASHA)]);
+    const [file] = await h.all("tripPassportFiles");
+    await h.undo(file._id);
+    const before = await opened(h, trip);
+    expect(before.fields).toMatchObject({ dateOfBirth: ASHA.birth, number: ASHA.number });
+    const { revision } = await notPassport(h, before);
+    // Nothing that staff can ask for holds any of it while it waits to go.
+    const answers = JSON.stringify([
+      await h.as("operations").query(api.crm.tripPassports.listFiles, {
+        jobCardId: trip,
+        paginationOpts: { cursor: null, numItems: 50 },
+      }),
+      await h.waiting(trip),
+      await h.progress(trip),
+    ]);
+    expect(answers).not.toMatch(/ASHA|MENON|Z7000007|1988/i);
+    await expect(
+      h.as("operations").mutation(api.crm.tripPassports.openWaiting, { fileId: before.id })
+    ).rejects.toThrow("changed while you were looking");
+    await takeBack(h, before.id, revision);
+    const after = await opened(h, trip);
+    expect(after).toMatchObject({
+      fields: before.fields,
+      givenNames: "ASHA",
+      reason: "Waiting again: somebody took back Not a passport.",
+      surname: "MENON",
+      warnings: before.warnings,
+    });
+    expect((await picture(h, { fileId: before.id })).status).toBe("picture");
+  });
+
+  test("what was read goes with the picture, also when Drive fails or the clean up runs twice", async () => {
+    const { h, trip } = await waitingTrip();
+    const [row] = await h.waiting(trip);
+    const { revision } = await notPassport(h, row);
+    expect((await h.all("tripPassportFiles"))[0]).toMatchObject({ givenNames: "ASHA" });
+    const clear = () =>
+      h.t.mutation(internal.crm.tripPassportCleanup.clearDismissed, {
+        fileId: row.id,
+        revision,
+      });
+    // The file in Drive is deleted by a step of its own, which has not run here.
+    await clear();
+    const [cleared] = await h.all("tripPassportFiles");
+    for (const field of HELD) {
+      expect(cleared[field], field).toBeUndefined();
+    }
+    await clear();
+    expect((await h.all("tripPassportFiles"))[0]).toMatchObject({ revision, status: "dismissed" });
+    await h.settle();
+    expect(await h.blobs()).toHaveLength(0);
+    await expect(takeBack(h, row.id, revision)).rejects.toThrow("Upload the file again");
   });
 
   test("after ten minutes the picture is gone, and the line with it", async () => {

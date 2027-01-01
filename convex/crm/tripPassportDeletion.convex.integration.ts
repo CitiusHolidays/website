@@ -541,6 +541,22 @@ test("deleting the wrong person leaves the waiting passport of whoever the numbe
   const left = await h.all("tripPassportFiles");
   expect(before).toBeGreaterThan(1);
   expect(left.map(({ surname }) => surname)).toEqual([meera.surname]);
+  // The same when it was marked as not a passport a moment ago, and when that was taken back.
+  for (const isTakenBack of [false, true]) {
+    const again = await typed(arun, arun.number);
+    await h.drop(trip, [
+      `${hard.slice(0, -1)}${(Number(hard.slice(-1)) + 1) % 10}\n${isTakenBack}`,
+    ]);
+    const file = (await h.all("tripPassportFiles")).find(({ surname }) => surname === arun.surname);
+    await h.markNotPassport(file?._id ?? "");
+    if (isTakenBack) {
+      await h.undo(file?._id ?? "");
+    }
+    await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: again });
+    await h.settle();
+    const kept = await h.all("tripPassportFiles");
+    expect(kept.map(({ surname }) => surname)).toEqual([meera.surname]);
+  }
 });
 
 test("an iPhone photo that is refused leaves no copy, whoever sends it", async () => {
