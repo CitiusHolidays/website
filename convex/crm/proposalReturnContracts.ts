@@ -59,6 +59,8 @@ const finalizedPdfOutputValidator = v.union(
 /** Linked Queries whose order is confirmed or lost, out of those the caller sees. */
 const decisionsValidator = v.object({
   confirmed: v.number(),
+  /** Confirmed on another Proposal. */
+  elsewhere: v.number(),
   lost: v.number(),
   total: v.number(),
 });

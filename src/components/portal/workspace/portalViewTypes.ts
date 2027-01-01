@@ -2,6 +2,7 @@ import type { PageAccess } from "@convex/crm/notificationPaths";
 import type { CurrencyAmount } from "@convex/lib/money";
 import type { Key } from "react";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
+import type { ProposalDecisions } from "@/lib/portal/proposalListPresentation";
 import type { PortalPermission } from "@/lib/portal/workspaceContract";
 
 type PortalWorkspaceState = PortalWorkspaceImplementationState;
@@ -89,8 +90,7 @@ export interface PortalProposalListRow {
   clientName?: string;
   costPrice?: number;
   createdAt?: string;
-  /** Of the linked queries: how many orders are confirmed, how many lost. */
-  decisions?: { confirmed: number; lost: number; total: number };
+  decisions?: ProposalDecisions;
   finalizedPdf?: {
     fileName: string;
     uploadedAt?: string | null;

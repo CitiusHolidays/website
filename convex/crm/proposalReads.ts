@@ -266,12 +266,23 @@ async function linkedQueriesOf(ctx: QueryCtx, proposal: Doc<"proposals">) {
 }
 
 /** How the orders of the linked Queries ended, of those this person sees. */
-function decisionsOf(access: PortalAccess, linkedQueries: readonly Doc<"queries">[]) {
+function decisionsOf(
+  access: PortalAccess,
+  proposal: Doc<"proposals">,
+  linkedQueries: readonly Doc<"queries">[]
+) {
   const outcomes = linkedQueries
     .filter((query) => canSeeQueryRecord(access, query))
-    .map(finalOrderOutcome);
+    .map((query) => {
+      const outcome = finalOrderOutcome(query);
+      const chosen = query.acceptedProposalId;
+      return outcome === "Order Confirmed" && chosen && chosen !== proposal._id
+        ? "elsewhere"
+        : outcome;
+    });
   return {
     confirmed: outcomes.filter((outcome) => outcome === "Order Confirmed").length,
+    elsewhere: outcomes.filter((outcome) => outcome === "elsewhere").length,
     lost: outcomes.filter((outcome) => outcome === "Order Lost").length,
     total: outcomes.length,
   };
@@ -286,7 +297,7 @@ async function proposalStanding(ctx: QueryCtx, access: PortalAccess, proposal: D
     isSentForItsOnlyQuery(proposal) || ["Accepted", "Rejected"].includes(proposal.status)
   );
   const { linked, linkedQueries } = await linkedQueriesOf(ctx, proposal);
-  const decisions = decisionsOf(access, linkedQueries);
+  const decisions = decisionsOf(access, proposal, linkedQueries);
   if (!canEditProposalRecord(access, proposal, linkedQueries)) {
     return { canDelete: false, canEdit: false, decisions, queriesToSend: [] };
   }

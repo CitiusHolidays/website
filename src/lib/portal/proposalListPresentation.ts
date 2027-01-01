@@ -1,10 +1,17 @@
 import { isRuntimeString } from "../runtimeValues";
 export type ProposalAttentionTone = "danger" | "info" | "warning" | undefined;
 
+/** How many of the linked queries are confirmed on this proposal, on another one, or lost. */
+export interface ProposalDecisions {
+  confirmed: number;
+  elsewhere: number;
+  lost: number;
+  total: number;
+}
+
 interface ProposalAttentionInput {
   createdAt?: string;
-  /** Of the linked queries: how many orders are confirmed, how many lost. */
-  decisions?: { confirmed: number; lost: number; total: number };
+  decisions?: ProposalDecisions;
   pricingEnteredAt?: string | null;
   queries?: Array<{ contractingOwnerId?: string | null }>;
   /** Left out by a caller that does not know which queries can still be sent. */
@@ -21,29 +28,38 @@ export interface ProposalAttention {
   tone: ProposalAttentionTone;
 }
 
-/** The word for a proposal whose queries are all decided, with what it means. Otherwise null. */
+const DECIDED = {
+  confirmed: { meaning: "Confirmed: the order is confirmed", status: "Confirmed" },
+  elsewhere: {
+    meaning: "Another proposal chosen: the order is confirmed on it",
+    status: "Another proposal chosen",
+  },
+  lost: { meaning: "Lost: the order is lost", status: "Lost" },
+};
+
+const decidedOf = ({ confirmed, elsewhere, lost }: ProposalDecisions) =>
+  confirmed + elsewhere + lost;
+
+/** What a proposal says once all its queries are decided: one word when they agree. Otherwise null. */
 function decidedPresentation({ decisions, status }: ProposalAttentionInput) {
-  if (!decisions?.total || status === "Rejected") {
+  if (!decisions?.total || status === "Rejected" || decidedOf(decisions) < decisions.total) {
     return null;
   }
-  const { confirmed, lost, total } = decisions;
-  if (confirmed === total) {
-    return { meaning: "Confirmed: the order is confirmed", status: "Confirmed" };
+  const { total } = decisions;
+  for (const key of ["confirmed", "elsewhere", "lost"] as const) {
+    if (decisions[key] === total) {
+      return DECIDED[key];
+    }
   }
-  if (lost === total) {
-    return { meaning: "Lost: the order is lost", status: "Lost" };
-  }
-  return confirmed + lost === total
-    ? {
-        meaning: "Decided: nothing left to do",
-        status: `${confirmed} confirmed, ${lost} lost`,
-      }
-    : null;
+  return {
+    meaning: "Decided: every linked query is confirmed or lost",
+    status: `${total} of ${total} decided`,
+  };
 }
 
 /** ", 1 of 3 decided" while some of several queries still wait for Sales. */
 function decidedSoFar({ decisions }: ProposalAttentionInput) {
-  const decided = decisions ? decisions.confirmed + decisions.lost : 0;
+  const decided = decisions ? decidedOf(decisions) : 0;
   return decisions && decided > 0 && decided < decisions.total
     ? `, ${decided} of ${decisions.total} decided`
     : "";
