@@ -1,4 +1,5 @@
 import type { api } from "@convex/_generated/api";
+import { looksWrong } from "@convex/crm/lib/passportDates";
 import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import type { FunctionReturnType } from "convex/server";
 import { formatDisplayDateInputDigits } from "@/lib/formatDate";
@@ -159,6 +160,17 @@ export function isExpired(expiryDate: string, today = new Date()) {
   return getPassportExpiryInfo({ expiryDate, today, travelDate: "" }).level === "expired";
 }
 
+const VERIFY_ANYWAY = "It can still be marked verified when the details match the scan.";
+/** Under the expiry date: that it cannot be right, or that the passport has ended. */
+export function expiryLine({ expiryDate, issueDate }: PassportDraft, isOpen = false) {
+  if (looksWrong({ expiryDate, issueDate }, indiaCalendarDate(Date.now()))) {
+    return `This date looks wrong.${isOpen ? " Look at the passport and correct it." : ""}`;
+  }
+  return isExpired(expiryDate)
+    ? `This passport has expired.${isOpen ? ` ${VERIFY_ANYWAY}` : ""}`
+    : "";
+}
+
 /** Everything a field has to say under it: the date in words, what to compare and what was typed before. */
 export function fieldLines(
   { kind, name }: PassportField,
@@ -176,9 +188,7 @@ export function fieldLines(
     ALWAYS_COMPARE.has(name)
       ? "Always compare this with the scan: nothing else on the passport confirms it."
       : "",
-    name === "expiryDate" && isExpired(value)
-      ? "This passport has expired. It can still be marked verified when the details match the scan."
-      : "",
+    name === "expiryDate" ? expiryLine(draft, true) : "",
     typedBefore === undefined || typedBefore === value
       ? ""
       : `Before it changed, you had ${typedBefore ? `“${dateInWords(typedBefore) || typedBefore}”` : "left this empty"}.`,

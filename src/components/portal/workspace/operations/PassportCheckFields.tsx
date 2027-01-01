@@ -6,12 +6,12 @@ import { formatDisplayDateTime } from "@/lib/formatDate";
 import {
   correctionReasonLabel,
   dateAsTyped,
+  expiryLine,
   fieldLines,
   fieldsToLookAt,
   fieldText,
   fieldWarnings,
   hasSeveralPassports,
-  isExpired,
   PASSPORT_FIELDS,
   type PassportCheck,
   type PassportDraft,
@@ -236,9 +236,7 @@ export function PassportCheckFacts({
         <FormFact
           detail={[
             ...fieldWarnings(field.name, details.warnings),
-            field.name === "expiryDate" && isExpired(draft.expiryDate)
-              ? "This passport has expired."
-              : "",
+            field.name === "expiryDate" ? expiryLine(draft) : "",
           ]
             .filter(Boolean)
             .join(" ")}

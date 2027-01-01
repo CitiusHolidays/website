@@ -795,6 +795,14 @@ describe("What can stand in the way", () => {
     expect(calls(DECIDE)[0]).toMatchObject({ decision: "verified", fields });
   });
 
+  test("A date that cannot be right is called wrong, and not expired", async () => {
+    const fields = { ...FIELDS, expiryDate: "1930-04-18", issueDate: "2016-04-19" };
+    server.answers[OPEN] = { ...DETAILS, fields };
+    await check();
+    expect(linesOf(field("Expiry date"))).toContain("This date looks wrong.");
+    expect(linesOf(field("Expiry date"))).not.toContain("expired");
+  });
+
   test("A scan that is on its way, refused or not drawable says so, and loads again on a press", async () => {
     const answers = [
       () => Response.json({ status: "preparing" }, { status: 202 }),

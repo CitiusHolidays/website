@@ -277,6 +277,8 @@ p.ops-notice {
   min-width: 0;
   max-width: 68rem;
   padding: 1.75rem 2rem 3rem;
+  /* The way back stays clear of the bar on top when a phone shows a trip. */
+  scroll-margin-top: 5rem;
 }
 .ops-todo-trip:focus {
   outline: none;
@@ -350,6 +352,12 @@ p.ops-notice {
   .ops-duo:not([data-chosen]) .ops-todo-trip,
   .ops-duo[data-chosen] .ops-todo-list {
     display: none;
+  }
+  .ops-todo-row[aria-current] {
+    background: none;
+  }
+  .ops-todo-row[aria-current] .ops-todo-text {
+    color: inherit;
   }
 }
 @media (max-width: 639px) {
