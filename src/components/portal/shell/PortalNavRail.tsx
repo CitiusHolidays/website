@@ -25,7 +25,7 @@ import { markPortalNavigationTarget, preloadPortalNavigationGroup } from "./port
 
 function areaClass({ current, shown }: { current: boolean; shown: boolean }) {
   const base =
-    "portal-press relative flex min-h-[3.25rem] w-full flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-xs leading-4 transition-colors";
+    "portal-press relative flex min-h-[3.25rem] w-full flex-col items-center justify-center gap-1 rounded-lg text-xs leading-4 transition-colors";
   if (current) {
     return `${base} bg-portal-accent-soft font-semibold text-citius-blue`;
   }
