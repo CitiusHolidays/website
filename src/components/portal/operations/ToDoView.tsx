@@ -7,13 +7,19 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { buttonVariants } from "@/components/ui/application-button-variants";
 import { dayRange, tripKey, tripName, tripPeople } from "@/lib/portal/tripNeeds";
-import { headline, type ToDoLine, type TripToDo, tripLine } from "@/lib/portal/tripToDo";
+import {
+  headline,
+  stepsHeading,
+  type ToDoLine,
+  type TripToDo,
+  tripLine,
+} from "@/lib/portal/tripToDo";
 import { useNothingToShow } from "./OperationsFrame";
 import { chosenTripIn, tripHref } from "./operationsAddress";
 import { useOperations } from "./operationsContext";
 import { TripMark } from "./TripMark";
 
-/** One trip on the left: its name, when it leaves and how much there is to sort out today. */
+/** One trip on the left: its name, when it leaves and how much there is to sort out by when. */
 function TripRow({ isShown, toDo }: { isShown: boolean; toDo: TripToDo }) {
   const { chooseTrip } = useOperations();
   const { leaves, state } = tripLine(toDo);
@@ -30,7 +36,9 @@ function TripRow({ isShown, toDo }: { isShown: boolean; toDo: TripToDo }) {
           <span className="ops-todo-text">{tripName(toDo.trip)}</span>
           <span className="ops-small">
             {leaves},{" "}
-            <span className={toDo.today.length > 0 ? "ops-todo-now" : undefined}>{state}</span>
+            <span className={toDo.today.length > 0 && !toDo.firstDay ? "ops-todo-now" : undefined}>
+              {state}
+            </span>
           </span>
         </span>
       </button>
@@ -44,7 +52,7 @@ function Step({ isFirst = false, line }: { isFirst?: boolean; line: ToDoLine }) 
     <li>
       <div className="min-w-0 flex-1">
         <h4 className="ops-todo-title">{line.title}</h4>
-        <p className="ops-todo-why">{line.why}</p>
+        <p className="ops-todo-why">{line.day ? `${line.day}. ${line.why}` : line.why}</p>
       </div>
       <Button
         className="ops-todo-go"
@@ -79,7 +87,7 @@ function TripSteps({ toDo }: { toDo: TripToDo }) {
       </header>
       {today.length > 0 ? (
         <section>
-          <h3 className="ops-todo-part">Do these today, in this order</h3>
+          <h3 className="ops-todo-part">{stepsHeading(toDo)}</h3>
           <ol className="ops-todo-steps ops-todo-order">
             {today.map((line, index) => (
               <Step isFirst={index === 0} key={line.key} line={line} />
