@@ -186,6 +186,7 @@ describe("Convex capability inventory", () => {
       // The staff check of passport details checks office access and authority itself (ADR 0022).
       "crm/passportCheck.openPassportCheck:mutation:public-product",
       "crm/passportCheckActions.decidePassportCheck:action:public-product",
+      "crm/passportCheckActions.savePassportDates:action:public-product",
       // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
       "crm/passportNameScans.applyNames:mutation:public-product",
       "crm/passportNameScans.dismissResult:mutation:public-product",
