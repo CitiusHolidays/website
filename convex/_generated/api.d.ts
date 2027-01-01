@@ -315,6 +315,7 @@ import type * as crm_settings from "../crm/settings.js";
 import type * as crm_staff from "../crm/staff.js";
 import type * as crm_staffAction from "../crm/staffAction.js";
 import type * as crm_staffImport from "../crm/staffImport.js";
+import type * as crm_staffOpenWork from "../crm/staffOpenWork.js";
 import type * as crm_staffPasswordSetup from "../crm/staffPasswordSetup.js";
 import type * as crm_staffSettingsReturnContracts from "../crm/staffSettingsReturnContracts.js";
 import type * as crm_staffTravel from "../crm/staffTravel.js";
@@ -492,6 +493,7 @@ import type * as sacredBharatTripStamps from "../sacredBharatTripStamps.js";
 import type * as testSupport_runtimeContracts from "../testSupport/runtimeContracts.js";
 import type * as travelBatchSummaryMigration from "../travelBatchSummaryMigration.js";
 import type * as trips from "../trips.js";
+import type * as unbookedPayments from "../unbookedPayments.js";
 import type * as userProfiles from "../userProfiles.js";
 
 import type {
@@ -808,6 +810,7 @@ declare const fullApi: ApiFromModules<{
   "crm/staff": typeof crm_staff;
   "crm/staffAction": typeof crm_staffAction;
   "crm/staffImport": typeof crm_staffImport;
+  "crm/staffOpenWork": typeof crm_staffOpenWork;
   "crm/staffPasswordSetup": typeof crm_staffPasswordSetup;
   "crm/staffSettingsReturnContracts": typeof crm_staffSettingsReturnContracts;
   "crm/staffTravel": typeof crm_staffTravel;
@@ -985,6 +988,7 @@ declare const fullApi: ApiFromModules<{
   "testSupport/runtimeContracts": typeof testSupport_runtimeContracts;
   travelBatchSummaryMigration: typeof travelBatchSummaryMigration;
   trips: typeof trips;
+  unbookedPayments: typeof unbookedPayments;
   userProfiles: typeof userProfiles;
 }>;
 

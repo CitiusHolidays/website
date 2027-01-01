@@ -1,11 +1,16 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, type Infer, v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
 import { createActivity } from "./lib/activity";
 import { canReceiveNotification } from "./lib/notificationRecipients";
 import { resolveOperationalControl, resolveOperationalControls } from "./lib/operationalControls";
-import { normalizeEmail, type PortalAccess, requireStaff } from "./lib/staffAccess";
+import {
+  normalizeEmail,
+  type PortalAccess,
+  portalAccessForStaff,
+  requireStaff,
+} from "./lib/staffAccess";
 import { notificationRecipientCanAccess } from "./notificationEmailAudience";
 import { notificationEmailIdempotencyKey } from "./notificationEmailDelivery";
 import {
@@ -20,13 +25,18 @@ import {
   RETRY_EMAIL_CONTROL,
 } from "./notificationEmailOutbox";
 import { recordHrefFor } from "./notificationPaths";
+import { legacyNotificationWorkKey } from "./notificationWorkAudience";
 import { boundedPaginationOptions, compactPageItems } from "./paginationPolicy";
+import { readsOnePersonsEmail } from "./recoveryKinds";
 import { assertReferenceNow } from "./referenceTimePolicy";
 
 /**
  * CRM email that did not go out, for the people who may already see how email is doing: why, and one
  * retry to those of the original people who may still get it. Nothing is ever sent again by itself,
  * and no address or text of the email service is returned.
+ *
+ * Reading is wider than sending again: Admin and Directors also read about an email to one named
+ * person, and only the people an update was for may send it again.
  */
 
 type Job = Doc<"notificationEmailOutbox">;
@@ -104,29 +114,60 @@ export const failedEmailValidator = v.object({
   eventId: v.string(),
   failures: v.array(v.object({ count: v.number(), reason: emailFailureReasonValidator })),
   href: v.union(v.string(), v.null()),
+  /** The one person it was for. Null when it went to a group. The name is null once they are deleted. */
+  recipient: v.union(v.null(), v.object({ name: v.union(v.string(), v.null()), you: v.boolean() })),
   retry: v.object({ count: v.number(), state: retryStateValidator }),
+  /** Who may send it again: the reader, only the person it was for, or nobody who can open this. */
+  sender: v.union(v.literal("you"), v.literal("recipient"), v.literal("nobody")),
   title: v.string(),
   updatedAt: v.number(),
 });
 type FailedEmail = Infer<typeof failedEmailValidator>;
 
-/** What the email was about, when this person may know: by its bell notice, or by who it went to. */
-async function readableEvent(ctx: QueryCtx | MutationCtx, access: PortalAccess, eventId: string) {
+type Ctx = MutationCtx | QueryCtx;
+
+/** The bell notice and the record of who it went to. Either can be missing. */
+async function eventSources(ctx: Ctx, eventId: string) {
   const noticeId = ctx.db.normalizeId("notifications", eventId);
-  const notice = noticeId ? await ctx.db.get("notifications", noticeId) : null;
+  const [notice, origin] = await Promise.all([
+    noticeId ? ctx.db.get("notifications", noticeId) : null,
+    ctx.db
+      .query("notificationEmailEventOrigins")
+      .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
+      .unique(),
+  ]);
+  return { notice, origin };
+}
+type EventSources = Awaited<ReturnType<typeof eventSources>>;
+
+/** What the email was about, for somebody the update was also for. They may send it again. */
+function ownEvent({ notice, origin }: EventSources, access: PortalAccess) {
   if (notice && canReceiveNotification(notice, access)) {
-    return { ...notice, title: notice.title };
+    return notice;
   }
-  const origin = await ctx.db
-    .query("notificationEmailEventOrigins")
-    .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
-    .unique();
   return origin && canReceiveNotificationEmailOrigin(origin, access)
     ? { entityId: origin.entityId, entityType: origin.entityType, title: origin.label }
     : null;
 }
 
-async function eventJobs(ctx: QueryCtx | MutationCtx, eventId: string) {
+/** Sent to a role, or to whoever has this kind of work, although only one person may have it. */
+const wasForGroup = (job: Job) =>
+  legacyNotificationWorkKey(job) !== undefined ||
+  Boolean(job.recipientPurposes?.some(({ kind }) => kind === "roles" || kind === "work"));
+
+/** The one named person an email was for, or null when it went to a group. */
+function onlyRecipient({ notice, origin }: EventSources, jobs: Job[]) {
+  const [job, another] = jobs;
+  const staffId = job?.recipientStaffId;
+  if (!staffId || another || wasForGroup(job)) {
+    return null;
+  }
+  const toRole = notice && !(notice.recipientStaffId || notice.recipientUserId);
+  const alone = (origin?.audienceStaffIds ?? []).every((id) => id === staffId);
+  return alone && !toRole ? staffId : null;
+}
+
+async function eventJobs(ctx: Ctx, eventId: string) {
   const jobs = await ctx.db
     .query("notificationEmailOutbox")
     .withIndex("by_eventId", (q) => q.eq("eventId", eventId))
@@ -136,7 +177,7 @@ async function eventJobs(ctx: QueryCtx | MutationCtx, eventId: string) {
 }
 
 /** Where a failed email would go now, or why it may not. */
-async function retryFor(ctx: QueryCtx | MutationCtx, job: Job, now: number) {
+async function retryFor(ctx: Ctx, job: Job, now: number) {
   if (job.retriedAt !== undefined) {
     return { state: "used" as const };
   }
@@ -179,6 +220,11 @@ const STATE_ORDER = [
   "nobody",
 ] as const;
 
+function describedBy({ notice, origin }: EventSources, [job]: Job[]) {
+  const { entityId, entityType } = notice ?? origin ?? job;
+  return { entityId, entityType, title: notice?.title ?? origin?.label ?? job.title };
+}
+
 /** An email that did not reach everyone, or is on its way again, when this person may know of it. */
 async function stuckEmail(
   ctx: QueryCtx,
@@ -191,11 +237,18 @@ async function stuckEmail(
   ) {
     return null;
   }
-  const event = await readableEvent(ctx, access, summary.eventId);
-  if (!event) {
+  const sources = await eventSources(ctx, summary.eventId);
+  const own = ownEvent(sources, access);
+  const overseen = readsOnePersonsEmail(access);
+  if (!(own || (overseen && (sources.origin?.audienceStaffIds.length ?? 0) <= 1))) {
     return null;
   }
   const jobs = await eventJobs(ctx, summary.eventId);
+  const recipientId = onlyRecipient(sources, jobs);
+  const event = own ?? (recipientId ? describedBy(sources, jobs) : null);
+  if (!event) {
+    return null;
+  }
   const counts = new Map<FailureReason, number>();
   const failedJobs = jobs.filter((job) => {
     const reason = failureReason(job);
@@ -207,7 +260,34 @@ async function stuckEmail(
   const underWay = jobs.some(
     (job) => job.retriedAt !== undefined && !stopped(job) && job.status !== "accepted"
   );
-  return failedJobs.length === 0 && !underWay ? null : { counts, event, failedJobs, underWay };
+  return failedJobs.length === 0 && !underWay
+    ? null
+    : { counts, event, failedJobs, own: own !== null, recipientId, underWay };
+}
+
+/** Whose email it was, and who may send it again. */
+async function whoFor(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  own: boolean,
+  recipientId: Id<"staffUsers"> | null
+): Promise<Pick<FailedEmail, "recipient" | "sender">> {
+  if (!recipientId) {
+    return { recipient: null, sender: "you" };
+  }
+  if (recipientId === access.staffId) {
+    return { recipient: { name: access.name, you: true }, sender: own ? "you" : "nobody" };
+  }
+  const member = await ctx.db.get("staffUsers", recipientId);
+  const recipient = { name: member ? member.name || member.email : null, you: false };
+  if (own) {
+    return { recipient, sender: "you" };
+  }
+  const theirs = member?.active ? portalAccessForStaff(member) : null;
+  return {
+    recipient,
+    sender: theirs && canViewNotificationEmailDeliverySummary(theirs) ? "recipient" : "nobody",
+  };
 }
 
 async function failedEmail(
@@ -221,8 +301,11 @@ async function failedEmail(
   if (!stuck) {
     return null;
   }
-  const { counts, event, failedJobs, underWay } = stuck;
-  const states = await Promise.all(failedJobs.map((job) => retryFor(ctx, job, now)));
+  const { counts, event, failedJobs, own, recipientId, underWay } = stuck;
+  const [who, states] = await Promise.all([
+    whoFor(ctx, access, own, recipientId),
+    Promise.all(failedJobs.map((job) => retryFor(ctx, job, now))),
+  ]);
   const ready = states.filter((one) => one.state === "ready").length;
   const found = new Set<string>([
     ...states.map((one) => one.state),
@@ -230,6 +313,7 @@ async function failedEmail(
   ]);
   const state = STATE_ORDER.find((one) => found.has(one)) ?? "nobody";
   return {
+    ...who,
     eventId: summary.eventId,
     failures: [...counts].map(([reason, count]) => ({ count, reason })),
     href: recordHrefFor(event, access),
@@ -240,7 +324,7 @@ async function failedEmail(
   };
 }
 
-async function requireEmailOversight(ctx: QueryCtx | MutationCtx) {
+async function requireEmailOversight(ctx: Ctx) {
   const access = await requireStaff(ctx);
   if (!canViewNotificationEmailDeliverySummary(access)) {
     throw new ConvexError("FORBIDDEN");
@@ -291,8 +375,7 @@ export const retry = mutation({
   args: { eventId: v.string() },
   handler: async (ctx, { eventId }) => {
     const access = await requireEmailOversight(ctx);
-    const event = await readableEvent(ctx, access, eventId);
-    if (!event) {
+    if (!ownEvent(await eventSources(ctx, eventId), access)) {
       throw new ConvexError("This email was not found");
     }
     const now = Date.now();

@@ -37,21 +37,23 @@ The list under **Payment links** shows whether it was paid:
 | Expired, not closed | Click **Cancel link**. It was checked after its end, and Cashfree had not closed it. Until it is closed, its amount cannot be asked for again |
 | Paid, not added yet | Nothing. A check found it paid, and the money is added when Cashfree's payment notice arrives |
 | Not known to Cashfree | Do not send it again. Click **Check status** once more after it expires, and it is closed here |
+| Paid in USD, or whichever currency it was | The link did not add it to the invoice. Refund it in Cashfree and send a new link, or add its value in rupees to Received. When Received is above 0 and not exactly what the links brought in rupees, staff may have added it already, and the row says to look at that first |
 | Paid, Part refunded, Refunded | Nothing. The invoice is already changed |
 | Expired, Cancelled | Make a new link if the customer still has to pay |
 | Not created | The customer got nothing. Make a new link |
 
 Amber means that a person has to do something now. All dates and times are in India time. **Paid, not added yet** and **Not known to Cashfree** show only after a check, until the panel is closed.
 
-- Money paid on a link is added to the invoice by itself. **Do not type it in as received too**, or it counts twice.
+- Payments in rupees are added to the invoice automatically. **Do not add them to Received yourself**, or they count twice. Add only a payment in another currency, at its value in rupees.
+- Once money came in on a link, its row no longer says how it was sent or until when it was open.
 - If making a link says that no answer came, that Cashfree is busy or that the link could not be saved here, press the button again in the same form. It will not make a second link. Closed the form already? Click **Check status** on the link instead.
 - Noticed a wrong phone number or email after such a message? The first link may already have gone there. If you correct it and press again, the form refuses once and says so. Click **Check status** on the first link, and **Cancel link** if that person should not use it. Then press the button again for a new link.
 - If Cashfree does not accept the phone, the email, the amount or this site's settings, the form says so. If it can also say that no earlier try made a link, correct the details and press the button again. If not, the form asks for **Check status** on the link first.
-- When you save a new Expected or Received amount, a link that asks for more than the invoice still owes is closed at Cashfree by itself, and a message says so. If the message says that Cashfree did not confirm it, click **Cancel link**.
+- When you save a new Expected or Received amount, a link that asks for more than the invoice still owes is closed at Cashfree automatically, and a message says so. If the message says that Cashfree did not confirm it, click **Cancel link**.
 - If the invoice is settled, or owes less than its open links still ask for, an amber line asks you to click **Cancel link**, so the customer does not pay twice or too much.
 - If a cancel gets no answer, click **Cancel link** again. Repeating it does no harm.
 - If a check says that the customer paid but the money is not on the invoice yet, wait for it. After an hour, ask an Admin to follow [When a payment notice is lost](#when-a-payment-notice-is-lost).
-- A link made by "<name> (customer)" is a payment page the customer opened. It asks for everything the invoice still owes, for 24 hours. To send a link of your own in that time, click **Cancel link** on it first. When you type in a bank transfer, it is closed by itself.
+- A link made by "<name> (customer)" is a payment page the customer opened. It asks for everything the invoice still owes, for 24 hours. To send a link of your own in that time, click **Cancel link** on it first. When you add a bank transfer to Received, it is closed automatically.
 - No **New link** button? The invoice may be settled, open links may already ask for the whole balance, an expired link may need its check first, or new links may be switched off. The section says which. An Admin turns them on in **Settings**, under **Live feature controls**, at **Cashfree payment links**.
 
 ## Making a link
@@ -116,15 +118,25 @@ For each Cashfree order of a link:
 
 - **A payment notification exists:** add up the payments, each less the refunds that name it and never below 0. Then take off the order's refunds that name no payment.
 - **Only the link's own notification exists:** its order amount less the refunds staff made on that order. An automatic refund is not taken off, because it returns an extra payment this figure never held.
-- **Both exist:** the payment notifications replace the link's figure.
+- **Both exist:** the payment notifications replace the link's figure, in whatever currency they are.
 
-A refund that arrives before its payment waits and is counted when the payment comes. If two link ids name one order, the one that is ours owns it, and the server logs the ids. A notification for a link or order we do not know is kept and credited to nobody. If a later one ties it to a link, it counts from then on. A payment that is not in rupees is kept and not credited.
+A refund that arrives before its payment waits and is counted when the payment comes. If two link ids name one order, the one that is ours owns it, and the server logs the ids. A notification for a link or order we do not know is kept and credited to nobody. If a later one ties it to a link, it counts from then on. 
+
+### A payment in another currency
+
+Links are asked for in rupees, like the invoice. A payment in another currency is never counted as rupees: not on the invoice, not as paid on the link, and in no total.
+
+- Only the payment's notification names the currency. The link's own does not, so when it comes first its amount is on the invoice at once, as for every payment. When the payment's notification then says another currency, the amount comes off again in the same transaction, the activity log says why, and the link goes back to where it stood before (`statusBeforeMoney`). Money from other links stays, and so does what staff added on top. If staff had already corrected the received amount because of these dollars, the amount comes off their figure as well (825 becomes 726): nothing on record tells such a correction from another edit. So look at Received before you act.
+- **Not covered:** if the payment's notification never comes, nothing here names the currency, and the link's amount stands as rupees.
+- The link keeps what was paid and what is left of it in `paidInOtherCurrency`. It does not count as open any more, so staff can make a new link. The customer is asked to contact us and not to pay again.
+- Payment review shows it once, as [Not in rupees](PAYMENT_REVIEW.md#what-is-on-it), until it is refunded or marked.
+- Invoices from before this rule are not repaired. Payment review shows them as **Added as rupees**. Staff correct the received amount by hand and mark the row, or refund the payment in Cashfree, never both: the refund's notification is new and takes the wrong amount off automatically, also after a correction by hand. So does the first notification of another payment on the link in another currency. A notification that only comes again changes nothing, also when it now names the link, and neither does one about rupees, or **Check status**.
 
 ### The invoice
 
 The invoice's received amount moves by exactly the change in the link's money, in the same transaction, with the same balance, status and metric code as a staff edit. The activity log names Cashfree and the amount.
 
-Staff can still edit the received amount by hand. Their figure stands, and the next payment or refund is added to or taken off it. So staff should **not** also type in a link payment by hand: the notification would add it again.
+Staff can still edit the received amount by hand. Their figure stands, and the next payment or refund is added to or taken off it. So staff should **not** also add a link payment in rupees by hand: the notification would add it again.
 
 A refund never takes the received amount below 0. That happens only when staff had already lowered it. The part that did not fit is kept on the link as `unappliedRefundMinor`, and the activity log asks for the invoice to be checked. It is not held against later payments.
 
@@ -136,16 +148,16 @@ Cashfree sends a notice again up to three times, after 2, 10 and 30 minutes. If 
 
 1. In Cashfree's Merchant Dashboard, open **Developers > Webhooks**, then **Logs**, and find the notice for that payment.
 2. Read why it failed. If this site refused it, fix that first: the address must be `https://<site>/api/webhooks/cashfree`, and `CASHFREE_CLIENT_SECRET` must belong to the same Cashfree account.
-3. Send the notice again with **Batch Resend** on the same page. The money is then added to the invoice by itself. Sending it twice does no harm.
+3. Send the notice again with **Batch Resend** on the same page. The money is then added to the invoice automatically. Sending it twice does no harm.
 4. If the dashboard does not offer that notice, ask Cashfree's support to send it again.
 
 These menu names are from [Cashfree's guide](https://www.cashfree.com/docs/api-reference/webhooks/reliability-and-operations), which does not say whether payment link notices are included. Try it once in the test mode.
 
-Never type the amount in by hand. The notice may still arrive, and the money would then count twice.
+Never add the amount by hand. The notice may still arrive, and the money would then count twice.
 
 ## Deleting and keeping
 
-An invoice, and its Job Card, cannot be deleted while a link is `creating` or `active`, or ever once a payment was recorded on one, even if it was refunded. If an invoice's links were all closed unpaid, it can go. Money that still arrives for such a link stays on the link's row, and the server logs an error.
+An invoice, and its Job Card, cannot be deleted while Citius holds money that was paid on one of its links in another currency. Once all of that is refunded, that link no longer holds it back. They also cannot be deleted while a link is `creating` or `active`, or ever once a payment was recorded on one, even if it was refunded. If an invoice's links were all closed unpaid, it can go. Money that still arrives for such a link stays on the link's row, and the server logs an error.
 
 Links are kept eight years, with their invoice. An invoice stays while any of its links changed within that time. The notifications go with the link. Those for links we do not know go on their own date (`convex/crm/retention/financialRecords.ts`).
 
@@ -164,6 +176,7 @@ Switching the control off stops new links only. Notifications are always taken i
 ## Tests
 
 - `convex/crm/paymentLinkEvents.convex.integration.ts` sends random notifications, repeats and staff edits in random order, and compares every step with a separate calculation of the rules above.
+- `convex/crm/paymentLinkCurrency.convex.integration.ts` covers payments in another currency in every order, and compares ordinary rupee payments with the rule as it was before.
 - `convex/crm/paymentLinks.convex.integration.ts` covers who may make a link, its limits, broken-off requests and deleting.
 - `src/components/portal/paymentLinks/PaymentLinksSection.mounted.test.jsx` covers the invoice's Payment links section, with pretend answers.
 - `src/lib/paymentLinks/gateway.test.ts` covers the routes against a pretend Cashfree.

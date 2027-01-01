@@ -10,6 +10,14 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
  * the import of old rows know the old names. docs/BOOKING_PROVIDER_IDS.md has the steps.
  */
 
+/**
+ * How the order ids start that this site gives Cashfree for bookings. Cashfree names the orders behind
+ * payment links itself, so this start is how a booking's payment is known from any other.
+ */
+export const BOOKING_ORDER_PREFIX = "cit_bk_";
+
+export const isBookingOrderId = (orderId: string) => orderId.startsWith(BOOKING_ORDER_PREFIX);
+
 type OrderIds = Pick<Doc<"bookings">, "providerOrderId" | "razorpayOrderId">;
 type PaymentIds = Pick<Doc<"bookings">, "providerPaymentId" | "razorpayPaymentId">;
 

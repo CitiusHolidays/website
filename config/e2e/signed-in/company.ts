@@ -3,6 +3,7 @@ import { ConvexHttpClient } from "convex/browser";
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { notificationEmailIdempotencyKey } from "../../../convex/crm/notificationEmailDelivery";
 import {
   type E2eRoleProfileKey,
   e2eStaffEmail,
@@ -22,6 +23,10 @@ export interface CompanyClient {
     mutation: Mutation,
     args: FunctionArgs<Mutation>
   ) => Promise<FunctionReturnType<Mutation>>;
+  query: <Query extends FunctionReference<"query">>(
+    query: Query,
+    args: FunctionArgs<Query>
+  ) => Promise<FunctionReturnType<Query>>;
 }
 
 /** A backend to fill: the throwaway one of a signed-in run, or the one a flow holds in memory. */
@@ -47,6 +52,8 @@ interface BackendAddress {
 const CLIENT = "Journey Textiles";
 /** Its order is confirmed and still waits for a Job Card. */
 const WAITING_CLIENT = "Journey Outfitters";
+/** Its query is still open, with somebody who is about to leave. */
+const OPEN_CLIENT = "Journey Partners";
 const TRAVELLER = "Journey Traveller";
 /** A second record on the lists, so that a row which opens another row's record has one to open. */
 const COMPANION = "Journey Companion";
@@ -180,10 +187,10 @@ async function turnOnPaymentLinks(options: CompanyOffice, admin: CompanyClient) 
 async function askForPayment(
   { paymentSecret: serverSecret }: CompanyOffice,
   finance: CompanyClient,
-  invoiceId: string
+  { amountMinor, invoiceId }: { amountMinor: number; invoiceId: string }
 ) {
-  const { id } = await finance.mutation(api.crm.paymentLinks.prepare, {
-    amountMinor: 100_000,
+  const { id, linkId } = await finance.mutation(api.crm.paymentLinks.prepare, {
+    amountMinor,
     clientRequestId: randomUUID(),
     customerName: "Journey Payer",
     customerPhone: "+919800000000",
@@ -198,6 +205,85 @@ async function askForPayment(
     id,
     serverSecret,
     url: "https://payments.example.test/journey",
+  });
+  return linkId;
+}
+
+/**
+ * Two payments that match nothing, as the provider's signed notices record them: one for a trip whose
+ * booking was never saved, and one in dollars on a link in rupees. Payment review lists both once an
+ * Admin switches it on.
+ */
+async function receiveOddPayments(
+  { paymentSecret: serverSecret, runInternal: run }: CompanyOffice,
+  finance: CompanyClient,
+  linkId: string
+) {
+  const unbooked = { orderId: "cit_bk_journeyUnbooked", paymentId: "journey-payment-unbooked" };
+  await finance.mutation(api.bookings.confirmBookingByOrderId, {
+    ...unbooked,
+    paidAmount: 4_500_000,
+    paidCurrency: "INR",
+    providerEventId: "journey-event-unbooked",
+    reason: "Made-up company",
+    serverSecret,
+  });
+  // It writes such a payment down two minutes later. Nobody waits that long here.
+  await run("unbookedPayments:record", {
+    ...unbooked,
+    amountMinor: 4_500_000,
+    currency: "INR",
+    paidAt: Date.now(),
+  });
+  await finance.mutation(api.crm.paymentLinkEvents.recordCashfreeLinkEvent, {
+    event: {
+      amountMinor: 9900,
+      currency: "USD",
+      kind: "payment",
+      linkId,
+      orderId: "journey-order-dollars",
+      paymentId: "journey-payment-dollars",
+    },
+    serverSecret,
+  });
+}
+
+/**
+ * The email that goes with a notice, which did not go out. While a test run is open the notices leave
+ * their email out, so both steps are asked for here: the app's record that it was not sent, and then
+ * its queue, which keeps that answer and sends nothing.
+ */
+async function failToEmail(
+  { runInternal: run }: CompanyOffice,
+  reader: CompanyClient,
+  { purpose, title, to }: { purpose: JsonObject; title: string; to: E2eRoleProfileKey[] }
+) {
+  const notices = await reader.query(api.crm.activity.listNotifications, { limit: 100 });
+  const notice = notices.find((candidate) => candidate.title === title);
+  if (!notice) {
+    throw new Error(`${to[0]} has no notice "${title}"`);
+  }
+  const { body, entityId, entityType, id: eventId } = notice;
+  const recipients = to.map(e2eStaffEmail);
+  for (const recipient of recipients) {
+    // biome-ignore lint/performance/noAwaitInLoops: the people of one email share its counts
+    const idempotencyKey = await notificationEmailIdempotencyKey(eventId, recipient);
+    await run("crm/notificationEmailLedger:recordDeliveryOutcome", {
+      attempts: 1,
+      eventId,
+      idempotencyKey,
+      recipientHash: idempotencyKey.slice(idempotencyKey.lastIndexOf("/") + 1),
+      status: "skipped",
+    });
+  }
+  await run("crm/notificationEmailOutbox:enqueueLegacyNotificationEmail", {
+    body,
+    entityId,
+    entityType,
+    eventId,
+    recipientPurpose: purpose,
+    recipients,
+    title,
   });
 }
 
@@ -239,14 +325,16 @@ export async function fillCompany(options: CompanyOffice) {
   const { signIn } = options;
   // First and alone: the first token makes the signing key, and two at once would each make one.
   const admin = await signIn("admin");
-  const [sales, contracting, accounts, operations, ticketing, finance] = await Promise.all([
-    signIn("sales"),
-    signIn("contracting"),
-    signIn("accounts"),
-    signIn("operations"),
-    signIn("ticketing"),
-    signIn("finance"),
-  ]);
+  const [sales, contracting, accounts, operations, ticketing, finance, ticketingHead] =
+    await Promise.all([
+      signIn("sales"),
+      signIn("contracting"),
+      signIn("accounts"),
+      signIn("operations"),
+      signIn("ticketing"),
+      signIn("finance"),
+      signIn("ticketing-head"),
+    ]);
 
   const dates = { travelEndDate: isoDate(50), travelStartDate: isoDate(45) };
   const confirmOrder = async (clientName: string) => {
@@ -360,7 +448,7 @@ export async function fillCompany(options: CompanyOffice) {
     seatNumber: "12B",
     status: "Held",
   });
-  await finance.mutation(api.crm.finance.createInvoice, {
+  const { id: balanceId } = await finance.mutation(api.crm.finance.createInvoice, {
     dueDate: isoDate(25),
     expectedAmount: 700,
     invoiceNumber: "JOURNEY-BALANCE",
@@ -373,7 +461,12 @@ export async function fillCompany(options: CompanyOffice) {
     jobCardId,
   });
   await turnOnPaymentLinks(options, admin);
-  await askForPayment(options, finance, invoiceId);
+  await askForPayment(options, finance, { amountMinor: 100_000, invoiceId });
+  const balanceLinkId = await askForPayment(options, finance, {
+    amountMinor: 70_000,
+    invoiceId: balanceId,
+  });
+  await receiveOddPayments(options, finance, balanceLinkId);
   await sendInPassport(options, operations, travellerId);
   await admin.mutation(api.crm.ops.createTourManager, {
     jobCardId,
@@ -443,4 +536,47 @@ export async function fillCompany(options: CompanyOffice) {
   }
   await submitWebsiteEnquiry(options, "Journey Second Enquiry");
   await submitWebsiteEnquiry(options, "Journey Website Enquiry");
+
+  // Two people for Settings to delete, and no profile: one still has the open query, one has nothing.
+  const addStaff = (name: string, email: string) =>
+    admin.mutation(api.crm.staff.upsertStaff, {
+      active: true,
+      email,
+      name,
+      roles: ["Contracting"],
+    });
+  await addStaff("Journey Leaver", "journey-leaver@citius-e2e.test");
+  const { id: busyId } = await addStaff("Journey Busy", "journey-busy@citius-e2e.test");
+  const openQuery = await sales.mutation(api.crm.queries.create, {
+    clientName: OPEN_CLIENT,
+    contractingStaffId: busyId,
+    destination: "Leh",
+    paxCount: 2,
+    queryType: "MICE",
+    ticketingScope: "International",
+    travelType: "International Travel",
+    ...dates,
+  });
+  await admin.mutation(api.crm.queries.assignQueryTicketing, {
+    queryId: openQuery.id,
+    staffId: staffId("ticketing-head"),
+  });
+
+  // One failed email for each answer to who may send it again: everybody it was for, only the one
+  // person it was for, and nobody, because Recovery is not open to them.
+  await failToEmail(options, admin, {
+    purpose: { key: "query_intake", kind: "work" },
+    title: "Query team assignment updated",
+    to: ["admin", "leave-head", "ticketing-head"],
+  });
+  await failToEmail(options, ticketingHead, {
+    purpose: { field: "ticketingOwnerId", kind: "assignment" },
+    title: "Ticketing assignment",
+    to: ["ticketing-head"],
+  });
+  await failToEmail(options, operations, {
+    purpose: { field: "operationsOwnerId", kind: "assignment" },
+    title: "Operations assignment",
+    to: ["operations"],
+  });
 }

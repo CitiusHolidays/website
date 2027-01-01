@@ -2,7 +2,7 @@ import Home from "@/components/home/Home";
 import { socialMetadata } from "@/data/socialCards";
 
 const DESCRIPTION =
-  "Holidays, corporate travel, conferences, incentive trips and pilgrimages, planned by Citius Holidays in Mumbai, Kolkata and Bangalore.";
+  "Holidays, corporate travel, conferences, incentive trips and pilgrimages, planned by Citius Holidays in Mumbai, Kolkata and Bengaluru.";
 
 export const generateMetadata = () => ({
   description: DESCRIPTION,

@@ -160,7 +160,7 @@ export function closedLinksNews(
   if (paid > 0) {
     return {
       act: true,
-      text: "The customer has just paid on a payment link of this invoice. Cashfree's notice adds it by itself, so do not type it in.",
+      text: "The customer has just paid on a payment link of this invoice. Rupees are added automatically, so do not add them yourself.",
     };
   }
   return closed > 0

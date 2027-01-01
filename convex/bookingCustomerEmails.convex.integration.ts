@@ -926,3 +926,83 @@ describe("invoice access", () => {
     });
   });
 });
+
+describe("the customer's name in every booking email and invoice", () => {
+  const LOGIN = {
+    email: OWNER_EMAIL,
+    issuer: "https://names.test",
+    name: "aria s",
+    subject: "aria",
+    tokenIdentifier: "https://names.test|aria",
+  };
+  const CASES = [
+    {
+      expected: "Aria Sen-Roy",
+      profiles: [],
+      title: "typed in the Account",
+      typed: "Aria Sen-Roy",
+    },
+    { expected: "aria s", profiles: [], title: "never typed" },
+    {
+      expected: "aria s",
+      profiles: [{ name: "Old Person" }],
+      title: "an old profile without a login",
+    },
+    {
+      expected: "Aria Sen-Roy",
+      profiles: [{ authUserId: LOGIN.subject, name: "aria s" }, { name: "Old Person" }],
+      title: "typed, with other profiles of theirs merged in",
+      typed: "Aria Sen-Roy",
+    },
+  ];
+
+  test.each(CASES)("$title: $expected", async ({ expected, profiles, typed }) => {
+    const t = harness();
+    const requests = captureResend();
+    const customer = t.withIdentity(LOGIN);
+    if (typed) {
+      await customer.mutation(api.userProfiles.updateMyProfile, { name: typed });
+    }
+    await t.run(async (ctx) => {
+      for (const profile of profiles) {
+        await ctx.db.insert("userProfiles", {
+          createdAt: 1,
+          email: OWNER_EMAIL,
+          emailNormalized: OWNER_EMAIL,
+          updatedAt: 1,
+          ...profile,
+        });
+      }
+    });
+    // The checkout opens with this, as every page of the Account does.
+    await customer.mutation(api.userProfiles.ensureMyProfile, {});
+    const bookingId = await seedBooking(t, { userId: LOGIN.tokenIdentifier });
+
+    await confirmViaWebhook(t);
+    await dispatchAll(t);
+    stubInvoiceConfig();
+    await t.mutation(issuePending, {});
+    await dispatchAll(t);
+    const document = await customer.query(api.bookingInvoices.getMyBookingInvoice, { bookingId });
+    await refundViaWebhook(t, "refund_1");
+    await dispatchAll(t);
+
+    expect(
+      requests.map(({ body }) => ({
+        greeting: body.text.match(/Hi (.+),/)?.[1],
+        subject: body.subject,
+        to: body.to,
+      }))
+    ).toEqual(
+      [
+        "Booking confirmed: Kailash Mansarovar Yatra",
+        "Your tax invoice WEB/2627/00001",
+        "Refund started: Kailash Mansarovar Yatra",
+      ].map((subject) => ({ greeting: expected, subject, to: [OWNER_EMAIL] }))
+    );
+    expect(document).toMatchObject({
+      invoice: { recipient: { email: OWNER_EMAIL, name: expected } },
+      status: "issued",
+    });
+  });
+});

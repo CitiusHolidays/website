@@ -1,3 +1,4 @@
+import type { PortalConfirmGate } from "@/components/portal/PortalConfirmDialog";
 import type { JsonValue } from "@/lib/jsonValue";
 import { INITIAL_FORM, type PortalFormState } from "@/lib/portal/workspaceContract";
 
@@ -98,6 +99,7 @@ export type MutationLike<Args extends object = object> = (args: Args) => Promise
 export type ConfirmFn = (options: {
   confirmLabel?: string;
   danger?: boolean;
+  gate?: PortalConfirmGate;
   message: string;
   onConfirm?: () => Promise<MutationResult>;
   title: string;

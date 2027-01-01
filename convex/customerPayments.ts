@@ -351,6 +351,13 @@ export const getMyPayment = query({
   returns: v.union(v.object(paymentFields), v.null()),
 });
 
+function otherCurrencyState({ paidInOtherCurrency }: Doc<"paymentLinks">) {
+  if (!paidInOtherCurrency) {
+    return null;
+  }
+  return paidInOtherCurrency.leftMinor > 0 ? ("held" as const) : ("refunded" as const);
+}
+
 /** Server-only: the same, with what the route needs to ask Cashfree about it. */
 export const getMyPaymentForCheck = query({
   args: { paymentId: v.string(), referenceNow: v.number(), serverSecret: v.string() },
@@ -365,6 +372,7 @@ export const getMyPaymentForCheck = query({
       linkId: found.link.linkId,
       mustClose: found.mustClose,
       orderIds: [...new Set(facts.flatMap(({ orderId }) => orderId ?? []))],
+      otherCurrency: otherCurrencyState(found.link),
       payment: found.payment,
     };
   },
@@ -375,6 +383,8 @@ export const getMyPaymentForCheck = query({
       mustClose: v.boolean(),
       /** Cashfree's orders behind the link, where its refunds are. */
       orderIds: v.array(v.string()),
+      /** Paid in another currency than the invoice's, and whether Citius still has that money. */
+      otherCurrency: v.union(v.literal("held"), v.literal("refunded"), v.null()),
       payment: v.object(paymentFields),
     }),
     v.null()
@@ -527,6 +537,15 @@ function assertRequestIsUnpaid(own: Doc<"paymentLinks"> | null, invoiceId: Id<"i
   }
 }
 
+/** Money came in on one of the invoice's links in another currency, and Citius still has it. */
+async function hasOtherCurrency(ctx: QueryCtx, invoiceId: Id<"invoices">) {
+  const links = await ctx.db
+    .query("paymentLinks")
+    .withIndex("by_invoiceId_and_createdAt", (q) => q.eq("invoiceId", invoiceId))
+    .take(MAX_LINKS_FOR_CUSTOMER);
+  return links.some(({ paidInOtherCurrency }) => (paidInOtherCurrency?.leftMinor ?? 0) > 0);
+}
+
 /** Writes down a new page for all that is due, before Cashfree hears of it. */
 async function writeNewPage(
   ctx: MutationCtx,
@@ -617,6 +636,13 @@ export const prepareMyPayment = mutation({
     const open = (await openLinksOf(ctx, invoice._id)).sort(
       (left, right) => isOwn(right) - isOwn(left) || oldestFirst(left, right)
     );
+    if (
+      !open.some(({ createdByStaffId }) => createdByStaffId) &&
+      (await hasOtherCurrency(ctx, invoice._id))
+    ) {
+      // Nobody can add that payment by itself. Staff refund it, or send a link of their own.
+      refuse("link_out_of_date");
+    }
     const settling = { checked: new Set<string>(args.checkedIds), dueMinor, now };
     if (dueMinor < MIN_DUE_MINOR) {
       // The customer's own pages go first: one of them may still be on a screen.

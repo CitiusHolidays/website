@@ -219,9 +219,8 @@ test("held payments, late refunds and repeats of a booking", async () => {
   expect((await c.list()).rows).toEqual([]);
 });
 
-// Known limit: the booking code only logs such a payment, so there is nothing to read. The page and
-// docs/PAYMENT_REVIEW.md say so. This turns red, and should then be a plain test, once it is recorded.
-test.fails("a payment for a booking order that has no booking", async () => {
+// Was a known limit, expected to fail, until such a payment was recorded (unbookedPayments).
+test("a payment for a booking order that has no booking", async () => {
   const c = await company();
   await c.t.mutation(api.bookings.confirmBookingByOrderId, {
     orderId: "cit_bk_nobody",
@@ -232,6 +231,7 @@ test.fails("a payment for a booking order that has no booking", async () => {
     reason: "Payment",
     serverSecret: SECRET,
   });
+  await c.later(HOUR);
   expect((await c.list()).rows).toHaveLength(1);
 });
 
@@ -247,9 +247,8 @@ test("dollars on our link are on the page when Cashfree also names the order", a
   expect(kinds(await c.list())).toEqual(["other_currency"]);
 });
 
-// Known fault of the ledger, older than Payment review: the link's own notice names no currency, so
-// USD 99 is added as INR 99. The page tells Finance to look for it. Red once the ledger is put right.
-test.fails("dollars on our link when Cashfree also names the order", async () => {
+// Was a known fault of the ledger, expected to fail: USD 99 was added as INR 99.
+test("dollars on our link when Cashfree also names the order", async () => {
   const c = await company();
   await c.pay(c.mice.linkId, 9900, "usd", "USD");
   await c.event({

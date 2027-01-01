@@ -127,6 +127,8 @@ async function openForm(roles) {
 }
 
 const SEND = "Create and send link";
+const SENT_OR_OPEN = /Sent by|texted|open until|Expire/i;
+const ANY_STEP = /Cashfree|Received already|rupees/;
 const ENDED = { expiresAt: new Date(Date.now() - DAY).toISOString() };
 const balance = (balanceAmount) => {
   // One object, as the server gives the same answer until something changes.
@@ -186,7 +188,7 @@ test("Finance staff can also copy, check, cancel and make one", async () => {
   const page = await open();
   const names = [...section(page).querySelectorAll("button")].map(({ textContent }) => textContent);
   expect(names).toEqual(["New link", "Copy link", "Check status", "Cancel link"]);
-  expect(words(page)).toContain("Do not type it in too.");
+  expect(words(page)).toContain("Payments in rupees are added to this invoice automatically.");
   await click(button(page, "Copy link"));
   expect(copied).toEqual([LINK.url]);
 });
@@ -421,6 +423,8 @@ test("Nothing left to ask, or all of it asked already: no new link", async () =>
 
 test("Every state is said in plain words, with only the actions it allows", async () => {
   const state = (id, status, rest = {}) => ({ ...LINK, canCancel: false, id, status, ...rest });
+  // Exactly what the first two links brought in rupees.
+  server.reads["crm/finance:getInvoiceListRow"] = () => ({ ...INVOICE, receivedAmount: 25_000 });
   list([
     state("a", "paid", { receivedMinor: 1_500_000 }),
     state("b", "part_refunded", { receivedMinor: 1_000_000, refundedMinor: 500_000 }),
@@ -431,6 +435,12 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     state("g", "active", { canCancel: true, checkedAfterEnd: true, ...ENDED }),
     state("h", "creating", { url: null }),
     state("i", "cancelled"),
+    state("j", "active", {
+      paidInOtherCurrency: { amountMinor: 9900, currency: "USD", leftMinor: 9900 },
+    }),
+    state("k", "active", {
+      paidInOtherCurrency: { amountMinor: 9900, currency: "USD", leftMinor: 0 },
+    }),
   ]);
   const page = await open();
   const rows = [...section(page).querySelectorAll("li")].map((row) => ({
@@ -446,12 +456,23 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Expired, not checked", "Press Check status."],
     ["Expired, not closed", "Press Cancel link."],
     ["Not confirmed", "Press Check status."],
-    ["Cancelled", "Was to stay open until"],
+    ["Cancelled", "Sent by text"],
+    [
+      "Paid in USD",
+      "USD 99 received, not counted on this invoice",
+      "Refund it in Cashfree and send a new link, or add its value in rupees to Received.",
+    ],
+    ["Refunded", "USD 99 received, all refunded"],
   ];
   for (const [index, texts] of expected.entries()) {
     for (const text of texts) {
       expect(rows[index].text).toContain(text);
     }
+  }
+  // A link that money came in on no longer says how it was sent or until when it was open.
+  for (const index of [0, 1, 2, 9, 10]) {
+    expect(rows[index].text).not.toMatch(SENT_OR_OPEN);
+    expect(rows[index].text).toContain("Made by Asha Mills on ");
   }
   expect(rows.map(({ actions }) => actions)).toEqual([
     [],
@@ -463,7 +484,75 @@ test("Every state is said in plain words, with only the actions it allows", asyn
     ["Check status", "Cancel link"],
     ["Check status"],
     [],
+    [],
+    [],
   ]);
+});
+
+test("A link paid in dollars does not stop a new one for the rupees that are still owed", async () => {
+  const paidInOtherCurrency = { amountMinor: 9900, currency: "USD", leftMinor: 9900 };
+  list([{ ...LINK, amountMinor: 4_500_000, canCancel: false, paidInOtherCurrency }]);
+  const page = await open();
+  expect(button(page, "New link")).toBeTruthy();
+  expect(words(page)).not.toContain("Open links already ask");
+});
+
+test("The value of the dollars may be in Received already: the row says so, and only then", async () => {
+  const paidInOtherCurrency = { amountMinor: 9900, currency: "USD", leftMinor: 9900 };
+  const received = (receivedAmount) => {
+    server.reads["crm/finance:getInvoiceListRow"] = () => ({ ...INVOICE, receivedAmount });
+  };
+  const inDollars = { ...LINK, canCancel: false, paidInOtherCurrency };
+  const inRupees = {
+    ...LINK,
+    canCancel: false,
+    id: "two",
+    receivedMinor: 1_500_000,
+    status: "paid",
+  };
+  list([inDollars, inRupees]);
+  received(15_000);
+  const plain = await open();
+  expect(words(plain)).toContain("USD 99 received, not counted on this invoice");
+  expect(words(plain)).toContain("Refund it in Cashfree and send a new link");
+  expect(words(plain)).not.toContain("Received already shows");
+  await endPage();
+  received(23_000);
+  const added = await open();
+  expect(words(added)).toContain("USD 99 received, not added automatically");
+  expect(words(added)).toContain(
+    "Received already shows INR 23,000. If that includes this payment, there is nothing more to do here."
+  );
+  expect(words(added)).not.toContain("not counted");
+  expect(words(added)).not.toContain("Refund it");
+  await endPage();
+  // They lowered the rupees of the link and may have typed the dollars' value.
+  received(14_000);
+  const lowered = await open();
+  expect(words(lowered)).toContain("Received already shows INR 14,000. If that includes");
+  expect(words(lowered)).not.toContain("not counted");
+});
+
+test("Dollars beside rupees on one link are still to be settled, and the step says which", async () => {
+  const paidInOtherCurrency = { amountMinor: 9900, currency: "USD", leftMinor: 9900 };
+  list([
+    { ...LINK, canCancel: false, paidInOtherCurrency, receivedMinor: 1_500_000, status: "paid" },
+  ]);
+  const page = await open();
+  expect(words(page)).toContain(
+    "INR 15,000 received. USD 99 received, not counted on this invoice"
+  );
+  expect(words(page)).toContain("Refund the USD 99 in Cashfree");
+  expect(section(page).querySelector(".text-portal-attention")).toBeTruthy();
+});
+
+test("Somebody who may only read sees what was paid, and no step", async () => {
+  const paidInOtherCurrency = { amountMinor: 9900, currency: "USD", leftMinor: 9900 };
+  list([{ ...LINK, canCancel: false, paidInOtherCurrency }], { canManage: false });
+  const page = await open(READER);
+  expect(words(page)).toContain("Paid in USD");
+  expect(words(page)).toContain("USD 99 received, not added automatically");
+  expect(words(page)).not.toMatch(ANY_STEP);
 });
 
 test("The amount with its paise, the email and the days go out as they were chosen", async () => {

@@ -15,7 +15,7 @@ export const SOCIAL_CARDS = {
     photo: "public/gallery/aboutus.webp",
     // Keep the faces above the headline.
     position: "top",
-    subline: "MICE, corporate and leisure travel from Mumbai, Kolkata and Bangalore.",
+    subline: "MICE, corporate and leisure travel from Mumbai, Kolkata and Bengaluru.",
   },
   blog: {
     alt: "Sigiriya rock in Sri Lanka at sunset",
@@ -27,7 +27,7 @@ export const SOCIAL_CARDS = {
     alt: "An etching of Dal Lake and the mountains above Srinagar",
     headline: "Get in touch.",
     photo: "public/images/contact/dal-lake-etching.png",
-    subline: "Offices in Mumbai, Kolkata and Bangalore.",
+    subline: "Offices in Mumbai, Kolkata and Bengaluru.",
   },
   gallery: {
     alt: "Four travel photographs from Phuket, Vietnam, Kuala Lumpur and Shillong",

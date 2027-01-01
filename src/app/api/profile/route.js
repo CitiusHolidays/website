@@ -28,17 +28,19 @@ async function handleProfileUpdate(request) {
     }
 
     const { name, phoneNumber } = body || {};
-    const trimmedName = (name || "").toString().trim();
-    const trimmedPhone = (phoneNumber || "").toString().trim();
+    // The form sends only what the person changed. What does not come is left as it is saved.
+    const trimmedName = name === undefined ? undefined : (name || "").toString().trim();
+    const trimmedPhone =
+      phoneNumber === undefined ? undefined : (phoneNumber || "").toString().trim();
 
-    if (!trimmedName || trimmedName.length < 2) {
+    if (trimmedName !== undefined && trimmedName.length < 2) {
       return NextResponse.json(
         { error: "Please provide your full name (at least 2 characters)." },
         { status: 400 }
       );
     }
 
-    if (trimmedName.length > 80) {
+    if (trimmedName !== undefined && trimmedName.length > 80) {
       return NextResponse.json(
         { error: "Name is too long. Please keep it under 80 characters." },
         { status: 400 }
@@ -51,7 +53,7 @@ async function handleProfileUpdate(request) {
 
     const updated = await fetchAuthMutation(anyApi.userProfiles.updateMyProfile, {
       name: trimmedName,
-      phoneNumber: trimmedPhone || "",
+      phoneNumber: trimmedPhone,
     });
 
     if (!updated) {

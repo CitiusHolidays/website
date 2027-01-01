@@ -1,8 +1,14 @@
 import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { openPaymentCases, type PAYMENT_CASE_REASONS } from "../lib/bookingPaymentHold";
-import { OPEN_LINK_STATUSES } from "./lib/paymentLinkMoney";
+import {
+  carriesPayment,
+  openPaymentCases,
+  type PAYMENT_CASE_REASONS,
+  refundsIn,
+} from "../lib/bookingPaymentHold";
+import { findBookingByOrderId } from "../lib/bookingProviderIds";
+import { inLinkCurrency, OPEN_LINK_STATUSES } from "./lib/paymentLinkMoney";
 
 /**
  * What is wrong with one booking, payment, invoice or link right now, worked out from the live
@@ -27,16 +33,19 @@ const ROOM = { asked: 1500, documents: 5000 };
 export const kindValidator = v.union(
   v.literal("booking_amount"),
   v.literal("booking_no_seat"),
+  v.literal("booking_not_saved"),
   v.literal("booking_part_refunded"),
   v.literal("booking_paid_twice"),
   v.literal("booking_refunded"),
   v.literal("booking_trip_missing"),
+  v.literal("booking_without_payment"),
   v.literal("invoice_gone"),
   v.literal("invoice_overpaid"),
   v.literal("link_not_checked"),
   v.literal("link_overpaid"),
   v.literal("not_readable"),
   v.literal("other_currency"),
+  v.literal("other_currency_added"),
   v.literal("refund_not_applied"),
   v.literal("unknown_payment")
 );
@@ -63,6 +72,8 @@ export const problemFields = {
   id: v.string(),
   invoiceId: v.union(v.id("invoices"), v.null()),
   kind: kindValidator,
+  /** Cashfree's order, where the payment's own id does not lead to anything here. */
+  orderId: v.optional(v.string()),
   /** The id to look for in Cashfree. */
   paymentId: v.union(v.string(), v.null()),
   refundedMinor: v.number(),
@@ -79,7 +90,7 @@ type Fact = Doc<"paymentLinkFacts">;
 type Link = Doc<"paymentLinks">;
 
 /** Where to look: the table's short name and the record's id. */
-export type Source = `${"booking" | "invoice" | "link" | "payment"}:${string}`;
+export type Source = `${"booking" | "invoice" | "link" | "payment" | "unbooked"}:${string}`;
 
 export interface Look {
   /** Where to look again: the invoice, once, when many of its links lead to it. */
@@ -114,6 +125,54 @@ async function lookAtBooking(ctx: Ctx, bookingId: Id<"bookings">): Promise<Look>
       since: entry.detectedAt,
       subject: trip?.name ?? null,
     })),
+  };
+}
+
+/**
+ * A payment for a website order that no booking carries. A booking with the same order is not enough:
+ * one that was saved after the notice does not have the money. It is settled when a booking was paid
+ * with it or holds it as a case, whose own row then says so, or when all of it has gone back.
+ */
+async function lookAtUnbooked(ctx: Ctx, id: Id<"unbookedPayments">): Promise<Look> {
+  const payment = await ctx.db.get("unbookedPayments", id);
+  if (!payment) {
+    return NOTHING;
+  }
+  const { amountMinor = null, currency, orderId, paidAt, paymentId } = payment;
+  const events = await ctx.db
+    .query("bookingPaymentEvents")
+    .withIndex("by_paymentId", (q) => q.eq("paymentId", paymentId))
+    .take(MAX_NOTICES + 1);
+  const at: Source = `unbooked:${id}`;
+  if (events.length > MAX_NOTICES) {
+    return notReadable(at, { orderId, paymentId, since: paidAt });
+  }
+  const { refundAmount } = refundsIn(events);
+  const booking = await findBookingByOrderId(ctx, orderId);
+  const isBack = amountMinor !== null && refundAmount >= amountMinor;
+  if (isBack || (booking && carriesPayment(booking, paymentId))) {
+    return NOTHING;
+  }
+  const trip = booking ? await ctx.db.get("trips", booking.tripId) : null;
+  const kind = booking ? "booking_without_payment" : "booking_not_saved";
+  return {
+    at: [at],
+    problems: [
+      {
+        amountMinor,
+        currency,
+        expectedMinor: booking?.totalAmount ?? null,
+        id: `${at}:${kind}:${refundAmount}`,
+        invoiceId: null,
+        jobCardId: null,
+        kind,
+        orderId,
+        paymentId,
+        refundedMinor: refundAmount,
+        since: paidAt,
+        subject: trip?.name ?? null,
+      },
+    ],
   };
 }
 
@@ -191,13 +250,21 @@ async function strayProblem(
   }: { fact: Fact; link: Link | null; orderIsNamed?: boolean; refundedMinor: number }
 ): Promise<Problem> {
   const invoice = link ? await ctx.db.get("invoices", link.invoiceId) : null;
-  const kind = link ? "other_currency" : "unknown_payment";
+  // From before the ledger knew better: the bare number of the link's own notice is on the invoice.
+  // Any later notice about the payment puts that right, and the link then says what it was paid in.
+  const added =
+    link !== null &&
+    orderIsNamed &&
+    !link.paidInOtherCurrency &&
+    link.receivedMinor + link.refundedMinor > 0;
+  const ours = added ? "other_currency_added" : "other_currency";
+  const kind = link ? ours : "unknown_payment";
   return {
     amountMinor: fact.amountMinor ?? 0,
     currency: fact.currency ?? RUPEES,
     expectedMinor: null,
-    // Once the link's own notice is there too, the ledger has added the bare number to the invoice.
-    id: `payment:${fact._id}:${kind}:${refundedMinor}${link && orderIsNamed ? ":named" : ""}`,
+    // Marks made before this kind had a name of its own still hold for it.
+    id: `payment:${fact._id}:${link ? "other_currency" : kind}:${refundedMinor}${added ? ":named" : ""}`,
     invoiceId: invoice?._id ?? null,
     jobCardId: link?.jobCardId ?? null,
     kind,
@@ -255,7 +322,7 @@ async function lookAtOrder(ctx: Ctx, order: Fact[]): Promise<Look> {
       );
       const named = amountsOf(same.filter(({ kind }) => kind === "refund"));
       return {
-        credited: link !== null && (payment.currency ?? RUPEES) === RUPEES,
+        credited: link !== null && (payment.currency === undefined || inLinkCurrency(payment)),
         fact: payment,
         link,
         orderIsNamed: notice !== undefined,
@@ -296,8 +363,11 @@ function historyOf(links: Link[], facts: ReadonlyMap<string, readonly Fact[]> | 
     return { key: `at${changedAt}`, paidAt: changedAt, refundedAt: changedAt };
   }
   const own = links.flatMap(({ linkId }) => facts.get(linkId) ?? []);
-  const paid = own.filter(({ currency, kind }) => kind === "payment" && currency === RUPEES);
-  const paidOrders = new Set(paid.map(({ orderId }) => orderId));
+  const paid = own.filter((fact) => fact.kind === "payment" && inLinkCurrency(fact));
+  // As in the ledger: a payment in any currency replaces the figure of the link's own notice.
+  const paidOrders = new Set(
+    own.filter(({ kind }) => kind === "payment").map(({ orderId }) => orderId)
+  );
   const bare = own.filter(({ kind, orderId }) => kind === "link_order" && !paidOrders.has(orderId));
   const refunds = own.filter(({ kind }) => kind === "refund");
   const latest = (some: Fact[]) =>
@@ -405,8 +475,9 @@ async function overpaid(ctx: Ctx, invoice: Doc<"invoices">): Promise<Problem[]> 
   return problems;
 }
 
-const isPastEnd = ({ expiresAt, status }: Link, now: number) =>
-  OPEN_LINK_STATUSES.some((open) => open === status) && expiresAt <= now;
+/** One paid in another currency can bring in no more, and has a row of its own. */
+const isPastEnd = ({ expiresAt, paidInOtherCurrency, status }: Link, now: number) =>
+  OPEN_LINK_STATUSES.some((open) => open === status) && expiresAt <= now && !paidInOtherCurrency;
 
 /** What is wrong with a link apart from its invoice's money. */
 async function lookAtLinkAlone(
@@ -469,6 +540,8 @@ function recordOf(ctx: Ctx, text: string) {
       return { id: ctx.db.normalizeId("paymentLinks", id), name } as const;
     case "payment":
       return { id: ctx.db.normalizeId("paymentLinkFacts", id), name } as const;
+    case "unbooked":
+      return { id: ctx.db.normalizeId("unbookedPayments", id), name } as const;
     default:
       return null;
   }
@@ -582,6 +655,8 @@ export function startLooking(ctx: Ctx, now: number) {
         return await lookAtLink(record.id);
       case "payment":
         return await lookAtPayment(record.id);
+      case "unbooked":
+        return await lookAtUnbooked(ctx, record.id);
       default:
         return record satisfies never;
     }

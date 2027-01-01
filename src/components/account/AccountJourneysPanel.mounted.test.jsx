@@ -139,7 +139,7 @@ describe("Customer Account journey composition", () => {
       await Promise.resolve();
     });
     expect(view.container.textContent).toContain("Back to journeys");
-    expect(view.container.textContent).toContain("Itinerary snapshot");
+    expect(view.container.textContent).toContain("Day by day");
 
     await view.unmount();
   });
@@ -163,7 +163,7 @@ describe("Customer Account journey composition", () => {
     });
 
     expect(view.container.textContent).toContain("Back to journeys");
-    expect(view.container.textContent).toContain("Itinerary snapshot");
+    expect(view.container.textContent).toContain("Day by day");
 
     await view.unmount();
   });
@@ -358,7 +358,7 @@ describe("Customer Account journey composition", () => {
     });
 
     expect(view.container.textContent).toContain("Upcoming journey");
-    expect(view.container.textContent).not.toContain("Itinerary snapshot");
+    expect(view.container.textContent).not.toContain("Day by day");
     await view.unmount();
   });
 
@@ -398,6 +398,106 @@ describe("Customer Account journey composition", () => {
     expect(view.container.querySelector("section.relative h2")?.textContent).toBe(
       "Kathmandu Discovery"
     );
+    await view.unmount();
+  });
+});
+
+describe("The day plan of a confirmed trip", () => {
+  /** Dates around the reader's own today, so the tests hold on any day. */
+  const localDate = (offset) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  };
+  const planned = (offsets, overrides = {}) =>
+    confirmedTrip({
+      itinerary: {
+        content: "The same plan as text",
+        days: offsets.map((offset, index) => ({
+          date: localDate(offset),
+          day: index + 1,
+          stops: [{ text: `Stop of day ${index + 1}.`, time: "09:00" }],
+          title: `Title ${index + 1}`,
+        })),
+        title: "Kyoto in autumn",
+        version: 1,
+      },
+      travelEndDate: localDate(offsets.at(-1)),
+      travelStartDate: localDate(offsets[0]),
+      ...overrides,
+    });
+  const show = (confirmedTrips) =>
+    mount(
+      <AccountJourneysPanel
+        confirmedTrips={confirmedTrips}
+        pastBookings={[]}
+        referenceNow={Date.now()}
+        upcomingBookings={[]}
+      />
+    );
+  const texts = (container, selector) =>
+    [...container.querySelectorAll(selector)].map((element) => element.textContent);
+
+  test("Lists every day under its number, with a heading and its stops", async () => {
+    const view = await show([planned([20, 21, 22])]);
+    expect(texts(view.container, "article h3")).toEqual(["Kyoto in autumn"]);
+    expect(texts(view.container, "article h5")).toEqual(["Title 1", "Title 2", "Title 3"]);
+    expect(texts(view.container, "article ol > li ul > li")).toHaveLength(3);
+    expect(view.container.querySelector("article details")).toBeNull();
+    expect(view.container.querySelector("[aria-current]")).toBeNull();
+    await view.unmount();
+  });
+
+  test("Opens at today on the trip and folds the days that are over", async () => {
+    const view = await show([planned([-2, -1, 0, 1])]);
+    const today = view.container.querySelector('[aria-current="date"]');
+    expect(today.textContent).toContain("Title 3");
+    expect(today.textContent).toContain("Today");
+    const earlier = view.container.querySelector("article details");
+    expect(earlier.open).toBe(false);
+    expect(earlier.querySelector("summary").textContent).toBe("2 earlier days");
+    expect(texts(earlier, "h5")).toEqual(["Title 1", "Title 2"]);
+    await view.unmount();
+  });
+
+  test("Puts the trip in use first with its plan open, and a past one last behind a press", async () => {
+    const view = await show([
+      planned([30, 31], { confirmedOfferId: "later", destination: "Later" }),
+      planned([0, 1], { confirmedOfferId: "now", destination: "Now" }),
+      planned([-30, -29], { confirmedOfferId: "past", destination: "Past" }),
+    ]);
+    const articles = [...view.container.querySelectorAll("article")];
+    expect(articles.map((article) => article.querySelector("h3 + div p").textContent)).toEqual([
+      "Now",
+      "Later",
+      "Past",
+    ]);
+    expect(articles.map((article) => article.querySelectorAll("details").length)).toEqual([
+      0, 1, 1,
+    ]);
+    await view.unmount();
+  });
+
+  test("Keeps a plan written as one text whole", async () => {
+    const content = "We meet at 9.\n\nThen lunch.";
+    const view = await show([
+      planned([20, 21], { itinerary: { content, title: "Plan", version: 1 } }),
+    ]);
+    expect(view.container.querySelector("article section").textContent).toBe(
+      `Day by dayTrip record${content}`
+    );
+    await view.unmount();
+  });
+
+  test("Says nothing of a plan for a trip that has none to show", async () => {
+    const view = await show([planned([20, 21], { itinerary: null })]);
+    expect(texts(view.container, "article h3")).toEqual(["Kyoto"]);
+    expect(view.container.textContent).not.toContain("Day by day");
+    expect(view.container.textContent).not.toContain("itinerary is");
     await view.unmount();
   });
 });

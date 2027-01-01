@@ -179,7 +179,9 @@ test("switched off, and not open to a role, each say so", async () => {
 test("nothing to check, for the whole company and for somebody who sees some invoices", async () => {
   await open({ first: page([]) });
   expect(text()).toContain("Every payment on record matches.");
-  expect(text()).toContain("whose booking was never saved is not on record here");
+  expect(text()).toContain(
+    "a payment whose notice never came or was refused here, and for an older website payment without a booking"
+  );
   await act(async () => root.unmount());
   await open({ first: page([], { wholeCompany: false }) }, "Operations Head");
   expect(text()).not.toContain("Every payment on record matches.");

@@ -272,6 +272,7 @@ export const __convexExportSurface = [
   crm_staff.listDirectory,
   crm_staff.listTeamOptions,
   crm_staff.upsertStaff,
+  crm_staff.getOpenWork,
   crm_staff.removeStaff,
   crm_staff.linkAuthUserId,
   crm_staff.getStaffForOnboarding,

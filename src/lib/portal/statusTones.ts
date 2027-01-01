@@ -188,6 +188,10 @@ const DOMAIN_STATUS_MAP = {
     "Not created": presentation("danger", "Not created: the customer got no link"),
     "Not known to Cashfree": presentation("warning", "Not known to Cashfree: do not send it again"),
     Paid: presentation("positive", "Paid: added to the invoice"),
+    "Paid in another currency": presentation(
+      "warning",
+      "Paid in another currency: not added to the invoice automatically"
+    ),
     "Paid, not added yet": presentation(
       "info",
       "Paid, not added yet: waiting for Cashfree's payment notice"

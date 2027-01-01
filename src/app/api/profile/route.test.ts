@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import type { FunctionReference } from "convex/server";
 import { PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 
+interface Details {
+  name?: string;
+  phoneNumber?: string;
+}
+
 const calls: string[] = [];
+const saved: Details[] = [];
 
 mock.module("@/lib/auth-server", () => ({
-  fetchAuthMutation: () => {
+  fetchAuthMutation: (_mutation: FunctionReference<"mutation">, args: Details) => {
     calls.push("mutation");
+    saved.push(args);
     return { email: "traveller@example.com", id: "user_1", name: "A Traveller" };
   },
   fetchAuthQuery: () => {
@@ -17,9 +25,13 @@ mock.module("@/lib/auth-server", () => ({
 const { PUT } = await import("./route");
 
 function put(headers: Record<string, string>, phoneNumber = "") {
+  return send({ name: "A Traveller", phoneNumber }, headers);
+}
+
+function send(body: Details, headers: Record<string, string>) {
   return PUT(
     new Request("http://localhost/api/profile", {
-      body: JSON.stringify({ name: "A Traveller", phoneNumber }),
+      body: JSON.stringify(body),
       headers: { "Content-Type": "application/json", ...headers },
       method: "PUT",
     })
@@ -28,6 +40,7 @@ function put(headers: Record<string, string>, phoneNumber = "") {
 
 beforeEach(() => {
   calls.length = 0;
+  saved.length = 0;
 });
 
 describe("Profile route", () => {
@@ -53,6 +66,24 @@ describe("Profile route", () => {
       expect(calls).toEqual(["query", "mutation"]);
     }
   );
+
+  test.each<Details>([
+    { phoneNumber: "+91 98765 43210" },
+    { phoneNumber: "" },
+    { name: "A Traveller" },
+    { name: "A Traveller", phoneNumber: "" },
+    {},
+  ])("passes on only the details that came: %j", async (details) => {
+    const response = await send(details, { "Sec-Fetch-Site": "same-origin" });
+    expect(response.status).toBe(200);
+    expect(saved).toEqual([details]);
+  });
+
+  test.each(["", " ", "A"])("still refuses the name %j", async (name) => {
+    const response = await send({ name }, { "Sec-Fetch-Site": "same-origin" });
+    expect(response.status).toBe(400);
+    expect(saved).toEqual([]);
+  });
 
   test("refuses a phone number that isn't one", async () => {
     const response = await put({ "Sec-Fetch-Site": "same-origin" }, "call me");

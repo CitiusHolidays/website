@@ -2,17 +2,22 @@ import { expect, test } from "bun:test";
 import {
   amountInField,
   expiryText,
+  type InvoiceSums,
   indiaDay,
+  invoiceSums,
   leftToAsk,
   linkStage,
   moneyText,
   needsCheck,
   newLinkDraft,
   newLinkProblems,
+  otherCurrencyStep,
   PAYMENT_LINK_STAGE_WORDS,
   type PaymentLinkFacts,
   readAmount,
   sentToText,
+  stageLabel,
+  wasPaid,
 } from "./paymentLinkPresentation";
 import { getStatusPresentation } from "./statusTones";
 
@@ -32,6 +37,9 @@ const link = (changes: Partial<PaymentLinkFacts> = {}): PaymentLinkFacts => ({
   status: "active",
   ...changes,
 });
+
+/** An invoice that still owes something, and whose Received staff left alone. */
+const SUMS: InvoiceSums = { owes: true, receivedByStaff: null };
 
 /** `formatMoneyByCurrency` keeps the currency and the number on one line. */
 const plain = (text: string | null | undefined) => text?.replaceAll("\u00a0", " ");
@@ -171,16 +179,122 @@ test("Until when a link could be paid is said in India time, and its money in pl
   );
   expect(indiaDay(Date.parse("2026-12-25T20:00:00.000Z"))).toBe("26/12/2026");
   expect(expiryText(link(over), NOW)).toStartWith("Expired ");
-  expect(expiryText(link({ status: "creating" }), NOW)).toStartWith("To stay open until ");
-  expect(expiryText(link({ ...over, status: "creating" }), NOW)).toStartWith("Was to stay open");
-  expect(expiryText(link({ status: "cancelled" }), NOW)).toStartWith("Was to stay open until ");
+  expect(expiryText(link({ status: "creating" }), NOW)).toStartWith("Expires ");
+  expect(expiryText(link({ ...over, status: "creating" }), NOW)).toStartWith("Expired ");
+  expect(expiryText(link({ status: "cancelled" }), NOW)).toBe("");
   expect(expiryText(link({ status: "failed" }), NOW)).toBe("");
-  expect(moneyText(link())).toBe("");
-  expect(plain(moneyText(link({ receivedMinor: 2_500_000 })))).toBe("INR 25,000 received");
-  expect(plain(moneyText(link({ receivedMinor: 1_500_000, refundedMinor: 1_000_000 })))).toBe(
+  expect(moneyText(link(), SUMS)).toBe("");
+  expect(plain(moneyText(link({ receivedMinor: 2_500_000 }), SUMS))).toBe("INR 25,000 received");
+  expect(plain(moneyText(link({ receivedMinor: 1_500_000, refundedMinor: 1_000_000 }), SUMS))).toBe(
     "INR 10,000 refunded, INR 15,000 kept"
   );
-  expect(plain(moneyText(link({ refundedMinor: 2_500_000 })))).toBe("INR 25,000 refunded");
+  expect(plain(moneyText(link({ refundedMinor: 2_500_000 }), SUMS))).toBe("INR 25,000 refunded");
+});
+
+const dollars = (leftMinor: number, changes: Partial<PaymentLinkFacts> = {}) =>
+  link({ paidInOtherCurrency: { amountMinor: 100_000, currency: "USD", leftMinor }, ...changes });
+const STAFF_CHANGED: InvoiceSums = { owes: true, receivedByStaff: "INR 84,000" };
+const said = (one: PaymentLinkFacts, sums: InvoiceSums) => [
+  plain(moneyText(one, sums)),
+  plain(otherCurrencyStep(one, sums)),
+];
+
+test("Dollars on a link: what came in and the one step, in every state", () => {
+  expect(said(dollars(100_000), SUMS)).toEqual([
+    "USD 1,000 received, not counted on this invoice",
+    "Refund it in Cashfree and send a new link, or add its value in rupees to Received.",
+  ]);
+  expect(said(dollars(60_000), SUMS)).toEqual([
+    "USD 1,000 received, USD 400 refunded, not counted on this invoice",
+    "Refund the USD 600 in Cashfree and send a new link, or add its value in rupees to Received.",
+  ]);
+  expect(said(dollars(0), SUMS)).toEqual(["USD 1,000 received, all refunded", ""]);
+  // Rupees on the same link are counted, so the step names only the dollars.
+  expect(said(dollars(100_000, { receivedMinor: 500_000, status: "paid" }), SUMS)).toEqual([
+    "INR 5,000 received. USD 1,000 received, not counted on this invoice",
+    "Refund the USD 1,000 in Cashfree and send a new link, or add its value in rupees to Received.",
+  ]);
+  // There is no New link for a settled invoice.
+  expect(said(dollars(100_000), { ...SUMS, owes: false })[1]).toBe("Refund it in Cashfree.");
+  expect(said(link({ receivedMinor: 100 }), STAFF_CHANGED)).toEqual(["INR 1 received", ""]);
+});
+
+test("When staff may have added the dollars already, nothing says that they are not counted", () => {
+  expect(said(dollars(100_000), STAFF_CHANGED)).toEqual([
+    "USD 1,000 received, not added automatically",
+    "Received already shows INR 84,000. If that includes this payment, there is nothing more to do here. If not, refund it in Cashfree and send a new link, or add its value in rupees to Received.",
+  ]);
+  expect(said(dollars(100_000), { ...STAFF_CHANGED, owes: false })[1]).toBe(
+    "Received already shows INR 84,000. If that includes this payment, there is nothing more to do here. If not, refund it in Cashfree."
+  );
+  expect(said(dollars(60_000), STAFF_CHANGED)).toEqual([
+    "USD 1,000 received, USD 400 refunded, not added automatically",
+    "Received already shows INR 84,000. If it includes this payment, make sure it counts only the USD 600 left. If not, refund the USD 600 in Cashfree and send a new link, or add its value in rupees to Received.",
+  ]);
+  expect(said(dollars(60_000), { ...STAFF_CHANGED, owes: false })[1]).toBe(
+    "Received already shows INR 84,000. If it includes this payment, make sure it counts only the USD 600 left. If not, refund the USD 600 in Cashfree."
+  );
+  expect(said(dollars(0), STAFF_CHANGED)).toEqual(["USD 1,000 received, all refunded", ""]);
+});
+
+test("Staff can have added the payment whenever Received is not exactly the links' rupees", () => {
+  const sums = (receivedAmount: number, ...received: number[]) =>
+    plain(
+      invoiceSums(
+        { balanceAmount: 10, receivedAmount },
+        received.map((receivedMinor) => ({ receivedMinor }))
+      ).receivedByStaff
+    );
+  expect(sums(0, 0)).toBeUndefined();
+  expect(sums(250.1, 15_010, 10_000)).toBeUndefined();
+  // Nothing received holds no payment.
+  expect(sums(0, 15_000)).toBeUndefined();
+  // They lowered the links' rupees, and may have typed the value of the dollars instead.
+  expect(sums(450, 50_000)).toBe("INR 450");
+  expect(sums(250.09, 15_010, 10_000)).toBe("INR 250.09");
+  expect(sums(250.11, 15_010, 10_000)).toBe("INR 250.11");
+  expect(sums(84_000, 0)).toBe("INR 84,000");
+  expect([0, 0.99, 1].map((balanceAmount) => invoiceSums({ balanceAmount }, []).owes)).toEqual([
+    false,
+    false,
+    true,
+  ]);
+});
+
+test('Received not the links\' rupees: never the plain step, never "not counted"', () => {
+  for (const receivedMinor of [0, 1_500_000]) {
+    for (const leftMinor of [1, 60_000, 100_000]) {
+      for (const balanceAmount of [0, 66_000]) {
+        const one = dollars(leftMinor, { receivedMinor });
+        const words = (receivedAmount: number) =>
+          said(one, invoiceSums({ balanceAmount, receivedAmount }, [one]));
+        for (const paisa of receivedMinor > 0 ? [-0.01, 0.01] : [0.01]) {
+          const [other, step] = words(receivedMinor / 100 + paisa);
+          expect(other).toEndWith("not added automatically");
+          expect(step).toStartWith("Received already shows INR ");
+        }
+        const [same, plainStep] = words(receivedMinor / 100);
+        expect(same).toEndWith("not counted on this invoice");
+        expect(plainStep).toStartWith("Refund ");
+      }
+    }
+  }
+});
+
+test("The badge names the currency, and paid means that any money came in", () => {
+  const { paidInOtherCurrency } = dollars(100_000);
+  expect(stageLabel("other_currency", paidInOtherCurrency)).toBe("Paid in USD");
+  expect(stageLabel("refunded", paidInOtherCurrency)).toBe("Refunded");
+  const paid = (one: PaymentLinkFacts) => wasPaid(one, linkStage(one, NOW));
+  expect(
+    [dollars(100_000), dollars(0), link({ refundedMinor: 1, status: "refunded" })].map(paid)
+  ).toEqual([true, true, true]);
+  expect(wasPaid(link(), "paid_not_added")).toBe(true);
+  expect([link(), link({ status: "cancelled" }), link({ expiresAt: EARLIER })].map(paid)).toEqual([
+    false,
+    false,
+    false,
+  ]);
 });
 
 test("Who a link went to is said without the whole number or address", () => {

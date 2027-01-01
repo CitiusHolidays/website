@@ -268,10 +268,16 @@ function unrecordedPayment(
   return cashfreePaidMinor > recordedMinor
     ? {
         finding: "paid",
-        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not type the payment in.`,
+        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not add the payment yourself.`,
       }
     : {};
 }
+
+/** It cannot say whether staff added the payment already: only the invoice's own page knows its sums. */
+const otherCurrencyMessage = ({ currency, leftMinor }: { currency: string; leftMinor: number }) =>
+  leftMinor > 0
+    ? `This link was paid in ${currency}, and only payments in rupees are added automatically. If Received does not include it yet, refund it in Cashfree or add its value in rupees to Received.`
+    : `This link was paid in ${currency}, and all of it was refunded.`;
 
 /** What a link that Cashfree does not know has become here. */
 function missingMessage(status: PaymentLinkStatus) {
@@ -291,6 +297,10 @@ function missingMessage(status: PaymentLinkStatus) {
 
 async function check(session: LinkSession, id: string): Promise<PaymentLinkResponse> {
   const link = await loadLink(session, id);
+  if (link.paidInOtherCurrency && (link.status === "active" || link.status === "creating")) {
+    // Cashfree would only call it paid, and no notice still to come adds that to the invoice.
+    return { message: otherCurrencyMessage(link.paidInOtherCurrency), status: link.status };
+  }
   const lookup = await lookUpLink(session.call, link);
   if (lookup.kind === "no_answer") {
     throw new Stop(502, "Cashfree did not answer. Nothing changed here. Try again shortly.");
@@ -340,8 +350,8 @@ async function cancel(session: LinkSession, id: string) {
     // An earlier press may have closed it without an answer: the log still has to name who did.
     return await recordCancelled();
   }
-  if (link.status !== "active") {
-    throw new Stop(409, cannotCancel(link.status));
+  if (link.status !== "active" || link.paidInOtherCurrency) {
+    throw new Stop(409, cannotCancel(link.paidInOtherCurrency ? "paid" : link.status));
   }
   let cancelled: boolean;
   try {

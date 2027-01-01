@@ -1,7 +1,7 @@
-import type { PaymentLinkStatus } from "@convex/crm/lib/paymentLinkMoney";
+import { MONEY_LINK_STATUSES, type PaymentLinkStatus } from "@convex/crm/lib/paymentLinkMoney";
 import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import { isGuestEmail } from "@convex/lib/guestContacts";
-import { formatMoneyByCurrency } from "@convex/lib/money";
+import { formatMoney, formatMoneyByCurrency } from "@convex/lib/money";
 import { readPhoneNumber } from "@convex/lib/phoneNumber";
 import { minorToRupees, rupeesToMinor } from "@/lib/cashfree/money";
 import { formatDisplayDate } from "@/lib/formatDate";
@@ -29,6 +29,8 @@ export const BEING_CREATED = "Being created";
 const OPEN_LINK_WORDS = {
   /** Past its time and checked since, and Cashfree had not closed it. */
   not_closed: "Expired, not closed",
+  /** The customer paid it, but not in rupees. The row names the currency: see `stageLabel`. */
+  other_currency: "Paid in another currency",
   /** A check found it paid, but the payment notice has not come. */
   paid_not_added: "Paid, not added yet",
   /** Past its time, and nobody has asked Cashfree since. */
@@ -45,6 +47,12 @@ export function isPaymentLinkStatus<Value>(value: Value): value is Value & Payme
   return isRuntimeString(value) && hasOwnKey(PAYMENT_LINK_WORDS, value);
 }
 
+interface OtherCurrency {
+  amountMinor: number;
+  currency: string;
+  leftMinor: number;
+}
+
 /** One of an invoice's links, as `crm/paymentLinks:listForInvoice` gives it. */
 export interface PaymentLinkFacts {
   amountMinor: number;
@@ -53,6 +61,7 @@ export interface PaymentLinkFacts {
   createdAt: string;
   createdByName: string;
   expiresAt: string;
+  paidInOtherCurrency?: OtherCurrency | null;
   receivedMinor: number;
   refundedMinor: number;
   sentTo: { email: boolean; emailHint: string | null; phoneEnding: string; sms: boolean };
@@ -61,7 +70,70 @@ export interface PaymentLinkFacts {
 
 export const paiseText = (minor: number) => formatMoneyByCurrency(minorToRupees(minor));
 
-type LinkTiming = Pick<PaymentLinkFacts, "checkedAfterEnd" | "expiresAt" | "status">;
+const otherText = (minor: number, currency: string) =>
+  formatMoney(minorToRupees(minor), currency).replace(" ", "\u00a0");
+
+/** The badge of a link's row. */
+export const stageLabel = (
+  stage: PaymentLinkStage,
+  other: PaymentLinkFacts["paidInOtherCurrency"]
+) =>
+  stage === "other_currency" && other
+    ? `Paid in ${other.currency}`
+    : PAYMENT_LINK_STAGE_WORDS[stage];
+
+/** What an invoice's own sums say about a payment that was not in rupees. */
+export interface InvoiceSums {
+  /** A new link could still ask for something. */
+  owes: boolean;
+  /**
+   * Received, when it is not exactly the rupees of the invoice's links. Staff changed it, and nobody
+   * can know for which payment, so it may hold this one already, also when it is less than the links
+   * brought. Null when it cannot.
+   */
+  receivedByStaff: string | null;
+}
+
+export function invoiceSums(
+  { balanceAmount, receivedAmount }: { balanceAmount?: number; receivedAmount?: number },
+  links: readonly Pick<PaymentLinkFacts, "receivedMinor">[]
+): InvoiceSums {
+  const received = Math.round((receivedAmount ?? 0) * 100);
+  const byLinks = links.reduce((sum, { receivedMinor }) => sum + receivedMinor, 0);
+  return {
+    owes: Math.round((balanceAmount ?? 0) * 100) >= SMALLEST_LINK_MINOR,
+    receivedByStaff: received > 0 && received !== byLinks ? paiseText(received) : null,
+  };
+}
+
+/** What staff do about money on a link that is not in rupees. "" once all of it was refunded. */
+export function otherCurrencyStep(link: PaymentLinkFacts, { owes, receivedByStaff }: InvoiceSums) {
+  const { paidInOtherCurrency: other } = link;
+  if (!other || other.leftMinor <= 0) {
+    return "";
+  }
+  const left = otherText(other.leftMinor, other.currency);
+  const back = other.amountMinor - other.leftMinor;
+  // "It" is the whole payment, and the only one on the link.
+  const whole = back === 0 && !rupeeText(link);
+  const refund = `efund ${whole ? "it" : `the ${left}`} in Cashfree`;
+  const ways = owes
+    ? `${refund} and send a new link, or add its value in rupees to Received.`
+    : `${refund}.`;
+  if (!receivedByStaff) {
+    return `R${ways}`;
+  }
+  const included =
+    back > 0
+      ? `it includes this payment, make sure it counts only the ${left} left`
+      : `that includes ${whole ? "this payment" : `the ${left}`}, there is nothing more to do here`;
+  return `Received already shows ${receivedByStaff}. If ${included}. If not, r${ways}`;
+}
+
+type LinkTiming = Pick<
+  PaymentLinkFacts,
+  "checkedAfterEnd" | "expiresAt" | "paidInOtherCurrency" | "status"
+>;
 
 const ended = ({ expiresAt }: LinkTiming, now: number) => Date.parse(expiresAt) <= now;
 
@@ -70,8 +142,12 @@ const ended = ({ expiresAt }: LinkTiming, now: number) => Date.parse(expiresAt) 
  * has been asked, as crm/paymentLinks:prepare has it.
  */
 export function needsCheck(link: LinkTiming, now: number) {
-  const { checkedAfterEnd, status } = link;
-  return (status === "active" || status === "creating") && ended(link, now) && !checkedAfterEnd;
+  const { checkedAfterEnd, paidInOtherCurrency, status } = link;
+  return (
+    (status === "active" || status === "creating") &&
+    ended(link, now) &&
+    !(checkedAfterEnd || paidInOtherCurrency)
+  );
 }
 
 /** `finding` is what the last check learned about an open link. */
@@ -80,6 +156,9 @@ export function linkStage(
   now: number,
   finding: PaymentLinkFinding | null = null
 ): PaymentLinkStage {
+  if (link.paidInOtherCurrency && !MONEY_LINK_STATUSES.some((status) => status === link.status)) {
+    return link.paidInOtherCurrency.leftMinor > 0 ? "other_currency" : "refunded";
+  }
   if (link.status !== "active") {
     return link.status;
   }
@@ -103,7 +182,36 @@ export const indiaDay = (time: number) => formatDisplayDate(indiaCalendarDate(ti
 export const indiaTime = (time: number) => `${INDIA_TIME.format(time)} IST`;
 
 /** What came in on a link and what went back, or "" when there was no money. */
-export function moneyText({ receivedMinor, refundedMinor }: PaymentLinkFacts) {
+export function moneyText(link: PaymentLinkFacts, sums: InvoiceSums) {
+  const { paidInOtherCurrency: other } = link;
+  return [rupeeText(link), other && otherCurrencyText(other, sums)].filter(Boolean).join(". ");
+}
+
+function otherCurrencyText(
+  { amountMinor, currency, leftMinor }: OtherCurrency,
+  { receivedByStaff }: InvoiceSums
+) {
+  const received = `${otherText(amountMinor, currency)} received`;
+  if (leftMinor <= 0) {
+    return `${received}, all refunded`;
+  }
+  const back = amountMinor - leftMinor;
+  const refunded = back > 0 ? `, ${otherText(back, currency)} refunded` : "";
+  const counted = receivedByStaff ? "not added automatically" : "not counted on this invoice";
+  return `${received}${refunded}, ${counted}`;
+}
+
+/** The customer paid it, in any currency, also when all of it went back. */
+export const wasPaid = (
+  { paidInOtherCurrency, receivedMinor, refundedMinor }: PaymentLinkFacts,
+  stage: PaymentLinkStage
+) =>
+  Boolean(paidInOtherCurrency) ||
+  receivedMinor + refundedMinor > 0 ||
+  stage === "paid" ||
+  stage === "paid_not_added";
+
+function rupeeText({ receivedMinor, refundedMinor }: PaymentLinkFacts) {
   if (refundedMinor > 0) {
     const kept = receivedMinor > 0 ? `, ${paiseText(receivedMinor)} kept` : "";
     return `${paiseText(refundedMinor)} refunded${kept}`;
@@ -126,25 +234,22 @@ export function sentToText({ sentTo, status }: Pick<PaymentLinkFacts, "sentTo" |
   return status === "creating" ? `To be sent by ${sent}` : `Sent by ${sent}`;
 }
 
-/** Until when the customer could pay. "" for a link that was never made. */
+/** Until when the customer can or could pay. "" when that no longer matters. */
 export function expiryText(link: PaymentLinkFacts, now: number, stage = linkStage(link, now)) {
   const end = Date.parse(link.expiresAt);
   const time = `${indiaDay(end)}, ${indiaTime(end)}`;
   switch (stage) {
-    case "failed":
-      return "";
     case "expired":
     case "not_closed":
     case "unchecked":
       return `Expired ${time}`;
     case "active":
       return `Open until ${time}`;
-    case "unknown":
-      return `Expires ${time}`;
     case "creating":
-      return ended(link, now) ? `Was to stay open until ${time}` : `To stay open until ${time}`;
+    case "unknown":
+      return `${ended(link, now) ? "Expired" : "Expires"} ${time}`;
     default:
-      return `Was to stay open until ${time}`;
+      return "";
   }
 }
 

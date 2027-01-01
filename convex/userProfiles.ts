@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { endAgreementOnOldNumber } from "./customerPhoneAgreements";
 import { legacyAuthUserId } from "./lib/authIdentity";
-import { PAGE_LOAD_SYNC, syncAuthRecords } from "./lib/authSync";
+import { PAGE_LOAD_SYNC, syncAuthRecords, typedNamePatch } from "./lib/authSync";
 import {
   authorizedCustomerIdentityIds,
   ensureCanonicalIdentityLink,
@@ -122,9 +122,10 @@ export const getMyProfile = query({
   returns: nullablePublicUserProfileValidator,
 });
 
+/** Saves what the person changed. A detail that is not sent stays as it is saved now. */
 export const updateMyProfile = mutation({
   args: {
-    name: v.string(),
+    name: v.optional(v.string()),
     phoneNumber: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -139,13 +140,16 @@ export const updateMyProfile = mutation({
         email: identity.email ?? "",
         image: getIdentityImage(identity) || undefined,
         legacyAuthUserId: legacyAuthUserId(identity) ?? undefined,
-        name: args.name,
+        name: identity.name ?? undefined,
       });
       const created = await getProfileByAuthUserId(ctx, authUserId);
+      const shown = created ?? { name: identity.name ?? "Traveler" };
+      const naming = typedNamePatch(shown, args.name ?? shown.name, updatedAt);
+      const phoneNumber = args.phoneNumber ?? created?.phoneNumber ?? "";
       if (created) {
         await ctx.db.patch("userProfiles", created._id, {
-          name: args.name,
-          phoneNumber: args.phoneNumber ?? "",
+          ...naming,
+          phoneNumber,
           updatedAt,
         });
       }
@@ -155,20 +159,22 @@ export const updateMyProfile = mutation({
         hasPassportDetails: false,
         id: await publicAccountId(identity, created?._id),
         image: getIdentityImage(identity) || null,
-        name: args.name,
+        name: naming.name,
         phoneMessagesEnded: false,
-        phoneNumber: args.phoneNumber ?? "",
+        phoneNumber,
         updatedAt: new Date(updatedAt).toISOString(),
       };
     }
 
+    const phoneNumber = args.phoneNumber ?? current.phoneNumber ?? "";
     const phoneMessagesEnded = await endAgreementOnOldNumber(ctx, {
       from: current.phoneNumber ?? "",
-      to: args.phoneNumber ?? "",
+      to: phoneNumber,
     });
+    const naming = typedNamePatch(current, args.name ?? current.name, updatedAt);
     await ctx.db.patch("userProfiles", current._id, {
-      name: args.name,
-      phoneNumber: args.phoneNumber ?? "",
+      ...naming,
+      phoneNumber,
       updatedAt,
     });
     await refreshExistingSacredBharatLeaderboardSummaries(
@@ -183,9 +189,9 @@ export const updateMyProfile = mutation({
       hasPassportDetails: Boolean(current.passportDetailsEncrypted),
       id: await publicAccountId(identity, current._id),
       image: current.image ?? null,
-      name: args.name,
+      name: naming.name,
       phoneMessagesEnded,
-      phoneNumber: args.phoneNumber ?? "",
+      phoneNumber,
       updatedAt: new Date(updatedAt).toISOString(),
     };
   },

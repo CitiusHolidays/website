@@ -40,6 +40,21 @@ test("every kind says what happened, with its amount, and what to do", () => {
   }
 });
 
+test("a payment not in rupees says what is left of it, and to look at Received before adding it", () => {
+  const paid = { currency: "USD", kind: "other_currency", subject: "INV-7" } as const;
+  expect(paymentWords(row(paid))).toEqual({
+    advice:
+      "If Received on INV-7 already includes it, mark this as checked. If not, refund it in Cashfree, or add its value in rupees to Received and mark this as checked.",
+    what: "USD 50 came in on a payment link of INV-7. Only rupees are added automatically, so this was not.",
+  });
+  const part = paymentWords(row({ ...paid, refundedMinor: 2000 }));
+  expect(part.what).toContain("INV-7, and USD 20 was refunded.");
+  // Received can hold the whole payment too, so nothing tells them to add more to it.
+  expect(part.advice).toBe(
+    "If Received on INV-7 includes this payment, make sure it counts only the USD 30 left, then mark this as checked. If not, refund the rest in Cashfree, or add its value in rupees to Received and mark this as checked."
+  );
+});
+
 test("an amount shows its paise only when it has some", () => {
   expect([money(12_500_000, "INR"), money(1_249_990, "INR"), money(9900, "USD")]).toEqual([
     "INR 1,25,000",
@@ -99,6 +114,17 @@ test("who is not shown a payment that could not be worked out does not read that
   });
   expect(words).toContain("could not be worked out");
   expect(words).not.toContain("matches");
+});
+
+test("a payment without a booking is found by its order, and says whether a booking exists", () => {
+  const lost = row({ kind: "booking_not_saved", orderId: "cit_bk_1", paymentId: "cf-9" });
+  expect(shownPayments([lost], { kind: "", status: "" }, "CIT_BK_1")).toEqual([lost]);
+  expect(paymentWords(lost).what).toBe(
+    "INR 50 came in for a website order, and no booking was found for it."
+  );
+  expect(paymentWords(row({ kind: "booking_without_payment" })).what).toContain(
+    "does not show this payment"
+  );
 });
 
 test("a record without a time has no made-up day", () => {

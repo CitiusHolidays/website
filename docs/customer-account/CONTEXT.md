@@ -72,6 +72,12 @@ _Avoid_: deactivation, closing a Client, deleting Travellers, staff offboarding
 
 - The server derives Account Holder identity from the authenticated token. Browser IDs, route IDs,
   emails, phone numbers, Client IDs, and Traveller names are never authority.
+- The name an Account Holder types in their Account stays: page loads, sign-ins and merged duplicate
+  profiles never put the login's name back, and booking emails and Booking Tax Invoices use it.
+  `userProfiles.nameTypedAt` records it. Without it the login's name counts and keeps coming in.
+  Staff logins keep the login's name. A name is never authority.
+- The Account form sends only the details changed in it, and a detail that is not sent stays as saved,
+  so a tab opened earlier cannot undo a newer name or phone number.
 - Account journey packets explain their entitlement role and source.
 - CRM Confirmed Offer facts remain immutable and read-only in Account.
 - Account access grants no Staff Workspace permission and no Sacred Bharat group/progress authority.

@@ -20,6 +20,8 @@ export interface RecoveryRow {
   retry: RecoveryRetry | null;
   /** On its way again: nothing to press and nothing to do. */
   running: boolean;
+  /** In the list, when it is not what the button says: whose it is, and who can try it again. */
+  standing?: string;
   title: string;
   updatedAt: number;
   /** What happened. */
@@ -51,9 +53,10 @@ export function kindLabel(kind: RecoveryKind, counts: readonly StuckCount[] | un
 }
 
 const kindList = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const ALSO_FOR_YOU = "email about updates that were also for you";
 /** What this person sees of each kind, which for some kinds is only their own work. */
 const WATCHED_WORDS = {
-  email: "email about updates that were also for you",
+  email: ALSO_FOR_YOU,
   exports: "your exports",
   imports: "your imports",
   job_card_clean_up: "the clean-up of Job Cards you deleted",
@@ -61,15 +64,20 @@ const WATCHED_WORDS = {
   reminders: "the daily reminders",
 } satisfies Record<RecoveryKind, string>;
 
-/** Said once for every kind the person may see. */
-export function allClearWords(counts: readonly StuckCount[]) {
+/** Said once for every kind the person may see. `everyones`: they also read other people's email. */
+export function allClearWords(counts: readonly StuckCount[], everyones: boolean) {
   const recent = counts.every(({ complete }) => complete) ? "" : " recent";
-  const kinds = kindList.format(counts.map(({ kind }) => WATCHED_WORDS[kind]));
+  const kinds = kindList.format(
+    counts.flatMap(({ kind }) =>
+      kind === "email" && everyones
+        ? ["email to any one person", ALSO_FOR_YOU]
+        : WATCHED_WORDS[kind]
+    )
+  );
   return `Nothing${recent} you can see here is stuck. This page watches ${kinds}.`;
 }
 
-/** Said only when the server looked through everything of the kind. */
-export const NOTHING_WORDS = {
+const NOTHING_WORDS = {
   email: "No email about an update that was also for you failed.",
   exports: "None of your exports is stuck.",
   imports: "None of your imports is stuck.",
@@ -77,6 +85,12 @@ export const NOTHING_WORDS = {
   passport_clean_up: "No temporary passport file is stuck in Google Drive.",
   reminders: "The daily reminders are running.",
 } satisfies Record<RecoveryKind, string>;
+
+/** Said only when the server looked through everything of the kind. */
+export const nothingWords = (kind: RecoveryKind, everyones: boolean) =>
+  kind === "email" && everyones
+    ? "No email to one person failed, and none about an update that was also for you."
+    : NOTHING_WORDS[kind];
 
 const figure = (count: number) => count.toLocaleString("en-IN");
 const counted = (count: number, one: string, many: string) =>
@@ -183,26 +197,94 @@ const NO_RETRY = {
   used: "It was already sent again once. Tell them yourself.",
 } satisfies Record<Exclude<FailedEmail["retry"]["state"], "ready">, string>;
 
+/** The same, for the person the email was for. */
+const YOUR_FIRST_STEPS = {
+  ...FIRST_STEPS,
+  address_refused: "Check your address in the Team Directory first.",
+  may_have_arrived: "Look in your inbox first.",
+} satisfies Record<FailureReason, string>;
+const YOUR_NO_RETRY = {
+  ...NO_RETRY,
+  address_changed: "Your address has changed since, so it is not sent again.",
+  may_have_arrived: "It is not sent again, because it could arrive twice. Look in your inbox.",
+  nobody: "You may not get it any more. There is nothing to do.",
+  too_old:
+    "It is more than a week old, so it is not sent again. You have it in your notifications.",
+  used: "It was already sent again once, and is not sent a third time.",
+} satisfies typeof NO_RETRY;
+
 const people = (count: number) => counted(count, "person", "people");
+
+const nameOf = (name: string | null) => name ?? "someone who was deleted from the team";
+
+/** What to do, for this reader: they may send it again, only its person may, or nobody can. */
+function emailAdvice({ failures, recipient, retry, sender }: FailedEmail) {
+  const { count, state } = retry;
+  const yours = recipient?.you === true;
+  const waits = state === "ready" || state === "off";
+  if (recipient && waits && sender === "nobody") {
+    return `Nobody can send it again from here. Tell ${nameOf(recipient.name)} yourself.`;
+  }
+  const steps = yours ? YOUR_FIRST_STEPS : FIRST_STEPS;
+  const first = failures.map(({ reason }) => steps[reason]).find(Boolean) ?? "";
+  const only =
+    recipient && waits && sender === "recipient"
+      ? `${state === "off" || first ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again: only they can, on their own Recovery page.`
+      : "";
+  if (state !== "ready") {
+    return `${(yours ? YOUR_NO_RETRY : NO_RETRY)[state]} ${only}`.trim();
+  }
+  const again = yours
+    ? "Send again goes once, to you."
+    : `Send again goes once, to ${people(count)} who may still get it.`;
+  return `${first} ${only || again}`.trim();
+}
+
+/** Under the title, for an email to one other person. */
+function emailStanding({ recipient, retry, sender }: FailedEmail) {
+  if (!recipient || recipient.you) {
+    return;
+  }
+  let who = "cannot be sent again";
+  if (retry.state === "sending") {
+    who = "on its way again";
+  } else if (retry.state === "ready" && sender === "recipient") {
+    who = "only they can send it again";
+  } else if (retry.state === "ready" && sender === "you") {
+    who = "can be sent again";
+  }
+  return `For ${nameOf(recipient.name)}: ${who}`;
+}
+
+function emailWords({ failures, recipient }: FailedEmail) {
+  if (failures.length === 0) {
+    return recipient && !recipient.you
+      ? `Sending again to ${nameOf(recipient.name)}.`
+      : "Sending again.";
+  }
+  if (recipient) {
+    const whom = recipient.you ? "you" : nameOf(recipient.name);
+    return `Not sent to ${whom}: ${failures.map(({ reason }) => REASON_WORDS[reason]).join("; ")}.`;
+  }
+  const reasons = failures.map(({ count, reason }) => `${people(count)}: ${REASON_WORDS[reason]}`);
+  return `Not sent to ${reasons.join("; ")}.`;
+}
 
 export function emailRow(email: FailedEmail): RecoveryRow {
   const { count, state } = email.retry;
-  const first = email.failures.map(({ reason }) => FIRST_STEPS[reason]).find(Boolean) ?? "";
-  const reasons = email.failures.map(
-    ({ count: failed, reason }) => `${people(failed)}: ${REASON_WORDS[reason]}`
-  );
   return {
-    advice:
-      state === "ready"
-        ? `${first} Send again goes once, to ${people(count)} who may still get it.`.trim()
-        : NO_RETRY[state],
+    advice: emailAdvice(email),
     href: email.href,
     id: email.eventId,
     linkLabel: "Open the record",
-    retry: state === "ready" ? { count, eventId: email.eventId, kind: "email" } : null,
+    retry:
+      state === "ready" && email.sender === "you"
+        ? { count, eventId: email.eventId, kind: "email" }
+        : null,
     running: state === "sending",
+    standing: emailStanding(email),
     title: email.title,
     updatedAt: email.updatedAt,
-    words: reasons.length > 0 ? `Not sent to ${reasons.join("; ")}.` : "Sending again.",
+    words: emailWords(email),
   };
 }

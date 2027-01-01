@@ -1,5 +1,6 @@
 import { ARRIVAL_PACK_OFFICES, type ArrivalPack, type PackDay, type PackStop } from "./arrivalPack";
 import { HEADING_FONT, LOGO } from "./arrivalPackAssets";
+import { dayLabel, needsWidth, stopsOf, titleTraits } from "./dayPlan";
 
 /**
  * The Arrival Pack as one web page file: no script and nothing it must fetch, so it opens with no
@@ -25,36 +26,12 @@ const MADE_ON = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata",
 });
 
-/** Longer than this, a title is a sentence and is set as one. */
-const TITLE_LENGTH = 48;
-/** Indian scripts hang from a line that tight letters break, and need taller lines than Latin. */
-const INDIAN_SCRIPT = /[\u0900-\u0DFF]/;
-
 function titleClass(title: string) {
-  const names = [title.length > TITLE_LENGTH && "long", INDIAN_SCRIPT.test(title) && "indian"];
+  const { isIndian, isLong } = titleTraits(title);
+  const names = [isLong && "long", isIndian && "indian"];
   const classes = names.filter(Boolean).join(" ");
   return classes && ` class="${classes}"`;
 }
-
-/** The office writes a day's stops in one line: "09:00 Old city. 14:30 Fort." */
-const NEXT_STOP = /(?<=[.;!?।])\s+(?=\d{1,2}:\d{2}(?:\s|[-–]\d))|\n+/;
-const STOP = /^(\d{1,2}:\d{2}(?:\s*(?:[-–]|to)\s*\d{1,2}:\d{2})?)\s+(\S.*)$/;
-
-const RANGE = /\s*(?:[-\u2013]|to)\s*/;
-
-function stopsIn(text: string): PackStop[] {
-  return text
-    .split(NEXT_STOP)
-    .filter((line) => line.trim())
-    .map((line) => {
-      const [, time, place] = STOP.exec(line.trim()) ?? [];
-      return time && place
-        ? { text: place, time: time.replace(RANGE, "\u2013") }
-        : { text: line, time: null };
-    });
-}
-
-const stopsOf = ({ stops, text }: PackDay) => stops ?? stopsIn(text);
 
 function words(list: PackStop[]) {
   const lines: string[] = [];
@@ -77,36 +54,26 @@ function words(list: PackStop[]) {
   return lines.join("");
 }
 
-const DAY_NUMBER = /^(days?\s*)(\d.*)$/i;
-const DASH = /\s*[-\u2013]\s*/;
-
 /** "Day 2" as a large 2, read aloud in full; "Day 3 to 5" a step smaller, and a day with a name as words. */
-function dayLabel(day: string) {
-  const [, word = "", number = ""] = DAY_NUMBER.exec(day) ?? [];
-  if (!number) {
-    return { isWide: true, name: "num name", text: html(day) };
-  }
-  const isWide = number.length > 2;
-  return {
-    isWide,
-    name: isWide ? "num range" : "num",
-    text: `<span class="aloud">${html(word)}</span>${html(number.replace(DASH, "\u2013"))}`,
-  };
+function numberOf(day: string) {
+  const { isWide, number, word } = dayLabel(day);
+  return number
+    ? {
+        name: isWide ? "num range" : "num",
+        text: `<span class="aloud">${html(word)}</span>${html(number)}`,
+      }
+    : { name: "num name", text: html(day) };
 }
 
 const quiet = (text: string) => when(text, (shown) => `<p class="quiet">${shown}</p>`);
 
 function dayRow(packDay: PackDay) {
   const { date, day, details, title } = packDay;
-  const { name, text: label } = dayLabel(day);
+  const { name, text: label } = numberOf(day);
   const tag = title ? "p" : "h3";
   const heading = title && `<h3${titleClass(title)}>${html(title)}</h3>`;
   return `<li><div class="first"><${tag} class="${name}">${label}</${tag}>${quiet(date)}</div><div class="what">${heading}${words(stopsOf(packDay))}${quiet(details.join("\u00a0\u00b7 "))}</div></li>`;
 }
-
-/** On a phone a date, a time or a long day label needs the row's width, and then every day has it. */
-const needsWidth = (day: PackDay) =>
-  Boolean(day.date || dayLabel(day.day).isWide || stopsOf(day).some(({ time }) => time));
 
 function plan({ days, planText }: ArrivalPack) {
   const body = planText
