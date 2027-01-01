@@ -7,7 +7,7 @@ import { personName, plural, type TripMark, tripSteps, tripThing } from "@/lib/p
 import { GhostRows } from "../GhostRows";
 import { type OnStep, partsInTurn } from "../inTurn";
 import { ManyNotice } from "../ManyNotice";
-import { beforeOf, noteManyChange, type OnReached } from "../manyChange";
+import { noteManyChange, type OnReached } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { visaFullWord, visaWord } from "../people/peopleWords";
 import { useAskMany } from "../useAskMany";
@@ -30,6 +30,7 @@ export function useSetVisas() {
   return (
     travellerIds: readonly string[],
     status: Parameters<typeof setMany>[0]["status"],
+    press?: string,
     onStep?: OnStep,
     onReached?: OnReached
   ) =>
@@ -37,7 +38,7 @@ export function useSetVisas() {
       travellerIds,
       AT_ONCE,
       async (part) => {
-        const { changedIds } = await setMany({ status, travellerIds: part });
+        const { changedIds } = await setMany({ press, status, travellerIds: part });
         onReached?.(changedIds);
       },
       onStep
@@ -142,13 +143,13 @@ export function VisasPanel({ trip }: TripPanelProps) {
       (await save.run((onStep) =>
         noteManyChange(
           {
-            before: beforeOf(list, "visaStatus"),
             by: staffId,
             field: "visaStatus",
             label: `Visa: ${visaFullWord(status)}`,
+            people: ids,
             value: status,
           },
-          (onReached) => setVisas(ids, status, onStep, onReached)
+          (press, onReached) => setVisas(ids, status, press, onStep, onReached)
         )
       ))
     ) {

@@ -11,8 +11,8 @@ import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
 import { dayRange, personName, plural, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
-import { inTurn, type OnStep, StoppedHalfWay } from "../inTurn";
-import { noteManyChange, type OnReached } from "../manyChange";
+import { partsInTurn, StoppedHalfWay } from "../inTurn";
+import { noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { useAskMany } from "../useAskMany";
 import { useTripHotels } from "../useHotels";
@@ -122,6 +122,9 @@ function HotelLines({ trip }: Pick<TripPanelProps, "trip">) {
 const kindWords = ({ kind, kindConfirmed }: Room) =>
   kindConfirmed ? kind : `${kind}, not confirmed`;
 
+/** As many as the server confirms in one call. */
+const KINDS_AT_ONCE = 500;
+
 /** People made from a passport have no recorded kind of room. One press says the guess is right. */
 function ConfirmKinds({
   groups,
@@ -153,34 +156,36 @@ function ConfirmKinds({
     if (!agreed) {
       return;
     }
-    const confirmAll = async (onReached: OnReached, onStep: OnStep) => {
-      let done = 0;
-      let hasMore = true;
-      while (hasMore) {
-        // biome-ignore lint/performance/noAwaitInLoops: The next part starts where this one ended.
-        const { more, people, travellerIds } = await confirmRoomTypes({ jobCardId });
-        onReached(travellerIds);
-        done += people;
-        hasMore = more;
-        onStep(done, Math.max(done, guessed.length));
-      }
-    };
-    const isSaved = await save.run((onStep) =>
-      noteManyChange(
+    // Only the people of this question, with the kind it named for them.
+    const shown = guessed.map(({ id, roomType }) => ({ id, roomType }));
+    let reached = 0;
+    const isSaved = await save.run(async (onStep) => {
+      reached = await noteManyChange(
         {
-          before: Object.fromEntries(
-            guessed.map(({ id, roomType }) => [id, { notRecorded: true, value: roomType }])
-          ),
           by: staffId,
           field: "roomType",
           label: "Kind of room confirmed",
+          people: shown.map(({ id }) => id),
           value: null,
         },
-        (onReached) => confirmAll(onReached, onStep)
-      )
-    );
+        (press, onReached) =>
+          partsInTurn(
+            shown,
+            KINDS_AT_ONCE,
+            async (people) => {
+              const { travellerIds } = await confirmRoomTypes({ jobCardId, people, press });
+              onReached(travellerIds);
+            },
+            onStep
+          )
+      );
+    });
     if (isSaved) {
-      finish({ message: "The kind of room is confirmed for everybody.", next: thing?.key });
+      const isAll = reached === shown.length;
+      finish({
+        message: `The kind of room is confirmed for ${isAll ? "everybody" : plural(reached, "person", "people")}.`,
+        next: thing?.key,
+      });
     }
   };
   return (
@@ -358,8 +363,8 @@ function useFillRooms(jobCardId: Id<"jobCards">) {
   const fillNow = useMutation(api.crm.rooms.fillNow);
   const { confirm } = usePortalConfirm();
   const ask = useAskMany();
-  /** `prepare` runs once somebody agreed, before the rooms are filled. */
-  return async ({ isInGroups, waiting }: WholeTrip, prepare?: () => Promise<void>) => {
+  /** `letGo`: whom staff took out of the rooms, and this press leaves to the CRM again. */
+  return async ({ isInGroups, waiting }: WholeTrip, letGo: string[] = []) => {
     const some = plural(waiting, "person", "people");
     const wanted = await ask(waiting, {
       confirmLabel: "Fill the rooms",
@@ -371,18 +376,22 @@ function useFillRooms(jobCardId: Id<"jobCards">) {
     if (!wanted) {
       return null;
     }
-    await prepare?.();
-    const answer = await fillNow({ jobCardId });
-    if (answer.movesWithoutUndo === null) {
-      return answer;
+    let answer = await fillNow({ jobCardId, letGo });
+    // Nothing is changed before the yes. When more people would move by then, it is asked again.
+    while (answer.movesWithoutUndo !== null) {
+      const people = plural(answer.movesWithoutUndo, "person", "people");
+      // biome-ignore lint/performance/noAwaitInLoops: One question after the other.
+      const agreed = await confirm({
+        confirmLabel: `Move ${people}`,
+        message: `This moves ${people} and cannot be undone in one press.`,
+        title: "Fill the rooms now?",
+      });
+      if (!agreed) {
+        return null;
+      }
+      answer = await fillNow({ agreedTo: answer.movesWithoutUndo, jobCardId, letGo });
     }
-    const people = plural(answer.movesWithoutUndo, "person", "people");
-    const agreed = await confirm({
-      confirmLabel: `Move ${people}`,
-      message: `This moves ${people} and cannot be undone in one press.`,
-      title: "Fill the rooms now?",
-    });
-    return agreed ? await fillNow({ jobCardId, withoutUndo: true }) : null;
+    return answer;
   };
 }
 
@@ -501,7 +510,6 @@ function WithoutRoom({
   const { hasHotel, waiting } = group;
   const giveRoomEach = useRoomEach({ group, jobCardId, save });
   const moveToRoom = useMutation(api.crm.rooms.moveToRoom);
-  const letAutomatic = useMutation(api.crm.rooms.letAutomatic);
   const fillRooms = useFillRooms(jobCardId);
   const [one, other] = waiting;
   const together = () =>
@@ -524,11 +532,12 @@ function WithoutRoom({
     });
   const leftOut = waiting.filter(({ reason }) => reason === "left_out_by_staff");
   const fillAgain = () =>
-    save.run(async (onStep) => {
-      await fillRooms(wholeTrip, () =>
-        inTurn(leftOut, ({ id }) => letAutomatic({ travellerId: id }), onStep)
-      );
-    });
+    save.run(() =>
+      fillRooms(
+        wholeTrip,
+        leftOut.map(({ id }) => id)
+      )
+    );
   // Without a hotel there are no rooms to give, and before the CRM tried, it would find most of them one.
   const mayGive = hasHotel && !waiting.some(({ reason }) => NOT_TRIED.has(reason));
   return (
@@ -619,6 +628,7 @@ function GroupRooms({
       undo = async () => {
         const undone = await undoMove({
           before: answer.before,
+          press: answer.press,
           seenRoom: answer.room ?? "",
           travellerId: person.id,
         });
@@ -653,10 +663,16 @@ function GroupRooms({
       room: room.room,
       travelBatchId: group.travelBatchId,
     };
-    let undo: (() => Promise<null>) | undefined;
+    let undo: (() => Promise<object>) | undefined;
     const isSaved = await save.run(async () => {
-      const { before } = await setRoomKind({ ...place, kind, seenPeople: seenIn(room) });
-      undo = () => undoRoomKind({ ...place, before, seenKind: kind });
+      const { before, press } = await setRoomKind({ ...place, kind, seenPeople: seenIn(room) });
+      undo = async () => {
+        const undone = await undoRoomKind({ ...place, before, press, seenKind: kind });
+        if (undone.note) {
+          toast.success(undone.note);
+        }
+        return undone;
+      };
     });
     if (isSaved) {
       finish({ message: `${room.room} is a ${kind.toLowerCase()} now.`, next: thing?.key, undo });
@@ -747,7 +763,8 @@ function LastRun({ rooms }: { rooms: Rooms }) {
   const undoRun = useMutation(api.crm.rooms.undoRun);
   const { confirm } = usePortalConfirm();
   const save = useSave();
-  const [last] = rooms.runs;
+  // The first filling has a line of its own.
+  const last = rooms.runs.find(({ id }) => id !== rooms.firstFilling?.id);
   const [stayed, setStayed] = useState<readonly string[]>([]);
   if (stayed.length > 0) {
     return (
@@ -783,6 +800,42 @@ function LastRun({ rooms }: { rooms: Rooms }) {
           Take them back
         </Button>
       ) : null}
+      <Problem>{save.problem}</Problem>
+    </div>
+  );
+}
+
+function firstFillWords({ isHalfUndone, people }: NonNullable<Rooms["firstFilling"]>) {
+  if (isHalfUndone) {
+    return `Not all rooms are taken back yet. ${plural(people, "person has", "people have")} one still.`;
+  }
+  return people > 0
+    ? `${plural(people, "person was", "people were")} given a room by the CRM since the rooms were filled.`
+    : "The CRM fills the rooms of this trip. Nobody has got one yet.";
+}
+
+/** The way back of the first filling: also after later changes, and when nothing fills itself now. */
+function FirstFillGiven({ first }: { first: NonNullable<Rooms["firstFilling"]> }) {
+  const undoRun = useMutation(api.crm.rooms.undoRun);
+  const { confirm } = usePortalConfirm();
+  const save = useSave();
+  const takeBack = async () => {
+    const people = plural(first.people, "person", "people");
+    const agreed = await confirm({
+      confirmLabel: "Take the rooms back",
+      message: `${people} will be without a room again, and nothing fills itself until somebody presses "Fill the rooms". Who was given a room by hand stays.`,
+      title: first.people > 0 ? `Take the rooms of ${people} back?` : "Take it all back?",
+    });
+    if (agreed) {
+      await save.run(() => undoRun({ runId: first.id }));
+    }
+  };
+  return (
+    <div className="ops-notice" data-quiet="true">
+      <span>{firstFillWords(first)}</span>
+      <Button className="ops-link" disabled={save.busy} onClick={takeBack} type="button">
+        {first.isHalfUndone ? "Take the rest back" : "Take it all back"}
+      </Button>
       <Problem>{save.problem}</Problem>
     </div>
   );
@@ -839,9 +892,9 @@ export function RoomsPanel({ trip }: TripPanelProps) {
   const group = rooms.groups.find(({ travelBatchId }) => travelBatchId === trip.travelBatchId);
   return (
     <div className="ops-panel-scroll">
-      {rooms.automatic ? (
-        <LastRun rooms={rooms} />
-      ) : (
+      {reader.canEdit && rooms.firstFilling ? <FirstFillGiven first={rooms.firstFilling} /> : null}
+      <LastRun rooms={rooms} />
+      {rooms.automatic ? null : (
         <p className="ops-notice">
           Rooms do not fill themselves now: an Admin switched that off. You can still give people a
           room here.

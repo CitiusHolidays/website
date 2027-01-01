@@ -237,7 +237,9 @@ describe("Rooms of a very large trip", () => {
         ctx.runMutation(api.crm.rooms.undoRun, { runId: String(full.found?.runs[0]?.id) })
       );
       console.info(`[first part of the undo, ${size} people]`, undone.cost);
-      expect(undone.answer).toEqual({ kept: 0, stayed: [], undone: full.people });
+      const isInParts = size > roomPart.people;
+      expect(undone.answer).toMatchObject({ kept: 0, more: isInParts, stayed: [] });
+      expect(undone.answer.undone).toBe(isInParts ? roomPart.people : full.people);
       if (size > roomPart.people) {
         await expect(head.as.mutation(api.crm.rooms.fillNow, { jobCardId })).rejects.toThrow(
           "still being undone"
@@ -297,17 +299,13 @@ describe("Rooms of a very large trip", () => {
     );
     console.info(`[one move, ${ROOM_TRIP_LIMIT + 500} people]`, moved.cost);
     const room = moved.answer.room ?? "";
-    await head.as.mutation(api.crm.rooms.moveToRoom, {
+    const { press } = await head.as.mutation(api.crm.rooms.moveToRoom, {
       to: { kind: "room", room, seenPeople: [String(one?.id)] },
       travellerId: String(two?.id),
     });
-    await head.as.mutation(api.crm.rooms.confirmRoom, {
-      jobCardId,
-      room,
-      seenPeople: [String(one?.id), String(two?.id)],
-    });
     await head.as.mutation(api.crm.rooms.undoMove, {
       before: null,
+      press,
       seenRoom: room,
       travellerId: String(two?.id),
     });

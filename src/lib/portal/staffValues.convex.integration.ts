@@ -288,7 +288,10 @@ describe("An action of staff on a value the sheet has too", () => {
         });
       }
     });
-    await at.f.ops.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId: at.f.jobCardId });
+    await at.f.ops.mutation(api.crm.rooms.confirmRoomTypes, {
+      jobCardId: at.f.jobCardId,
+      people: everybody.map(({ _id, roomType }) => ({ id: _id, roomType })),
+    });
     await at.upload({ roomType: "Twin" });
     await at.upload({ roomType: "Single" });
     expect((await at.people()).map(({ roomType }) => roomType)).toEqual(["Twin", "Twin", "Twin"]);
@@ -427,12 +430,13 @@ describe("A guest made from a passport, whose kind of room nobody recorded", () 
   test("an undone move leaves the kind a stand-in, as it was", async () => {
     const at = await fromPassports();
     const [{ _id: travellerId }] = await at.people();
-    const { before, room } = await at.f.ops.mutation(api.crm.rooms.moveToRoom, {
+    const { before, press, room } = await at.f.ops.mutation(api.crm.rooms.moveToRoom, {
       to: { kind: "newRoom" },
       travellerId,
     });
     await at.f.ops.mutation(api.crm.rooms.undoMove, {
       before,
+      press,
       seenRoom: room ?? "",
       travellerId,
     });

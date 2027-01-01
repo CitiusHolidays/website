@@ -250,10 +250,10 @@ test("a room taken away leaves the row that holds staff's note", async () => {
     })
   );
   const move = { seenRoom: "", to: { kind: "newRoom" as const }, travellerId };
-  const { before, room } = await h.as("operations").mutation(api.crm.rooms.moveToRoom, move);
+  const { before, press, room } = await h.as("operations").mutation(api.crm.rooms.moveToRoom, move);
   await h
     .as("operations")
-    .mutation(api.crm.rooms.undoMove, { before, seenRoom: room ?? "", travellerId });
+    .mutation(api.crm.rooms.undoMove, { before, press, seenRoom: room ?? "", travellerId });
   const rows = await h.t.run((ctx) => ctx.db.query("roomingListEntries").collect());
   expect(rows).toMatchObject([{ notes: "Ground floor" }]);
 });

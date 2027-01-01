@@ -41,6 +41,7 @@ import {
   requireStaff,
   shouldApplyCementScope,
 } from "./lib";
+import { choose, type MarkedField, pressesOf, startPress } from "./lib/changeMarks";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { deleteFeedbackResponse } from "./lib/feedbackResponseDeletion";
 import { stillNotRecorded } from "./lib/notRecordedFields";
@@ -83,6 +84,7 @@ import {
 } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
+import { leaveRoomOfGroup } from "./roomPlaces";
 import {
   assertStillAsSeen,
   type SeenValues,
@@ -92,7 +94,7 @@ import {
   seenLink,
   seenText,
 } from "./seenValues";
-import { type SheetField, staffValuesAfter, typedValues } from "./staffValues";
+import { staffValuesAfter, typedValues } from "./staffValues";
 import { releaseIssuedSeats } from "./ticketStatusPolicy";
 import {
   assertInGroup,
@@ -221,6 +223,7 @@ const publicTraveller = (
   biometricAppointmentDate: travellerText(traveller.biometricAppointmentDate),
   callingStatus: traveller.callingStatus,
   cancellation: travellerFlag(traveller.cancellation),
+  changedBy: pressesOf(traveller),
   clientName: travellerText(job?.clientName),
   contactNo: traveller.contactNo ?? "",
   createdAt: new Date(traveller.createdAt).toISOString(),
@@ -1450,12 +1453,16 @@ const travellerEditArgs = {
   visaRequired: v.optional(v.boolean()),
 };
 
+/** The name a mark has for a field of `MANY_FIELDS`: a sheet names the group in another way. */
+const markOfSheetField = (field: ManyFieldName): MarkedField =>
+  field === "travelBatch" ? "travelBatchId" : field;
+
 /** One edit of one traveller, as the person form saves it. */
 export async function editTraveller(
   ctx: MutationCtx,
   access: PortalAccess,
   args: ObjectType<typeof travellerEditArgs>,
-  chose: readonly SheetField[] = []
+  chose: readonly ManyFieldName[] = []
 ) {
   const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
   if (!travellerId) {
@@ -1512,15 +1519,21 @@ export async function editTraveller(
     patch.parentalConsent = consent.next;
   }
   // SAFETY: both operands are travelBatches IDs produced by Convex validators or the stored traveller row.
-  const nextTravelBatchId = (patch.travelBatchId ?? traveller.travelBatchId) as
-    | Id<"travelBatches">
-    | undefined;
+  // An empty group was given too: it clears the group, and its name with it.
+  const nextTravelBatchId = (
+    "travelBatchId" in patch ? patch.travelBatchId : traveller.travelBatchId
+  ) as Id<"travelBatches"> | undefined;
   const nextTravelBatch = nextTravelBatchId
     ? await ctx.db.get("travelBatches", nextTravelBatchId)
     : null;
   patch.travelBatchCode = nextTravelBatch?.batchCode ?? "";
   patch.travelBatchReference = nextTravelBatch?.batchReference ?? "";
   patch.importedValues = staffValuesAfter(traveller, patch, chose);
+  // SAFETY: the patch holds traveller fields under the names of the schema.
+  Object.assign(patch, await leaveRoomOfGroup(ctx, traveller, patch as Partial<Doc<"travellers">>));
+  for (const field of chose) {
+    choose(ctx, travellerId, markOfSheetField(field));
+  }
   await endInviteOnEmailChange(ctx, access, { job, nextEmail: args.email, traveller });
   await endInviteOnPhoneChange(ctx, access, { job, nextPhone: args.contactNo, traveller });
   await writeTravellerEdit(ctx, traveller, patch, {
@@ -1567,6 +1580,8 @@ const MANY_FIELDS = [
   { arg: "travelHub", field: "travelHub" },
 ] as const;
 
+type ManyFieldName = (typeof MANY_FIELDS)[number]["field"];
+
 /** Whether one of these values is new for the traveller, also one they had that nobody had recorded. */
 function isNewFor(
   traveller: Doc<"travellers"> | null,
@@ -1588,17 +1603,21 @@ export const updateMany = mutation({
     foodPreference: v.optional(foodPreferenceValidator),
     guestType: v.optional(guestTypeValidator),
     paymentType: v.optional(paymentTypeValidator),
+    /** The press this part belongs to, for its way back (`putBack`). */
+    press: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
     travelBatchId: v.optional(v.string()),
     travelHub: v.optional(v.string()),
     travellerIds: v.array(v.string()),
   },
-  handler: async (ctx, { callingStatus, travellerIds, ...fields }) => {
+  handler: async (ctx, { callingStatus, press, travellerIds, ...typed }) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const ids = [...new Set(travellerIds)];
     if (ids.length === 0 || ids.length > TRAVELLERS_AT_ONCE) {
       throw new ConvexError(`Choose 1 to ${TRAVELLERS_AT_ONCE} people at a time.`);
     }
+    // As it is saved: "Delhi " is no other place than "Delhi".
+    const fields = { ...typed, travelHub: typed.travelHub?.trim() };
     const hasFields = Object.values(fields).some(isDefined);
     // Who already has the value was chosen with the others, so it is staff's for them too.
     const chose = MANY_FIELDS.filter(({ arg }) => fields[arg] !== undefined).map(
@@ -1613,6 +1632,8 @@ export const updateMany = mutation({
           ...fields,
           callingStatus,
         });
+        // Who has it already got it from somebody else: it is chosen again, and no part of this press.
+        startPress(ctx, isNew ? press : undefined);
         if (hasFields) {
           await editTraveller(ctx, access, { ...fields, travellerId }, chose);
         }
@@ -1647,6 +1668,7 @@ export async function setCallingStatus(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  choose(ctx, travellerId, "callingStatus");
   await patchWithE2eOwnership(ctx, "travellers", travellerId, {
     callingStatus: args.callingStatus,
     updatedAt: Date.now(),

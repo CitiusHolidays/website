@@ -1,51 +1,45 @@
 import type { api } from "@convex/_generated/api";
 import type { FunctionArgs } from "convex/server";
 import { useSyncExternalStore } from "react";
-import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
+import { isRuntimeNumber, isRuntimeString } from "@/lib/runtimeValues";
 import { isGoing, type Person } from "./useTrip";
 
 /** Above this many people a press asks first, and says how many. */
 export const ASKS_ABOVE = 10;
 
-type Before = FunctionArgs<typeof api.crm.putBack.putBack>["people"][number]["before"];
+type PutBackField = FunctionArgs<typeof api.crm.putBack.putBack>["field"];
 /** What a press for many people can do: set a field, say who travels ("going"), or delete them. */
-export type ManyField = keyof Before | "deleted" | "going";
-
-/** What somebody had before the change. */
-export interface Earlier {
-  /** Nobody had recorded it (ADR 0023). */
-  notRecorded: boolean;
-  value: string;
-}
+export type ManyField = PutBackField | "deleted" | "going";
 
 /**
- * A press for many people, noted before the first of them is changed, and again after every part with
- * whom it reached. Only those can be taken back: somebody else may have given the others the same. It
- * holds ids and earlier values, never a name, stays in this browser for who pressed, and is cleared
- * after a week or when it is closed.
+ * A press for many people, noted before the first of them is changed. The server marks everybody it
+ * changes with the id of the press, so whom it reached, who has it still and what they had before are all
+ * known there. This only holds the words and ids, never a name or a value of a person. It stays in this
+ * browser for who pressed, and is cleared after a week or when it is closed.
  */
 export interface ManyChange {
   /** While it goes on, the window that makes it says so again and again. */
   aliveAt: number;
   at: number;
-  before: Readonly<Record<string, Earlier>>;
   /** Whose press it was: nobody else who uses this browser hears of it. */
   by: string;
   field: ManyField;
+  /** The press, as the server knows it. */
   id: string;
   /** Went through to the last one. */
   isFinished: boolean;
   /** "Not travelling", "Visa: Applied". The number of people follows it. */
   label: string;
-  /** Whom the press changed for certain. */
-  reached: readonly string[];
+  /** Whom the press was for, less those it is settled for. */
+  people: readonly string[];
   /** What everybody has afterwards. Null: what they had, only that somebody recorded it now. */
   value: string | null;
 }
 
 const KEY = "citius:operations:many";
 const KEPT_MS = 7 * 86_400_000;
-const KEPT = 5;
+/** Of each member of staff who uses this browser. */
+const KEPT = 20;
 const BEATS_MS = 2000;
 /**
  * Without a word for this long, the window that made it is gone. One that closes says so itself; this is
@@ -65,8 +59,7 @@ let shownOf: readonly ManyChange[] | null = null;
 const isChange = (one: Partial<ManyChange>): one is ManyChange =>
   isRuntimeNumber(one.at) &&
   isRuntimeNumber(one.aliveAt) &&
-  isRuntimeObject(one.before) &&
-  Array.isArray(one.reached) &&
+  Array.isArray(one.people) &&
   [one.by, one.field, one.id, one.label].every(isRuntimeString);
 
 const isKept = ({ at }: ManyChange) => at > Date.now() - KEPT_MS;
@@ -100,8 +93,18 @@ function tell() {
   }
 }
 
+/** The last presses of each person, and every one that still goes on, whoever pressed since. */
+function withinLimit(all: readonly ManyChange[]) {
+  const counted = new Map<string, number>();
+  return all.filter((one) => {
+    const count = (counted.get(one.by) ?? 0) + 1;
+    counted.set(one.by, count);
+    return count <= KEPT || isGoingOn(one);
+  });
+}
+
 function write(next: readonly ManyChange[]) {
-  changes = next.slice(0, KEPT);
+  changes = withinLimit(next);
   saved = JSON.stringify(changes);
   try {
     window.localStorage.setItem(KEY, saved);
@@ -138,17 +141,26 @@ function subscribe(listener: () => void) {
 const isGoingOn = ({ aliveAt, id, isFinished }: ManyChange) =>
   !isFinished && (running.has(id) || Date.now() - aliveAt < SILENT_MS);
 
-/** Without those that go on now, here or in another window: nothing true can be said of them yet. */
+const lookAgainIn = (after: number) =>
+  setTimeout(() => {
+    shownOf = null;
+    tell();
+  }, after);
+
+/**
+ * Without those that go on now, here or in another window: nothing true can be said of them yet. And
+ * without those of a week ago, also on a page that has been open all that time.
+ */
 function readShown() {
   const now = read();
   if (shownOf !== now) {
     shownOf = now;
-    shown = now.filter((one) => !isGoingOn(one));
-    if (shown.length < now.length) {
-      setTimeout(() => {
-        shownOf = null;
-        tell();
-      }, SILENT_MS);
+    shown = now.filter((one) => isKept(one) && !isGoingOn(one));
+    if (now.some(isGoingOn)) {
+      lookAgainIn(SILENT_MS);
+    }
+    if (shown.length > 0) {
+      lookAgainIn(Math.min(...shown.map(({ at }) => at)) + KEPT_MS - Date.now() + 1);
     }
   }
   return shown;
@@ -156,11 +168,10 @@ function readShown() {
 /** The changes this member of staff made. */
 export function useManyChanges(staffId: string) {
   const all = useSyncExternalStore(subscribe, readShown, () => NONE);
-  return all.filter(({ by }) => by === staffId);
+  return all.filter((one) => one.by === staffId && isKept(one));
 }
 const patch = (id: string, some: Partial<ManyChange>) =>
   write(read().map((one) => (one.id === id ? { ...one, ...some } : one)));
-export const forgetManyChange = (id: string) => write(read().filter((one) => one.id !== id));
 
 /** The browser asks before the window closes while people are being changed. */
 const keepOpen = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -171,21 +182,17 @@ const signOff = () => {
   }
 };
 
-/** These are as before the press again, so what happens to them from now on is not its doing. */
+/**
+ * It is settled for these: taken back, or closed. The rest of the press, such as the people of another
+ * trip, can still be taken back where they are shown.
+ */
 export function forgetPeople(id: string, travellerIds: readonly string[]) {
   const gone = new Set(travellerIds);
   write(
-    read().map((one) =>
-      one.id === id
-        ? {
-            ...one,
-            before: Object.fromEntries(
-              Object.entries(one.before).filter(([travellerId]) => !gone.has(travellerId))
-            ),
-            reached: one.reached.filter((travellerId) => !gone.has(travellerId)),
-          }
-        : one
-    )
+    read().flatMap((one) => {
+      const people = one.people.filter((travellerId) => !gone.has(travellerId));
+      return one.id === id && people.length === 0 ? [] : [one.id === id ? { ...one, people } : one];
+    })
   );
 }
 
@@ -193,24 +200,28 @@ export function forgetPeople(id: string, travellerIds: readonly string[]) {
 export type OnReached = (travellerIds: readonly string[]) => void;
 
 /**
- * Notes the change and makes it. `work` says after every part whom it changed. Somebody who had it by then
- * got it from somebody else and is not said, and a part that did not answer is left to be looked at.
+ * Notes the change and makes it. `work` sends the id of the press with every part, and says whom the part
+ * changed. Somebody who had it by then got it from somebody else and is not said. Answers how many it
+ * changed.
  */
 export async function noteManyChange<Result>(
-  change: Omit<ManyChange, "aliveAt" | "at" | "id" | "isFinished" | "reached">,
-  work: (onReached: OnReached) => Promise<Result>
+  change: Omit<ManyChange, "aliveAt" | "at" | "id" | "isFinished">,
+  work: (press: string, onReached: OnReached) => Promise<Result>
 ) {
   const id = crypto.randomUUID();
   running.add(id);
   window.addEventListener("beforeunload", keepOpen);
   window.addEventListener("pagehide", signOff);
   const now = Date.now();
-  write([{ ...change, aliveAt: now, at: now, id, isFinished: false, reached: [] }, ...read()]);
+  write([{ ...change, aliveAt: now, at: now, id, isFinished: false }, ...read()]);
   const beat = setInterval(() => patch(id, { aliveAt: Date.now() }), BEATS_MS);
+  const reached = new Set<string>();
   try {
-    await work((travellerIds) => {
-      const reached = read().find((one) => one.id === id)?.reached ?? [];
-      patch(id, { aliveAt: Date.now(), reached: [...reached, ...travellerIds] });
+    await work(id, (travellerIds) => {
+      for (const travellerId of travellerIds) {
+        reached.add(travellerId);
+      }
+      patch(id, { aliveAt: Date.now() });
     });
     patch(id, { isFinished: true });
   } finally {
@@ -223,6 +234,7 @@ export async function noteManyChange<Result>(
       window.removeEventListener("pagehide", signOff);
     }
   }
+  return reached.size;
 }
 
 /** The mark that goes with a field when nobody had recorded it. */
@@ -242,46 +254,18 @@ const valueNow = (person: Person, field: ManyField) => {
   }
   return field === "deleted" ? "" : String(person[field] ?? "");
 };
-const earlierOf = (person: Person, field: ManyField): Earlier => ({
-  notRecorded: isGuessed(field) && person.notRecordedFields.includes(GUESSED[field]),
-  value: valueNow(person, field),
-});
 /** Somebody recorded exactly this for them already. */
-export function hasValue(person: Person, field: ManyField, value: string) {
-  const now = earlierOf(person, field);
-  return now.value === value && !now.notRecorded;
-}
-/** What these people have now, for the note. */
-export const beforeOf = (people: readonly Person[], field: ManyField) =>
-  Object.fromEntries(people.map((person) => [person.id, earlierOf(person, field)]));
-
-/** What the change gave this person. */
-export const givenBy = ({ before, value }: ManyChange, id: string) =>
-  value ?? before[id]?.value ?? "";
+export const hasValue = (person: Person, field: ManyField, value: string) =>
+  valueNow(person, field) === value &&
+  !(isGuessed(field) && person.notRecordedFields.includes(GUESSED[field]));
 
 /** Who has now what a change gives, whoever gave it. */
-export const whoIsLikeIt = (people: readonly Person[], change: ManyChange) =>
-  people.filter((person) => hasValue(person, change.field, givenBy(change, person.id)));
+export const whoIsLikeIt = (people: readonly Person[], { field, value }: ManyChange) =>
+  people.filter((person) => hasValue(person, field, value ?? valueNow(person, field)));
 
 /**
- * Whom a change reached and who has it still. Whoever was changed again since is left out: that was
- * somebody's choice. So is whoever got the same from somebody else, and whoever had it before.
+ * Whom a change reached and who has it still, as the server marked them. Whoever was changed again since,
+ * also to the same, is left out: that was somebody's choice.
  */
-export function whoHasIt(people: readonly Person[], change: ManyChange) {
-  const reached = new Set(change.reached);
-  return whoIsLikeIt(people, change).filter(({ id }) => {
-    const earlier = change.before[id];
-    return (
-      reached.has(id) &&
-      earlier !== undefined &&
-      !(earlier.value === givenBy(change, id) && !earlier.notRecorded)
-    );
-  });
-}
-
-/** The change for this one person, as the server takes it back. */
-export function putBackOf(person: Person, { before, field }: ManyChange) {
-  const { notRecorded = false, value = "" } = before[person.id] ?? {};
-  // SAFETY: `value` was read from this very field of a person, and the server checks it again.
-  return { before: { [field]: value } as Before, notRecorded, travellerId: person.id };
-}
+export const whoHasIt = (people: readonly Person[], { field, id }: ManyChange) =>
+  people.filter(({ changedBy }) => changedBy[field] === id);

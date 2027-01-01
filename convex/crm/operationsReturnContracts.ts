@@ -30,6 +30,8 @@ export const travellerOutputValidator = v.object({
   biometricAppointmentDate: v.string(),
   callingStatus: callingStatusValidator,
   cancellation: v.boolean(),
+  /** Which press changed a field last and can still be taken back on it. Ids only (`lib/changeMarks`). */
+  changedBy: v.record(v.string(), v.string()),
   clientName: v.string(),
   contactNo: v.string(),
   createdAt: isoDateTimeValidator,

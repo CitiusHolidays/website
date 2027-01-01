@@ -447,6 +447,7 @@ function PersonPresses({
   save: Save;
 }) {
   const { finish, reader, thing } = useOperations();
+  const toast = usePortalToast();
   const access = usePortalServerAccess();
   const { confirm } = usePortalConfirm();
   const setTravelling = useMutation(api.crm.rooms.setTravelling);
@@ -455,13 +456,31 @@ function PersonPresses({
   const isOff = !isGoing(person);
   const changeTravelling = async () => {
     const travelling = isOff;
-    if (await save.run(() => setTravelling({ travellerId: person.id, travelling }))) {
+    const press = crypto.randomUUID();
+    let isTheirs = false;
+    const takeBack = async () => {
+      const answer = await setTravelling({
+        travellerId: person.id,
+        travelling: !travelling,
+        undoes: press,
+      });
+      if (!answer.changed) {
+        toast.error(`${personName(person.fullName)} was changed again since, so that stays.`);
+      }
+      return answer;
+    };
+    const isSaved = await save.run(async () => {
+      const { changed } = await setTravelling({ press, travellerId: person.id, travelling });
+      isTheirs = changed;
+    });
+    if (isSaved) {
       finish({
         message: travelling
           ? `${personName(person.fullName)} is travelling after all.`
           : `${personName(person.fullName)} is not travelling.`,
         next: thing?.key,
-        undo: () => setTravelling({ travellerId: person.id, travelling: !travelling }),
+        // Somebody else had said so already: that is theirs to take back.
+        undo: isTheirs ? takeBack : undefined,
       });
     }
   };

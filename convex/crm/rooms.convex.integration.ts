@@ -6,6 +6,7 @@ import { roomPart } from "./lib/roomPart";
 import {
   addPerson,
   batch,
+  guessedKinds,
   NOW,
   peopleIn,
   type Staff,
@@ -152,7 +153,10 @@ describe("Rooms fill themselves", () => {
         Tom: "left_out_by_staff",
       },
     });
-    await head.as.mutation(api.crm.rooms.letAutomatic, { travellerId: idOf(ids, "tom") });
+    await head.as.mutation(api.crm.rooms.letAutomatic, {
+      seenRoom: "",
+      travellerId: idOf(ids, "tom"),
+    });
     await settle(t);
     expect((await rooms(head, jobCardId)).rooms).toContain("Room 2: Late One, Tom");
   });
@@ -326,7 +330,7 @@ describe("Two at once, and undo", () => {
     const first = await run();
     expect(first?.people).toBe(5);
     const undone = await head.as.mutation(api.crm.rooms.undoRun, { runId: String(first?.id) });
-    expect(undone).toEqual({ kept: 1, stayed: [], undone: 4 });
+    expect(undone).toEqual({ kept: 1, more: false, stayed: [], undone: 4 });
     await add("Late One");
     await settle(t);
     expect(await rooms(head, jobCardId)).toEqual({
@@ -356,7 +360,7 @@ describe("Two at once, and undo", () => {
       });
     await expect(move("Room 7", "Room 2")).rejects.toThrow("Look again");
     await expect(move("", "Room 2")).rejects.toThrow("Room 2 is full");
-    expect(await move("", "Room 5")).toEqual({ before: null, room: "Room 5" });
+    expect(await move("", "Room 5")).toMatchObject({ before: null, room: "Room 5" });
   });
 });
 
@@ -407,7 +411,7 @@ describe("A room each", () => {
     expect(given?.roomEach).toMatchObject({ byName: "Head", people: 20 });
     // It is no filling: the line about automatic rooms does not name it.
     expect((await head.as.query(api.crm.rooms.getTripRooms, { jobCardId }))?.runs).toEqual([]);
-    expect(await takeBack()).toEqual({ kept: 0, people: 20 });
+    expect(await takeBack()).toEqual({ kept: 0, more: false, people: 20 });
     await settle(t);
     const after = await group();
     expect(after?.rooms).toEqual([]);
@@ -418,7 +422,7 @@ describe("A room each", () => {
     expect((await t.query(internal.crm.tripCounts.checkTrip, { jobCardId })).matches).toBe(true);
   });
 
-  test("A late part of taking it back leaves whoever was given a room again meanwhile", async () => {
+  test("Taking it back that stopped on the way is gone on with, before anybody gets a new room", async () => {
     const parts = roomPart.people;
     roomPart.people = 4;
     try {
@@ -426,18 +430,18 @@ describe("A room each", () => {
       const ids = await waitingIds();
       const { runId } = await give(ids);
       await give(ids, String(runId));
-      expect(await takeBack()).toMatchObject({ people: 8 });
-      const [first = "", ...others] = await waitingIds();
-      expect(others).toHaveLength(3);
-      // The rest is still to come. The four who wait already are given a room each once more.
+      expect(await takeBack()).toMatchObject({ more: true, people: 4 });
+      expect(await waitingIds()).toHaveLength(4);
+      await expect(give(ids)).rejects.toThrow("still being taken back");
+      await expect(takeBack()).rejects.toThrow("being taken back now");
       vi.setSystemTime(Date.now() + 61_000);
-      expect(await give([first, ...others])).toMatchObject({ people: 4 });
+      await expect(give(ids)).rejects.toThrow("Take the rest back first");
+      expect((await group())?.roomEach?.people).toBe(4);
+      expect(await takeBack()).toEqual({ kept: 0, more: false, people: 8 });
+      // The part that comes late after all finds nothing left to do.
+      expect(await give(ids)).toMatchObject({ people: 4 });
       await settle(t);
-      const after = await group();
-      expect(after?.rooms.flatMap(({ people }) => people.map(({ id }) => id)).sort()).toEqual(
-        [first, ...others].sort()
-      );
-      expect(after?.waiting).toHaveLength(4);
+      expect((await group())?.waiting).toHaveLength(4);
     } finally {
       roomPart.people = parts;
     }
@@ -462,7 +466,7 @@ describe("A room each", () => {
       seenPeople: [kind],
     });
     expect((await group())?.roomEach?.people).toBe(3);
-    expect(await takeBack()).toEqual({ kept: 3, people: 3 });
+    expect(await takeBack()).toEqual({ kept: 3, more: false, people: 3 });
     await settle(t);
     const after = await group();
     expect(after?.waiting.map(({ id }) => String(id)).sort()).toEqual(ids.slice(3).sort());
@@ -487,7 +491,7 @@ describe("A room each", () => {
     expect(whole?.rooms).toHaveLength(608);
     expect(new Set(whole?.rooms.map(({ room }) => room)).size).toBe(608);
     expect(whole?.roomEach?.people).toBe(608);
-    expect(await takeBack()).toEqual({ kept: 0, people: 608 });
+    expect(await takeBack()).toEqual({ kept: 0, more: true, people: 300 });
     await settle(t);
     expect((await group())?.rooms).toEqual([]);
     expect((await group())?.waiting).toHaveLength(608);
@@ -655,10 +659,14 @@ describe("Not travelling, and one move taken back", () => {
     const move = () =>
       head.as.mutation(api.crm.rooms.moveToRoom, { to: { kind: "newRoom" }, travellerId });
     const moved = await move();
-    expect(moved).toEqual({ before: { placedBy: "automatic", room: "Room 2" }, room: "Room 3" });
-    const undo = () =>
+    expect(moved).toMatchObject({
+      before: { placedBy: "automatic", room: "Room 2" },
+      room: "Room 3",
+    });
+    const undo = ({ press } = moved) =>
       head.as.mutation(api.crm.rooms.undoMove, {
         before: moved.before,
+        press,
         seenRoom: "Room 3",
         travellerId,
       });
@@ -668,21 +676,21 @@ describe("Not travelling, and one move taken back", () => {
     const found = await head.as.query(api.crm.rooms.getTripRooms, { jobCardId });
     expect(found?.groups[0]?.rooms.map(({ setByStaff }) => setByStaff)).toEqual([false, false]);
     await expect(undo()).rejects.toThrow("Look again");
-    await move();
+    const again = await move();
     await add("Late One");
     await settle(t);
-    await expect(undo()).rejects.toThrow("Room 2 is full");
+    await expect(undo(again)).rejects.toThrow("Room 2 is full");
   });
 });
 
 describe("Who may see and change rooms", () => {
   const attempts = (who: Staff, jobCardId: Id<"jobCards">, travellerId: Id<"travellers">) => [
     who.as.mutation(api.crm.rooms.moveToRoom, { to: { kind: "noRoom" }, travellerId }),
-    who.as.mutation(api.crm.rooms.letAutomatic, { travellerId }),
+    who.as.mutation(api.crm.rooms.letAutomatic, { seenRoom: "", travellerId }),
     who.as.mutation(api.crm.rooms.setTravelling, { travellerId, travelling: false }),
     who.as.mutation(api.crm.rooms.undoMove, { before: null, seenRoom: "", travellerId }),
     who.as.mutation(api.crm.rooms.confirmRoom, { jobCardId, room: "Room 1", seenPeople: [] }),
-    who.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId }),
+    who.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId, people: [] }),
     who.as.mutation(api.crm.rooms.fillNow, { jobCardId }),
   ];
 
@@ -696,20 +704,16 @@ describe("Who may see and change rooms", () => {
     await settle(t);
     const confirmed = async () =>
       (await head.as.query(api.crm.rooms.getTripRooms, { jobCardId }))?.groups
-        .flatMap((group) => [...group.waiting, ...group.rooms.flatMap(({ people }) => people)])
+        .flatMap((group) => [...group.waiting, ...group.rooms.flatMap((room) => room.people)])
         .every(({ roomTypeConfirmed }) => roomTypeConfirmed);
     expect(await confirmed()).toBe(false);
-    expect(await head.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId })).toMatchObject({
-      more: false,
-      people: 1,
-    });
+    const people = await guessedKinds(head, jobCardId);
+    const press = () => head.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId, people });
+    expect(await press()).toMatchObject({ people: 1 });
     expect(await confirmed()).toBe(true);
     const saved = await t.run((ctx) => ctx.db.get("travellers", guessed));
     expect(saved?.notRecordedFields).toEqual(["foodPreference"]);
-    expect(await head.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId })).toMatchObject({
-      more: false,
-      people: 0,
-    });
+    expect(await press()).toMatchObject({ people: 0 });
   });
 
   test("The kinds of a trip of 1,100 people are confirmed in parts, everybody once", async () => {
@@ -728,10 +732,17 @@ describe("Who may see and change rooms", () => {
         )
       );
     });
-    const press = () => head.as.mutation(api.crm.rooms.confirmRoomTypes, { jobCardId });
-    expect(await press()).toMatchObject({ more: true, people: 500 });
-    expect(await press()).toMatchObject({ more: true, people: 500 });
-    expect(await press()).toMatchObject({ more: false, people: 100 });
+    const people = await guessedKinds(head, jobCardId);
+    expect(people).toHaveLength(1100);
+    const press = (from: number, to: number) =>
+      head.as.mutation(api.crm.rooms.confirmRoomTypes, {
+        jobCardId,
+        people: people.slice(from, to),
+      });
+    await expect(press(0, 501)).rejects.toThrow("up to 500");
+    expect(await press(0, 500)).toMatchObject({ people: 500 });
+    expect(await press(500, 1000)).toMatchObject({ people: 500 });
+    expect(await press(900, 1100)).toMatchObject({ people: 100 });
   });
 
   test("Sales sees nothing; a tour manager sees the own group and changes nothing", async () => {
@@ -974,7 +985,12 @@ test("A man and a woman staff put together stay, and To do asks until staff conf
     travellerId,
   });
   expect(out.before?.togetherWith).toEqual([idOf(ids, "lea")]);
-  await head.as.mutation(api.crm.rooms.undoMove, { before: out.before, seenRoom: "", travellerId });
+  await head.as.mutation(api.crm.rooms.undoMove, {
+    before: out.before,
+    press: out.press,
+    seenRoom: "",
+    travellerId,
+  });
   await settle(t);
   expect((await rooms(head, jobCardId)).rooms).toContain(`${moved.room}: Lea, Tom`);
   expect(together.before).toEqual({ placedBy: "automatic", room: "Room 2" });
@@ -1003,10 +1019,11 @@ test("Staff put a woman into a man's automatic room: he stays by their choice, a
   expect((await rooms(head, jobCardId)).rooms).toContain("Room 2: Lea, Tom");
   await head.as.mutation(api.crm.rooms.undoMove, {
     before: moved.before,
+    press: moved.press,
     seenRoom: "Room 2",
     travellerId,
   });
-  await head.as.mutation(api.crm.rooms.letAutomatic, { travellerId: raj });
+  await head.as.mutation(api.crm.rooms.letAutomatic, { seenRoom: "", travellerId: raj });
   await settle(t);
   expect(await rooms(head, jobCardId)).toEqual(before);
 });

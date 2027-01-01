@@ -220,6 +220,7 @@ async function toAskAbout(world: World, confirmed: ReadonlySet<string>) {
 
 interface Moved {
   before: Before;
+  press: string;
   room: string | null;
   travellerId: Id<"travellers">;
 }
@@ -295,8 +296,13 @@ async function act(
     case "undoMove": {
       const last = random.int(0, 1) ? moves.pop() : moves.shift();
       if (last) {
-        const { before, room, travellerId } = last;
-        await as.mutation(api.crm.rooms.undoMove, { before, seenRoom: room ?? "", travellerId });
+        const { before, press, room, travellerId } = last;
+        await as.mutation(api.crm.rooms.undoMove, {
+          before,
+          press,
+          seenRoom: room ?? "",
+          travellerId,
+        });
         // Staff's own room given back: only beside people it was shared with before.
         const now = await stored(world);
         const mates = [...now.rooms.values()]
@@ -352,9 +358,17 @@ async function act(
       confirmed.add(membersKey(await peopleIn(head, jobCardId, roomName)));
       break;
     }
-    case "letAutomatic":
-      await as.mutation(api.crm.rooms.letAutomatic, { travellerId: someone._id });
+    case "letAutomatic": {
+      const found = await as.query(api.crm.rooms.getTripRooms, { jobCardId });
+      const seen = found?.groups
+        .flatMap(({ rooms }) => rooms)
+        .find(({ people }) => people.some(({ id }) => id === someone._id))?.room;
+      await as.mutation(api.crm.rooms.letAutomatic, {
+        seenRoom: seen ?? "",
+        travellerId: someone._id,
+      });
       break;
+    }
     default:
       await as.mutation(api.crm.travellers.update, {
         hotelAllocation: random.pick([roomName, roomName, "204", ""]),

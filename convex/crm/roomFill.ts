@@ -19,6 +19,7 @@ import {
   markRoomsToLookAt,
   planGroup,
   type RoomChange,
+  restoreRoomDecisions,
   saveRooms,
   type TripRooms,
 } from "./roomPlaces";
@@ -134,7 +135,8 @@ async function recordPart(
     });
     return run._id;
   }
-  return changes.length > 0
+  // The press on the button can be taken back also when nobody could get a room yet.
+  return changes.length > 0 || isFirst
     ? await ctx.db.insert("roomFillRuns", {
         changes,
         createdAt: Date.now(),
@@ -147,9 +149,12 @@ async function recordPart(
 
 /** One line in the activity log for a whole run, however many parts it had. */
 async function logRun(ctx: MutationCtx, job: Doc<"jobCards">, runId: Id<"roomFillRuns">) {
-  const changes = (await ctx.db.get("roomFillRuns", runId))?.changes ?? [];
+  const run = await ctx.db.get("roomFillRuns", runId);
+  const changes = run?.changes ?? [];
   if (changes.length === 0) {
-    await ctx.db.delete("roomFillRuns", runId);
+    if (!run?.isFirst) {
+      await ctx.db.delete("roomFillRuns", runId);
+    }
     return;
   }
   const rooms = new Set(changes.flatMap(({ after, before }) => [after?.room, before?.room]));
@@ -183,6 +188,23 @@ export const fillResultValidator = v.object({
 });
 const NOTHING_CHANGED = { changed: 0, more: false, movesWithoutUndo: null };
 
+const isMoved = ({ after, before }: RoomChange) => (after?.room ?? "") !== (before?.room ?? "");
+
+/** The trip as it is once these people, whom staff keep out of the rooms, are left to the CRM. */
+function withLetGo(trip: TripRooms, letGo: ReadonlySet<string>) {
+  const people = new Set(
+    trip.travellers.flatMap((traveller) => {
+      const place = trip.roomOf.get(traveller._id)?.place;
+      const isKeptOut = place?.by === "staff" && !place.room && isTravelling(traveller);
+      return letGo.has(traveller._id) && isKeptOut ? [String(traveller._id)] : [];
+    })
+  );
+  const roomOf: TripRooms["roomOf"] = new Map(
+    [...trip.roomOf].map(([id, one]) => [id, people.has(id) ? { ...one, place: null } : one])
+  );
+  return { people: [...people], trip: people.size > 0 ? { ...trip, roomOf } : trip };
+}
+
 /**
  * Sets the rooms of one trip. Running it again, or twice at once, changes nothing more. A large
  * change is saved in parts, and every part plans again from what is stored. So one that stops half way
@@ -193,14 +215,20 @@ export async function fillTrip(
   ctx: MutationCtx,
   jobCardId: Id<"jobCards">,
   {
-    asksBeforeLarge,
+    agreedTo,
     isFirst,
+    letGo = [],
     parts = 0,
     runId: ownRun,
   }: {
-    /** Changes nothing when the change is too large to be undone, and says how many it would move. */
-    asksBeforeLarge?: boolean;
+    /**
+     * People somebody read that it moves, 0 before that. One that is too large to be undone, and moves
+     * more than these, changes nothing at all and says how many it would move.
+     */
+    agreedTo?: number;
     isFirst?: true;
+    /** Whom staff kept out of the rooms until now. Who has got a room meanwhile keeps it. */
+    letGo?: readonly string[];
     parts?: number;
     runId?: Id<"roomFillRuns">;
   } = {}
@@ -225,12 +253,20 @@ export async function fillTrip(
       .map((batch) => batch?._id ?? "")
   );
   pauseRoomFillRequests(ctx);
-  const { isAll, part, people } = firstPart(trip, wantedRooms(trip, openGroups));
+  const free = withLetGo(trip, new Set(letGo));
+  const { isAll, part: planned, people } = firstPart(free.trip, wantedRooms(free.trip, openGroups));
   const runId = ownRun ?? (await unfinishedRun(ctx, jobCardId))?.runId;
-  if (asksBeforeLarge && !(isAll || runId)) {
+  if (agreedTo !== undefined && people > agreedTo && !(isAll || runId)) {
     return { ...NOTHING_CHANGED, movesWithoutUndo: people };
   }
+  const part = new Map([...free.people.map((id) => [id, null] as const), ...planned]);
   const changes = await saveRooms(ctx, trip, part, AUTOMATIC_SAVER);
+  await restoreRoomDecisions(
+    ctx,
+    trip.travellers
+      .filter(({ _id }) => free.people.includes(_id))
+      .map(({ _id }) => ({ id: _id, roomTypeNotRecorded: false }))
+  );
   const more = !isAll && parts < MAX_PARTS;
   const run = await recordPart(ctx, job, changes, { isFirst, more, runId });
   if (more) {
@@ -242,7 +278,7 @@ export async function fillTrip(
   } else if (run) {
     await logRun(ctx, job, run);
   }
-  return { changed: changes.length, more, movesWithoutUndo: null };
+  return { changed: changes.filter(isMoved).length, more, movesWithoutUndo: null };
 }
 
 /** Only asks about rooms somebody has to look at, and moves nobody. */

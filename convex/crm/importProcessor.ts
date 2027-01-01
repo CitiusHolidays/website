@@ -67,6 +67,7 @@ import {
 import { keepOldValue, oldValue } from "./personalHashKept";
 import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
 import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
+import { leaveRoomOfGroup } from "./roomPlaces";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
@@ -1755,8 +1756,20 @@ async function saveImportedTraveller(
     // SAFETY: the patch holds traveller fields under the names of the schema.
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
     const values = await valuesAfter(after);
+    const left = await leaveRoomOfGroup(
+      ctx,
+      guest ?? after,
+      travellerPatch as Partial<Doc<"travellers">>
+    );
     const patch = {
       ...travellerPatch,
+      ...left,
+      ...propertiesWhen("hotelAllocation" in left, () => ({
+        listSearchText: buildTravellerListSearchText(
+          { ...after, ...left },
+          { jobCode: job.jobCode, travelBatchReference: after.travelBatchReference }
+        ),
+      })),
       importedValues: values.importedValues,
       ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
         authUserId: access.authUserId,

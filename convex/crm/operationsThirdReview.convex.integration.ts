@@ -154,18 +154,20 @@ describe("two staff at once", () => {
       room: first.room,
       seenPeople: await peopleIn(two, jobCardId, first.room),
     });
-    const undone = await one.as.mutation(api.crm.rooms.undoMove, {
+    const undone = one.as.mutation(api.crm.rooms.undoMove, {
       before: second.before,
+      press: second.press,
       seenRoom: first.room,
       travellerId: ids.Anna,
     });
+    await expect(undone).rejects.toThrow("The room was changed since, so Anna stays in Room 1.");
     await settle(t);
     const carl = (await rooms()).find(({ people }) =>
       people.some(({ fullName }) => fullName === "Carl")
     );
     expect(moved.room).not.toBe(first.room);
     expect(carl?.room).toBe(first.room);
-    expect(undone.note).toBe("Room 1 was confirmed meanwhile, so Carl stays there.");
+    expect(carl?.people.map(({ fullName }) => fullName).sort()).toEqual(["Anna", "Carl"]);
   });
 });
 
@@ -183,6 +185,7 @@ test("random edits, moves and undos of two staff side by side: no automatic wron
     const kept: {
       before: Awaited<ReturnType<typeof move>>["before"];
       name: string;
+      press: string;
       room: string | null;
     }[] = [];
     // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: a list of things staff do.
@@ -191,12 +194,13 @@ test("random edits, moves and undos of two staff side by side: no automatic wron
       const kind = pick(5);
       if (kind < 2) {
         const moved = await move(who, name, pick(3) ? `Room ${1 + pick(4)}` : null);
-        kept.push({ before: moved.before, name, room: moved.room });
+        kept.push({ before: moved.before, name, press: moved.press, room: moved.room });
       } else if (kind === 2) {
         const last = kept.pop();
         if (last) {
           await who.as.mutation(api.crm.rooms.undoMove, {
             before: last.before,
+            press: last.press,
             seenRoom: last.room ?? "",
             travellerId: ids[last.name],
           });

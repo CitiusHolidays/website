@@ -105,6 +105,7 @@ describe("rooms", () => {
     await as(h)
       .mutation(api.crm.rooms.undoMove, {
         before: moved.before,
+        press: moved.press,
         seenRoom: moved.room ?? "",
         travellerId,
       })

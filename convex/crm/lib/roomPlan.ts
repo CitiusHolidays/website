@@ -158,6 +158,9 @@ function tiesOf(people: People): Ties {
   const isGrownUp = (person: RoomPerson) => person.isMinor === false || guardians.has(person.id);
   const isSameGender = (left: RoomPerson, right: RoomPerson) =>
     left.gender !== null && left.gender === right.gender;
+  /** Not recorded is not the other one: a man and a woman are only who is known to be. */
+  const isManAndWoman = (left: RoomPerson, right: RoomPerson) =>
+    left.gender !== null && right.gender !== null && left.gender !== right.gender;
   const coupleRank: Ties["coupleRank"] = (left, right) => {
     if (
       [left, right].some((person) => isKnownChild(person) || person.roomType === "Single") ||
@@ -172,7 +175,7 @@ function tiesOf(people: People): Ties {
       return 2;
     }
     return names("companionIds", left, right) &&
-      !isSameGender(left, right) &&
+      isManAndWoman(left, right) &&
       left.roomType === "Double" &&
       right.roomType === "Double"
       ? 3

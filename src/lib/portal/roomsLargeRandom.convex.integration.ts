@@ -224,7 +224,7 @@ describe("Changes of rooms in parts, with staff at work in between", () => {
       if (asked.movesWithoutUndo !== null) {
         expect(asked).toMatchObject({ changed: 0, more: false });
         expect((await look(at)).placed).toEqual(before.placed);
-        await at.head.as.mutation(fillNow, { jobCardId, withoutUndo: true });
+        await at.head.as.mutation(fillNow, { agreedTo: asked.movesWithoutUndo, jobCardId });
       }
       await runParts(at, random, staffRooms);
       const after = await look(at);

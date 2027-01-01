@@ -20,7 +20,7 @@ import {
 import { GhostRows } from "../GhostRows";
 import { inTurn, partsInTurn } from "../inTurn";
 import { ManyNotice } from "../ManyNotice";
-import { beforeOf, noteManyChange } from "../manyChange";
+import { noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { Problem, Progress, useSave, useShownPart } from "../panels/panelParts";
 import { useAskMany } from "../useAskMany";
@@ -82,17 +82,21 @@ function ChosenTools({
     const isSaved = await save.run((onStep) =>
       noteManyChange(
         {
-          before: beforeOf(turned, "going"),
           by: staffId,
           field: "going",
           label: travelling ? "Travelling again" : "Not travelling",
+          people: turned.map(({ id }) => id),
           value: String(travelling),
         },
-        (onReached) =>
+        (press, onReached) =>
           inTurn(
             turned,
             async ({ id }) => {
-              const { changed } = await setTravelling({ travellerId: id, travelling });
+              const { changed } = await setTravelling({
+                press,
+                travellerId: id,
+                travelling,
+              });
               onReached(changed ? [id] : []);
             },
             onStep
@@ -122,16 +126,13 @@ function ChosenTools({
     const isSaved = await save.run((onStep) =>
       noteManyChange(
         {
-          before: beforeOf(
-            chosen.map(({ person }) => person),
-            "deleted"
-          ),
           by: staffId,
           field: "deleted",
           label: "Deleted",
+          people: ids,
           value: null,
         },
-        (onReached) =>
+        (_press, onReached) =>
           partsInTurn(
             ids,
             DELETE_AT_ONCE,

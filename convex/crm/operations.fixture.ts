@@ -179,3 +179,12 @@ export async function peopleIn({ as }: Pick<Staff, "as">, jobCardId: Id<"jobCard
     .filter((one) => one.room === room)
     .flatMap(({ people }) => people.map(({ id }) => id));
 }
+
+/** Whom the rooms screen shows with a guessed kind, as `confirmRoomTypes` wants to be told. */
+export async function guessedKinds({ as }: Pick<Staff, "as">, jobCardId: Id<"jobCards">) {
+  const found = await as.query(api.crm.rooms.getTripRooms, { jobCardId });
+  return (found?.groups ?? [])
+    .flatMap(({ rooms, waiting }) => [...waiting, ...rooms.flatMap(({ people }) => people)])
+    .filter(({ roomTypeConfirmed }) => !roomTypeConfirmed)
+    .map(({ id, roomType }) => ({ id, roomType }));
+}

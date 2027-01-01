@@ -18,6 +18,7 @@ const server = { calls: [], groups: null, people: [], stopsAfter: Number.POSITIV
 const personOf = (index) => ({
   callingStatus: "Pending",
   cancellation: false,
+  changedBy: {},
   contactNo: "",
   foodPreference: index % 2 ? "Veg" : "Non-Veg",
   fullName: `Guest ${String(index).padStart(2, "0")}`,
@@ -54,41 +55,74 @@ const change = (ids, patch) => {
     ids.includes(person.id) ? { ...person, ...patch(person) } : person
   );
 };
+/** What the server does with every press: it marks whom it changes, and keeps what they had. */
+const had = new Map();
+const mark = (press, field, ids, patch) => {
+  const marked = server.people.filter(({ id }) => ids.includes(id));
+  for (const person of marked) {
+    had.set(`${press} ${person.id}`, person);
+  }
+  change(ids, (person) => ({
+    ...patch(person),
+    changedBy: { ...person.changedBy, [field]: press },
+  }));
+  return ids;
+};
+/** Only who still has the mark of this press is as before it again. */
+const takeBack = (press, field, ids) => {
+  const still = ids.filter((id) =>
+    server.people.some((person) => person.id === id && person.changedBy[field] === press)
+  );
+  for (const id of still) {
+    change([id], () => had.get(`${press} ${id}`));
+  }
+  return still;
+};
+/** A colleague changes them, which leaves another mark. */
+const colleague = (field, ids, patch) => mark("colleague", field, ids, patch);
 const recorded =
   (field) =>
   ({ notRecordedFields }) => ({
     notRecordedFields: notRecordedFields.filter((name) => name !== field),
   });
 const EFFECTS = {
-  "crm/putBack:putBack": ({ people }) => {
-    for (const { before, notRecorded, travellerId } of people) {
-      const [field] = Object.keys(before);
-      change([travellerId], () => ({
-        ...before,
-        notRecordedFields: notRecorded ? [field] : [],
-      }));
-    }
+  "crm/putBack:putBack": ({ field, press, travellerIds }) => {
+    server.meanwhile?.();
+    const changedIds = takeBack(press, field, travellerIds);
+    return {
+      changed: changedIds.length,
+      changedIds,
+      kept: travellerIds.length - changedIds.length,
+    };
   },
-  "crm/rooms:confirmRoomTypes": () => {
-    const travellerIds = server.people.map(({ id }) => id);
-    change(travellerIds, recorded("roomType"));
-    return { more: false, people: travellerIds.length, travellerIds };
+  "crm/rooms:confirmRoomTypes": ({ people, press }) => {
+    const travellerIds = people.map(({ id }) => id);
+    mark(press, "roomType", travellerIds, recorded("roomType"));
+    return { people: travellerIds.length, travellerIds };
   },
-  "crm/rooms:setTravelling": ({ travellerId, travelling }) => {
+  "crm/rooms:setTravelling": ({ press, travellerId, travelling, undoes }) => {
     server.meanwhile?.(travellerId);
+    if (undoes) {
+      return { changed: takeBack(undoes, "going", [travellerId]).length > 0, travelling };
+    }
     const { cancellation } = server.people.find(({ id }) => id === travellerId);
-    change([travellerId], () => ({ cancellation: !travelling }));
-    return { changed: cancellation === travelling, travelling };
+    const changed = cancellation === travelling;
+    mark(changed ? press : "again", "going", [travellerId], () => ({ cancellation: !travelling }));
+    return { changed, travelling };
   },
   "crm/travellers:removeMany": ({ travellerIds }) => {
     server.people = server.people.filter(({ id }) => !travellerIds.includes(id));
   },
-  "crm/travellers:updateMany": ({ travellerIds, ...values }) => {
-    change(travellerIds, (person) => ({ ...values, ...recorded("foodPreference")(person) }));
+  "crm/travellers:updateMany": ({ press, travellerIds, ...values }) => {
+    const [field] = Object.keys(values);
+    mark(press, field, travellerIds, (person) => ({
+      ...values,
+      ...recorded("foodPreference")(person),
+    }));
     return { changed: travellerIds.length, changedIds: travellerIds };
   },
-  "crm/visa:setMany": ({ status, travellerIds }) => {
-    change(travellerIds, () => ({ visaStatus: status }));
+  "crm/visa:setMany": ({ press, status, travellerIds }) => {
+    mark(press, "visaStatus", travellerIds, () => ({ visaStatus: status }));
     return { changed: travellerIds.length, changedIds: travellerIds };
   },
 };
@@ -261,6 +295,25 @@ const settle = async (what) => {
   await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
   await render(what);
 };
+/** As another window finds it, some time after this one went silent: under an id this one does not know. */
+const asAnotherWindow = (noted) => {
+  const id = "gone";
+  for (const [key, person] of [...had]) {
+    if (key.startsWith(noted.id)) {
+      had.set(key.replace(noted.id, id), person);
+    }
+  }
+  server.people = server.people.map((person) => ({
+    ...person,
+    changedBy: Object.fromEntries(
+      Object.entries(person.changedBy).map(([field, press]) => [
+        field,
+        press === noted.id ? id : press,
+      ])
+    ),
+  }));
+  window.localStorage.setItem(KEY, JSON.stringify([{ ...noted, aliveAt: 1, id }]));
+};
 const out = () => server.people.filter(({ cancellation }) => cancellation).length;
 
 describe("Not travelling", () => {
@@ -303,7 +356,7 @@ describe("Not travelling", () => {
     server.calls = [];
     // As another window finds it, some time after this one went silent.
     const [noted] = JSON.parse(window.localStorage.getItem(KEY));
-    window.localStorage.setItem(KEY, JSON.stringify([{ ...noted, aliveAt: 1, id: "gone" }]));
+    asAnotherWindow(noted);
     await openPage();
     expect(text()).toContain(
       "Stopped on the way. Not travelling: 5 of 12 people. Look at the other 7."
@@ -329,9 +382,9 @@ describe("Not travelling", () => {
     await settle();
     await close();
     const [noted] = JSON.parse(window.localStorage.getItem(KEY));
-    expect(noted.reached).toEqual(["t-0", "t-1"]);
-    window.localStorage.setItem(KEY, JSON.stringify([{ ...noted, aliveAt: 1, id: "gone" }]));
-    change(["t-7"], () => ({ cancellation: true }));
+    expect(noted.people).toHaveLength(12);
+    asAnotherWindow(noted);
+    colleague("going", ["t-7"], () => ({ cancellation: true }));
     server.stopsAfter = Number.POSITIVE_INFINITY;
     server.calls = [];
     await openPage();
@@ -341,7 +394,7 @@ describe("Not travelling", () => {
     await press("Travelling again");
     await settle();
     await close();
-    change(["t-0"], () => ({ cancellation: true }));
+    colleague("going", ["t-0"], () => ({ cancellation: true }));
     server.stopsAfter = Number.POSITIVE_INFINITY;
     server.calls = [];
     await openPage();
@@ -357,7 +410,7 @@ describe("Not travelling", () => {
   test("whoever a colleague marks while the press still runs is not brought back", async () => {
     server.meanwhile = (travellerId) => {
       if (travellerId === "t-3") {
-        change(["t-9"], () => ({ cancellation: true }));
+        colleague("going", ["t-9"], () => ({ cancellation: true }));
       }
     };
     await openPage();
@@ -397,15 +450,13 @@ describe("Not travelling", () => {
   });
 
   test("while another window still changes them, nothing is said", async () => {
-    const before = parts.beforeOf(server.people, "going");
-    change(["t-0"], () => ({ cancellation: true }));
+    mark("other", "going", ["t-0"], () => ({ cancellation: true }));
     const going = {
       at: Date.now(),
-      before,
       by: staffId,
       field: "going",
       isFinished: false,
-      reached: ["t-0"],
+      people: server.people.map(({ id }) => id),
       value: "false",
     };
     window.localStorage.setItem(
@@ -438,7 +489,7 @@ test("Delete always asks; closed half way it says how many are gone, and offers 
   await answer("Cancel");
   expect(server.calls).toEqual([]);
   // As a page leaves it that was closed after the first part.
-  const before = parts.beforeOf(server.people, "deleted");
+  const people = server.people.map(({ id }) => id);
   server.people = server.people.slice(4);
   window.localStorage.setItem(
     KEY,
@@ -446,13 +497,12 @@ test("Delete always asks; closed half way it says how many are gone, and offers 
       {
         aliveAt: 1,
         at: Date.now(),
-        before,
         by: staffId,
         field: "deleted",
         id: "x",
         isFinished: false,
         label: "Deleted",
-        reached: [],
+        people,
         value: null,
       },
     ])
@@ -474,25 +524,25 @@ test("A change taken back gives everybody their own value, and leaves who was ch
     foodPreference,
     notRecordedFields.includes("foodPreference"),
   ]);
-  const { noteManyChange, beforeOf } = parts;
+  const { noteManyChange } = parts;
   await act(async () => {
     await noteManyChange(
       {
-        before: beforeOf(server.people, "foodPreference"),
         by: staffId,
         field: "foodPreference",
         label: "Food: Jain",
+        people: server.people.map(({ id }) => id),
         value: "Jain",
       },
-      async (onReached) => {
+      async (press, onReached) => {
         const travellerIds = server.people.map(({ id }) => id);
-        EFFECTS["crm/travellers:updateMany"]({ foodPreference: "Jain", travellerIds });
+        EFFECTS["crm/travellers:updateMany"]({ foodPreference: "Jain", press, travellerIds });
         await onReached(travellerIds);
       }
     );
   });
   // Somebody changes one of them again.
-  change(["t-5"], () => ({ foodPreference: "Vegan" }));
+  colleague("foodPreference", ["t-5"], () => ({ foodPreference: "Vegan" }));
   await render();
   expect(text()).toContain("Food: Jain: 11 people.");
   await press("Take it back");
@@ -506,6 +556,73 @@ test("A change taken back gives everybody their own value, and leaves who was ch
       notRecordedFields.includes("foodPreference"),
     ])
   ).toEqual(was.map((one, index) => (index === 5 ? ["Vegan", false] : one)));
+});
+
+test("It says whom it put back and names who was changed meanwhile, and another trip keeps its way back", async () => {
+  await openPage();
+  await act(async () => {
+    await parts.noteManyChange(
+      {
+        by: staffId,
+        field: "travelHub",
+        label: "Leaves from: Pune",
+        people: [...server.people.map(({ id }) => id), "of-another-trip"],
+        value: "Pune",
+      },
+      (press, onReached) => {
+        const travellerIds = server.people.map(({ id }) => id);
+        EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds });
+        onReached(travellerIds);
+      }
+    );
+  });
+  // Between the question and the write a colleague says the same word for one of them.
+  server.meanwhile = () => colleague("travelHub", ["t-4"], () => ({ travelHub: "Pune" }));
+  await press("Take it back");
+  await answer("Take it back");
+  await settle();
+  expect(text()).toContain("Taken back for 11 people. Guest 04 was changed since and stays.");
+  expect(server.people.filter(({ travelHub }) => travelHub).map(({ id }) => id)).toEqual(["t-4"]);
+  const [left] = JSON.parse(window.localStorage.getItem(KEY));
+  expect(left.people).toEqual(["of-another-trip"]);
+  expect(text()).not.toContain("Leaves from: Pune:");
+});
+
+test("A press whose answer got lost can be taken back, and twenty presses of others push nobody out", async () => {
+  await openPage();
+  const note = (by, people, work) =>
+    parts.noteManyChange({ by, field: "travelHub", label: "Hub", people, value: "Pune" }, work);
+  await act(async () => {
+    await note(staffId, ["t-0"], (press) => {
+      EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] });
+      throw new Error("The answer got lost");
+    }).catch(nothing);
+    for (let index = 0; index < 25; index += 1) {
+      await note("staff_2", [`x-${index}`], nothing);
+    }
+  });
+  expect(text()).toContain("Hub: 1 person.");
+  expect(JSON.parse(window.localStorage.getItem(KEY))).toHaveLength(21);
+  await press("Take it back");
+  await settle();
+  expect(server.people[0].travelHub).toBe("");
+});
+
+test("A page that stays open for a week offers it no longer", async () => {
+  await openPage();
+  await act(async () => {
+    await parts.noteManyChange(
+      { by: staffId, field: "travelHub", label: "Hub", people: ["t-0"], value: "Pune" },
+      (press) =>
+        EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] })
+    );
+  });
+  expect(text()).toContain("Hub: 1 person.");
+  const { now } = Date;
+  Date.now = () => now() + 7 * 86_400_000 + 1000;
+  await render();
+  Date.now = now;
+  expect(text()).not.toContain("Hub: 1 person.");
 });
 
 test("All applied for asks with the number, and each visa goes back to what it was", async () => {
@@ -653,7 +770,7 @@ test("Several people are changed and counted only where the value is new", async
   await press("Change 3 people");
   await settle();
   expect(server.calls.map(({ args }) => args)).toEqual([
-    { status: "Approved", travellerIds: ["t-1", "t-3"] },
+    { press: expect.any(String), status: "Approved", travellerIds: ["t-1", "t-3"] },
   ]);
   expect(finished).toEqual(["2 people changed. 1 had that already."]);
 });

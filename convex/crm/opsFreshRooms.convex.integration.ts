@@ -91,7 +91,7 @@ describe("The undo of a first filling, part by part", () => {
     roomPart.people = parts;
   });
 
-  test("a part that comes over a minute late leaves the new filling alone", async () => {
+  test("one that stopped on the way is finished before the rooms are filled again", async () => {
     const { head, jobCardId, t } = await oldTrip(14);
     await head.as.mutation(api.crm.ops.createHotel, { jobCardId, name: "Synthetic Palace" });
     await settle(t);
@@ -100,6 +100,8 @@ describe("The undo of a first filling, part by part", () => {
     const runId = oldestRun(await roomsOf(head, jobCardId));
     await head.as.mutation(api.crm.rooms.undoRun, { runId });
     vi.setSystemTime(Date.now() + 61_000);
+    await head.as.mutation(api.crm.rooms.undoRun, { runId });
+    await settle(t);
     await head.as.mutation(api.crm.rooms.fillNow, { jobCardId });
     await settle(t);
     expect(await roomsOf(head, jobCardId)).toMatchObject({ rooms: 7, waiting: 0 });
@@ -123,12 +125,17 @@ test("switched off, putting the kind of a room back takes nobody out of it", asy
   const seenPeople = await peopleIn(head, jobCardId, "Room 1");
   expect(seenPeople).toHaveLength(2);
   const room = { jobCardId, room: "Room 1" };
-  const { before } = await head.as.mutation(api.crm.rooms.setRoomKind, {
+  const { before, press } = await head.as.mutation(api.crm.rooms.setRoomKind, {
     ...room,
     kind: "Double",
     seenPeople,
   });
-  await head.as.mutation(api.crm.rooms.undoRoomKind, { ...room, before, seenKind: "Double" });
+  await head.as.mutation(api.crm.rooms.undoRoomKind, {
+    ...room,
+    before,
+    press,
+    seenKind: "Double",
+  });
   await settle(t);
   expect(await peopleIn(head, jobCardId, "Room 1")).toHaveLength(2);
 });

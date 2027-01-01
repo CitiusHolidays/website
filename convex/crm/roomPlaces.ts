@@ -5,6 +5,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { SET_BY_STAFF } from "../lib/keyedHashFormat";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { scheduleCrmMetricSyncBatch } from "./financeMetricSync";
+import { roomsOfPeople } from "./hotelTexts";
+import { choose, hasChoice, withChangeMarks } from "./lib/changeMarks";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { hotelTextsAmong } from "./lib/hotelText";
 import { stillNotRecorded } from "./lib/notRecordedFields";
@@ -241,6 +243,12 @@ export const asRoomMember = (traveller: Doc<"travellers">): RoomPerson => ({
   sharesWithIds: [],
 });
 
+/** A place as a mark holds it (`lib/changeMarks`): who chose it, the kind and the room. */
+export const placeKey = (place: RoomPlace | null) =>
+  place ? [place.by, place.kind, roomKey(place.room ?? "")].join("|") : "";
+/** The kind of room in such a text. */
+export const kindInPlaceKey = (key: string) => key.split("|")[1];
+
 const isSamePlace = (left: RoomPlace | null, right: RoomPlace | null) =>
   left?.room === right?.room && left?.by === right?.by && left?.kind === right?.kind;
 
@@ -262,6 +270,13 @@ export function membersByRoom(
   return rooms;
 }
 
+interface PlaceFields {
+  extraBed: boolean;
+  hotelId: Id<"hotels"> | undefined;
+  savedBy: string;
+}
+const NO_ROOM: PlaceFields = { extraBed: false, hotelId: undefined, savedBy: "" };
+
 async function saveEntry(
   ctx: MutationCtx,
   {
@@ -273,7 +288,7 @@ async function saveEntry(
     place: RoomPlace | null;
     traveller: Doc<"travellers">;
   },
-  fields: { extraBed: boolean; hotelId: Id<"hotels"> | undefined; savedBy: string }
+  fields: PlaceFields
 ) {
   const now = Date.now();
   if (!place) {
@@ -365,14 +380,16 @@ export async function restoreRoomDecisions(ctx: MutationCtx, decisions: readonly
       const { hotelAllocation: _room, roomType: _kind, ...others } = traveller.importedValues ?? {};
       const recorded = stillNotRecorded(traveller, { roomType: traveller.roomType }) ?? [];
       const notRecorded = roomTypeNotRecorded ? [...recorded, "roomType" as const] : recorded;
-      await ctx.db.patch("travellers", id, {
+      const patch = {
         importedValues: {
           ...others,
           ...propertiesWhen(hotelAllocation, () => ({ hotelAllocation })),
           ...propertiesWhen(roomType, () => ({ roomType })),
         },
         notRecordedFields: notRecorded.length > 0 ? notRecorded : undefined,
-      });
+      };
+      choose(ctx, id, "roomType");
+      await ctx.db.patch("travellers", id, withChangeMarks(ctx, traveller, patch));
       await syncTravellerCounts(ctx, id);
     })
   );
@@ -440,6 +457,32 @@ function isSaved(
     (entry.extraBed ?? false) === extraBed &&
     (place === null || groupKey(entry) === groupKey(traveller))
   );
+}
+
+/**
+ * Whoever changes group leaves the room there behind, in the same write: the place given here, and a room
+ * written on the traveller, which would make it staff's room in the new group. The name of a hotel stays.
+ * `patch` is the change of the traveller; the answer belongs into it.
+ */
+export async function leaveRoomOfGroup(
+  ctx: MutationCtx,
+  traveller: Doc<"travellers">,
+  patch: Partial<Doc<"travellers">>
+): Promise<Pick<Partial<Doc<"travellers">>, "hotelAllocation">> {
+  if (!("travelBatchId" in patch) || groupKey(patch) === groupKey(traveller)) {
+    return {};
+  }
+  const entry = await ctx.db
+    .query("roomingListEntries")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+    .first();
+  if (entry?.roomNumber) {
+    await saveEntry(ctx, { entry, place: null, traveller }, NO_ROOM);
+  }
+  const rooms = await roomsOfPeople(ctx, [traveller]);
+  return patch.hotelAllocation === undefined && rooms.get(traveller._id)
+    ? { hotelAllocation: await textBefore(ctx, traveller._id) }
+    : {};
 }
 
 const allOf = (members: readonly Doc<"travellers">[]) => members.map(({ _id }) => _id);
@@ -679,6 +722,14 @@ export async function saveRooms(
     if (isChanged) {
       changes.push({ after: place, before: current.place, travellerId });
     }
+    // Whom nobody named and who has to leave a room all the same is moved by the CRM.
+    const isAsked = asked.has(travellerId) && isSamePlace(asked.get(travellerId) ?? null, place);
+    choose(ctx, travellerId, "room", {
+      gave: placeKey(place),
+      had: placeKey(current.place),
+      isAutomatic: savedBy === AUTOMATIC_SAVER || !isAsked,
+      isSame: !(isChanged || (isAsked && savedBy !== AUTOMATIC_SAVER)),
+    });
     if (isChanged || !isSaved(current, place, { extraBed, traveller })) {
       const [hotel, ...otherHotels] = hotelsOfGroup(trip, groupKey(traveller));
       await saveEntry(
@@ -694,6 +745,9 @@ export async function saveRooms(
       isChanged,
       place,
     });
+    if (hasChoice(ctx, travellerId)) {
+      await patchWithE2eOwnership(ctx, "travellers", travellerId, {});
+    }
     if (isWritten) {
       written.push(String(travellerId));
     }

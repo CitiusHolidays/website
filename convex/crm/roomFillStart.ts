@@ -93,7 +93,8 @@ export async function roomFillStart(
   if (!person) {
     return "nobody_yet";
   }
-  return person.createdAt < since ? "waits" : "by_itself";
+  // In the same moment nobody can say which came first, so it waits.
+  return person.createdAt <= since ? "waits" : "by_itself";
 }
 
 async function save(
@@ -130,6 +131,29 @@ export async function decideRoomFillStart(ctx: MutationCtx, jobCardId: Id<"jobCa
 export async function isRunCurrent(ctx: QueryCtx, run: Doc<"roomFillRuns">) {
   const start = await startOf(ctx, run.jobCardId);
   return start?.state !== "waits" && !(start?.state === "asked" && run.createdAt < start.decidedAt);
+}
+
+/**
+ * The filling of the press on the button, while its way back is open: since that press the CRM gives the
+ * rooms, whatever changes came later. Also one whose way back has begun and is not at its end.
+ */
+export async function openFirstFilling(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
+  const start = await startOf(ctx, jobCardId);
+  if (!start || start.state === "new") {
+    return null;
+  }
+  const runs = ctx.db
+    .query("roomFillRuns")
+    .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+    .order("desc");
+  for await (const run of runs) {
+    if (run.isFirst) {
+      const isBegun = run.undoneByName !== undefined;
+      const isOpen = start.state === "asked" ? run.createdAt >= start.decidedAt : isBegun;
+      return isOpen && run.undoneAt === undefined ? run : null;
+    }
+  }
+  return null;
 }
 
 /** Whether the first filling is undone and nobody pressed the button again since. */

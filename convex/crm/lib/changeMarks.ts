@@ -34,6 +34,8 @@ const visaBeforeValidator = v.object({
   isNew: v.optional(v.boolean()),
   rejectedAt: v.optional(v.number()),
   submittedAt: v.optional(v.number()),
+  /** Whether a visa was needed. */
+  visaRequired: v.optional(v.boolean()),
 });
 export type VisaBefore = Infer<typeof visaBeforeValidator>;
 
@@ -86,6 +88,8 @@ interface Chosen {
   gave?: string;
   had?: string;
   isAutomatic?: boolean;
+  /** Only the text of the room follows, and nobody chose another room. */
+  isSame?: boolean;
   visa?: VisaBefore;
 }
 interface Press {
@@ -95,7 +99,7 @@ interface Press {
 }
 const presses = new WeakMap<object, Press>();
 
-export const newPress = () => crypto.randomUUID();
+const newPress = (): string => crypto.randomUUID();
 
 function pressOf(ctx: MutationCtx) {
   const press = presses.get(ctx) ?? { chosen: new Map(), id: newPress(), isWayBack: false };
@@ -126,6 +130,10 @@ export function choose(
   chosen.set(travellerId, fields.set(field, how));
 }
 
+/** Whether a choice still waits for a write, which has to come then. */
+export const hasChoice = (ctx: MutationCtx, travellerId: Id<"travellers">) =>
+  [...(presses.get(ctx)?.chosen.get(travellerId)?.values() ?? [])].some(({ isSame }) => !isSame);
+
 const marksOf = ({ lastChanges }: Pick<Traveller, "lastChanges">, field: MarkedField) =>
   lastChanges?.[field] ?? [];
 
@@ -144,16 +152,17 @@ export function isStillOf(
   now = markedValue(traveller, field)
 ): ChangeMark | null {
   const [mark] = marksOf(traveller, field);
-  return mark?.press === press && mark.gave === now && mark.at > Date.now() - WAY_BACK_MS
-    ? mark
-    : null;
+  return mark?.press === press && mark.gave === now ? mark : null;
 }
 
-/** The same for a change for many people. Whoever got a room from staff in the new group stays there. */
+/**
+ * The same for a change for many people, which goes back for a week. Whoever got a room from staff in the
+ * new group stays there.
+ */
 export function canGoBack(traveller: Traveller, field: MarkedField, press: string) {
   const mark = isStillOf(traveller, field, press);
   const keepsRoom = field === "travelBatchId" && lastByStaff(traveller, "room")?.press !== press;
-  return keepsRoom ? null : mark;
+  return keepsRoom || !mark || mark.at <= Date.now() - WAY_BACK_MS ? null : mark;
 }
 
 /** Whether an automatic job was the last to touch the room, so that no staff member chose it since. */
@@ -204,10 +213,11 @@ export function withChangeMarks(
     ];
     const wasGuess = isGuess(before, field);
     const isChanged =
-      how !== undefined ||
-      had !== gave ||
-      wasGuess !== isGuess(after, field) ||
-      (field === "room" && isMoved);
+      !how?.isSame &&
+      (how !== undefined ||
+        had !== gave ||
+        wasGuess !== isGuess(after, field) ||
+        (field === "room" && isMoved));
     if (!isChanged) {
       return [];
     }

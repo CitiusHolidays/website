@@ -205,7 +205,7 @@ describe("Which trips wait", () => {
     const { head, jobCardId, people, t } = await oldTrip(2);
     await head.as.mutation(api.crm.ops.createHotel, { jobCardId, name: "Synthetic Palace" });
     await expect(
-      head.as.mutation(api.crm.rooms.letAutomatic, { travellerId: people[0] })
+      head.as.mutation(api.crm.rooms.letAutomatic, { seenRoom: "", travellerId: people[0] })
     ).rejects.toThrow("Fill the rooms of this trip first");
     const reader = await staff(t, "Reader", ["Head of Ticketing"]);
     expect(await roomsOf(reader, jobCardId)).toMatchObject({
@@ -316,7 +316,7 @@ describe("The kind of a whole room", () => {
     const { everywhere, head, jobCardId } = await twinRoom();
     expect(await everywhere()).toEqual(all("Twin", 0));
     const seenPeople = await peopleIn(head, jobCardId, "Room 1");
-    const { before } = await head.as.mutation(api.crm.rooms.setRoomKind, {
+    const { before, press } = await head.as.mutation(api.crm.rooms.setRoomKind, {
       jobCardId,
       kind: "Double",
       room: "Room 1",
@@ -326,6 +326,7 @@ describe("The kind of a whole room", () => {
     await head.as.mutation(api.crm.rooms.undoRoomKind, {
       before,
       jobCardId,
+      press,
       room: "Room 1",
       seenKind: "Double",
     });
@@ -339,12 +340,13 @@ describe("The kind of a whole room", () => {
     await expect(set("Single", [...ids])).rejects.toThrow("2 people do not fit in a Single room");
     await expect(set("Double", [ids[0]])).rejects.toThrow("changed meanwhile");
     expect(await everywhere()).toEqual(all("Twin", 0));
-    const { before } = await set("Double", [...ids]);
+    const { before, press } = await set("Double", [...ids]);
     await set("Triple", [...ids]);
     await expect(
       head.as.mutation(api.crm.rooms.undoRoomKind, {
         before,
         jobCardId,
+        press,
         room: "Room 1",
         seenKind: "Double",
       })
@@ -482,13 +484,16 @@ describe("One filling at a time", () => {
     expect(await roomsOf(head, jobCardId)).toMatchObject({ offered: true, rooms: 0, waiting: 14 });
   });
 
-  test("a part of an undo that comes over a minute late leaves the new filling alone", async () => {
+  test("an undo that stopped on the way is finished before the rooms are filled again", async () => {
     const { head, jobCardId, press, t } = await oldTripWithHotel(14);
     await press();
     await settle(t);
     const runId = oldestRun(await roomsOf(head, jobCardId));
     await head.as.mutation(api.crm.rooms.undoRun, { runId });
     vi.setSystemTime(Date.now() + 61_000);
+    await expect(press()).rejects.toThrow("Take the rest back first");
+    await head.as.mutation(api.crm.rooms.undoRun, { runId });
+    await settle(t);
     await press();
     await settle(t);
     expect(await roomsOf(head, jobCardId)).toMatchObject({ rooms: 7, waiting: 0 });

@@ -237,13 +237,14 @@ describe("Rooms staff typed stay theirs", () => {
     expect(await at.look()).toMatchObject({ matches: true, missing: [1, 1], rooms: 1, waiting: 1 });
 
     // Put in a room by hand and taken out again, the text is back.
-    const { before, room } = await at.as.mutation(api.crm.rooms.moveToRoom, {
+    const { before, press, room } = await at.as.mutation(api.crm.rooms.moveToRoom, {
       to: { kind: "newRoom" },
       travellerId: lone,
     });
     expect(await at.look()).toMatchObject({ missing: [0, 0], rooms: 2 });
     await at.as.mutation(api.crm.rooms.undoMove, {
       before,
+      press,
       seenRoom: room ?? "",
       travellerId: lone,
     });

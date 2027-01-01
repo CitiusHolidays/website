@@ -10,6 +10,14 @@ import { propertiesWhen } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { loadDecidingQuery } from "./jobCardVisibility";
 import { createActivity, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
+import {
+  canGoBack,
+  choose,
+  isRoomAutomatic,
+  isStillOf,
+  startPress,
+  startWayBack,
+} from "./lib/changeMarks";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { isRoomTypeConfirmed, stillNotRecorded } from "./lib/notRecordedFields";
 import { roomPart } from "./lib/roomPart";
@@ -29,6 +37,7 @@ import {
   areRoomsAutomatic,
   isRunCurrent,
   isWaitingForPress,
+  openFirstFilling,
   type RoomFillStart,
   resolveRoomsSwitch,
   roomFillStart,
@@ -42,8 +51,10 @@ import {
   groupKey,
   hotelsOfGroup,
   isRoomDecisionNews,
+  kindInPlaceKey,
   loadTripRooms,
   membersByRoom,
+  placeKey,
   planGroup,
   ROOM_LOAD_LIMIT,
   ROOM_TRIP_LIMIT,
@@ -70,6 +81,8 @@ const TOO_MANY_TO_SHOW = `This trip has more than ${ROOM_LOAD_LIMIT} people, so 
 
 const MAX_BATCHES = 200;
 const RUNS_SHOWN = 10;
+/** Among these are the ten automatic ones to show, and the presses for a room each beside them. */
+const RUNS_READ = 30;
 const MAX_ROOM_NAME = 40;
 
 /** Beside the reasons of the room rules: why the rooms have not been set at all. */
@@ -98,6 +111,19 @@ const tripRoomsValidator = v.object({
    * switched on, so nobody is put in a room until somebody presses it. False for who may not.
    */
   fillOffered: v.boolean(),
+  /**
+   * The press that began to fill this trip, while it can be taken back: also after later changes, and with
+   * automatic rooms switched off. `people` have a room from the CRM now. Null: there is none to take back.
+   */
+  firstFilling: v.union(
+    v.object({
+      id: v.id("roomFillRuns"),
+      /** Its way back stopped before everybody was out. Pressing again goes on. */
+      isHalfUndone: v.boolean(),
+      people: v.number(),
+    }),
+    v.null()
+  ),
   groups: v.array(
     v.object({
       batchCode: v.string(),
@@ -231,17 +257,19 @@ function groupRooms(trip: TripRooms, group: string, start: RoomFillStart) {
 /** Of the people somebody gave a room each: who is still alone in that room, the way it was made. */
 function stillAlone(trip: TripRooms, run: Doc<"roomFillRuns">) {
   const rooms = membersByRoom(trip, placesNow(trip));
-  const groups = new Map(trip.travellers.map((row) => [String(row._id), groupKey(row)]));
+  const people = new Map<string, Doc<"travellers">>(trip.travellers.map((row) => [row._id, row]));
   return run.changes.filter(({ after, travellerId }) => {
-    const now = placesNow(trip)(travellerId);
-    const room = rooms.get(`${groups.get(travellerId)}|${roomKey(after?.room ?? "")}`);
-    return (
-      Boolean(after?.room) &&
-      now?.room === after?.room &&
-      now?.by === "staff" &&
-      now.kind === after?.kind &&
-      room?.members.length === 1
-    );
+    const traveller = people.get(travellerId);
+    if (
+      !(
+        traveller &&
+        after?.room &&
+        isStillOf(traveller, "room", run._id, placeOfNow(trip, traveller))
+      )
+    ) {
+      return false;
+    }
+    return rooms.get(`${groupKey(traveller)}|${roomKey(after.room)}`)?.members.length === 1;
   });
 }
 
@@ -282,7 +310,7 @@ export const getTripRooms = query({
       return null;
     }
     const control = await resolveRoomsSwitch(ctx, 0);
-    const [trip, batches, runs, start] = await Promise.all([
+    const [trip, batches, runs, start, first] = await Promise.all([
       loadTripRooms(ctx, job),
       ctx.db
         .query("travelBatches")
@@ -292,8 +320,9 @@ export const getTripRooms = query({
         .query("roomFillRuns")
         .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", job._id))
         .order("desc")
-        .take(RUNS_SHOWN),
+        .take(RUNS_READ),
       roomFillStart(ctx, job._id, control),
+      openFirstFilling(ctx, job._id),
     ]);
     const inUse = new Set(trip.travellers.filter(isTravelling).map(groupKey));
     const groups = [...batches, null].filter(
@@ -313,10 +342,19 @@ export const getTripRooms = query({
       automatic: control.enabled,
       fillOffered:
         start === "waits" &&
+        !first &&
         !trip.tooMany &&
         scope.kind === "jobCard" &&
         access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS) &&
         shown.some(({ hasHotel, waiting }) => hasHotel && waiting.length > 0),
+      firstFilling:
+        first && scope.kind === "jobCard"
+          ? {
+              id: first._id,
+              isHalfUndone: first.undoneByName !== undefined,
+              people: trip.travellers.filter((one) => isByCrm(trip, one)).length,
+            }
+          : null,
       groups: shown,
       notice: noticeOf(trip),
       // A run covers every group, so it is for those who see the whole trip.
@@ -325,13 +363,14 @@ export const getTripRooms = query({
           ? await Promise.all(
               runs
                 .filter(({ byStaff }) => !byStaff)
+                .slice(0, RUNS_SHOWN)
                 .map(async (run) => ({
                   at: new Date(run.createdAt).toISOString(),
                   canUndo:
                     run.undoneAt === undefined && hasUndo(run) && (await isRunCurrent(ctx, run)),
                   id: run._id,
                   people: run.changes.length,
-                  undoneByName: run.undoneByName ?? null,
+                  undoneByName: run.undoneAt === undefined ? null : (run.undoneByName ?? ""),
                 }))
             )
           : [],
@@ -340,6 +379,12 @@ export const getTripRooms = query({
   },
   returns: v.union(tripRoomsValidator, v.null()),
 });
+
+/** Somebody the CRM put in the room they have. */
+function isByCrm(trip: TripRooms, { _id }: Doc<"travellers">) {
+  const place = trip.roomOf.get(_id)?.place;
+  return place?.by === "automatic" && Boolean(place.room);
+}
 
 async function loadWritableTrip(ctx: MutationCtx, access: PortalAccess, jobCardId: Id<"jobCards">) {
   const { job, scope } = await requireWritableJob(ctx, access, jobCardId);
@@ -379,7 +424,9 @@ const namesInUse = (trip: TripRooms) =>
 function placeInRoom(
   trip: TripRooms,
   traveller: Doc<"travellers">,
-  room: string | null
+  room: string | null,
+  /** Of a room that is empty by now. */
+  kindBefore?: RoomPlace["kind"]
 ): RoomPlace {
   const placeOf = (id: Id<"travellers">) =>
     id === traveller._id ? null : (trip.roomOf.get(id)?.place ?? null);
@@ -400,8 +447,8 @@ function placeInRoom(
   if (name && others.some((other) => roomKey(other) === roomKey(name))) {
     throw new ConvexError(`${name} belongs to another group of this trip`);
   }
-  const kind = traveller.roomType === "Child with Bed" ? "Twin" : traveller.roomType;
-  return { by: "staff", kind, room: name || roomNamer(namesInUse(trip))() };
+  const ownKind = traveller.roomType === "Child with Bed" ? "Twin" : traveller.roomType;
+  return { by: "staff", kind: kindBefore ?? ownKind, room: name || roomNamer(namesInUse(trip))() };
 }
 
 function assertRoomAsSeen(trip: TripRooms, traveller: Doc<"travellers">, seenRoom?: string) {
@@ -431,6 +478,10 @@ const placeBeforeValidator = v.union(
 
 type PlaceBefore = Infer<typeof placeBeforeValidator>;
 
+/** The place of somebody now, as a mark holds it. */
+const placeOfNow = (trip: TripRooms, { _id }: Doc<"travellers">) =>
+  placeKey(trip.roomOf.get(_id)?.place ?? null);
+
 const placesNow = (trip: TripRooms) => (id: Id<"travellers">) => trip.roomOf.get(id)?.place ?? null;
 
 /** The other people of a room in the group of this person. */
@@ -439,6 +490,15 @@ function othersIn(trip: TripRooms, traveller: Doc<"travellers">, room: string | 
     ? membersByRoom(trip, placesNow(trip)).get(`${groupKey(traveller)}|${roomKey(room)}`)
     : undefined;
   return (found?.members ?? []).filter(({ _id }) => _id !== traveller._id);
+}
+
+/** Why a way back leaves these people where they are. */
+function roomChangedWords(room: string, people: readonly Doc<"travellers">[]) {
+  const names = people.map(({ fullName }) => fullName).join(", ");
+  const stay = people.length === 1 ? "stays" : "stay";
+  return room
+    ? `The room was changed since, so ${names} ${stay} in ${room}.`
+    : `${names} ${stay} as they are: their room or group was changed since.`;
 }
 
 /** Refuses a change of a room that was made looking at other people than are in it now. */
@@ -493,6 +553,7 @@ export const moveToRoom = mutation({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, traveller, trip } = await loadWritableTraveller(ctx, access, args.travellerId);
+    const press = startPress(ctx);
     const current = assertRoomAsSeen(trip, traveller, args.seenRoom);
     if (args.to.kind === "room" && !args.to.room.trim()) {
       throw new ConvexError("Choose a room");
@@ -549,6 +610,10 @@ export const moveToRoom = mutation({
             ...propertiesWhen(togetherWith.length > 0, () => ({ togetherWith })),
           }
         : null;
+    // Who puts somebody in a room decides about the kind too, so its way back asks for both.
+    for (const { id } of place.room && isNews ? decisions : []) {
+      choose(ctx, id, "roomType");
+    }
     await saveRooms(ctx, trip, wanted, savedBy(access));
     await requestRoomFill(ctx, job._id);
     await createActivity(ctx, access, {
@@ -557,26 +622,46 @@ export const moveToRoom = mutation({
       entityType: "traveller",
       message: `${traveller.fullName}: ${place.room ? `put in ${place.room}` : "taken out of the rooms"}`,
     });
-    return { before, room: place.room };
+    return { before, press, room: place.room };
   },
-  returns: v.object({ before: placeBeforeValidator, room: v.union(v.string(), v.null()) }),
+  returns: v.object({
+    before: placeBeforeValidator,
+    /** For `undoMove`: only what still has the mark of this press goes back. */
+    press: v.string(),
+    room: v.union(v.string(), v.null()),
+  }),
 });
 
 /**
- * Takes back one move, right after it: `before` is what `moveToRoom` answered, `seenRoom` the room it
- * moved the person to. Refused when the person moved on, or when the old room is full by now or has
- * people in it who may not share with this one.
+ * Takes back one move: `before` and `press` are what `moveToRoom` answered, `seenRoom` the room it moved
+ * the person to. Refused when somebody changed or confirmed the room or the group since, also to the same,
+ * and when the old room is full by now or has people in it who may not share with this one.
  */
 export const undoMove = mutation({
-  args: { before: placeBeforeValidator, seenRoom: v.string(), travellerId: v.string() },
+  args: {
+    before: placeBeforeValidator,
+    /** Absent in the answer of an older page, which has no way back any more. */
+    press: v.optional(v.string()),
+    seenRoom: v.string(),
+    travellerId: v.string(),
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, traveller, trip } = await loadWritableTraveller(ctx, access, args.travellerId);
     assertRoomAsSeen(trip, traveller, args.seenRoom);
-    const { before } = args;
+    const { before, press = "" } = args;
+    const mark = isStillOf(traveller, "room", press, placeOfNow(trip, traveller));
+    if (!mark) {
+      throw new ConvexError(roomChangedWords(args.seenRoom, [traveller]));
+    }
+    const isTheirKind = new Set(
+      trip.travellers.filter((one) => isStillOf(one, "roomType", press)).map(({ _id }) => _id)
+    );
     let place: RoomPlace | null = null;
     if (before?.room) {
-      place = { ...placeInRoom(trip, traveller, before.room), by: before.placedBy };
+      // SAFETY: the mark was written from the very place this person had.
+      const kind = kindInPlaceKey(mark.had) as RoomPlace["kind"] | undefined;
+      place = { ...placeInRoom(trip, traveller, before.room, kind), by: before.placedBy };
     } else if (before?.placedBy === "staff") {
       place = { by: "staff", kind: traveller.roomType, room: null };
     }
@@ -590,20 +675,20 @@ export const undoMove = mutation({
     }
     const alongside = new Set(before?.madeByStaff);
     const mates = othersIn(trip, traveller, args.seenRoom);
-    const confirmed = roomLookMark([...mates, traveller]);
     const stayed: string[] = [];
     for (const mate of mates.filter(({ _id }) => alongside.has(_id))) {
       const theirs = placesNow(trip)(mate._id);
-      if (mate.roomLookedAt === confirmed) {
-        stayed.push(mate.fullName);
-      } else if (theirs?.by === "staff") {
+      if (theirs && isStillOf(mate, "room", press, placeKey(theirs))) {
         wanted.set(mate._id, { ...theirs, by: "automatic" });
+      } else {
+        stayed.push(mate.fullName);
       }
     }
+    startWayBack(ctx, press);
     await saveRooms(ctx, trip, wanted, savedBy(access));
     await restoreRoomDecisions(
       ctx,
-      (before?.decisions ?? []).filter(({ id }) => wanted.has(id))
+      (before?.decisions ?? []).filter(({ id }) => wanted.has(id) && isTheirKind.has(id))
     );
     await requestRoomFill(ctx, job._id);
     await createActivity(ctx, access, {
@@ -615,13 +700,13 @@ export const undoMove = mutation({
     return {
       note:
         stayed.length > 0
-          ? `${args.seenRoom} was confirmed meanwhile, so ${stayed.join(", ")} ${stayed.length === 1 ? "stays" : "stay"} there.`
+          ? `${args.seenRoom} was changed since, so ${stayed.join(", ")} ${stayed.length === 1 ? "stays" : "stay"} there.`
           : null,
       room: place?.room ?? null,
     };
   },
   returns: v.object({
-    /** A sentence to show: somebody confirmed the room since, so the others in it stay. */
+    /** A sentence to show: somebody changed the others in the room since, so they stay. */
     note: v.union(v.string(), v.null()),
     room: v.union(v.string(), v.null()),
   }),
@@ -633,12 +718,31 @@ export const undoMove = mutation({
  * whose room was filled meanwhile waits for another one.
  */
 export const setTravelling = mutation({
-  args: { travellerId: v.string(), travelling: v.boolean() },
+  args: {
+    /** The press this belongs to, one of many or alone, for its way back. */
+    press: v.optional(v.string()),
+    travellerId: v.string(),
+    travelling: v.boolean(),
+    /** Takes this press back: changes nobody whom somebody else changed since, also there and back. */
+    undoes: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, traveller, trip } = await loadOwnTraveller(ctx, access, args.travellerId);
+    if (args.undoes !== undefined && !canGoBack(traveller, "going", args.undoes)) {
+      return { changed: false, travelling: isTravelling(traveller) };
+    }
     if (isTravelling(traveller) === args.travelling) {
+      // Somebody else said so already. It is chosen again, so their way back does not undo this.
+      startPress(ctx);
+      choose(ctx, traveller._id, "going");
+      await patchWithE2eOwnership(ctx, "travellers", traveller._id, {});
       return { changed: false, travelling: args.travelling };
+    }
+    if (args.undoes === undefined) {
+      startPress(ctx, args.press);
+    } else {
+      startWayBack(ctx, args.undoes);
     }
     const place = trip.roomOf.get(traveller._id)?.place;
     if (args.travelling && place?.room) {
@@ -654,7 +758,11 @@ export const setTravelling = mutation({
         fitsRoom(kind, [...others, back].map(asRoomMember)) &&
         (notMeantFor(withThem, back, others).length === 0 ||
           traveller.roomLookedAt === roomLookMark([...others, traveller]));
-      if (!isRight) {
+      if (isRight) {
+        // Back on the trip is back in this room, which somebody chose with it.
+        const same = placeKey(place);
+        choose(ctx, traveller._id, "room", { gave: same, had: same });
+      } else {
         await saveRooms(ctx, trip, new Map([[traveller._id, null]]), savedBy(access));
       }
     }
@@ -673,7 +781,7 @@ export const setTravelling = mutation({
     return { changed: true, travelling: args.travelling };
   },
   returns: v.object({
-    /** False when it was so already: somebody else did it, and it is not this press's to take back. */
+    /** False when it was so already, or, for a way back, when somebody changed it since: it stays. */
     changed: v.boolean(),
     travelling: v.boolean(),
   }),
@@ -701,17 +809,20 @@ export const confirmRoom = mutation({
     await saveRooms(ctx, trip, wanted, savedBy(access));
     const roomLookedAt = roomLookMark(members);
     const isNews = members.some((member) => member.roomLookedAt !== roomLookedAt);
-    if (isNews) {
-      await Promise.all(
-        members.map((member) =>
-          patchWithE2eOwnership(ctx, "travellers", member._id, {
-            ...roomSetByStaff(member),
-            roomLookedAt,
-            roomToLookAt: undefined,
-          })
-        )
-      );
-    }
+    // Said again it is said since: a way back of an earlier press leaves this room alone.
+    await Promise.all(
+      members.map((member) => {
+        const now = wanted.get(member._id) ?? trip.roomOf.get(member._id)?.place ?? null;
+        choose(ctx, member._id, "room", { gave: placeKey(now), had: placeOfNow(trip, member) });
+        choose(ctx, member._id, "roomType");
+        return patchWithE2eOwnership(
+          ctx,
+          "travellers",
+          member._id,
+          isNews ? { ...roomSetByStaff(member), roomLookedAt, roomToLookAt: undefined } : {}
+        );
+      })
+    );
     if (wanted.size > 0 || isNews) {
       await createActivity(ctx, access, {
         action: "room_confirmed",
@@ -729,12 +840,18 @@ export const confirmRoom = mutation({
 const KINDS_AT_ONCE = 500;
 
 /**
- * Staff say the kind of room nobody had recorded is right, for everybody on the trip in one press.
- * A large trip goes in parts: while the answer says `more`, call it again. Stopped half way, the
- * next press goes on with the others.
+ * Staff say the kind of room nobody had recorded is right, for the people the screen showed. Who has
+ * another kind by now, left the trip, or was confirmed by somebody else is left alone. A large trip goes
+ * in parts, a call for each. Stopped half way, the next press goes on with the others.
  */
 export const confirmRoomTypes = mutation({
-  args: { jobCardId: v.string() },
+  args: {
+    jobCardId: v.string(),
+    /** Whom the screen showed with a guess, and which. */
+    people: v.array(v.object({ id: v.string(), roomType: roomTypeValidator })),
+    /** The press this part belongs to, for its way back (`putBack`). */
+    press: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
@@ -742,17 +859,25 @@ export const confirmRoomTypes = mutation({
       throw new ConvexError("Invalid Job Card id");
     }
     const { job, scope } = await requireWritableJob(ctx, access, jobCardId);
-    const travellers = await ctx.db
-      .query("travellers")
-      .withIndex("by_jobCardId_createdAt", (q) => q.eq("jobCardId", job._id))
-      .take(ROOM_LOAD_LIMIT + 1);
-    if (travellers.length > ROOM_LOAD_LIMIT) {
-      throw new ConvexError(TOO_MANY_TO_SHOW);
+    if (args.people.length > KINDS_AT_ONCE) {
+      throw new ConvexError(`Confirm up to ${KINDS_AT_ONCE} people at a time.`);
     }
-    const waiting = travellers.filter(
-      (traveller) => travellerInGroupScope(scope, traveller) && !isRoomTypeConfirmed(traveller)
+    startPress(ctx, args.press);
+    const shown = new Map(args.people.map(({ id, roomType }) => [id, roomType]));
+    const found = await Promise.all(
+      [...shown.keys()].map((id) => {
+        const travellerId = ctx.db.normalizeId("travellers", id);
+        return travellerId && ctx.db.get("travellers", travellerId);
+      })
     );
-    const open = waiting.slice(0, KINDS_AT_ONCE);
+    const open = found.filter(
+      (one): one is Doc<"travellers"> =>
+        one?.jobCardId === job._id &&
+        travellerInGroupScope(scope, one) &&
+        isTravelling(one) &&
+        !isRoomTypeConfirmed(one) &&
+        publicPerson(one).roomType === shown.get(one._id)
+    );
     const now = Date.now();
     await Promise.all(
       open.map((traveller) =>
@@ -772,13 +897,11 @@ export const confirmRoomTypes = mutation({
       });
     }
     return {
-      more: waiting.length > open.length,
       people: open.length,
       travellerIds: open.map(({ _id }) => _id),
     };
   },
   returns: v.object({
-    more: v.boolean(),
     people: v.number(),
     /** Whose kind of room this call confirmed. */
     travellerIds: v.array(v.id("travellers")),
@@ -866,6 +989,9 @@ async function saveRoomKind(
       },
     ])
   );
+  for (const { _id } of members) {
+    choose(ctx, _id, "roomType");
+  }
   await saveRooms(ctx, trip, wanted, next.savedBy);
   await Promise.all(
     members.map(async (person) => {
@@ -909,6 +1035,7 @@ export const setRoomKind = mutation({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, kind, members, trip } = await loadRoomAsSeen(ctx, access, args);
+    const press = startPress(ctx);
     const before: Infer<typeof kindBeforeValidator> = {
       kind,
       people: members.map((person) => ({
@@ -934,14 +1061,26 @@ export const setRoomKind = mutation({
       entityType: "jobCard",
       message: `${job.jobCode}: ${args.room.trim()} is a ${args.kind} room`,
     });
-    return { before };
+    return { before, press };
   },
-  returns: v.object({ before: kindBeforeValidator }),
+  returns: v.object({
+    before: kindBeforeValidator,
+    /** For `undoRoomKind`: only what still has the mark of this press goes back. */
+    press: v.string(),
+  }),
 });
 
-/** Takes back one `setRoomKind`, right after it. Refused when the kind or the people changed since. */
+/**
+ * Takes back one `setRoomKind`. Refused when the room or its people changed since, also there and back.
+ * Whose own kind was chosen since keeps it, and `note` names them.
+ */
 export const undoRoomKind = mutation({
-  args: { ...roomKindArgs, before: kindBeforeValidator, seenKind: wholeRoomKindValidator },
+  args: {
+    ...roomKindArgs,
+    before: kindBeforeValidator,
+    press: v.optional(v.string()),
+    seenKind: wholeRoomKindValidator,
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const earlier = new Map<string, (typeof args.before.people)[number]>(
@@ -954,13 +1093,23 @@ export const undoRoomKind = mutation({
     if (kind !== args.seenKind) {
       throw new ConvexError(`${args.room.trim()} is a ${kind} room by now. Look again.`);
     }
+    const { press = "" } = args;
+    if (!members.every((one) => isStillOf(one, "room", press, placeOfNow(trip, one)))) {
+      throw new ConvexError(roomChangedWords(args.room.trim(), members));
+    }
+    const kept = members.filter((one) => !isStillOf(one, "roomType", press));
+    const isKept = new Set(kept);
+    startWayBack(ctx, press);
     await saveRoomKind(ctx, trip, members, {
       kind: args.before.kind,
       placedBy: ({ _id }) => earlier.get(_id)?.placedBy ?? "staff",
-      roomTypeOf: (person) => ({
-        confirmed: earlier.get(person._id)?.roomTypeConfirmed ?? true,
-        roomType: earlier.get(person._id)?.roomType ?? person.roomType,
-      }),
+      roomTypeOf: (person) => {
+        const before = isKept.has(person) ? undefined : earlier.get(person._id);
+        return {
+          confirmed: before?.roomTypeConfirmed ?? isRoomTypeConfirmed(person),
+          roomType: before?.roomType ?? person.roomType,
+        };
+      },
       savedBy: savedBy(access),
     });
     await requestRoomFill(ctx, job._id);
@@ -970,17 +1119,32 @@ export const undoRoomKind = mutation({
       entityType: "jobCard",
       message: `${job.jobCode}: ${args.room.trim()} is a ${args.before.kind} room again`,
     });
-    return null;
+    const names = kept.map(({ fullName }) => fullName).join(", ");
+    return {
+      note:
+        kept.length > 0
+          ? `${names} ${kept.length === 1 ? "keeps" : "keep"} the kind of room somebody chose since.`
+          : null,
+    };
   },
-  returns: v.null(),
+  returns: v.object({
+    /** A sentence to show: whose own kind of room somebody chose since. */
+    note: v.union(v.string(), v.null()),
+  }),
 });
 
 /** Staff give a person back to the automatic rooms. */
 export const letAutomatic = mutation({
-  args: { travellerId: v.string() },
+  args: {
+    /** The room on the screen, "" for none: somebody who has another by now keeps it. */
+    seenRoom: v.string(),
+    travellerId: v.string(),
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, traveller, trip } = await loadWritableTraveller(ctx, access, args.travellerId);
+    assertRoomAsSeen(trip, traveller, args.seenRoom);
+    startPress(ctx);
     const start = await roomFillStart(ctx, job._id, await resolveRoomsSwitch(ctx, Date.now()));
     if (start !== "by_itself") {
       throw new ConvexError(
@@ -1008,13 +1172,16 @@ export const letAutomatic = mutation({
 /**
  * Sets the rooms now, without waiting for the next change. On a trip that waits for it, this is the
  * button: from then on its rooms follow every change, as on any other trip. Any other change of more
- * than 300 people cannot be undone in one press, so the first call only answers `movesWithoutUndo`.
+ * than 300 people cannot be undone in one press, so the first call only answers `movesWithoutUndo`, and
+ * nothing at all is changed, also nobody of `letGo`. Agreed, it is called again with that number.
  */
 export const fillNow = mutation({
   args: {
+    /** How many people somebody agreed to move without a way back in one press. More are asked again. */
+    agreedTo: v.optional(v.number()),
     jobCardId: v.string(),
-    /** Somebody read that the change is too large to be undone in one press, and wants it. */
-    withoutUndo: v.optional(v.boolean()),
+    /** Whom staff took out of the rooms and leave to the CRM with this press. Who has a room keeps it. */
+    letGo: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
@@ -1029,9 +1196,7 @@ export const fillNow = mutation({
     if (!(await areRoomsAutomatic(ctx, Date.now()))) {
       throw new ConvexError("Automatic rooms are switched off");
     }
-    if (await isBeingUndone(ctx, jobCardId)) {
-      throw new ConvexError("The last filling is still being undone. Try again in a moment.");
-    }
+    await assertNothingHalfUndone(ctx, jobCardId);
     if ((await unfinishedRun(ctx, jobCardId))?.isGoingOn) {
       throw new ConvexError("The rooms are being filled now.");
     }
@@ -1039,7 +1204,7 @@ export const fillNow = mutation({
     return await fillTrip(
       ctx,
       jobCardId,
-      isFirst ? { isFirst } : { asksBeforeLarge: !args.withoutUndo }
+      isFirst ? { isFirst, letGo: args.letGo } : { agreedTo: args.agreedTo ?? 0, letGo: args.letGo }
     );
   },
   returns: fillResultValidator,
@@ -1049,12 +1214,17 @@ type Places = Map<string, RoomPlace | null>;
 
 /** Which people of a run are still where it put them, with the place they had before. */
 function placesBefore(trip: TripRooms, run: Doc<"roomFillRuns">) {
-  const travelling = new Set<string>(trip.travellers.filter(isTravelling).map(({ _id }) => _id));
+  // Moved, confirmed, or in another group by staff since: that was somebody's choice, also there and back.
+  const untouched = new Set<string>(
+    trip.travellers.filter((one) => isTravelling(one) && isRoomAutomatic(one)).map(({ _id }) => _id)
+  );
   const places: Places = new Map();
   for (const { after, before, travellerId } of run.changes) {
     const now = trip.roomOf.get(travellerId)?.place ?? null;
     const isThere = now?.room === after?.room && now?.by === after?.by;
-    if (travelling.has(travellerId) && isThere && before?.by !== "staff") {
+    // Whom staff had kept out, until a press left them to the CRM, is kept out again.
+    const isCrms = before?.by !== "staff" || !before.room;
+    if (untouched.has(travellerId) && isThere && isCrms) {
       const kind = before?.kind ?? after?.kind ?? "Twin";
       places.set(travellerId, { by: "staff", kind, room: before?.room ?? null });
     }
@@ -1109,14 +1279,70 @@ function whoGoesBack(trip: TripRooms, places: Places) {
 /** How long the undo of a first filling may take before the button no longer waits for it. */
 const UNDO_LASTS_MS = 60_000;
 
-/** Whether a first filling of this trip, or a room for each, is being undone right now, part by part. */
-async function isBeingUndone(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
-  const runs = await ctx.db
-    .query("roomFillRuns")
-    .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
-    .order("desc")
-    .take(RUNS_SHOWN);
-  return runs.some(({ undoingUntil }) => (undoingUntil ?? 0) > Date.now());
+const isGoingBack = ({ undoingUntil }: Doc<"roomFillRuns">) => (undoingUntil ?? 0) > Date.now();
+
+/**
+ * Nothing new is given while a first filling, or a room for each, is being taken back part by part: the
+ * way back would take it along. One that stopped on the way has to be finished first.
+ */
+async function assertNothingHalfUndone(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
+  const [first, runs] = await Promise.all([
+    openFirstFilling(ctx, jobCardId),
+    ctx.db
+      .query("roomFillRuns")
+      .withIndex("by_jobCardId_and_createdAt", (q) => q.eq("jobCardId", jobCardId))
+      .order("desc")
+      .take(RUNS_READ),
+  ]);
+  const open = [first, ...runs].find(
+    (run) => run && run.undoneByName !== undefined && run.undoneAt === undefined
+  );
+  if (open) {
+    throw new ConvexError(
+      isGoingBack(open)
+        ? `The last ${open.byStaff ? "rooms are still being taken back" : "filling is still being undone"}. Try again in a moment.`
+        : "Taking the last rooms back stopped on the way. Take the rest back first."
+    );
+  }
+}
+
+/** Says in the activity log what a way back did, once its last part is done. */
+async function finishWayBack(
+  ctx: MutationCtx,
+  run: Doc<"roomFillRuns">,
+  { part, isAll, savedByWhom }: { isAll: boolean; part: number; savedByWhom: string }
+) {
+  const undonePeople = (run.undonePeople ?? 0) + part;
+  await ctx.db.patch("roomFillRuns", run._id, {
+    fillingUntil: undefined,
+    undonePeople,
+    ...(isAll
+      ? { undoingUntil: undefined, undoneAt: Date.now() }
+      : { undoingUntil: Date.now() + UNDO_LASTS_MS }),
+  });
+  const job = isAll ? await ctx.db.get("jobCards", run.jobCardId) : null;
+  if (job) {
+    const what = run.byStaff ? "a room each taken back" : "automatic room change undone";
+    await ctx.db.insert("activityLogs", {
+      action: run.byStaff ? "rooms_each_undone" : "rooms_undone",
+      actorId: savedByWhom,
+      actorName: run.undoneByName ?? "",
+      createdAt: Date.now(),
+      entityId: String(job._id),
+      entityType: "jobCard",
+      message: `${job.jobCode}: ${what} for ${undonePeople} ${undonePeople === 1 ? "person" : "people"}`,
+    });
+  }
+}
+
+/** Notes who takes a run back, before its first part. Pressed again while it goes on, it is refused. */
+async function beginWayBack(ctx: MutationCtx, run: Doc<"roomFillRuns">, access: PortalAccess) {
+  if (isGoingBack(run)) {
+    throw new ConvexError("These rooms are being taken back now.");
+  }
+  const undoneByName = run.undoneByName ?? (access.name || access.email || "");
+  await ctx.db.patch("roomFillRuns", run._id, { undoneByName });
+  return { ...run, undoneByName };
 }
 
 /**
@@ -1131,25 +1357,21 @@ async function emptyPart(
 ) {
   const out = new Map(
     trip.travellers
-      .filter(({ _id }) => {
-        const place = trip.roomOf.get(_id)?.place;
-        return place?.by === "automatic" && place.room;
-      })
+      .filter((one) => isByCrm(trip, one))
       .map(({ _id }) => [String(_id), null] as const)
   );
   pauseRoomFillRequests(ctx);
   const { isAll, part } = firstPart(trip, out);
   await saveRooms(ctx, trip, part, savedByWhom);
-  await ctx.db.patch("roomFillRuns", run._id, {
-    undoingUntil: isAll ? undefined : Date.now() + UNDO_LASTS_MS,
-  });
+  const people = isAll ? out.size : part.size;
+  await finishWayBack(ctx, run, { isAll, part: people, savedByWhom });
   if (!isAll) {
     await ctx.scheduler.runAfter(0, internal.crm.rooms.undoNextPart, {
       runId: run._id,
       savedBy: savedByWhom,
     });
   }
-  return out.size;
+  return { left: out.size - people, people };
 }
 
 /**
@@ -1161,13 +1383,8 @@ export const undoNextPart = internalMutation({
   handler: async (ctx, args) => {
     const run = await ctx.db.get("roomFillRuns", args.runId);
     const job = run && (await ctx.db.get("jobCards", run.jobCardId));
-    if (!(run && job)) {
-      return null;
-    }
-    if (await isWaitingForPress(ctx, job._id)) {
+    if (run && job && run.undoneAt === undefined && (await isWaitingForPress(ctx, job._id))) {
       await emptyPart(ctx, await loadTripRooms(ctx, job), run, args.savedBy);
-    } else {
-      await ctx.db.patch("roomFillRuns", run._id, { undoingUntil: undefined });
     }
     return null;
   },
@@ -1196,7 +1413,8 @@ export const undoRun = mutation({
     if (run.undoneAt !== undefined) {
       throw new ConvexError("This room change is undone already");
     }
-    if (!(await isRunCurrent(ctx, run))) {
+    const isBegun = run.undoneByName !== undefined;
+    if (!(isBegun || (await isRunCurrent(ctx, run)))) {
       throw new ConvexError("The filling this change came after is undone already");
     }
     if (!hasUndo(run)) {
@@ -1204,42 +1422,41 @@ export const undoRun = mutation({
         `This moved ${run.changes.length} people and cannot be undone in one press. Move people one by one instead.`
       );
     }
-    let undone = 0;
-    let stayed: string[] = [];
+    const begun = await beginWayBack(ctx, run, access);
     if (run.isFirst) {
-      await waitForRoomFill(ctx, job._id);
-      undone = await emptyPart(ctx, trip, run, savedBy(access));
-    } else {
-      const places = placesBefore(trip, run);
-      const back = whoGoesBack(trip, places);
-      stayed = trip.travellers
-        .filter(({ _id }) => places.has(_id) && !back.has(_id))
-        .map(({ fullName }) => fullName);
-      if (back.size === 0 && stayed.length > 0) {
-        throw new ConvexError(
-          "Nobody can go back: others are in these rooms by now. Move people one by one instead."
-        );
+      if (!isBegun) {
+        await waitForRoomFill(ctx, job._id);
       }
-      pauseRoomFillRequests(ctx);
-      await saveRooms(ctx, trip, back, savedBy(access));
-      undone = back.size;
+      const { left, people } = await emptyPart(ctx, trip, begun, savedBy(access));
+      const undone = (run.undonePeople ?? 0) + people;
+      return {
+        kept: Math.max(0, run.changes.length - undone - left),
+        more: left > 0,
+        stayed: [],
+        undone,
+      };
     }
-    await ctx.db.patch("roomFillRuns", run._id, {
-      fillingUntil: undefined,
-      undoneAt: Date.now(),
-      undoneByName: access.name || access.email || "",
-    });
-    await createActivity(ctx, access, {
-      action: "rooms_undone",
-      entityId: job._id,
-      entityType: "jobCard",
-      message: `${job.jobCode}: automatic room change undone for ${undone} ${undone === 1 ? "person" : "people"}`,
-    });
-    return { kept: Math.max(0, run.changes.length - undone), stayed, undone };
+    const places = placesBefore(trip, run);
+    const back = whoGoesBack(trip, places);
+    const stayed = trip.travellers
+      .filter(({ _id }) => places.has(_id) && !back.has(_id))
+      .map(({ fullName }) => fullName);
+    if (back.size === 0 && stayed.length > 0) {
+      throw new ConvexError(
+        "Nobody can go back: others are in these rooms by now. Move people one by one instead."
+      );
+    }
+    pauseRoomFillRequests(ctx);
+    await saveRooms(ctx, trip, back, savedBy(access));
+    const undone = back.size;
+    await finishWayBack(ctx, begun, { isAll: true, part: undone, savedByWhom: savedBy(access) });
+    return { kept: Math.max(0, run.changes.length - undone), more: false, stayed, undone };
   },
   returns: v.object({
     /** People of the change who are not put back: `stayed`, and who was moved since. */
     kept: v.number(),
+    /** The rest of a large one follows by itself, part by part. */
+    more: v.boolean(),
     /** Names of those who could not go back, because of who is in their old room now. */
     stayed: v.array(v.string()),
     undone: v.number(),
@@ -1281,11 +1498,7 @@ async function pressOf(
   travelBatchId: Id<"travelBatches"> | undefined,
   rawId: string | undefined
 ) {
-  if (await isBeingUndone(ctx, jobCardId)) {
-    throw new ConvexError(
-      "The rooms of the last press are still being taken back. Try again in a moment."
-    );
-  }
+  await assertNothingHalfUndone(ctx, jobCardId);
   if (rawId === undefined) {
     return await openRoomEach(ctx, jobCardId, travelBatchId);
   }
@@ -1355,24 +1568,25 @@ export const giveRoomEach = mutation({
         },
       ])
     );
-    const changes = await saveRooms(ctx, trip, wanted, savedBy(access));
-    const more = waiting.length > part.length;
-    const fillingUntil = more ? Date.now() + ROOM_EACH_LASTS_MS : undefined;
-    const all = [...(run?.changes ?? []), ...changes];
-    if (run) {
-      await ctx.db.patch("roomFillRuns", run._id, { changes: all, fillingUntil });
-    }
+    // The press is known by its receipt, so the receipt comes first.
     const runId =
       run?._id ??
-      (changes.length > 0
+      (part.length > 0
         ? await ctx.db.insert("roomFillRuns", {
             byStaff: { name: access.name || access.email || "", travelBatchId },
-            changes,
+            changes: [],
             createdAt: Date.now(),
-            fillingUntil,
             jobCardId: job._id,
           })
         : null);
+    startPress(ctx, runId ?? undefined);
+    const changes = await saveRooms(ctx, trip, wanted, savedBy(access));
+    const more = waiting.length > part.length;
+    const fillingUntil = more ? Date.now() + ROOM_EACH_LASTS_MS : undefined;
+    if (runId) {
+      const all = [...(run?.changes ?? []), ...changes];
+      await ctx.db.patch("roomFillRuns", runId, { changes: all, fillingUntil });
+    }
     if (changes.length > 0) {
       await requestRoomFill(ctx, job._id);
       await createActivity(ctx, access, {
@@ -1394,54 +1608,54 @@ export const giveRoomEach = mutation({
 });
 
 /**
- * One part of taking a press back: who is still alone in the room it gave goes back to waiting. `left`
- * are those no part has come to yet: whoever went back and was given a room again since keeps it.
+ * One part of taking a press back: who is still alone in the room it gave goes back to waiting, with the
+ * kind of room a guess again where it was one. Whoever went back and was given a room again since has the
+ * mark of another press, and keeps it.
  */
 async function takeBackPart(
   ctx: MutationCtx,
   trip: TripRooms,
   run: Doc<"roomFillRuns">,
-  { left, savedByWhom }: { left?: ReadonlySet<string>; savedByWhom: string }
+  savedByWhom: string
 ) {
-  const still = stillAlone(trip, run).filter(({ travellerId }) => left?.has(travellerId) ?? true);
+  const still = stillAlone(trip, run);
   const part = still.slice(0, roomPart.people);
   const isAll = part.length === still.length;
+  const isPart = new Set<string>(part.map(({ travellerId }) => travellerId));
+  const guessed = trip.travellers.filter(
+    (one) => isPart.has(one._id) && isStillOf(one, "roomType", run._id)?.wasGuess
+  );
+  startWayBack(ctx, run._id);
   await saveRooms(
     ctx,
     trip,
     new Map(part.map(({ before, travellerId }) => [String(travellerId), before])),
     savedByWhom
   );
-  await ctx.db.patch("roomFillRuns", run._id, {
-    undoingUntil: isAll ? undefined : Date.now() + UNDO_LASTS_MS,
-  });
+  await restoreRoomDecisions(
+    ctx,
+    guessed.map(({ _id }) => ({ id: _id, roomTypeNotRecorded: true }))
+  );
+  await finishWayBack(ctx, run, { isAll, part: part.length, savedByWhom });
   if (isAll) {
     await requestRoomFill(ctx, run.jobCardId);
   } else {
     await ctx.scheduler.runAfter(0, internal.crm.rooms.takeBackNextPart, {
-      left: still.slice(part.length).map(({ travellerId }) => travellerId),
       runId: run._id,
       savedBy: savedByWhom,
     });
   }
-  return still.length;
+  return { left: still.length - part.length, people: part.length };
 }
 
 /** The next part of a large one. It looks again at who is still alone in their room. */
 export const takeBackNextPart = internalMutation({
-  args: {
-    left: v.array(v.id("travellers")),
-    runId: v.id("roomFillRuns"),
-    savedBy: v.string(),
-  },
+  args: { runId: v.id("roomFillRuns"), savedBy: v.string() },
   handler: async (ctx, args) => {
     const run = await ctx.db.get("roomFillRuns", args.runId);
     const job = run && (await ctx.db.get("jobCards", run.jobCardId));
-    if (run && job) {
-      await takeBackPart(ctx, await loadTripRooms(ctx, job), run, {
-        left: new Set(args.left),
-        savedByWhom: args.savedBy,
-      });
+    if (run && job && run.undoneAt === undefined) {
+      await takeBackPart(ctx, await loadTripRooms(ctx, job), run, args.savedBy);
     }
     return null;
   },
@@ -1461,28 +1675,22 @@ export const takeBackRoomEach = mutation({
     if (!run?.byStaff) {
       throw new ConvexError("Room change not found");
     }
-    const { job, scope, trip } = await loadWritableTrip(ctx, access, run.jobCardId);
+    const { scope, trip } = await loadWritableTrip(ctx, access, run.jobCardId);
     assertInGroup(scope, { travelBatchId: run.byStaff.travelBatchId });
     if (run.undoneAt !== undefined) {
       throw new ConvexError("These rooms are taken back already");
     }
-    const people = await takeBackPart(ctx, trip, run, { savedByWhom: savedBy(access) });
-    await ctx.db.patch("roomFillRuns", run._id, {
-      fillingUntil: undefined,
-      undoneAt: Date.now(),
-      undoneByName: access.name || access.email || "",
-    });
-    await createActivity(ctx, access, {
-      action: "rooms_each_undone",
-      entityId: job._id,
-      entityType: "jobCard",
-      message: `${job.jobCode}: a room each taken back for ${people} ${people === 1 ? "person" : "people"}`,
-    });
-    return { kept: run.changes.length - people, people };
+    const begun = await beginWayBack(ctx, run, access);
+    const { left, people } = await takeBackPart(ctx, trip, begun, savedBy(access));
+    const all = (run.undonePeople ?? 0) + people;
+    return { kept: run.changes.length - all - left, more: left > 0, people: all };
   },
   returns: v.object({
     /** People of the press who stay where they are now. */
     kept: v.number(),
+    /** The rest of a large one follows by itself, part by part. */
+    more: v.boolean(),
+    /** Who is without a room again. */
     people: v.number(),
   }),
 });

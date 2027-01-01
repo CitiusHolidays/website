@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/application-checkbox";
 import { dayRange, groupName, personName, plural } from "@/lib/portal/tripNeeds";
 import { partsInTurn } from "../inTurn";
 import { lookUp } from "../lookUp";
-import { beforeOf, hasValue, type ManyField, noteManyChange } from "../manyChange";
+import { hasValue, type ManyField, noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { PanelForm, PanelMessage, Progress, useSave } from "../panels/panelParts";
 import { useSetVisas } from "../panels/VisasPanel";
@@ -210,12 +210,14 @@ export function SeveralPanel({ id }: { id: string }) {
   const words = plural(people.length, "person", "people");
   const choices = what === GROUP.value ? groups : lookUp(CHOICES, what);
   const send = async () => {
-    const visa = asVisaStatus(value);
+    // As it is saved: "Delhi " is no other place than "Delhi".
+    const wanted = value.trim();
+    const visa = asVisaStatus(wanted);
     const field = lookUp(FIELDS, what) ?? "travelHub";
     // Whoever has it already is not changed, and not counted.
     const turned = people
       .map(({ person }) => person)
-      .filter((person) => !hasValue(person, field, value));
+      .filter((person) => !hasValue(person, field, wanted));
     if (turned.length === 0) {
       changePeopleView(id, { chosen: new Set() });
       finish({ message: `${words} had that already. Nothing changed.` });
@@ -223,7 +225,7 @@ export function SeveralPanel({ id }: { id: string }) {
     }
     const some = plural(turned.length, "person", "people");
     const ids = turned.map((person) => person.id);
-    const shown = (choices ?? []).find((one) => one.value === value)?.label ?? value;
+    const shown = (choices ?? []).find((one) => one.value === wanted)?.label ?? wanted;
     const name = CHANGES.find((one) => one.value === what)?.label ?? GROUP.label;
     const agreed = await ask(turned.length, {
       confirmLabel: `Change ${some}`,
@@ -235,33 +237,39 @@ export function SeveralPanel({ id }: { id: string }) {
     if (!agreed) {
       return;
     }
-    const isSaved = await save.run((onStep) =>
-      noteManyChange(
+    let reached = 0;
+    const isSaved = await save.run(async (onStep) => {
+      reached = await noteManyChange(
         {
-          before: beforeOf(turned, field),
           by: staffId,
           field,
           label: `${name}: ${shown}`,
-          value,
+          people: ids,
+          value: wanted,
         },
-        (onReached) =>
+        (press, onReached) =>
           what === "visa" && visa
-            ? setVisas(ids, visa, onStep, onReached)
+            ? setVisas(ids, visa, press, onStep, onReached)
             : partsInTurn(
                 ids,
                 PEOPLE_AT_ONCE,
                 async (travellerIds) => {
-                  const answer = await updateMany({ ...changeTo(what, value), travellerIds });
+                  const answer = await updateMany({
+                    ...changeTo(what, wanted),
+                    press,
+                    travellerIds,
+                  });
                   onReached(answer.changedIds);
                 },
                 onStep
               )
-      )
-    );
+      );
+    });
     if (isSaved) {
       changePeopleView(id, { chosen: new Set() });
-      const left = people.length - turned.length;
-      finish({ message: `${some} changed.${left > 0 ? ` ${left} had that already.` : ""}` });
+      const left = people.length - reached;
+      const changed = plural(reached, "person", "people");
+      finish({ message: `${changed} changed.${left > 0 ? ` ${left} had that already.` : ""}` });
     }
   };
   const names = people.slice(0, NAMED).map(({ person }) => personName(person.fullName));
@@ -269,7 +277,7 @@ export function SeveralPanel({ id }: { id: string }) {
     <PanelForm
       label={`Change ${words}`}
       onSave={send}
-      problems={() => ({ value: value ? "" : "Choose what to change it to." })}
+      problems={() => ({ value: value.trim() ? "" : "Choose what to change it to." })}
       save={save}
     >
       <div className="grid gap-4">

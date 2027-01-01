@@ -18,6 +18,13 @@ import {
   type PortalAccess,
   requireStaff,
 } from "./lib";
+import {
+  type ChangeMark,
+  choose,
+  startPress,
+  type VisaBefore,
+  withChangeMarks,
+} from "./lib/changeMarks";
 import { stillNotRecorded } from "./lib/notRecordedFields";
 import {
   deletedCountResultValidator,
@@ -191,7 +198,8 @@ async function patchVisaTraveller(
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
   patch: Partial<Doc<"travellers">>,
-  chose: readonly SheetField[] = []
+  chose: readonly SheetField[] = [],
+  visa?: VisaBefore
 ) {
   const traveller = await ctx.db.get("travellers", travellerId);
   if (!traveller) {
@@ -212,10 +220,17 @@ async function patchVisaTraveller(
       visaRequired: visaStatus !== "Not Required",
     })),
   };
-  await ctx.db.patch("travellers", travellerId, {
-    ...written,
-    importedValues: staffValuesAfter(traveller, written, chose),
-  });
+  if (chose.includes("visaStatus")) {
+    choose(ctx, travellerId, "visaStatus", { visa });
+  }
+  await ctx.db.patch(
+    "travellers",
+    travellerId,
+    withChangeMarks(ctx, traveller, {
+      ...written,
+      importedValues: staffValuesAfter(traveller, written, chose),
+    })
+  );
 }
 
 export const updateStatus = mutation({
@@ -539,6 +554,87 @@ function visaMoment(status: Doc<"visaRecords">["status"], now: number) {
   }
 }
 
+/** What a press finds before it, for its way back: the state, the days it was reached, or no record. */
+const visaBefore = (
+  { visaRequired }: Doc<"travellers">,
+  record: Doc<"visaRecords"> | null
+): VisaBefore =>
+  record
+    ? {
+        approvedAt: record.approvedAt,
+        checklistSharedAt: record.checklistSharedAt,
+        rejectedAt: record.rejectedAt,
+        submittedAt: record.submittedAt,
+        visaRequired,
+      }
+    : { isNew: true, visaRequired };
+
+const visaRecordOf = (ctx: MutationCtx, travellerId: Id<"travellers">) =>
+  ctx.db
+    .query("visaRecords")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .unique();
+
+/**
+ * Takes a visa state back as it was before the press, with the days its steps were reached and not
+ * today's. A record that press made goes again, unless somebody wrote something into it since.
+ */
+export async function takeVisaBack(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  traveller: Doc<"travellers">,
+  { had, visa, wasGuess }: ChangeMark
+) {
+  const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+  assertInGroup(scope, traveller);
+  const now = Date.now();
+  // SAFETY: the mark holds what stood in this very field.
+  const status = had as Doc<"visaRecords">["status"];
+  const record = await visaRecordOf(ctx, traveller._id);
+  const isEmpty = !(record?.appointmentDate || record?.notes);
+  if (record && visa?.isNew && isEmpty) {
+    await ctx.db.delete("visaRecords", record._id);
+  } else if (record) {
+    const { approvedAt, checklistSharedAt, rejectedAt, submittedAt } = visa ?? {};
+    await ctx.db.patch("visaRecords", record._id, {
+      approvedAt,
+      checklistSharedAt,
+      rejectedAt,
+      status,
+      submittedAt,
+      updatedAt: now,
+      updatedBy: access.authUserId ?? "unknown",
+    });
+  }
+  const others = stillNotRecorded(traveller, { visaRequired: true }) ?? [];
+  const notRecordedFields = wasGuess ? [...others, "visaRequired" as const] : others;
+  const back = {
+    notRecordedFields: notRecordedFields.length > 0 ? notRecordedFields : undefined,
+    updatedAt: now,
+    visaRequired: visa?.visaRequired ?? status !== "Not Required",
+    visaStatus: status,
+  };
+  await ctx.db.patch(
+    "travellers",
+    traveller._id,
+    withChangeMarks(ctx, traveller, {
+      ...back,
+      importedValues: staffValuesAfter(traveller, back, ["visaRequired", "visaStatus"]),
+    })
+  );
+  await Promise.all([
+    createActivity(ctx, access, {
+      action: "status_updated",
+      entityId: record?._id ?? traveller._id,
+      entityType: record ? "visaRecord" : "traveller",
+      message: `Visa status set to ${status} for ${traveller.fullName}`,
+    }),
+    ...(record ? [scheduleCrmMetricSync(ctx, "visaRecords", String(record._id))] : []),
+    scheduleCrmMetricSync(ctx, "travellers", String(traveller._id)),
+    syncTravellerCounts(ctx, traveller._id),
+  ]);
+}
+
 /**
  * The visa status of one person, with a record for who has none, and everything that follows it. Answers
  * with the person when it is new for them.
@@ -546,7 +642,11 @@ function visaMoment(status: Doc<"visaRecords">["status"], now: number) {
 export async function setVisaOf(
   ctx: MutationCtx,
   access: PortalAccess,
-  { status, travellerId: rawId }: { status: Doc<"visaRecords">["status"]; travellerId: string },
+  {
+    press,
+    status,
+    travellerId: rawId,
+  }: { press?: string; status: Doc<"visaRecords">["status"]; travellerId: string },
   now: number
 ) {
   const travellerId = ctx.db.normalizeId("travellers", rawId);
@@ -556,10 +656,12 @@ export async function setVisaOf(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
-  const record = await ctx.db
-    .query("visaRecords")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
-    .unique();
+  const record = await visaRecordOf(ctx, traveller._id);
+  const isNew =
+    traveller.visaStatus !== status ||
+    Boolean(traveller.notRecordedFields?.includes("visaRequired"));
+  // Who has it already got it from somebody else: it is chosen again, and no part of this press.
+  startPress(ctx, isNew ? press : undefined);
   const fields = {
     status,
     updatedAt: now,
@@ -577,9 +679,6 @@ export async function setVisaOf(
   if (record) {
     await ctx.db.patch("visaRecords", record._id, fields);
   }
-  const isNew =
-    traveller.visaStatus !== status ||
-    Boolean(traveller.notRecordedFields?.includes("visaRequired"));
   await patchVisaTraveller(
     ctx,
     traveller._id,
@@ -589,7 +688,8 @@ export async function setVisaOf(
       visaRequired: status !== "Not Required",
       visaStatus: status,
     },
-    ["visaRequired", "visaStatus"]
+    ["visaRequired", "visaStatus"],
+    visaBefore(traveller, record)
   );
   await Promise.all([
     createActivity(ctx, access, {
@@ -607,7 +707,12 @@ export async function setVisaOf(
 
 /** "All applied for" and "All granted": one status for several people, with a record for who has none. */
 export const setMany = mutation({
-  args: { status: visaStatusValidator, travellerIds: v.array(v.string()) },
+  args: {
+    /** The press this part belongs to, for its way back (`putBack`). */
+    press: v.optional(v.string()),
+    status: visaStatusValidator,
+    travellerIds: v.array(v.string()),
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_VISA);
     const ids = [...new Set(args.travellerIds)];
@@ -619,7 +724,12 @@ export const setMany = mutation({
     for (const travellerId of ids) {
       changedIds.push(
         // biome-ignore lint/performance/noAwaitInLoops: The people share one trip's saved counts, so they change in turn.
-        ...(await setVisaOf(ctx, access, { status: args.status, travellerId }, now))
+        ...(await setVisaOf(
+          ctx,
+          access,
+          { press: args.press, status: args.status, travellerId },
+          now
+        ))
       );
     }
     return { changed: ids.length, changedIds };
