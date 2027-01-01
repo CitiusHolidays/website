@@ -119,18 +119,20 @@ describe("What the three views say beside the steps", () => {
     await add("Asha Century", "1936-04-18", "2026-04-19");
     await add("Dev Ended", "2026-11-30", "2016-12-01");
     await add("Kabir Turned", "2027-03-01", "2027-06-01");
+    // Long enough for the trip, so its details stay closed here. The import and the check say it.
     await add("Lata Far", "2028-05-01", "2029-05-02");
+    await add("Gita Short", "2027-01-08", "2017-01-09");
     await add("Mira Fine", "2028-05-01", "2018-05-02");
     const group = await groupOf(head, jobCardId);
     expect(group?.passportsRunningOut.map(({ fullName, state }) => [fullName, state])).toEqual([
       ["Asha Century", "looksWrong"],
       ["Dev Ended", "ended"],
+      ["Gita Short", "endsBeforeTripOver"],
       ["Kabir Turned", "looksWrong"],
-      ["Lata Far", "looksWrong"],
     ]);
     expect(group?.passportsRunningOutTotal).toBe(4);
     // The dates themselves stay with the passport.
-    expect(JSON.stringify(group)).not.toContain("2029-05-02");
+    expect(JSON.stringify(group)).not.toContain("2026-04-19");
   });
 
   test("One or two people without a passport or a room are named, more are only counted", async () => {

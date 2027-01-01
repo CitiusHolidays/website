@@ -294,6 +294,22 @@ test("an old link to a thing opens it, over the steps of its trip", async () => 
   expect(isOneTrip()).toBe(false);
 });
 
+test("the list of passports that end says for each what it is", async () => {
+  const states = ["ended", "endsBeforeTripOver", "endingSoon"];
+  const [, trip] = TRIPS;
+  trip.passportsRunningOut = states.map((state) => ({ fullName: state, id: state, state }));
+  await open("?thing=expiry.bali.ending");
+  trip.passportsRunningOut = [];
+  expect(words('[aria-label="People"] li .ops-small')).toEqual([
+    "Has ended",
+    "Ends before the trip is over",
+    "Ending soon",
+  ]);
+  expect(document.querySelector('[role="dialog"] .ops-why').textContent).toBe(
+    "Ask for a new passport where it has ended or ends before the trip is over. For the others, ask the visa desk if they can travel."
+  );
+});
+
 const notes = () => words(".ops-notice").join(" ");
 test.each(["todo", "trips", "calendar"])(
   "no banner on %s while reading is switched off by choice",

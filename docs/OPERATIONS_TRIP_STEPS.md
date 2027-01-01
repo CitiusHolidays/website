@@ -126,10 +126,12 @@ Fields of a group: `jobCardId`, `jobCode`, `clientName`, `destination`, `operati
 hotel), `isMine` (the reader is its Operations owner), `isPostponed`, `tourManagerName`, `childrenToSettle` (children
 without a guardian on the trip or without consent), `visasOnArrival` (they count as done) and `passportsRunningOut` (`id`, `fullName` and `state` of at
 most fifty people whose passport ends within six months of the way home, or cannot end when it says) with
-`passportsRunningOutTotal` for all of them. `state` is `endingSoon`, `ended` or `looksWrong`: before its issue
+`passportsRunningOutTotal` for all of them. `state` is `endingSoon`, `endsBeforeTripOver` (before the last day
+of the trip), `ended` or `looksWrong`: before its issue
 date, or more than twenty years ago (`lib/passportDates.ts`). The issue date is opened on the server and never
-sent. These are empty for a reader who may not open passports. An end further ahead than 550 days after the
-start is not opened here, so an issue date after such a day shows only in an import and in the passport check. `withoutPassport` and `withoutRoom` name the people when one or two are missing; for more, the
+sent. These are empty for a reader who may not open passports. A passport
+that outlasts the trip by six months is not opened here, so a later issue date shows only in an import and in
+the passport check. `withoutPassport` and `withoutRoom` name the people when one or two are missing; for more, the
 count says enough.
 
 Fields of a step: `step`, `state`, `dueDate`, `daysLate`, `done`, `total`, `needs` and `underWay` (lists of

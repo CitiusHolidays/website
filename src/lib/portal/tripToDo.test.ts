@@ -16,7 +16,7 @@ const READY = {
 const ready = (changes: Partial<TripFacts> = {}, more: Partial<Departure> = {}) =>
   departure({ ...READY, ...changes }, more);
 
-const people = (state: "ended" | "endingSoon" | "looksWrong", count: number) =>
+const people = (state: Departure["passportsRunningOut"][number]["state"], count: number) =>
   Array.from({ length: count }, (_, index) => ({
     fullName: `${state} ${index}`,
     // SAFETY: Made-up ids; nothing here reads a database.
@@ -112,6 +112,42 @@ describe("What to do today, in order", () => {
       "3 passports have ended or are ending soon",
       "Ask for a new passport where it has ended. For the others, ask the visa desk if they can travel.",
     ]);
+  });
+
+  test.each([
+    [
+      "before the trip is over",
+      people("endsBeforeTripOver", 2),
+      "2 passports are ending soon",
+      "They end before the trip is over. Ask for the new passports.",
+    ],
+    [
+      "before the trip is over, one person",
+      people("endsBeforeTripOver", 1),
+      "endsBeforeTripOver 0's passport is ending soon",
+      "It ends before the trip is over. Ask for the new passport.",
+    ],
+    [
+      "before the trip is over, and after it",
+      [...people("endsBeforeTripOver", 2), ...people("endingSoon", 3)],
+      "5 passports are ending soon",
+      "Ask for a new passport where it ends before the trip is over. For the others, ask the visa desk if they can travel.",
+    ],
+    [
+      "already, and before the trip is over",
+      [...people("ended", 1), ...people("endsBeforeTripOver", 1)],
+      "2 passports have ended or are ending soon",
+      "Ask for the new passports. Each has ended or ends before the trip is over.",
+    ],
+    [
+      "in all three ways",
+      [...people("ended", 1), ...people("endsBeforeTripOver", 1), ...people("endingSoon", 1)],
+      "3 passports have ended or are ending soon",
+      "Ask for a new passport where it has ended or ends before the trip is over. For the others, ask the visa desk if they can travel.",
+    ],
+  ])("passports that end %s", (_when, passportsRunningOut, title, why) => {
+    const [line] = tripToDo(ready({}, { passportsRunningOut }), HEAD, TODAY).today;
+    expect([line?.title, line?.why]).toEqual([title, why]);
   });
 
   test("more people than are named are all counted", () => {

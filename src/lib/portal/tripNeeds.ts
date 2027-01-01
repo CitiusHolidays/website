@@ -633,6 +633,38 @@ export function endingWords(people: Departure["passportsRunningOut"], count: num
   return `${plural(count, "passport")} ${ended > 0 ? "have ended or " : ""}are ending soon`;
 }
 
+type PassportDay = Departure["passportsRunningOut"][number]["state"];
+/** What stands behind a name in the list of passports that end. */
+export const passportEndWord = (state: PassportDay) => {
+  if (state === "ended") {
+    return "Has ended";
+  }
+  return state === "endsBeforeTripOver" ? "Ends before the trip is over" : "Ending soon";
+};
+/** What to do about passports that end: a new one, or the visa desk where it outlasts the trip. */
+export function endingWhy(people: Departure["passportsRunningOut"], count: number) {
+  const has = (state: PassportDay) => people.some((person) => person.state === state);
+  const reasons = [
+    has("ended") && "has ended",
+    has("endsBeforeTripOver") && "ends before the trip is over",
+  ].filter(Boolean);
+  const isOne = count === 1;
+  const ask = isOne ? "Ask for the new passport." : "Ask for the new passports.";
+  if (reasons.length === 0) {
+    return `${isOne ? "It ends" : "They end"} less than six months after the trip. Ask the visa desk if they can travel.`;
+  }
+  // Who is not named ends later than everybody who is.
+  if (has("endingSoon") || count > people.length) {
+    return `Ask for a new passport where it ${reasons.join(" or ")}. For the others, ask the visa desk if they can travel.`;
+  }
+  if (reasons.length > 1) {
+    return `${ask} Each ${reasons.join(" or ")}.`;
+  }
+  return has("ended")
+    ? `Nobody can travel on ${isOne ? "it" : "them"} any more. ${ask}`
+    : `${isOne ? "It ends" : "They end"} before the trip is over. ${ask}`;
+}
+
 function passportDateNeeds(trip: Departure, startDate: string, today: string): TripNeed[] {
   const { ending, endingCount, wrong } = passportDatePeople(trip);
   const due = addDays(startDate, -PASSPORT_DAYS);

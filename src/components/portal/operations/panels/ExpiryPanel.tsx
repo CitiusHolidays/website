@@ -2,8 +2,10 @@
 
 import { Button } from "@/components/ui/application-button";
 import {
+  endingWhy,
   endingWords,
   passportDatePeople,
+  passportEndWord,
   personName,
   plural,
   tripThing,
@@ -36,7 +38,7 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
       why={
         isWrong
           ? "Open each person, look at the passport and correct the date. Nothing was changed."
-          : "Where it has ended, ask for a new passport. For the others, ask the visa desk if they can travel."
+          : endingWhy(ending, endingCount)
       }
     >
       <ul aria-label="People" className="ops-names">
@@ -49,11 +51,7 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
             >
               {personName(person.fullName)}
             </Button>
-            {isWrong ? null : (
-              <span className="ops-small">
-                {person.state === "ended" ? "Has ended" : "Ending soon"}
-              </span>
-            )}
+            {isWrong ? null : <span className="ops-small">{passportEndWord(person.state)}</span>}
           </li>
         ))}
       </ul>

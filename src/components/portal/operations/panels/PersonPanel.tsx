@@ -582,10 +582,13 @@ function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
       </p>
     );
   }
+  if (found.state === "ended") {
+    return <p className="ops-doubt">This passport has ended, on {day}. Ask for the new one.</p>;
+  }
   return (
     <p className="ops-doubt">
-      {found.state === "ended"
-        ? `This passport has ended, on ${day}. Ask for the new one.`
+      {found.state === "endsBeforeTripOver"
+        ? `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`
         : `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`}
     </p>
   );

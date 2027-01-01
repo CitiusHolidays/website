@@ -113,6 +113,7 @@ const ENDING_SOON = "Ending soon";
 const PASSPORT_DAY_WORDS = {
   ended: "Has ended",
   endingSoon: ENDING_SOON,
+  endsBeforeTripOver: ENDING_SOON,
   looksWrong: "Dates look wrong",
 } satisfies Record<LineTrip["passportsRunningOut"][number]["state"], string>;
 function passportText({ person, trip }: PersonLine) {

@@ -1,6 +1,6 @@
 import {
   type Departure,
-  endingWords,
+  endingWhy,
   listedNeeds,
   passportDatePeople,
   personName,
@@ -66,31 +66,6 @@ const missingDates = (title: string) => (about: About) => ({
     ? "Nothing else can be planned without them. Add them."
     : `${about.trip.operationsOwnerName || "The Operations Head"} adds them. ${NOTHING_TO_DO}`,
 });
-
-function endingSoon({ need: { count }, trip }: About): Say {
-  const { ending } = passportDatePeople(trip);
-  const ended = ending.filter(({ state }) => state === "ended").length;
-  const button = count === 1 ? "See the person" : seePeople(count);
-  const title = endingWords(ending, count);
-  if (ended === 0) {
-    return {
-      button,
-      title,
-      why: `${count === 1 ? "It ends" : "They end"} less than six months after the trip. Ask the visa desk if they can travel.`,
-    };
-  }
-  return ended === count
-    ? {
-        button,
-        title,
-        why: `Nobody can travel on ${count === 1 ? "it" : "them"} any more. Ask for the new ${count === 1 ? "passport" : "passports"}.`,
-      }
-    : {
-        button,
-        title,
-        why: "Ask for a new passport where it has ended. For the others, ask the visa desk if they can travel.",
-      };
-}
 
 const SAY = {
   childrenToSettle: ({ need: { count, text } }) => ({
@@ -172,7 +147,11 @@ const SAY = {
     title: `${plural(count, "passport")} could not be placed`,
     why: `The reading was not sure about ${count === 1 ? "it" : "them"}. Look and say whose ${count === 1 ? "it is" : "they are"}.`,
   }),
-  passportsEnding: endingSoon,
+  passportsEnding: ({ need: { count, text }, trip }) => ({
+    button: seePeople(count),
+    title: text,
+    why: endingWhy(passportDatePeople(trip).ending, count),
+  }),
   passportsReading: ({ need: { text } }) => ({
     button: "See how far it is",
     title: `${text} passports`,

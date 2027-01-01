@@ -306,6 +306,10 @@ test.each([
     "endingSoon",
     "This passport is ending soon, on 1 June 2033. That is less than six months after the trip. Ask the visa desk if they can travel.",
   ],
+  [
+    "endsBeforeTripOver",
+    "This passport is ending soon, on 1 June 2033. That is before the trip is over. Ask for the new one.",
+  ],
 ])("The person says why the day of their passport needs somebody: %s", async (state, words) => {
   await open({ runningOut: [{ fullName: "ASHA RAO", id: "travellers_1", state }] });
   expect(container.querySelector(".ops-doubt").textContent).toBe(words);

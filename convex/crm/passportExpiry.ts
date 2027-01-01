@@ -52,7 +52,12 @@ export const blocksDeparture = (dates: Parameters<typeof classifyPassportExpiryU
   ["critical", "expired"].includes(classifyPassportExpiryUrgency(dates));
 
 /** What To do says of a passport that needs somebody. */
-export const PASSPORT_DATE_STATES = ["ended", "endingSoon", "looksWrong"] as const;
+export const PASSPORT_DATE_STATES = [
+  "ended",
+  "endingSoon",
+  "endsBeforeTripOver",
+  "looksWrong",
+] as const;
 
 /** `lastDay` is the day the trip comes home. */
 export function passportDateState({
@@ -76,7 +81,12 @@ export function passportDateState({
   if (urgency === "expired") {
     return "ended";
   }
-  return urgency === "critical" ? "endingSoon" : "fine";
+  if (urgency !== "critical") {
+    return "fine";
+  }
+  // On its last day a passport still holds.
+  const ends = normalizePassportExpiryDate(dates.expiryDate) ?? "";
+  return ends < lastDay ? "endsBeforeTripOver" : "endingSoon";
 }
 
 /** Strip encrypted passport sentinel values for display/export. */
