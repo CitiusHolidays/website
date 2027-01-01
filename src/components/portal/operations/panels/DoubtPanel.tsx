@@ -206,6 +206,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
         return send(false);
       }}
       problems={problems}
+      saving={save.busy}
     >
       <div className="ops-form-fields">
         <h3 className="ops-panel-say">

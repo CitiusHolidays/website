@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { FileSpreadsheet } from "lucide-react";
 import { type ChangeEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
 import { mapMutationError } from "@/lib/portal/runMutation";
@@ -70,7 +71,14 @@ async function look(file: File): Promise<Seen> {
 }
 
 /** One place to drop a sheet for this trip: it says what it saw, then what will change, then saves. */
-export function SheetReader({ trip }: { trip: Departure }) {
+export function SheetReader({
+  onSaving,
+  trip,
+}: {
+  /** Says when the sheet is being saved, to whatever chose this trip for it. */
+  onSaving?: (saving: boolean) => void;
+  trip: Departure;
+}) {
   const { finish } = useOperations();
   const { confirm } = usePortalConfirm();
   const kindId = useId();
@@ -84,6 +92,7 @@ export function SheetReader({ trip }: { trip: Departure }) {
     }
   }, [isBack]);
   const [seen, setSeen] = useState<Seen | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [state, setState] = useState({ isLooking: false, isOver: false, problem: "" });
   const { commitPassengerImport, previewPassengerImport } = usePassengerSheets();
   const referenceNow = useActiveOperationReferenceNow(true);
@@ -96,6 +105,15 @@ export function SheetReader({ trip }: { trip: Departure }) {
     return person && !other
       ? `${tripHref(trip)}?thing=${tripThing("person", trip, person.id)}`
       : undefined;
+  };
+  // Another kind or another file would put away the sheet that is being saved, and its report.
+  const noteSaving = (saving: boolean) => {
+    setIsSaving(saving);
+    onSaving?.(saving);
+  };
+  const commit: typeof commitPassengerImport = (...sheet) => {
+    noteSaving(true);
+    return commitPassengerImport(...sheet).finally(() => noteSaving(false));
   };
   const take = async (file: File | undefined) => {
     if (!file) {
@@ -173,40 +191,43 @@ export function SheetReader({ trip }: { trip: Departure }) {
   };
   return (
     <section aria-label="Bring a sheet in" className="grid gap-4">
-      <div>
-        <p>
-          <b>
-            {seen.isChosen ? "Read as" : "This looks like"} {LOOKS_LIKE[seen.kind]},{" "}
-            {seen.people > 0 ? plural(seen.people, "person", "people") : plural(seen.rows, "row")}.
-          </b>
-        </p>
-        <p className="ops-small">
-          {seen.file.name}{" "}
-          <Button className="ops-link" onClick={askOther} type="button">
-            Choose another
-          </Button>
-        </p>
-      </div>
-      <label className="ops-field" htmlFor={kindId}>
-        Not right? It is
-        <Select
-          className="portal-input min-h-11 w-full"
-          id={kindId}
-          onValueChange={(value: string) => {
-            const kind = KINDS.find((one) => one.value === value)?.value;
-            if (kind) {
-              setSeen({ ...seen, isChosen: true, kind });
-            }
-          }}
-          options={KINDS}
-          value={seen.kind}
-        />
-      </label>
+      <SavingFields saving={isSaving}>
+        <div>
+          <p>
+            <b>
+              {seen.isChosen ? "Read as" : "This looks like"} {LOOKS_LIKE[seen.kind]},{" "}
+              {seen.people > 0 ? plural(seen.people, "person", "people") : plural(seen.rows, "row")}
+              .
+            </b>
+          </p>
+          <p className="ops-small">
+            {seen.file.name}{" "}
+            <Button className="ops-link" onClick={askOther} type="button">
+              Choose another
+            </Button>
+          </p>
+        </div>
+        <label className="ops-field" htmlFor={kindId}>
+          Not right? It is
+          <Select
+            className="portal-input min-h-11 w-full"
+            id={kindId}
+            onValueChange={(value: string) => {
+              const kind = KINDS.find((one) => one.value === value)?.value;
+              if (kind) {
+                setSeen({ ...seen, isChosen: true, kind });
+              }
+            }}
+            options={KINDS}
+            value={seen.kind}
+          />
+        </label>
+      </SavingFields>
       {config ? (
         <SheetInPanelContext value={true}>
           <PassengerImportModal
             close={() => finish()}
-            commitPassengerImport={commitPassengerImport}
+            commitPassengerImport={commit}
             initialFile={seen.file}
             jobCards={[{ clientName: trip.clientName, id: trip.jobCardId, jobCode: trip.jobCode }]}
             key={seen.kind}

@@ -201,6 +201,7 @@ export function PanelForm({
       className="ops-form"
       onSubmit={send}
       problems={problems}
+      saving={save.busy}
     >
       <div className="ops-form-fields">{children}</div>
       <footer className="ops-foot" data-foot-bar="true">

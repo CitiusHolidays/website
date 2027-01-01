@@ -1004,7 +1004,11 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
           />
         </SavingFields>
       ) : null}
-      {view.parsed && (hasRows || !reading) ? <PassengerImportPreview view={view} /> : null}
+      {view.parsed && (hasRows || !reading) ? (
+        <SavingFields className="min-w-0" saving={isSaving}>
+          <PassengerImportPreview view={view} />
+        </SavingFields>
+      ) : null}
     </ImportModalShell>
   );
 }

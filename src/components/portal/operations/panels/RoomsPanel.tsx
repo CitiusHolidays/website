@@ -8,6 +8,7 @@ import { type ChangeEvent, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
 import {
@@ -692,38 +693,40 @@ function GroupRooms({
   const rooms = (
     <>
       {field}
-      <ul className="ops-rooms">
-        {moving || !reader.canEdit
-          ? null
-          : waiting.map(({ fullName, id, isMinor, reason }) => (
-              <li className="ops-room" data-waiting="true" key={id}>
-                <Button
-                  className="ops-name"
-                  onClick={() => setMoving({ id, isMinor, name: personName(fullName), room: "" })}
-                  type="button"
-                >
-                  {personName(fullName)}
-                </Button>
-                <b>No room yet</b>
-                <span className="ops-small">
-                  {WHY_WAITING[reason] === "No room yet" ? "" : WHY_WAITING[reason]}
-                </span>
-              </li>
-            ))}
-        {part.map((room) => (
-          <RoomCard
-            key={room.room}
-            moving={moving}
-            onConfirm={() => confirm(room)}
-            onKind={(kind) => changeKind(room, kind)}
-            onMove={setMoving}
-            onPut={() =>
-              moving && move(moving, { kind: "room", room: room.room, seenPeople: seenIn(room) })
-            }
-            room={room}
-          />
-        ))}
-      </ul>
+      <SavingFields saving={save.busy}>
+        <ul className="ops-rooms">
+          {moving || !reader.canEdit
+            ? null
+            : waiting.map(({ fullName, id, isMinor, reason }) => (
+                <li className="ops-room" data-waiting="true" key={id}>
+                  <Button
+                    className="ops-name"
+                    onClick={() => setMoving({ id, isMinor, name: personName(fullName), room: "" })}
+                    type="button"
+                  >
+                    {personName(fullName)}
+                  </Button>
+                  <b>No room yet</b>
+                  <span className="ops-small">
+                    {WHY_WAITING[reason] === "No room yet" ? "" : WHY_WAITING[reason]}
+                  </span>
+                </li>
+              ))}
+          {part.map((room) => (
+            <RoomCard
+              key={room.room}
+              moving={moving}
+              onConfirm={() => confirm(room)}
+              onKind={(kind) => changeKind(room, kind)}
+              onMove={setMoving}
+              onPut={() =>
+                moving && move(moving, { kind: "room", room: room.room, seenPeople: seenIn(room) })
+              }
+              room={room}
+            />
+          ))}
+        </ul>
+      </SavingFields>
       {more}
     </>
   );
