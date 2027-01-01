@@ -149,3 +149,49 @@ test("a visa nobody had recorded was shown as empty, until somebody records it",
     left: [{ status: "Submitted", travellerId: asha }],
   });
 });
+
+test("a trip of 650 people is granted fifty at a time, each part within a function's limits", async () => {
+  const { head, ids, t } = await twoPeople();
+  const [asha = ""] = ids;
+  const many = await t.run(async (ctx) => {
+    const id = ctx.db.normalizeId("travellers", asha);
+    const like = id && (await ctx.db.get("travellers", id));
+    if (!like) {
+      throw new Error("Asha is not there");
+    }
+    const { _creationTime, _id, ...fields } = like;
+    return await Promise.all(
+      Array.from({ length: 648 }, (_, index) =>
+        ctx.db.insert("travellers", {
+          ...fields,
+          fullName: `Guest ${index}`,
+          importKey: `guest-${index}`,
+          specialRequests: "A room near the lift, and a quiet one. ".repeat(10),
+        })
+      )
+    );
+  });
+  const everybody = [...ids, ...many];
+  const give = async (status: "Approved" | "Submitted", seen: string) => {
+    const left: string[] = [];
+    for (let from = 0; from < everybody.length; from += 50) {
+      const travellerIds = everybody.slice(from, from + 50);
+      const answer = await head.as.mutation(setMany, {
+        press: "press-1",
+        seenStatuses: Object.fromEntries(travellerIds.map((id) => [id, seen])),
+        status,
+        travellerIds,
+      });
+      left.push(...answer.left.map(({ travellerId }) => travellerId));
+    }
+    return left;
+  };
+  // Dev needs no visa, and the screen showed something else.
+  expect(await give("Submitted", "Not Started")).toEqual([ids[1]]);
+  const refused = everybody.slice(300, 303);
+  await head.as.mutation(setMany, { status: "Rejected", travellerIds: refused });
+  expect(await give("Approved", "Submitted")).toEqual([ids[1], ...refused]);
+  const records = await t.run((ctx) => ctx.db.query("visaRecords").collect());
+  const count = (status: string) => records.filter((record) => record.status === status).length;
+  expect([count("Approved"), count("Rejected")]).toEqual([646, 3]);
+});

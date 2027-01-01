@@ -162,7 +162,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     await until(`The list of ${nameOf(field)}`, () => optionsOnScreen().length > 0);
     return optionsOnScreen().filter((option) => words(option) !== shown);
   };
-  await until("The panel", () => fields().length > 0);
+  await until("The panel", () => fields().length > 0 || place.querySelector(".ops-names"));
   await settled();
   return {
     /** Gives the field its first or second other value, and answers what it then shows. */
@@ -217,10 +217,24 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     },
     /** Cut off from what the others save, as with a lost connection, until `hear`. */
     cutOff: () => backend.pause(),
+    finished: () => finished,
     hear: async () => {
       await backend.resume();
       await settled();
     },
+    /** Presses a button by its name, in the question on screen if there is one, and waits. */
+    press: async (name: string) => {
+      const button = await until(`The button ${name}`, () =>
+        [
+          ...(document.querySelector('[role="alertdialog"]') ?? place).querySelectorAll("button"),
+        ].find((one) => !one.disabled && (one.getAttribute("aria-label") ?? words(one)) === name)
+      );
+      button.click();
+      await settled();
+      await settled();
+    },
+    /** What the panel says went wrong, or an empty text. */
+    problem: () => words(place.querySelector('[role="alert"]')),
     /** Presses Save: an empty text when it was saved, and otherwise what the panel says. */
     save: async () => {
       const before = finished;

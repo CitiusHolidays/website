@@ -112,6 +112,8 @@ async function fileTrip({ db }: MutationCtx) {
 }
 type Trip = Awaited<ReturnType<typeof fileTrip>>;
 
+/** Panels with presses and no form. */
+const PRESSED = { visas: ({ trip }: Trip) => `visas.${trip}` };
 /** Every panel that is walked. Another one is a line here, with the address it opens at. */
 const PANELS = {
   children: ({ trip }: Trip) => `children.${trip}`,
@@ -120,7 +122,7 @@ const PANELS = {
   hotel: ({ hotelId, trip }: Trip) => `hotel.${trip}.${hotelId}`,
   person: ({ kavi, trip }: Trip) => `person.${trip}.${kavi}`,
 };
-type PanelName = keyof typeof PANELS;
+type PanelName = keyof typeof PANELS | keyof typeof PRESSED;
 /** Fields that take others away: an adult has no guardian, and without the consent goes its note. They have cases of their own. */
 const TAKES_OTHERS_AWAY = new Set(["age", "consent"]);
 
@@ -154,7 +156,10 @@ async function setDesk(
   await Promise.all(["asha", "bina"].map((name) => office.hire(name, ["Admin"])));
   const trip = await office.file(fileTrip);
   const open = async (name: string) => {
-    const page = await openOperationsPanel(await office.signInLive(name), PANELS[panel](trip));
+    const page = await openOperationsPanel(
+      await office.signInLive(name),
+      { ...PANELS, ...PRESSED }[panel](trip)
+    );
     pages.push(page);
     return page;
   };
@@ -692,4 +697,50 @@ if (panels.includes("person")) {
       { notRecordedFields: ["foodPreference", "visaRequired"] }
     );
   });
+}
+
+if (getFlowRuntime().mode === "memory") {
+  const visaOf = (office: ReturnType<typeof openOffice>, id: Trip["kavi"]) =>
+    office.file(async ({ db }) => (await db.get("travellers", id))?.visaStatus);
+
+  for (const { isCutOff, line } of LINES) {
+    for (const { before, button, status } of [
+      { before: "Not Started", button: "All applied for", status: "Submitted" },
+      { before: "Submitted", button: "All granted", status: "Approved" },
+      { before: "Submitted", button: "Granted, Kavi Sen", status: "Approved" },
+    ] as const) {
+      defineFlow(`visas, ${line}: ${button} leaves a newer status as it is`, async () => {
+        await withPanel("visas", async ({ office, open, trip }) => {
+          const everybody = [trip.meera, trip.dev, trip.omar, trip.kavi, trip.tara];
+          const { backend } = await office.signInLive("bina");
+          const byBina = (visa: "Rejected" | "Submitted", travellerIds: string[]) =>
+            backend.client.mutation(api.crm.visa.setMany, { status: visa, travellerIds });
+          if (before === "Submitted") {
+            await byBina("Submitted", everybody);
+          }
+          const asha = await open("asha");
+          // A connection that hears would show the new status, and the press would leave her out.
+          asha.cutOff();
+          await byBina("Rejected", [trip.kavi]);
+          if (!isCutOff) {
+            await asha.hear();
+          }
+          if (isCutOff || button !== "Granted, Kavi Sen") {
+            await asha.press(button);
+          }
+          expect(await visaOf(office, trip.kavi)).toBe("Rejected");
+          const isForAll = button.startsWith("All");
+          expect(await visaOf(office, trip.dev)).toBe(isForAll ? status : before);
+          expect(asha.problem()).toBe(
+            isCutOff
+              ? "Someone else changed 1 visa meanwhile, so it stays as it is: Kavi Sen (Refused)."
+              : ""
+          );
+          expect(asha.finished()).toBe(isForAll && !isCutOff ? 1 : 0);
+          asha.close();
+          backend.close();
+        });
+      });
+    }
+  }
 }
