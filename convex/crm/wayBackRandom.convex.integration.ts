@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { firstOrder, orderCount } from "../../test-helpers/randomOrders";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
@@ -19,11 +20,9 @@ import {
  * Alpha takes the press back, sometimes twice. Three rules hold: what Beta chose stands; what nobody else
  * chose since is as before the press; and with nobody in between everything is as it was.
  *
- * The suite runs a fixed few orders. The long run: WAY_BACK_FROM=1000 WAY_BACK_ORDERS=2000, by hand.
+ * The suite runs a fixed few orders; `test-helpers/randomOrders` says how to run many.
  */
 const { rooms, travellers, visa } = api.crm;
-const FROM = Number(process.env.WAY_BACK_FROM ?? 1);
-const ORDERS = Number(process.env.WAY_BACK_ORDERS ?? 60);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -393,9 +392,9 @@ async function oneOrder(seed: number) {
   );
 }
 
-test(`what others chose since stands, and the rest goes back: ${ORDERS} orders of two staff`, async () => {
+test(`what others chose since stands, and the rest goes back: ${orderCount} orders of two staff`, async () => {
   const wrong: string[] = [];
-  for (let seed = FROM; seed < FROM + ORDERS; seed += 1) {
+  for (let seed = firstOrder; seed < firstOrder + orderCount; seed += 1) {
     wrong.push(...(await oneOrder(seed)));
   }
   expect(wrong).toEqual([]);
@@ -403,7 +402,7 @@ test(`what others chose since stands, and the rest goes back: ${ORDERS} orders o
 
 test("the first filling taken back leaves every room somebody chose since", async () => {
   const wrong: string[] = [];
-  for (let seed = FROM; seed < FROM + ORDERS / 4; seed += 1) {
+  for (let seed = firstOrder; seed < firstOrder + orderCount / 4; seed += 1) {
     vi.setSystemTime(NOW);
     const random = chance(seed);
     const at = await world(random, { isOld: true });
@@ -458,7 +457,7 @@ async function namedByBeta(at: World, random: Chance) {
 test("an automatic change taken back changes rooms only, and no room somebody chose since", async () => {
   const wrong: string[] = [];
   let taken = 0;
-  for (let seed = FROM; seed < FROM + ORDERS / 2; seed += 1) {
+  for (let seed = firstOrder; seed < firstOrder + orderCount / 2; seed += 1) {
     vi.setSystemTime(NOW);
     const random = chance(seed);
     const at = await world(random, { isOld: true });
@@ -497,5 +496,5 @@ test("an automatic change taken back changes rooms only, and no room somebody ch
     );
   }
   expect(wrong).toEqual([]);
-  expect(taken).toBeGreaterThan(ORDERS / 40);
+  expect(taken).toBeGreaterThan(orderCount / 40);
 }, 1_200_000);
