@@ -4,7 +4,6 @@ import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 import { Input } from "@/components/portal/PortalModalForm";
-import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { PlanDialog } from "../travellerApp/parts/day-plan/PlanDialog";
 import { OFFLINE_MESSAGE, useOffline } from "../travellerApp/useOffline";
@@ -43,12 +42,6 @@ export function AddDestinationDialog({
     rename("");
     onClose();
   };
-  const { requestClose } = useUnsavedChangesGuard({
-    busy: () => busy,
-    close,
-    open,
-    unsaved: title !== "",
-  });
   const add = async () => {
     if (saving.current) {
       return;
@@ -85,11 +78,12 @@ export function AddDestinationDialog({
       error={problem}
       help="Name the place. You write the rest on the page that opens, and travellers see nothing until it is published."
       initialFocus={nameField}
-      onClose={requestClose}
+      onClose={close}
       onSubmit={add}
       open={open}
       submitLabel="Add and open"
       title="Add a destination"
+      unsaved={title !== ""}
     >
       <Input
         error={taken ? `${taken} is already here. Open it from the list.` : ""}

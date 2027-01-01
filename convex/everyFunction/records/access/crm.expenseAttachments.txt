@@ -1,0 +1,15 @@
+crm/expenseAttachments:finishProofUpload (mutation)
+  no  UPLOAD_NOT_FOUND: everyone else
+  no  UNAUTHORIZED: Signed out
+crm/expenseAttachments:getAttachmentRecord (query)
+  yes answered: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachments:startProofUpload (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachments:verifyExpenseAccess (query)
+  yes answered: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachments:verifyExpenseProofMutationAccess (query)
+  yes answered: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else

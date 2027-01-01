@@ -1,0 +1,8 @@
+crm/tripContacts:remove by Operations
+  answers null
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 trip contact Baku desk removed","metadata":null}
+  - <tripContacts Baku desk>
+crm/tripContacts:save by Operations
+  answers {"id":"<new tripContacts>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 trip contact New Name added","metadata":null}
+  + tripContacts {"createdAt":"now","createdBy":"https://auth.citius.test|Operations","jobCardId":"<jobCards Journey Textiles>","name":"New Name","phone":"+919800000008","role":"Guide","shownToTravellers":true,"updatedAt":"now"}

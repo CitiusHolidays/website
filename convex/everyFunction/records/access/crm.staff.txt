@@ -1,0 +1,59 @@
+crm/staff:getMyPortalAccess (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes answered (o): HR
+  yes answered (p): Contracting Cement
+  yes answered (q): Operations Cement
+  yes answered (r): Sales Cement
+  yes answered (s): Director Cement
+  yes answered (t): Second Group Guide
+  yes answered (u): Outside Manager
+  yes answered (v): Leaver
+  yes answered (w): Customer
+  yes answered (x): Organizer
+  yes answered (y): Stranger
+  yes answered (z): Signed out
+crm/staff:getOpenWork (query)
+  yes answered: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/staff:listAccountsForJobCards (query)
+  yes 2 rows: Admin, Directors, Accounts, Accounts Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/staff:listDirectory (query)
+  yes 20 rows (a): Admin
+  yes 20 rows (b): Directors
+  no  FORBIDDEN: everyone else
+  yes 20 rows (c): Sales Head
+  yes 20 rows (d): Contracting Head
+  yes 20 rows (e): Accounts Head
+  yes 20 rows (f): Operations Head
+  yes 20 rows (g): Head of Ticketing
+  yes 20 rows (h): HR
+  yes 20 rows (i): Director Cement
+crm/staff:listStaff (query)
+  yes 21 rows: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/staff:listTeamOptions (query)
+  yes 20 rows: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/staff:removeStaff (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/staff:setJobCardCreatorAccess (mutation)
+  yes done: Admin, Directors, Accounts Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/staff:upsertStaff (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else

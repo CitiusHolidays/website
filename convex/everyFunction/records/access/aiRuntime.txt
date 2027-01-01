@@ -1,0 +1,4 @@
+aiRuntime:consumeRateLimit (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+aiRuntime:recordTelemetry (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

@@ -1,0 +1,40 @@
+expenses for Admin
+  Hotel | Expense: Hotel
+  Hotel | Amount: INR 900
+  Hotel | Job Card: Office
+  Hotel | Date: 10/11/2026
+  Hotel | Proof: -
+  Hotel | Approval: PendingWith Finance
+  Hotel | Reimbursement: Pending
+  Hotel | Action: Finance approve
+  F&B | Expense: F&B
+  F&B | Amount: INR 1,200
+  F&B | Job Card: Office
+  F&B | Date: 10/11/2026
+  F&B | Proof: -
+  F&B | Approval: PendingWith Manager
+  F&B | Reimbursement: Pending
+  F&B | Action: Manager approve
+  Tips | Expense: Tips
+  Tips | Amount: INR 40
+  Tips | Job Card: JC/SA/001/26-27
+  Tips | Date: 08/11/2026
+  Tips | Proof: -
+  Tips | Approval: Approved
+  Tips | Reimbursement: Pending
+  Transport | Expense: Transport
+  Transport | Amount: INR 123
+  Transport | Job Card: JC/SA/001/26-27
+  Transport | Date: 09/11/2026
+  Transport | Proof: -
+  Transport | Approval: PendingNot submitted
+  Transport | Reimbursement: Not Submitted
+  Transport | Action: Submit for approval
+  Visa | Expense: Visa
+  Visa | Amount: INR 300
+  Visa | Job Card: Office
+  Visa | Date: 10/11/2026
+  Visa | Proof: receipt.pdf
+  Visa | Approval: PendingNot submitted
+  Visa | Reimbursement: Not Submitted
+  Visa | Action: Submit for approval

@@ -1,0 +1,4 @@
+crm/callingBoard:forTourManagers (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations Cement, Second Group Guide

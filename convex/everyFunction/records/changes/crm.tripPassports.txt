@@ -1,0 +1,45 @@
+crm/tripPassports:endDrop by Operations
+  answers null
+crm/tripPassports:markNotPassport by Operations
+  answers {"revision":2}
+  in 10 min crm/tripPassportCleanup:clearDismissed {"fileId":"<tripPassportFiles #3>","revision":2}
+  ~ <tripPassportDrops #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":2,"failed":1,"processing":0,"same":0,"waiting":1}; lastActivityAt: "now" -> "now"
+  ~ <tripPassportFiles #3> revision: 1 -> 2; settledBy: none -> "<staffUsers Operations>"; status: "waiting" -> "dismissed"; updatedAt: "now" -> "now"
+  ~ <tripPassportTrips #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":2,"failed":1,"processing":0,"same":0,"waiting":1}; updatedAt: "now" -> "now"
+crm/tripPassports:notForThisTrip by Operations
+  answers {"travellerKept":false}
+  sends crm/tripPassportActions:cleanDrive {}
+  + activityLogs {"action":"passport_not_for_trip","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"passport","message":"A passport was taken off JC/SA/001/26-27: it is not for this trip","metadata":{"source":"trip_passport","travellerKept":false}}
+  ~ <tripPassportDrops #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":2,"failed":1,"processing":0,"same":0,"waiting":1}; lastActivityAt: "now" -> "now"
+  ~ <tripPassportFiles #3> detailsCiphertext: "<locked text>" -> none; givenNames: "MEERA" -> none; reason: "check_digits_wrong" -> none; reasonFields: ["number"] -> none; revision: 1 -> 2; settledBy: none -> "<staffUsers Operations>"; status: "waiting" -> "dismissed"; storageId: "<stored file #21>" -> none; surname: "IYER" -> none; updatedAt: "now" -> "now"
+  ~ <tripPassportTrips #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":2,"failed":1,"processing":0,"same":0,"waiting":1}; updatedAt: "now" -> "now"
+  - <stored file #21>
+crm/tripPassports:openWaiting by Operations
+  answers {"candidates":[],"differingFields":["number"],"fields":{"dateOfBirth":"1990-07-08","expiryDate":"2033-02-03","issueDate":"2023-02-04","nationality":"Indian","number":"Z2000002","placeOfBirth":"NASHIK","placeOfIssue":"THANE","sex":"F"},"givenNames":"MEERA","id":"<tripPassportFiles #3>","reason":"Part of the passport was hard to read, so its numbers do not add up.","revision":1,"surname":"IYER","travelBatches":[{"id":"<travelBatches #1>","label":"JC/SA/001/26-27 / B01"},{"id":"<travelBatches #2>","label":"JC/SA/001/26-27 / B02"}],"warnings":[]}
+  + activityLogs {"action":"passport_details_opened","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"passport","message":"Passport details opened","metadata":{"operation":"settle","sourceType":"trip_passport"}}
+  + portalFileDownloadRateLimits {"authUserId":"https://auth.citius.test|Operations","count":1,"expiresAt":"2026-11-12T06:01:00.001Z","startedAt":"now"}
+crm/tripPassports:startDrop by Operations
+  answers {"dropId":"<new tripPassportDrops>"}
+  + tripPassportDrops {"arrived":0,"clientDropId":"00000000-0000-4000-8000-000000000074","counts":{"completed":0,"created":0,"dismissed":0,"failed":0,"processing":0,"same":0,"waiting":0},"createdAt":"now","createdBy":"<staffUsers Operations>","expected":2,"jobCardId":"<jobCards Journey Textiles>","lastActivityAt":"now","travelBatchId":"<travelBatches #1>"}
+crm/tripPassports:tryAgain by Operations
+  answers null
+  sends crm/tripPassportActions:runLane {"lane":0,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":1,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":2,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":3,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":4,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":5,"turn":1}
+  ~ <tripPassportDrops #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":1,"failed":0,"processing":1,"same":0,"waiting":2}; lastActivityAt: "now" -> "now"
+  ~ <tripPassportFiles #1> attempts: 1 -> 0; dueAt: none -> "now"; failureCode: "photo_unreadable" -> none; revision: 1 -> 2; status: "failed" -> "saving"; updatedAt: "now" -> "now"
+  + tripPassportLanes {"lane":0,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":1,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":2,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":3,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":4,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":5,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  ~ <tripPassportTrips #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":1,"failed":0,"processing":1,"same":0,"waiting":2}; updatedAt: "now" -> "now"
+crm/tripPassports:undo by Operations
+  answers {"travellerKept":false}
+  ~ <tripPassportDrops #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":0,"failed":1,"processing":0,"same":0,"waiting":3}; lastActivityAt: "now" -> "now"
+  ~ <tripPassportFiles #4> attempts: 1 -> 0; reason: none -> "undone"; revision: 1 -> 2; status: "dismissed" -> "waiting"; updatedAt: "now" -> "now"
+  ~ <tripPassportTrips #1> counts: {"completed":0,"created":0,"dismissed":1,"failed":1,"processing":0,"same":0,"waiting":2} -> {"completed":0,"created":0,"dismissed":0,"failed":1,"processing":0,"same":0,"waiting":3}; updatedAt: "now" -> "now"

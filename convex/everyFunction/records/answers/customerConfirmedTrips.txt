@@ -1,0 +1,11 @@
+customerConfirmedTrips:getMyConfirmedTripPackets for Admin
+  no rows
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+customerConfirmedTrips:listAccountHolderOptions for Admin
+  - {"email":"organizer@citius.test","id":"<userProfiles Organizer>","name":"Organizer"}
+  - {"email":"customer@citius.test","id":"<userProfiles Customer>","name":"Customer"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

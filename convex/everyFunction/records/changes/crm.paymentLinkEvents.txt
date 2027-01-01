@@ -1,0 +1,14 @@
+crm/paymentLinkEvents:recordCashfreeLinkEvent by Sales
+  answers {"outcome":"applied"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<invoices INV-1>"],"sourceType":"invoices"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"payment_link_received","actorId":"system","actorName":"Cashfree","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1: INR 1,000 received by payment link","metadata":{"deltaMinor":100000,"linkId":"link-open","unappliedMinor":0}}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <invoices INV-1> balanceAmount: 3500 -> 2500; receivedAmount: 1500 -> 2500
+  ~ <paymentLinks #2> receivedMinor: 0 -> 100000; status: "active" -> "paid"; statusBeforeMoney: none -> "active"; updatedAt: "now" -> "now"
+  + paymentLinkFacts {"amountMinor":100000,"createdAt":"now","currency":"INR","kind":"payment","linkId":"link-open","orderId":"link-order","paymentId":"link-payment","providerKey":"payment:link-payment"}
+crm/paymentLinkEvents:recordCashfreeLinkEvent when the link expires by Sales
+  answers {"outcome":"applied"}
+  ~ <paymentLinks #2> status: "active" -> "expired"; updatedAt: "now" -> "now"
+  + paymentLinkFacts {"createdAt":"now","kind":"link_status","linkId":"link-open","linkStatus":"expired","providerKey":"link_status:link-open:expired"}

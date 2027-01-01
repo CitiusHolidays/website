@@ -541,6 +541,7 @@ import type * as lib_travelerFeedbackValidators from "../lib/travelerFeedbackVal
 import type * as lib_travellerChecklist from "../lib/travellerChecklist.js";
 import type * as lib_travellerFlights from "../lib/travellerFlights.js";
 import type * as lib_travellerImportMarks from "../lib/travellerImportMarks.js";
+import type * as lib_travelling from "../lib/travelling.js";
 import type * as lib_tripCover from "../lib/tripCover.js";
 import type * as lib_tripInviteDelivery from "../lib/tripInviteDelivery.js";
 import type * as lib_tripInviteEmail from "../lib/tripInviteEmail.js";
@@ -1105,6 +1106,7 @@ declare const fullApi: ApiFromModules<{
   "lib/travellerChecklist": typeof lib_travellerChecklist;
   "lib/travellerFlights": typeof lib_travellerFlights;
   "lib/travellerImportMarks": typeof lib_travellerImportMarks;
+  "lib/travelling": typeof lib_travelling;
   "lib/tripCover": typeof lib_tripCover;
   "lib/tripInviteDelivery": typeof lib_tripInviteDelivery;
   "lib/tripInviteEmail": typeof lib_tripInviteEmail;

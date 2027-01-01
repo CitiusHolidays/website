@@ -1,0 +1,15 @@
+crm/paymentLinks:prepare by Accounts
+  answers {"customerEmail":"payer@guests.test","customerPhone":"+919800000000","expiresAt":"2026-11-19T06:00:00.001Z","id":"<new paymentLinks>","idempotencyKey":"<made-up id>","linkId":"cit_<made-up id>","status":"creating","url":null}
+  + paymentLinks {"amountMinor":100000,"clientRequestId":"00000000-0000-4000-8000-000000000080","createAttempts":1,"createdAt":"now","createdByName":"Accounts","createdByStaffId":"<staffUsers Accounts>","customerName":"Journey Payer","emailHint":"p•••@guests.test","expiresAt":"2026-11-19T06:00:00.001Z","idempotencyKey":"<made-up id>","invoiceId":"<invoices INV-1>","jobCardId":"<jobCards Journey Textiles>","lastAttemptAt":"now","linkId":"cit_<made-up id>","notifyEmail":true,"notifySms":false,"phoneEnding":"0000","purpose":"Advance","receivedMinor":0,"recipientDigest":"<hash>","refundedMinor":0,"status":"creating","updatedAt":"now"}
+crm/paymentLinks:recordCreateFailed by Sales
+  answers {"status":"failed"}
+  + activityLogs {"action":"payment_link_failed","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1: INR 1,000 payment link was not created at Cashfree","metadata":{"linkId":"link-new"}}
+  ~ <paymentLinks #1> status: "creating" -> "failed"; updatedAt: "now" -> "now"
+crm/paymentLinks:recordCreated by Sales
+  answers {"status":"active"}
+  + activityLogs {"action":"payment_link_created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1: INR 1,000 payment link created","metadata":{"linkId":"link-new"}}
+  ~ <paymentLinks #1> status: "creating" -> "active"; updatedAt: "now" -> "now"; url: none -> "https://payments.example.test/new"
+crm/paymentLinks:recordStatus by Sales
+  answers {"status":"cancelled"}
+  + activityLogs {"action":"payment_link_cancelled","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1: INR 1,000 payment link cancelled","metadata":{"linkId":"link-open"}}
+  ~ <paymentLinks #2> status: "active" -> "cancelled"; updatedAt: "now" -> "now"

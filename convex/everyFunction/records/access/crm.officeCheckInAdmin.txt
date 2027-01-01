@@ -1,0 +1,12 @@
+crm/officeCheckInAdmin:assignStaffOffice (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/officeCheckInAdmin:createOffice (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/officeCheckInAdmin:overview (query)
+  yes answered: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/officeCheckInAdmin:saveRule (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else

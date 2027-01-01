@@ -1,0 +1,11 @@
+crm/queryAttachments:getAttachmentRecord for Admin
+  fileName: "file.pdf"
+  id: "<queryAttachments file.pdf>"
+  mimeType: "application/pdf"
+  queryId: "<queries Journey Textiles>"
+  storageId: "<stored file #7>"
+crm/queryAttachments:listForQuery for Admin
+  - {"createdAt":"now","fileName":"file.pdf","fileSize":4,"id":"<queryAttachments file.pdf>","mimeType":"application/pdf"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

@@ -1,0 +1,21 @@
+crm/postTourFeedback:create by Tour Manager
+  answers {"id":"<new postTourFeedback>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<new postTourFeedback>","entityType":"postTourFeedback","message":"JC/SA/001/26-27 post-tour feedback added","metadata":null}
+  + postTourFeedback {"authorAuthUserId":"https://auth.citius.test|Tour Manager","authorName":"Tour Manager","authorStaffId":"<staffUsers Tour Manager>","category":"hotel","comment":"Warm welcome","createdAt":"now","jobCardId":"<jobCards Journey Textiles>","updatedAt":"now","vendorName":"","vendorRating":null}
+crm/postTourFeedback:remove by Tour Manager
+  answers {"success":true}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourFeedback hotel>","entityType":"postTourFeedback","message":"JC/SA/001/26-27 post-tour feedback removed","metadata":null}
+  - <postTourFeedback hotel>
+  - <postTourFeedbackPhotos photo.jpg>
+  - <stored file #9>
+  - <stored file #10>
+crm/postTourFeedback:removePhoto by Tour Manager
+  answers {"success":true}
+  + activityLogs {"action":"photo_deleted","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourFeedback hotel>","entityType":"postTourFeedback","message":"JC/SA/001/26-27 post-tour photo removed","metadata":null}
+  - <postTourFeedbackPhotos photo.jpg>
+  - <stored file #9>
+  - <stored file #10>
+crm/postTourFeedback:update by Tour Manager
+  answers {"id":"<postTourFeedback hotel>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourFeedback hotel>","entityType":"postTourFeedback","message":"JC/SA/001/26-27 post-tour feedback updated","metadata":null}
+  ~ <postTourFeedback hotel> category: "hotel" -> "food"; comment: "Rooms were ready late." -> "Too spicy"; lastEditedBy: none -> "https://auth.citius.test|Tour Manager"; lastEditedByName: none -> "Tour Manager"; updatedAt: "now" -> "now"; vendorName: "Journey Hotel" -> ""; vendorRating: 3 -> null

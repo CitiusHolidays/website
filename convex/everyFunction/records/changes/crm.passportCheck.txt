@@ -1,0 +1,4 @@
+crm/passportCheck:openPassportCheck by Operations
+  answers {"canDecide":true,"checkedAt":null,"checkedByName":"","detailsUnreadable":false,"driveFileId":null,"duplicateTraveller":null,"fields":{},"fullName":"Asha Rao","givenNames":"","hasScan":false,"reason":null,"revision":0,"status":"pending","surname":"","travellerId":"<travellers Asha Rao>","warnings":[]}
+  + activityLogs {"action":"passport_details_opened","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"passport","message":"Passport details opened","metadata":{"operation":"check","sourceType":"passport"}}
+  + portalFileDownloadRateLimits {"authUserId":"https://auth.citius.test|Operations","count":1,"expiresAt":"2026-11-12T06:01:00.001Z","startedAt":"now"}

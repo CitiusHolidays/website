@@ -1,0 +1,12 @@
+recovery for Admin
+  Recovery
+  Recovery
+  Work that stopped before it was done, why, and what to do.
+  1 stuck
+  Visa export for JC/SA/001/26-27Can be tried again
+  Visa export for JC/SA/001/26-27
+  What happened
+  It failed. 2 rows were ready.
+  12/11/2026, 06:00
+  What to do
+  Try again makes the same sheet. Download it from the export window.

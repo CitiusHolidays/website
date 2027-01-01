@@ -1,0 +1,41 @@
+compare 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  2 passports to compare
+  Each passport opens beside its picture, one after the other.
+  [Start comparing]
+compare 2 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  The scan could not be shown here. Try again, or download it.
+  [Load the scan again]
+  [Download]
+  Ravi Rao
+  3 left. Look hardest at the place of birth and the place of issue. Nothing else on the passport confirms them.
+  Not checked yet.
+  Traveller
+  Ravi Rao
+  Surname
+  Ravi's surname
+  Given names
+  Ravi's given name
+  Look at these first: sex, place of issue, issue date.
+  Passport number holds "Z0000000"
+  Nationality holds "Indian"
+  Date of birth holds "05/04/1988"
+  Open calendar picker holds "1988-04-05"
+  5 April 1988.
+  Sex * required
+  [Sex: Not set]
+  Place of birth holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Place of issue holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Issue date holds ""
+  Open calendar picker holds ""
+  Expiry date holds "31/01/2027"
+  Open calendar picker holds "2027-01-31"
+  31 January 2027.
+  Ctrl + Enter (⌘ + Enter on a Mac) says it matches.
+  [Needs a correction]
+  [It matches]

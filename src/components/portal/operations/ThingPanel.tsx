@@ -2,9 +2,17 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
-import { type ComponentType, type RefObject, useEffect, useId, useRef } from "react";
+import {
+  type ComponentType,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { RecordDrawer } from "@/components/portal/record/RecordDrawer";
 import { Button } from "@/components/ui/application-button";
+import { panelIsOpen, subscribePanelLayers } from "@/lib/portal/panelLayers";
 import {
   type Departure,
   dayRange,
@@ -223,15 +231,19 @@ function pageItself() {
   return page;
 }
 
+const noPanelOnServer = () => false;
+
 /** The thing in the side panel, or as a sheet on a phone. */
 export function ThingPanel() {
   const { back, close, thing } = useOperations();
   const popupRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const open = thing !== null;
+  const underPanel = useSyncExternalStore(subscribePanelLayers, panelIsOpen, noPanelOnServer);
   useFocusOnNext(popupRef, open ? thing.key : "");
   return (
     <RecordDrawer
+      covered={underPanel}
       finalFocus={() => openerOfPanel() ?? pageItself()}
       onRequestClose={(byKey) => (byKey && canGoBack() ? back() : close())}
       open={open}

@@ -1,0 +1,9 @@
+crm/notificationEmailLedger:startDeliverySummaryReconciliation by the clock
+  answers {"generation":1,"scheduled":true}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":null,"generation":1,"residuals":0,"scanned":0,"stage":"backfill"}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":"<place>","generation":1,"residuals":0,"scanned":50,"stage":"backfill"}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":"<place>","generation":1,"residuals":0,"scanned":100,"stage":"backfill"}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":null,"generation":1,"residuals":0,"scanned":0,"stage":"verify"}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":"<place>","generation":1,"residuals":0,"scanned":50,"stage":"verify"}
+  then crm/notificationEmailLedger:reconcileDeliverySummaryPage {"cursor":"<place>","generation":1,"residuals":0,"scanned":100,"stage":"verify"}
+  + notificationEmailSummaryReadiness {"generation":1,"key":"notificationEmailDeliveries","ready":true,"residuals":0,"scanned":136,"stage":"complete","startedAt":"now","status":"complete","updatedAt":"now","version":1}

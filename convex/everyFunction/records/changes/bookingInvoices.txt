@@ -1,0 +1,2 @@
+bookingInvoices:issuePendingBookingInvoicesWhenConfigured by the clock
+  answers {"configured":false,"issued":0,"scanned":0}

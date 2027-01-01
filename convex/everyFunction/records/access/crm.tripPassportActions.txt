@@ -1,0 +1,13 @@
+crm/tripPassportActions:getPicture (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassportActions:getSmallPicture (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassportActions:readTravellerPicture (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassportActions:settlePassport (action)
+  yes done: Admin
+  no  This passport changed while you were looking at it. Open it again.: Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

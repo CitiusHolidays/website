@@ -1,0 +1,67 @@
+query 1 for Admin
+  Destination = Baku
+  Travellers = 2 pax
+  Travel dates = 10/12/2026 – 15/12/2026
+  Travel type = International Travel
+  Notes = Own notes
+  Client / Company = Journey Textiles
+  Contact Person = Own contact person
+  Mobile = Own contact mobile
+  Source = Client
+  Sales Rep = Sales
+  Contracting SPOC = Contracting
+  Ticketing Scope = International
+  Ticketing SPOC = Ticketing
+  Budget per Person = INR 1,795
+  Proposal cost per pax = INR 1,600
+  Queries
+  Q-0006
+  Journey Textiles
+  Baku
+  10/12/2026 – 15/12/2026
+  2 pax
+  MICE
+  Trip
+  Client
+  Team
+  Commercial
+  Proposals and files
+  P-0004 · revision 1Sent · INR 1,600 per pax
+  JC/SA/001/26-27Job Card
+  Activity
+  Last edited12/11/2026, 06:00
+  Order confirmed12/11/2026, 06:00
+  Submitted to Contracting12/11/2026, 06:00
+  Query created12/11/2026, 06:00
+query 2 for Admin
+  Destination = Baku
+  Travellers = 2 pax
+  Travel dates = 10/12/2026 – 15/12/2026
+  Travel type = International Travel
+  Notes = Own notes
+  Client / Company = Asked Mills
+  Contact Person = Own contact person
+  Mobile = Own contact mobile
+  Source = Client
+  Sales Rep = Sales
+  Contracting SPOC = Contracting
+  Ticketing Scope = International
+  Ticketing SPOC = Ticketing
+  Budget per Person = INR 1,795
+  Queries
+  Q-0001
+  Asked Mills
+  Baku
+  10/12/2026 – 15/12/2026
+  2 pax
+  MICE
+  Trip
+  Client
+  Team
+  Commercial
+  Proposals and files
+  No proposal or file yet.
+  Activity
+  Last edited12/11/2026, 06:00
+  Submitted to Contracting12/11/2026, 06:00
+  Query created12/11/2026, 06:00

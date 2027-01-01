@@ -1,0 +1,6 @@
+trips:createTrip (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+trips:getActiveTrips (query)
+  yes 1 rows: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+trips:getTripBySlug (query)
+  yes answered: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

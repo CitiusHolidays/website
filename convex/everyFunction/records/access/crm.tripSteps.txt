@@ -1,0 +1,32 @@
+crm/tripSteps:countTrips (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Operations Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/tripSteps:getTrip (query)
+  yes 2 rows (a): Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 2 rows (b): Operations
+  yes 2 rows (c): Operations Head
+  yes 2 rows (d): Ticketing, Head of Ticketing
+  yes 2 rows (e): Tour Manager
+  yes nothing: Operations Cement
+  yes 1 rows (a): Second Group Guide
+  yes 1 rows (b): Outside Manager
+crm/tripSteps:listToDo (query)
+  yes answered (a): Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations
+  yes answered (c): Operations Head
+  yes answered (d): Ticketing, Head of Ticketing
+  yes answered (e): Tour Manager
+  yes answered (f): Operations Cement, Second Group Guide
+  yes answered (g): Outside Manager
+crm/tripSteps:listTrips (query)
+  yes answered (a): Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations
+  yes answered (c): Operations Head
+  yes answered (d): Ticketing, Head of Ticketing
+  yes answered (e): Tour Manager
+  yes answered (f): Operations Cement
+  yes answered (g): Second Group Guide
+  yes answered (h): Outside Manager

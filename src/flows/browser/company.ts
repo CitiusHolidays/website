@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { MutationCtx } from "@convex/_generated/server";
@@ -13,7 +12,6 @@ import type { FunctionReference } from "convex/server";
 import { makeFunctionReference } from "convex/server";
 import type { Value } from "convex/values";
 import { convexTest } from "convex-test";
-import { isRuntimeObject } from "@/lib/runtimeValues";
 import {
   type CompanyClient,
   type CompanyOffice,
@@ -28,9 +26,10 @@ import {
   FlowConnections,
   setScheduledWait,
 } from "../flowBackend";
-import type { Anything, AnythingByName } from "./anything";
+import type { Anything } from "./anything";
 import { flowElapsed, passTime, resetClock } from "./clock";
 import { inTheirRuntime } from "./convexRuntime";
+import { insideOf, keepDatabases } from "./keptDatabase";
 import { connectStorage } from "./network";
 import type { Person } from "./tab";
 
@@ -93,86 +92,6 @@ async function backendRests(isRunning: () => boolean) {
 
 type ProfileArgs = Parameters<CompanyOffice["runInternal"]>[1];
 
-type StoredDocuments = AnythingByName;
-interface Database {
-  _documents: StoredDocuments;
-  /** What patches/convex-test looks rows up by. It is made anew from the rows when it is empty. */
-  _idsByString: Map<string, object>;
-  _lastCreationTime: number;
-  _nextDocId: number;
-  _storage: Record<string, Blob>;
-  _tableIds: Map<string, Set<string>>;
-}
-interface Runs {
-  run: <Answer>(work: () => Promise<Answer>) => Promise<Answer>;
-}
-
-interface Inside {
-  components: Record<string, { db: Database }>;
-  scheduler: {
-    anyFunctionsRunning: () => boolean;
-    finishInProgressScheduledFunctions: () => Promise<void>;
-  };
-  /** The last save's own time. One that lies ahead would hold back whatever the next save schedules. */
-  transactionManager: { _lastCommitTs: bigint };
-}
-
-/** convex-test keeps its databases to itself. The context it runs a call in holds them. */
-async function insideOf(backend: Runs) {
-  let inside: Inside | null = null;
-  const { run } = AsyncLocalStorage.prototype;
-  function watched<Store, Result, Args extends unknown[]>(
-    this: AsyncLocalStorage<Store>,
-    store: Store,
-    work: (...args: Args) => Result,
-    ...args: Args
-  ) {
-    if (isRuntimeObject(store) && "components" in store) {
-      inside ??= fromAny<Inside, object>(store);
-    }
-    return run.call(this, store, () => work(...args));
-  }
-  AsyncLocalStorage.prototype.run = fromAny<typeof run, unknown>(watched);
-  try {
-    await backend.run(() => Promise.resolve());
-  } finally {
-    AsyncLocalStorage.prototype.run = run;
-  }
-  // SAFETY: the function above sets it while `backend.run` runs, which the checker does not follow.
-  const found = inside as Inside | null;
-  if (!found) {
-    throw new Error("convex-test no longer keeps its databases where flows look for them");
-  }
-  return found;
-}
-
-/** Documents are replaced and never changed, so a copy of the lists is a copy of the database. */
-function keep(databases: readonly Database[]) {
-  const kept = databases.map((db) => ({
-    _documents: { ...db._documents },
-    _lastCreationTime: db._lastCreationTime,
-    _nextDocId: db._nextDocId,
-    _storage: { ...db._storage },
-    _tableIds: new Map([...db._tableIds].map(([table, ids]) => [table, new Set(ids)])),
-  }));
-  const moment = flowElapsed();
-  return () => {
-    resetClock(moment);
-    for (const [index, db] of databases.entries()) {
-      const copy = kept[index];
-      if (copy) {
-        Object.assign(db, {
-          ...copy,
-          _documents: { ...copy._documents },
-          _idsByString: new Map(),
-          _storage: { ...copy._storage },
-          _tableIds: new Map([...copy._tableIds].map(([table, ids]) => [table, new Set(ids)])),
-        });
-      }
-    }
-  };
-}
-
 let opened: FlowCompany | null = null;
 export const flowCompany = () => {
   if (!opened) {
@@ -194,6 +113,16 @@ const betterAuthModules = import.meta.glob([
   "../../../convex/betterAuth/**/*.ts",
   "!../../../convex/betterAuth/**/*.test.ts",
 ]);
+
+/** The databases and the time, to be put back as they are now. */
+function keep(databases: Parameters<typeof keepDatabases>[0]) {
+  const moment = flowElapsed();
+  const putBack = keepDatabases(databases);
+  return () => {
+    resetClock(moment);
+    putBack();
+  };
+}
 
 export async function openCompany(onFailure: (line: string) => void): Promise<FlowCompany> {
   const backend = convexTest({ modules: inTheirRuntime(modules, CONVEX), schema });

@@ -5,6 +5,7 @@ import { CONVEX_E2E_DEPLOYMENT_SOURCE_HASH } from "../../../convex/e2eDeployment
 import { seedE2eStaffProfiles } from "../../../e2e/helpers/seed";
 import { resolveBuildRevision } from "../../../next.config.mjs";
 import { formatCliHelp, parseCliArguments } from "../../commands/cli";
+import { coreShare, waitForTurn, workersFor } from "../../test/run-share";
 import { computeConvexDeploymentSourceHash } from "../convex-source-fingerprint";
 import { type ApprovedE2eTarget, verifyConvexE2eIdentity } from "../target-identity";
 import { findBackend, setBackendEnvironment, startBackend } from "./backend";
@@ -190,7 +191,10 @@ async function prepare() {
     await runToEnd(
       "node",
       [bin("next/dist/bin/next"), "build", "--debug-build-paths", BUILT_PAGES],
-      { env: app, log: join(runFolder, "build.log") }
+      {
+        env: { ...app, CITIUS_TEST_BUILD_WORKERS: String(coreShare()) },
+        log: join(runFolder, "build.log"),
+      }
     );
     say("app built");
     const server = await startProcess(
@@ -211,6 +215,7 @@ async function prepare() {
     environment: {
       ...app,
       CITIUS_PLAYWRIGHT_PROFILE: "signed-in",
+      PLAYWRIGHT_WORKERS: process.env.PLAYWRIGHT_WORKERS,
       ...convexCli,
       E2E_SEEDED_RUN: seedPath,
       E2E_STRICT: "1",
@@ -219,6 +224,9 @@ async function prepare() {
     password: environment.backend.E2E_STAFF_PASSWORD,
   };
 }
+
+/** Four browsers do as much as one backend answers at speed. */
+const MOST_BROWSERS = 4;
 
 async function runSpecs(environment: NodeJS.ProcessEnv, args: readonly string[]) {
   const specs = await startProcess("node", [bin("@playwright/test/cli.js"), "test", ...args], {
@@ -233,8 +241,20 @@ async function main() {
     console.log(formatCliHelp(CLI));
     return 0;
   }
+  const asked = values.workers === undefined ? null : Number(values.workers);
+  if (asked !== null && !(Number.isInteger(asked) && asked > 0)) {
+    throw new Error("--workers takes a whole number above zero");
+  }
+  // Everything this run starts takes its number from here: the build, and Playwright.
+  const releaseTurn = await waitForTurn();
+  const workers = workersFor("browser", {
+    asked: asked ?? Math.min(MOST_BROWSERS, coreShare()),
+  });
+  process.env.PLAYWRIGHT_WORKERS = String(workers);
   const { appUrl, environment, password } = await prepare();
   if (values.serve) {
+    // It can stay open for hours, and no check should wait that long.
+    releaseTurn();
     writeFileSync(join(runFolder, "password"), `${password}\n`, { mode: 0o600 });
     say(`sign in at ${appUrl}/auth/connect; the password is in ${join(runFolder, "password")}`);
     await new Promise(() => undefined);
@@ -245,7 +265,8 @@ async function main() {
       ? ["--no-deps", "--grep", String(values.grep)]
       : projectsOf(String(values.part ?? "")).flatMap((name) => ["--project", name])),
     ...(values.shard ? ["--shard", String(values.shard)] : []),
-    ...(values.workers ? ["--workers", String(values.workers)] : []),
+    "--workers",
+    String(workers),
   ];
   const code = await runSpecs(environment, args);
   say(code === 0 ? "specs passed" : `specs failed; logs are in ${relative(root, runFolder)}`);

@@ -1,0 +1,16 @@
+crm/passportNameScans:applyNames (mutation)
+  no  FORBIDDEN: everyone else
+crm/passportNameScans:dismissResult (mutation)
+  no  FORBIDDEN: everyone else
+crm/passportNameScans:getLatestScan (query)
+  yes nothing: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/passportNameScans:getScanAvailability (query)
+  yes answered (a): Admin, Operations Head
+  yes answered (b): Directors, Operations, Director Cement
+  no  FORBIDDEN: everyone else
+crm/passportNameScans:restartScan (mutation)
+  no  FORBIDDEN: everyone else
+crm/passportNameScans:startScan (mutation)
+  no  The CRM Google account is not connected. Ask an Admin to connect it in Settings, Integrations.: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

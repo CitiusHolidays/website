@@ -6,11 +6,11 @@ import { type ChangeEvent, type ReactNode, useId, useRef } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { FieldMessage } from "@/components/portal/PortalForm";
+import { PortalPanel } from "@/components/portal/PortalPanel";
 import {
   UnsavedChangesProvider,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
-import { ControlledDialog } from "@/components/ui/application-dialog";
 import {
   checkBadgeFor,
   DAY_STATUS_LABELS,
@@ -21,7 +21,6 @@ import {
   OUTCOME_LABELS,
   type StatusTone,
 } from "@/lib/officeCheckIn/presentation";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { Badge } from "../portalWorkspaceListUi";
 import type { VerificationRecord } from "./officeCheckInTypes";
 
@@ -186,28 +185,24 @@ export function AttentionLine({ children }: { children: ReactNode }) {
   );
 }
 
+const FIRST_FIELD_SELECTOR =
+  'input:not([type="hidden"], [aria-hidden="true"], :disabled), textarea, [role="radio"]';
+
 /**
- * The one dialog frame the view uses: the portal's entity-modal layer, a
- * scrolling body and a footer that stays in view on short screens.
+ * The one frame the view's forms use: the side panel, a scrolling body and a
+ * footer that stays in view on short screens.
  */
 export function OfficeDialog({
   busy,
   children,
   onClose,
   open,
-  size = "md",
 }: {
   busy: boolean;
   children: ReactNode;
   onClose: () => void;
   open: boolean;
-  size?: "lg" | "md";
 }) {
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      onClose();
-    }
-  };
   const popupRef = useRef<HTMLDivElement>(null);
   const { allowClose, report } = useUnsavedChangesGuard({
     busy: () => busy,
@@ -215,23 +210,22 @@ export function OfficeDialog({
     open,
     popupRef,
   });
-  const width = size === "lg" ? "max-w-2xl" : "max-w-lg";
+  const firstField = () =>
+    popupRef.current?.querySelector<HTMLElement>(FIRST_FIELD_SELECTOR) ?? popupRef.current;
   return (
-    <ControlledDialog
+    <PortalPanel
       allowClose={allowClose}
-      backdropClassName="portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={busy}
-      escapeDisabled={busy}
-      onOpenChange={handleOpenChange}
+      busy={busy}
+      initialFocus={firstField}
+      onClose={onClose}
       open={open}
-      popupClassName={`portal-shell portal-dialog motion-reduce-spatial relative flex max-h-[calc(100dvh-2rem)] w-full ${width} flex-col overflow-hidden rounded-xl border border-brand-border bg-white shadow-portal`}
       popupRef={popupRef}
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4`}
+      triggerless={false}
     >
       <PortalDialogContents open={open}>
         <UnsavedChangesProvider report={report}>{children}</UnsavedChangesProvider>
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }
 

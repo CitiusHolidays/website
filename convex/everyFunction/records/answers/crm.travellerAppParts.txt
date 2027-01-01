@@ -1,0 +1,20 @@
+crm/travellerAppParts:flights for Admin
+  clashing: {"count":0,"travellers":[]}
+  flights: [{"cancelled":0,"groupCode":null,"hiddenBy":null,"id":"<flightGroups Outbound>","isFor":4,"legs":[{"airline":"Journey Air","arriveTime":"14:00","date":"2026-12-10","dateLabel":null,"departTime":"09:00","flightNumber":"JA 100","from":"BOM","id":"<flightSegments #1>","to":"GYD"}],"route":"BOM - GYD","seenBy":4,"seenIn":["<travelBatches #1>"]}]
+  groups: [{"code":"B01","id":"<travelBatches #1>"},{"code":"B02","id":"<travelBatches #2>"}]
+  travelling: 4
+  without: {"count":0,"travellers":[]}
+crm/travellerAppParts:summary for Admin
+  announcements: {"lastSentAt":"now","more":false,"sent":2}
+  checklist: {"behind":0,"published":true,"started":true}
+  contacts: {"hidden":0,"shown":1}
+  dayPlan: {"draftChanges":0,"drafts":1,"firstDrafts":1,"groupsWithOwnPlan":0,"version":0}
+  destination: null
+  feedback: {"closed":false,"opensOn":"2026-12-15"}
+  flights: {"clashing":0,"groups":1,"without":0}
+  groups: 2
+  invites: {"ready":2}
+  photo: {"groupsWithOwnPhoto":0,"trip":true}
+  shownToTravellers: true
+  travelling: 4
+  usingApp: 2

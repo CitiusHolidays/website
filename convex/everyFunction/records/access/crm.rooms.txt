@@ -1,0 +1,42 @@
+crm/rooms:confirmRoom (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:confirmRoomTypes (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/rooms:fillNow (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:getTripRooms (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement
+  yes answered (b): Second Group Guide
+  yes answered (c): Outside Manager
+crm/rooms:giveRoomEach (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:letAutomatic (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:moveToRoom (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:setRoomKind (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:setTravelling (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:takeBackRoomEach (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:undoMove (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:undoRoomKind (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/rooms:undoRun (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

@@ -1,0 +1,77 @@
+[
+  {
+    "fault": "cut off: button \"Dealer conferences\"",
+    "screen": "phone, /mice",
+    "why": "The name of this format ends in an ellipsis on a phone."
+  },
+  {
+    "fault": "covered: a \"Billing Policy\"",
+    "screen": "phone, /pilgrimage",
+    "why": "The bar with Enquire and Request Callback stays over the last line of the footer. The page needs room for it at its end."
+  },
+  {
+    "fault": "covered: a \"Privacy Policy\"",
+    "screen": "phone, /pilgrimage",
+    "why": "The bar with Enquire and Request Callback stays over the last line of the footer. The page needs room for it at its end."
+  },
+  {
+    "fault": "covered: a \"Terms & Conditions\"",
+    "screen": "phone, /pilgrimage",
+    "why": "The bar with Enquire and Request Callback stays over the last line of the footer. The page needs room for it at its end."
+  },
+  {
+    "fault": "unseen: p \"© 0 Citius. All Rights Reserved.\"",
+    "screen": "phone, /pilgrimage",
+    "why": "The bar with Enquire and Request Callback stays over the last line of the footer. The page needs room for it at its end."
+  },
+  {
+    "fault": "covered: button \"Arupadai Veedu\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Jain temples and tirthas\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Major and regional shrines\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Pancha Bhoota\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Pind Daan and Shraddha places\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Sapta Puri\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Shakti Peethas\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Shiva temples\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"South Indian temples\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  },
+  {
+    "fault": "covered: button \"Uttarakhand Char Dham\"",
+    "screen": "phone, /sacred-bharat/places",
+    "why": "The row of collections is as wide as all of them together, so it does not scroll, and the page cuts it off. The fieldset needs min-width: 0."
+  }
+]

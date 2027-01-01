@@ -3,7 +3,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { Activity, act, useEffect } from "react";
 import { lateCode } from "@/lib/portal/lateCode";
 
 let createRoot;
@@ -11,6 +11,14 @@ let PortalAccessProvider;
 let PortalCommandPaletteRoot;
 let PortalConfirmProvider;
 let PortalNavigationPalette;
+let PortalPanel;
+let openLayer;
+let isPanelInFront;
+let usePortalConfirm;
+
+const nothing = () => undefined;
+const refuse = mock(() => false);
+const PANEL_LAYER = /z-\[(\d+)\]/;
 
 const pushed = [];
 mock.module("next/navigation", () => ({
@@ -83,13 +91,31 @@ beforeAll(async () => {
   });
   dom.window.matchMedia = matchMedia;
   globalThis.matchMedia = matchMedia;
-  ({ createRoot } = await import("react-dom/client"));
+  const client = await import("react-dom/client");
+  createRoot = (container) => {
+    const root = client.createRoot(container);
+    roots.add(root);
+    return root;
+  };
   ({ PortalCommandPaletteRoot } = await import("./PortalCommandPalette.js"));
-  ({ PortalConfirmProvider } = await import("./PortalConfirmDialog"));
+  ({ PortalConfirmProvider, usePortalConfirm } = await import("./PortalConfirmDialog"));
+  ({ PortalPanel } = await import("./PortalPanel"));
+  ({ isPanelInFront, openLayer } = await import("@/lib/portal/pageLeave"));
   ({ PortalAccessProvider } = await import("./PortalAccessContext"));
   ({ default: PortalNavigationPalette } = await import("./PortalNavigationPalette"));
 });
 
+/** What a test drew goes with it, also when it failed: a search left open would answer for the next. */
+const roots = new Set();
+afterEach(async () => {
+  await act(async () => {
+    for (const root of roots) {
+      root.unmount();
+    }
+  });
+  roots.clear();
+  document.body.replaceChildren();
+});
 afterAll(() => dom.window.close());
 
 function buildWorkspace(overrides = {}) {
@@ -211,7 +237,7 @@ describe("PortalCommandPalette", () => {
     expect(viewport.style.top).toBe("68px");
     expect(viewport.style.bottom).toBe("0px");
     expect(viewport.style.width).toBe("calc(100vw - 256px)");
-    expect(viewport.style.zIndex).toBe("55");
+    expect(viewport.style.zIndex).toBe("85");
     expect(backdrop.style.position).toBe("absolute");
     expect(backdrop.style.inset).toBe("0px");
     expect(backdrop.style.pointerEvents).toBe("auto");
@@ -220,8 +246,170 @@ describe("PortalCommandPalette", () => {
     expect(panel.style.paddingInline).toBe("0.75rem");
     expect(panel.style.top).toBe("calc(calc(var(--portal-chrome-height) + 4.5rem) + 0.75rem)");
     expect(panel.style.width).toBe("calc(100vw - 256px)");
-    expect(panel.style.zIndex).toBe("55");
+    expect(panel.style.zIndex).toBe("85");
     expect(groupNames(dialog)).toEqual(["Navigate", "Create", "Recent", "Saved views", "Actions"]);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Opens over a side panel, and gives the focus and the text back on Escape", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <PortalCommandPaletteRoot onSaveView={nothing} workspace={buildWorkspace()}>
+            <PortalPanel allowClose={refuse} onClose={refuse} open triggerless={false}>
+              <input aria-label="Name" defaultValue="Kashmir" />
+            </PortalPanel>
+          </PortalCommandPaletteRoot>
+        </PortalConfirmProvider>
+      )
+    );
+    refuse.mockClear();
+    const field = () => document.querySelector('[aria-label="Name"]');
+    await until(field);
+    await act(async () => field().focus());
+    await pressShortcut();
+    await until(() => marked() !== null);
+    const search = marked().closest(".portal-command-overlay");
+    const [, panelLayer] = PANEL_LAYER.exec(field().closest(".fixed").className);
+    expect(Number(search.style.zIndex)).toBeGreaterThan(Number(panelLayer));
+    // Also over the panel's own first line, which would otherwise take a press.
+    expect(search.style.top).toBe("0px");
+
+    await act(async () =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+      )
+    );
+    await until(() => !document.querySelector(".portal-command-surface"));
+    await until(() => document.activeElement === field());
+    expect(field().value).toBe("Kashmir");
+    expect(refuse).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  /** A page with a side panel that a test opens when it wants to, and its one field. */
+  async function pageWithPanel(isOpen) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const draw = (open) =>
+      act(async () =>
+        root.render(
+          <PortalConfirmProvider>
+            <PortalCommandPaletteRoot onSaveView={nothing} workspace={buildWorkspace()}>
+              <PortalPanel allowClose={refuse} onClose={refuse} open={open} triggerless={false}>
+                <input aria-label="Name" />
+              </PortalPanel>
+            </PortalCommandPaletteRoot>
+          </PortalConfirmProvider>
+        )
+      );
+    await draw(isOpen);
+    refuse.mockClear();
+    return { draw, field: () => document.querySelector('[aria-label="Name"]') };
+  }
+  const searchBox = () => document.querySelector('[aria-label="Search portal commands"]');
+  const pressEscape = () =>
+    act(async () =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+      )
+    );
+
+  test("Keeps the focus when the panel under it takes its first field late", async () => {
+    const { field } = await pageWithPanel(true);
+    await until(field);
+    // Opened with the focus on nothing, as when the panel has not taken it yet.
+    await act(async () => document.activeElement.blur());
+    await pressShortcut();
+    await until(searchBox);
+    await act(async () => field().focus());
+    expect(document.activeElement).toBe(searchBox());
+
+    await pressEscape();
+    // The field that wanted it has it now, and the search leaves the panel alone.
+    await until(() => !searchBox() && document.activeElement === field());
+    expect(document.activeElement).toBe(field());
+    expect(refuse).not.toHaveBeenCalled();
+  });
+
+  test("Stays in front of a panel that opens after it, and Escape closes only the search", async () => {
+    const { draw, field } = await pageWithPanel(false);
+    await pressShortcut();
+    await until(searchBox);
+    await draw(true);
+    await until(field);
+    await until(() => document.activeElement === searchBox());
+
+    await pressEscape();
+    await until(() => !searchBox());
+    expect(field()).not.toBeNull();
+    expect(refuse).not.toHaveBeenCalled();
+  });
+
+  test("Is closed when its page was left and is shown again", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const draw = (mode) =>
+      act(async () =>
+        root.render(
+          <Activity mode={mode}>
+            <Harness />
+          </Activity>
+        )
+      );
+    await draw("visible");
+    await pressShortcut();
+    await until(searchBox);
+    await draw("hidden");
+    await draw("visible");
+    await until(() => !searchBox());
+    expect(isPanelInFront()).toBe(true);
+    await pressShortcut();
+    await until(() => document.activeElement === searchBox() && searchBox() !== null);
+  });
+
+  test("Stays closed behind a question and a file preview, which would hide it", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    let ask;
+    function Asker() {
+      const { confirm } = usePortalConfirm();
+      useEffect(() => {
+        ask = confirm;
+      });
+      return null;
+    }
+    await act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <PortalCommandPaletteRoot onSaveView={nothing} workspace={buildWorkspace()}>
+            <Asker />
+          </PortalCommandPaletteRoot>
+        </PortalConfirmProvider>
+      )
+    );
+    const search = () => document.querySelector(".portal-command-surface");
+    const preview = openLayer({ back: null });
+    await pressShortcut();
+    expect(search()).toBeNull();
+    preview.remove();
+
+    await act(async () => {
+      ask({ message: "It is not saved.", title: "Discard changes?" });
+    });
+    await until(() => document.querySelector('[role="alertdialog"]'));
+    await pressShortcut();
+    expect(search()).toBeNull();
 
     await act(async () => root.unmount());
     container.remove();

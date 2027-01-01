@@ -1,0 +1,18 @@
+columns 1 for Ticketing
+  Choose columns
+  [Close]
+  Kept on this computer, for every trip.
+  Group holds "not ticked"
+  Passport holds "ticked"
+  Visa holds "not ticked"
+  Ticket holds "ticked"
+  Kind of room holds "ticked"
+  Welcome call holds "ticked"
+  Food holds "ticked"
+  Leaves from holds "ticked"
+  Phone holds "not ticked"
+  Email holds "not ticked"
+  Guest type holds "not ticked"
+  Passport runs out holds "ticked"
+  [Done]
+  [Back to normal]

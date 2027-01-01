@@ -1,0 +1,36 @@
+userProfiles:ensureMyProfile (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+userProfiles:establishMyIdentity (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+userProfiles:getMyProfile (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes answered (o): HR
+  yes answered (p): Contracting Cement
+  yes answered (q): Operations Cement
+  yes answered (r): Sales Cement
+  yes answered (s): Director Cement
+  yes answered (t): Second Group Guide
+  yes answered (u): Outside Manager
+  yes answered (v): Leaver
+  yes answered (w): Customer
+  yes answered (x): Organizer
+  yes answered (y): Stranger
+  yes nothing: Signed out
+userProfiles:updateMyProfile (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out

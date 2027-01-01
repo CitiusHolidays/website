@@ -1,0 +1,88 @@
+crm/ticketing:dashboard for Admin
+  aggregateCoverage: {"bucketCount":1,"complete":true,"dirty":{"hasPending":false,"oldestUpdatedAt":null},"scope":"all","updatedAt":"now"}
+  attention: 0
+  cancelled: 0
+  fitTickets: 0
+  groupTickets: 0
+  issued: 2
+  issuedSeats: 2
+  pending: 0
+  pnrCount: 2
+  preview: []
+  refunded: 0
+  totalSeats: 8
+  workCoverage: {"distinctJobCount":0,"from":"2026-07-15T06:00:00.000Z","pnrRowsRead":0,"ticketRowsRead":0,"to":"now","truncated":false}
+crm/ticketing:getPnrListRow for Admin
+  airline: "Journey Air"
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  fareType: ""
+  flightGroupId: null
+  id: "<pnrs JRNY01>"
+  issuedSeats: 1
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  pnrCode: "JRNY01"
+  route: "BOM-GYD"
+  status: "Active"
+  totalSeats: 4
+  updatedAt: "now"
+crm/ticketing:getSeatListRow for Admin
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  id: "<seatAllocations #1>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  notes: ""
+  pnrId: "<pnrs JRNY01>"
+  seatNumber: "12A"
+  status: "Assigned"
+  travellerId: "<travellers Asha Rao>"
+  travellerName: "Asha Rao"
+  updatedAt: "now"
+crm/ticketing:getTicketListRow for Admin
+  airline: "Journey Air"
+  cabinClass: "Economy"
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  id: "<tickets #1>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  mealPreference: ""
+  paymentType: "Company Paid"
+  pnrCode: "JRNY01"
+  pnrId: "<pnrs JRNY01>"
+  route: "BOM-GYD"
+  seatNumber: "12A"
+  seatPreference: ""
+  ticketNumber: "T-1"
+  ticketStatus: "Issued"
+  ticketType: ""
+  travelBatchCode: "B01"
+  travelBatchId: "<travelBatches #1>"
+  travelBatchReference: "JC/SA/001/26-27 / B01"
+  travellerId: "<travellers Asha Rao>"
+  travellerName: "Asha Rao"
+  updatedAt: "now"
+crm/ticketing:listBookingFlights for Admin
+  flights: [{"airline":"Journey Air","canChoose":true,"id":"<flightGroups Outbound>","legs":[{"dateLabel":"10-Dec-2026","day":"2026-12-10","departTime":"09:00","destination":"GYD","flightNumber":"JA 100","origin":"BOM"}],"name":"Outbound","route":"BOM - GYD"}]
+  pnrFlightId: null
+  seatLeft: null
+  travellerCount: null
+crm/ticketing:listPnrs for Admin
+  - {"airline":"Journey Air","clientName":"Journey Textiles","createdAt":"now","fareType":"","flightGroupId":null,"id":"<pnrs BACK01>","issuedSeats":1,"jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","pnrCode":"BACK01","route":"GYD-BOM","status":"Active","totalSeats":4,"updatedAt":"now"}
+  - {"airline":"Journey Air","clientName":"Journey Textiles","createdAt":"now","fareType":"","flightGroupId":null,"id":"<pnrs JRNY01>","issuedSeats":1,"jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","pnrCode":"JRNY01","route":"BOM-GYD","status":"Active","totalSeats":4,"updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/ticketing:listSeatAllocations for Admin
+  - {"clientName":"Journey Textiles","createdAt":"now","id":"<seatAllocations #1>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","notes":"","pnrId":"<pnrs JRNY01>","seatNumber":"12A","status":"Assigned","travellerId":"<travellers Asha Rao>","travellerName":"Asha Rao","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/ticketing:listTickets for Admin
+  - {"airline":"Journey Air","cabinClass":"Economy","clientName":"Journey Textiles","createdAt":"now","id":"<tickets #2>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","mealPreference":"","paymentType":"Company Paid","pnrCode":"BACK01","pnrId":"<pnrs BACK01>","route":"GYD-BOM","seatNumber":"12A","seatPreference":"","ticketNumber":"T-9","ticketStatus":"Issued","ticketType":"","travelBatchCode":"B01","travelBatchId":"<travelBatches #1>","travelBatchReference":"JC/SA/001/26-27 / B01","travellerId":"<travellers Asha Rao>","travellerName":"Asha Rao","updatedAt":"now"}
+  - {"airline":"Journey Air","cabinClass":"Economy","clientName":"Journey Textiles","createdAt":"now","id":"<tickets #1>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","mealPreference":"","paymentType":"Company Paid","pnrCode":"JRNY01","pnrId":"<pnrs JRNY01>","route":"BOM-GYD","seatNumber":"12A","seatPreference":"","ticketNumber":"T-1","ticketStatus":"Issued","ticketType":"","travelBatchCode":"B01","travelBatchId":"<travelBatches #1>","travelBatchReference":"JC/SA/001/26-27 / B01","travellerId":"<travellers Asha Rao>","travellerName":"Asha Rao","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

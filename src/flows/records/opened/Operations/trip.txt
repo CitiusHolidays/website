@@ -1,0 +1,8 @@
+trip 1 for Operations
+  Destination = Baku
+  Dates = 18/11/2026 to 20/11/2026
+  Job Card = No Job Card
+  Travel schedule
+  Sales
+  Sales
+  Trip

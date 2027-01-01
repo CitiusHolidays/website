@@ -1,0 +1,14 @@
+crm/imports:commitFlightImport by Ticketing
+  answers {"createdGroups":0,"createdSegments":0,"totalGroups":1,"totalSegments":1,"updatedGroups":1,"updatedSegments":1}
+  + activityLogs {"action":"imported","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"flightGroup","message":"1 flight segments imported for JC/SA/001/26-27","metadata":null}
+  ~ <flightGroups Outbound> name: "Outbound" -> "Return"
+crm/imports:purgeExpiredPassengerExports by the clock
+  answers {"expired":2,"scheduled":false}
+  then crm/storageReferences:deleteIfUnreferenced {"storageId":"<stored file #14>"}
+  then crm/storageReferences:deleteIfUnreferenced {"storageId":"<stored file #15>"}
+  then crm/passengerExportOperations:purgePassengerExportSourceChunks {"expireOperation":false,"operationId":"<passengerExportOperations completed.xlsx>"}
+  then crm/passengerExportOperations:purgePassengerExportSourceChunks {"expireOperation":false,"operationId":"<passengerExportOperations failed.xlsx>"}
+  ~ <passengerExportOperations completed.xlsx> expiresAt: "2026-11-12T05:00:00.000Z" -> none; fileName: "completed.xlsx" -> none; sourceChunkCount: none -> 0; status: "completed" -> "expired"; storageId: "<stored file #14>" -> none; updatedAt: "now" -> "now"
+  ~ <passengerExportOperations failed.xlsx> expiresAt: "2026-11-12T05:00:00.000Z" -> none; fileName: "failed.xlsx" -> none; sourceChunkCount: none -> 0; status: "failed" -> "expired"; storageId: "<stored file #15>" -> none; updatedAt: "now" -> "now"
+  - <stored file #14>
+  - <stored file #15>

@@ -7,7 +7,10 @@ import { use, useEffect, useEffectEvent, useId, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
 import { FormNote, Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
-import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
+import {
+  useReportUnsavedChanges,
+  useUnsavedChangesGuard,
+} from "@/components/portal/PortalUnsavedChanges";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
@@ -89,6 +92,8 @@ export interface PassengerImportModalProps {
   /** In a panel: the file that was dropped there, read as soon as this shows. */
   initialFile?: File;
   jobCards: PortalJobCardOption[];
+  /** In a panel: the report goes back to where another sheet is chosen, and this one goes away. */
+  onAnotherSheet?: () => void;
   /** Says how many people the sheet holds, each time it is read another way. */
   onRead?: (people: number) => void;
   open: boolean;
@@ -232,6 +237,7 @@ function usePassengerImportModal({
   uploadLabel = "Upload Passengers",
   importKind = "passenger",
   initialFile,
+  onAnotherSheet,
   onRead,
   operations: importOperations = [],
 }: PassengerImportModalProps) {
@@ -321,11 +327,14 @@ function usePassengerImportModal({
     reset();
     close();
   };
+  const holdsSheet = Boolean(fileName) && !(isSaving || reconciliation);
   const { requestClose } = useUnsavedChangesGuard({
     busy: () => isSaving,
     close: closeAndReset,
-    unsaved: Boolean(fileName) && !(isSaving || reconciliation),
+    unsaved: holdsSheet,
   });
+  // Inside an Operations panel it is that panel which closes, and it has to know.
+  useReportUnsavedChanges(holdsSheet);
 
   useEffect(() => {
     let cancelled = false;
@@ -498,8 +507,15 @@ function usePassengerImportModal({
     closeAndReset();
   };
 
+  const backToImport = () => {
+    setReconciliation(null);
+    reset();
+    onAnotherSheet?.();
+  };
+
   return {
     addAgain,
+    backToImport,
     choices,
     chooseGroup,
     chooseReading,
@@ -956,6 +972,7 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
       inFront={
         <ImportReconciliationModal
           jobCode={reconciliation?.jobCode}
+          onBack={view.backToImport}
           onClose={view.closeReconciliation}
           open={Boolean(reconciliation)}
           personHref={props.personHref}

@@ -202,7 +202,10 @@ test("After a layout is saved the focus is back on Columns, where it is now", as
   await draw("saved");
   await press("Columns");
   await press("Save this layout");
+  await until(() => document.querySelector('[role="dialog"] input'));
   const field = document.querySelector('[role="dialog"] input');
+  await until(() => document.activeElement === field);
+  expect(document.activeElement).toBe(field);
   act(() => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
       field,
@@ -228,6 +231,7 @@ test("Only someone who manages staff is offered a role to save for", async () =>
   await draw("offer");
   await press("Columns");
   await press("Save this layout");
+  await until(() => document.querySelector('[role="dialog"] input'));
   expect(document.body.textContent).toContain("Keeps the columns");
   expect(document.body.textContent).not.toContain("Only me");
 
@@ -256,6 +260,7 @@ test("A layout name being typed stays when the list loads again or its reads sto
   await page(ROWS);
   await press("Columns");
   await press("Save this layout");
+  await until(() => document.querySelector('[role="dialog"] input'));
   const field = document.querySelector('[role="dialog"] input');
   await page(undefined);
   expect(field.isConnected).toBe(true);

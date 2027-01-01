@@ -1,0 +1,42 @@
+todo for Operations
+  [To do 4]
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  4 things need you, 1 late
+  Needs you, 4
+  [2 passports need youJourney Textiles, Group 1, 2 days late]
+  [Ravi Rao's passport runs out too soonJourney Textiles, Group 1, 2 days late]
+  [2 visas to apply forJourney Textiles, Group 1, by 26 Nov]
+  [2 people have no roomJourney Textiles, Group 1, by 30 Nov]
+  When there is time, 3
+  [2 passports to compareJourney Textiles, Group 1, today]
+  [1 child needs a guardian and consentJourney Textiles, Group 1, today]
+  [4 people, but the Job Card says 2Journey Textiles, Group 1, as soon as you can]
+  Waiting for somebody else, 1
+  [Waiting for Ticketing: 3 people have no ticket yetJourney Textiles, Group 1, by 26 Nov]
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  2 passports need you
+  [Look at the 2]
+  [Asha RaoSimilar name]
+  [Meera IyerCheck number]
+  [Asha RaoNot compared]
+  [Ravi RaoNot compared]
+  [Tara RaoNot compared]
+  [Nila RaoMissing]
+  1 file taken off as not a passport
+  You can take each back for ten minutes. Then its picture is deleted.
+  File 1
+  [Undo, file 1: Undo]
+  1 file could not be read
+  File 1This photo could not be opened. Upload it as a JPEG or PDF.
+  [Open file 1: Open]
+  [Try again, file 1: Try again]
+  [Remove file 1: Remove]
+  2 files are in a folder inside this one, move them up.
+  Drop more passports here. They are kept in Google Drive, in the folder JC/SA/001/26-27 Journey Textiles. Files put there are picked up too.
+  These passports are for
+  [Group 1, 10 to 15 Dec]
+  Passport files holds ""
+  [Choose files]

@@ -1,0 +1,6 @@
+crm/leaveApprovers:listHeadApproverCandidates for Admin
+  - {"email":"contracting-head@citius.test","id":"<staffUsers Contracting Head>","label":"Contracting Head (Contracting Head)","name":"Contracting Head","roles":["Contracting Head"]}
+  - {"email":"directors@citius.test","id":"<staffUsers Directors>","label":"Directors (Directors)","name":"Directors","roles":["Directors"]}
+  - {"email":"head-of-ticketing@citius.test","id":"<staffUsers Head of Ticketing>","label":"Head of Ticketing (Head of Ticketing)","name":"Head of Ticketing","roles":["Head of Ticketing"]}
+  - {"email":"operations-head@citius.test","id":"<staffUsers Operations Head>","label":"Operations Head (Operations Head)","name":"Operations Head","roles":["Operations Head"]}
+  - {"email":"sales-head@citius.test","id":"<staffUsers Sales Head>","label":"Sales Head (Sales Head)","name":"Sales Head","roles":["Sales Head"]}

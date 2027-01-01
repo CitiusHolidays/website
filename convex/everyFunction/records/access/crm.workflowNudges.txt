@@ -1,0 +1,22 @@
+crm/workflowNudges:classifyStaleNudgeRun (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:getCapacityOverview (query)
+  yes answered: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:getNudgeRun (query)
+  yes nothing: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:listRules (query)
+  yes answered (a): Admin, Directors, Director Cement
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:retryNudgeRun (mutation)
+  no  Workflow nudge run not found: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:runNudgesNow (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+crm/workflowNudges:updateRule (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else

@@ -1,0 +1,132 @@
+activity
+  All
+  Notification email delivery
+  Unread
+dashboard
+  30d
+  Active queries0No changeSame as the 30 days before
+  All time
+  Confirmation1
+  Confirmed jobs11Up 1 on the 30 days before
+  Create
+  Create query
+  Custom
+  Inquiry0
+  Lost0
+  MTD
+  Negotiation0
+  Open pipeline
+  Period: All time
+  Proposal0
+  Proposals sent11Up 1 on the 30 days before
+  Source
+  Status
+  Type
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+inbound-leads
+  Columns
+  Filters
+office-check-in
+pipeline
+  Board
+  Calendar
+  Confirmation–, total not available
+  Details: Journey Textiles
+  Filters
+  Fold Confirmation
+  Fold Inquiry
+  Fold Lost
+  Fold Negotiation
+  Fold Proposal
+  Fold board
+  Inquiry0, 0 queries
+  List
+  Lost–, total not available
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  New Query
+  Open Journey Textiles
+  Proposal0, 0 queries
+  Show details
+  View: Board
+proposals
+  Client
+  Columns
+  Files
+  Filters
+  Job Card
+  Needs attention: Blocked: no linked query
+  Open P-0001
+  Prepared by
+  Proposal
+  Queries
+  Selling/Pax
+  Status
+proposals, the proposal opened
+  All files
+  Close proposal
+  Files
+  Next proposal
+  Previous proposal
+queries
+  Add file
+  Board
+  Calendar
+  Client
+  Columns
+  Confirmation–, total not available
+  Destination
+  Filters
+  Inquiry0, 0 queries
+  Job Card
+  List
+  Lost–, total not available
+  More actions for Q-0001
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  New Query
+  Open Q-0001
+  Pax
+  Proposal0, 0 queries
+  Query
+  Sales owner
+  Stage
+  Travel dates
+  View: List
+queries, the query opened
+  All files
+  Close query
+  Edit client
+  Edit commercial
+  Edit trip
+  More actions for Q-0001
+  Next query
+  Previous query
+  More: Close More actions for Q-0001
+  More: Edit query
+  More: Files
+  More: Reference Itinerary
+team
+  Columns
+  Department
+  Email
+  Email Sales Head at person@citius.test
+  Filters
+  Function
+  Location
+  Name
+  Role
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

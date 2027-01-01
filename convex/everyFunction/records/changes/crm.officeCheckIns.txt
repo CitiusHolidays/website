@@ -1,0 +1,32 @@
+crm/officeCheckIns:chooseAwayReason by Operations
+  answers null
+  + officeCheckInAudit {"actorName":"Operations","actorStaffId":"<staffUsers Operations>","at":"now","checkInId":"<officeCheckIns #2>","kind":"away_reason_set","officeId":"<offices Pune>","subjectStaffId":"<staffUsers Operations>","summary":"working on tour, location shared"}
+  ~ <officeCheckIns #2> awayLocation: none -> {"accuracyMeters":20,"capturedAt":"now","latitude":18.5,"longitude":73.8}; awayReason: none -> "on_tour"
+crm/officeCheckIns:clockInViaGateway by Sales
+  answers {"checkIn":{"admission":"admitted","clockIn":{"enforcementMode":"report_only","evaluatedAt":"now","network":{"outcome":"uncertain","reason":"ip_unavailable"},"outcome":"uncertain","requirement":"network","ruleVersion":1,"wouldBlock":true},"clockInAt":"now","createdAt":"now","officeId":"<offices Pune>","source":"self","staffId":"<staffUsers Sales>","status":"open","updatedAt":"now","workDate":"2026-11-12"},"replayed":false}
+  + officeCheckInAudit {"actorName":"Sales","actorStaffId":"<staffUsers Sales>","at":"now","checkInId":"<officeCheckIns #1>","kind":"clock_in_retry","officeId":"<offices Pune>","subjectStaffId":"<staffUsers Sales>","summary":"outcome uncertain, rule network, report_only, network uncertain (ip_unavailable)"}
+  ~ <officeCheckIns #1> clockIn: {"enforcementMode":"report_only","evaluatedAt":"now","network":{"ipVersion":4,"observedPrefix":"198.51.100.0/24","outcome":"fail","reason":"outside_allowlist"},"outcome":"fail","requirement":"network","ruleVersion":1,"wouldBlock":true} -> {"enforcementMode":"report_only","evaluatedAt":"now","network":{"outcome":"uncertain","reason":"ip_unavailable"},"outcome":"uncertain","requirement":"network","ruleVersion":1,"wouldBlock":true}
+crm/officeCheckIns:clockOutViaGateway by Sales
+  answers {"checkIn":{"admission":"admitted","clockIn":{"enforcementMode":"report_only","evaluatedAt":"now","network":{"ipVersion":4,"observedPrefix":"198.51.100.0/24","outcome":"fail","reason":"outside_allowlist"},"outcome":"fail","requirement":"network","ruleVersion":1,"wouldBlock":true},"clockInAt":"now","clockOut":{"enforcementMode":"report_only","evaluatedAt":"now","network":{"outcome":"uncertain","reason":"ip_unavailable"},"outcome":"uncertain","requirement":"network","ruleVersion":1,"wouldBlock":true},"clockOutAt":"now","createdAt":"now","officeId":"<offices Pune>","source":"self","staffId":"<staffUsers Sales>","status":"closed","updatedAt":"now","workDate":"2026-11-12"},"replayed":false}
+  + officeCheckInAudit {"actorName":"Sales","actorStaffId":"<staffUsers Sales>","at":"now","checkInId":"<officeCheckIns #1>","kind":"clock_out","officeId":"<offices Pune>","subjectStaffId":"<staffUsers Sales>","summary":"outcome uncertain, rule network, report_only, network uncertain (ip_unavailable)"}
+  ~ <officeCheckIns #1> clockOut: none -> {"enforcementMode":"report_only","evaluatedAt":"now","network":{"outcome":"uncertain","reason":"ip_unavailable"},"outcome":"uncertain","requirement":"network","ruleVersion":1,"wouldBlock":true}; clockOutAt: none -> "now"; status: "open" -> "closed"
+crm/officeCheckIns:correctTimes by HR
+  answers null
+  + officeCheckInAudit {"actorName":"HR","actorStaffId":"<staffUsers HR>","at":"now","checkInId":"<officeCheckIns #1>","kind":"times_corrected","officeId":"<offices Pune>","reason":"Made-up reason","subjectStaffId":"<staffUsers Sales>","summary":"in 12 Nov 2026, 11:30 -> 12 Nov 2026, 10:30, out none -> 12 Nov 2026, 11:00"}
+  ~ <officeCheckIns #1> clockInAt: "now" -> "2026-11-12T05:00:00.000Z"; clockOutAt: none -> "2026-11-12T05:30:00.000Z"; correctedAt: none -> "now"; status: "open" -> "closed"
+crm/officeCheckIns:deleteCheckIn by Admin
+  answers {"mode":"erase"}
+  - <officeCheckInAudit #5>
+  - <officeCheckIns #1>
+crm/officeCheckIns:recordManualEntry by HR
+  answers "<new officeCheckIns>"
+  + officeCheckInAudit {"actorName":"HR","actorStaffId":"<staffUsers HR>","at":"now","checkInId":"<new officeCheckIns>","kind":"manual_entry","officeId":"<offices Pune>","reason":"Made-up reason","subjectStaffId":"<staffUsers Operations>","summary":"manual entry in 11 Nov 2026, 11:30, out 11 Nov 2026, 12:30"}
+  + officeCheckIns {"admission":"admitted","clockIn":{"enforcementMode":"report_only","evaluatedAt":"now","network":{"outcome":"uncertain","reason":"ip_unavailable"},"outcome":"uncertain","requirement":"network","ruleVersion":1,"wouldBlock":true},"clockInAt":"2026-11-11T06:00:00.000Z","clockOutAt":"2026-11-11T07:00:00.000Z","createdAt":"now","officeId":"<offices Pune>","review":{"decision":"accepted","reason":"Made-up reason","reviewedAt":"now","reviewerName":"HR","reviewerStaffId":"<staffUsers HR>"},"source":"manager_entry","staffId":"<staffUsers Operations>","status":"closed","updatedAt":"now","workDate":"2026-11-11"}
+crm/officeCheckIns:review by HR
+  answers null
+  + officeCheckInAudit {"actorName":"HR","actorStaffId":"<staffUsers HR>","at":"now","checkInId":"<officeCheckIns #1>","kind":"review_accepted","officeId":"<offices Pune>","reason":"Made-up reason","subjectStaffId":"<staffUsers Sales>","summary":"admission admitted -> admitted"}
+  ~ <officeCheckIns #1> review: none -> {"decision":"accepted","reason":"Made-up reason","reviewedAt":"now","reviewerName":"HR","reviewerStaffId":"<staffUsers HR>"}
+crm/officeCheckIns:review when it is not accepted by HR
+  answers null
+  + officeCheckInAudit {"actorName":"HR","actorStaffId":"<staffUsers HR>","at":"now","checkInId":"<officeCheckIns #1>","kind":"review_rejected","officeId":"<offices Pune>","reason":"Made-up reason","subjectStaffId":"<staffUsers Sales>","summary":"admission admitted -> rejected"}
+  ~ <officeCheckIns #1> admission: "admitted" -> "rejected"; review: none -> {"decision":"rejected","reason":"Made-up reason","reviewedAt":"now","reviewerName":"HR","reviewerStaffId":"<staffUsers HR>"}

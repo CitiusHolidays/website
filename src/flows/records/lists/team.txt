@@ -1,0 +1,141 @@
+team for Admin
+  Accounts | Name: Accounts
+  Accounts | Role: Accounts
+  Accounts | Department: Accounts
+  Accounts | Location: -
+  Accounts | Email: accounts@citius.test
+  Accounts | Mobile: -
+  Accounts | Function: -
+  Accounts Head | Name: Accounts Head
+  Accounts Head | Role: Accounts Head
+  Accounts Head | Department: Accounts Head
+  Accounts Head | Location: -
+  Accounts Head | Email: accounts-head@citius.test
+  Accounts Head | Mobile: -
+  Accounts Head | Function: -
+  Admin (you) | Name: Admin (you)
+  Admin (you) | Role: Admin
+  Admin (you) | Department: Admin
+  Admin (you) | Location: -
+  Admin (you) | Email: admin@citius.test
+  Admin (you) | Mobile: -
+  Admin (you) | Function: -
+  Contracting | Name: Contracting
+  Contracting | Role: Contracting
+  Contracting | Department: Contracting
+  Contracting | Location: -
+  Contracting | Email: contracting@citius.test
+  Contracting | Mobile: -
+  Contracting | Function: -
+  Contracting Cement | Name: Contracting Cement
+  Contracting Cement | Role: Contracting Cement
+  Contracting Cement | Department: Contracting Cement
+  Contracting Cement | Location: -
+  Contracting Cement | Email: contracting-cement@citius.test
+  Contracting Cement | Mobile: -
+  Contracting Cement | Function: -
+  Contracting Head | Name: Contracting Head
+  Contracting Head | Role: Contracting Head
+  Contracting Head | Department: Contracting Head
+  Contracting Head | Location: -
+  Contracting Head | Email: contracting-head@citius.test
+  Contracting Head | Mobile: -
+  Contracting Head | Function: -
+  Director Cement | Name: Director Cement
+  Director Cement | Role: Director Cement
+  Director Cement | Department: Director Cement
+  Director Cement | Location: -
+  Director Cement | Email: director-cement@citius.test
+  Director Cement | Mobile: -
+  Director Cement | Function: -
+  Directors | Name: Directors
+  Directors | Role: Directors
+  Directors | Department: Directors
+  Directors | Location: -
+  Directors | Email: directors@citius.test
+  Directors | Mobile: -
+  Directors | Function: -
+  Finance | Name: Finance
+  Finance | Role: Finance
+  Finance | Department: Finance
+  Finance | Location: -
+  Finance | Email: finance@citius.test
+  Finance | Mobile: -
+  Finance | Function: -
+  HR | Name: HR
+  HR | Role: HR
+  HR | Department: HR
+  HR | Location: -
+  HR | Email: hr@citius.test
+  HR | Mobile: -
+  HR | Function: -
+  Head of Ticketing | Name: Head of Ticketing
+  Head of Ticketing | Role: Head of Ticketing
+  Head of Ticketing | Department: Head of Ticketing
+  Head of Ticketing | Location: -
+  Head of Ticketing | Email: head-of-ticketing@citius.test
+  Head of Ticketing | Mobile: -
+  Head of Ticketing | Function: -
+  Operations | Name: Operations
+  Operations | Role: Operations
+  Operations | Department: Operations
+  Operations | Location: Pune
+  Operations | Email: operations@citius.test
+  Operations | Mobile: -
+  Operations | Function: -
+  Operations Cement | Name: Operations Cement
+  Operations Cement | Role: Operations Cement
+  Operations Cement | Department: Operations Cement
+  Operations Cement | Location: -
+  Operations Cement | Email: operations-cement@citius.test
+  Operations Cement | Mobile: -
+  Operations Cement | Function: -
+  Operations Head | Name: Operations Head
+  Operations Head | Role: Operations Head
+  Operations Head | Department: Operations Head
+  Operations Head | Location: -
+  Operations Head | Email: operations-head@citius.test
+  Operations Head | Mobile: -
+  Operations Head | Function: -
+  Sales | Name: Sales
+  Sales | Role: Sales
+  Sales | Department: Sales
+  Sales | Location: Pune
+  Sales | Email: sales@citius.test
+  Sales | Mobile: -
+  Sales | Function: -
+  Sales Cement | Name: Sales Cement
+  Sales Cement | Role: Sales Cement
+  Sales Cement | Department: Sales Cement
+  Sales Cement | Location: -
+  Sales Cement | Email: sales-cement@citius.test
+  Sales Cement | Mobile: -
+  Sales Cement | Function: -
+  Sales Head | Name: Sales Head
+  Sales Head | Role: Sales Head
+  Sales Head | Department: Sales Head
+  Sales Head | Location: -
+  Sales Head | Email: sales-head@citius.test
+  Sales Head | Mobile: -
+  Sales Head | Function: -
+  Second Group Guide | Name: Second Group Guide
+  Second Group Guide | Role: Tour Manager, Operations, Ticketing, Contracting
+  Second Group Guide | Department: Tour Manager
+  Second Group Guide | Location: -
+  Second Group Guide | Email: second-group-guide@citius.test
+  Second Group Guide | Mobile: -
+  Second Group Guide | Function: -
+  Ticketing | Name: Ticketing
+  Ticketing | Role: Ticketing
+  Ticketing | Department: Ticketing
+  Ticketing | Location: -
+  Ticketing | Email: ticketing@citius.test
+  Ticketing | Mobile: -
+  Ticketing | Function: -
+  Tour Manager | Name: Tour Manager
+  Tour Manager | Role: Tour Manager
+  Tour Manager | Department: Tour Manager
+  Tour Manager | Location: -
+  Tour Manager | Email: tour-manager@citius.test
+  Tour Manager | Mobile: -
+  Tour Manager | Function: -

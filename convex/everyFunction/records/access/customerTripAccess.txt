@@ -1,0 +1,21 @@
+customerTripAccess:giveBack (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  no  This trip was not taken away: Second Group Guide
+customerTripAccess:listForJobCard (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Ticketing, Head of Ticketing, Tour Manager
+  no  Job Card not found: Operations Cement
+  yes answered (c): Second Group Guide
+customerTripAccess:takeAway (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  no  This person no longer has the trip: Second Group Guide
+customerTripAccess:whoLosesTrip (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  yes nothing: Second Group Guide

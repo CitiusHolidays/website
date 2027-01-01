@@ -210,7 +210,7 @@ describe("what is stuck", () => {
     expect(await list(t, "sales", "reminders")).toMatchObject([{ retry: null, state: "used_up" }]);
   });
 
-  test("a passport file Drive would not delete goes back to the daily clean-up, once a press", async () => {
+  test("a passport file Drive would not delete goes back to the clean-up, once a press", async () => {
     const t = harness();
     const { jobCardId } = await seed(t);
     await withAdmin(t);

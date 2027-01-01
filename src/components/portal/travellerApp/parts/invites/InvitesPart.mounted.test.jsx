@@ -595,7 +595,7 @@ test("a trip is taken away and given back in the side panel, each with a reason"
   // Only for someone who can open the trip.
   expect(named("Take access away: Traveller 1")).toBeUndefined();
   await ask("Take access away: Traveller 0");
-  expect(dialog().getAttribute("data-testid")).toBe("portal-record-drawer");
+  expect(dialog().classList.contains("portal-drawer-form")).toBe(true);
   // Everyone who loses the trip is named before the press.
   expect(dialog().textContent).toContain(
     "Traveller 0 and Synthetic Organiser can't open the trip again"

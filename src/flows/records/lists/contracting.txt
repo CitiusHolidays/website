@@ -1,0 +1,85 @@
+contracting for Admin
+  Q-0007 | Query: Q-0007
+  Q-0007 | Client: Spare Spices
+  Q-0007 | Destination: Baku
+  Q-0007 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0007 | Status: Order Confirmed
+  Q-0007 | Waiting: -
+  Q-0007 | Pax: 2
+  Q-0007 | Contracting SPOC: Contracting
+  Q-0007 | Travel in Series: -
+  Q-0007 | Job Card: JC/SA/002/26-27
+  Q-0007 | Reference itinerary: -
+  Q-0007 | Action: Files
+  Q-0006 | Query: Q-0006
+  Q-0006 | Client: Journey Textiles
+  Q-0006 | Destination: Baku
+  Q-0006 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0006 | Status: Order Confirmed
+  Q-0006 | Waiting: -
+  Q-0006 | Pax: 2
+  Q-0006 | Contracting SPOC: Contracting
+  Q-0006 | Travel in Series: -
+  Q-0006 | Job Card: JC/SA/001/26-27
+  Q-0006 | Reference itinerary: -
+  Q-0006 | Action: Files
+  Q-0005 | Query: Q-0005
+  Q-0005 | Client: Waiting Weavers
+  Q-0005 | Destination: Baku
+  Q-0005 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0005 | Status: Order Confirmed
+  Q-0005 | Waiting: -
+  Q-0005 | Pax: 2
+  Q-0005 | Contracting SPOC: Contracting
+  Q-0005 | Travel in Series: -
+  Q-0005 | Job Card: Awaiting Job Card
+  Q-0005 | Reference itinerary: -
+  Q-0005 | Action: Files
+  Q-0004 | Query: Q-0004
+  Q-0004 | Client: Cement Works
+  Q-0004 | Destination: Goa
+  Q-0004 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0004 | Status: Query Received
+  Q-0004 | Waiting: Today
+  Q-0004 | Pax: 40
+  Q-0004 | Contracting SPOC: Contracting C.Contracting Cement
+  Q-0004 | Travel in Series: -
+  Q-0004 | Job Card: -
+  Q-0004 | Reference itinerary: -
+  Q-0004 | Action: Status
+  Q-0003 | Query: Q-0003
+  Q-0003 | Client: Offered Optics
+  Q-0003 | Destination: Baku
+  Q-0003 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0003 | Status: Proposal sent
+  Q-0003 | Waiting: -
+  Q-0003 | Pax: 2
+  Q-0003 | Contracting SPOC: Contracting
+  Q-0003 | Travel in Series: -
+  Q-0003 | Job Card: -
+  Q-0003 | Reference itinerary: -
+  Q-0003 | Action: Status
+  Q-0002 | Query: Q-0002
+  Q-0002 | Client: Priced Paper
+  Q-0002 | Destination: Baku
+  Q-0002 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0002 | Status: Proposal in progress
+  Q-0002 | Waiting: Today
+  Q-0002 | Pax: 2
+  Q-0002 | Contracting SPOC: Contracting
+  Q-0002 | Travel in Series: -
+  Q-0002 | Job Card: -
+  Q-0002 | Reference itinerary: -
+  Q-0002 | Action: Status
+  Q-0001 | Query: Q-0001
+  Q-0001 | Client: Asked Mills
+  Q-0001 | Destination: Baku
+  Q-0001 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0001 | Status: Query Received
+  Q-0001 | Waiting: Today
+  Q-0001 | Pax: 2
+  Q-0001 | Contracting SPOC: Contracting
+  Q-0001 | Travel in Series: -
+  Q-0001 | Job Card: -
+  Q-0001 | Reference itinerary: -
+  Q-0001 | Action: Status

@@ -1,0 +1,76 @@
+trip for Operations
+  [To do 4]
+  [Trips]
+  [Calendar]
+  [Calendar]
+  Journey Textiles
+  JC/SA/001/26-27, Baku, 10 to 15 Dec, 4 people. In 28 days.
+  [Trip details]
+  [Sheets]
+  [Add passports]
+  Journey Textiles, Group 1, 10 to 15 Dec
+  [Passports2 passports need you]
+  2 days late
+  [Look at them]
+  [Compare2 passports to compare]
+  today
+  [Visas2 visas to apply for]
+  by 26 Nov
+  [TicketsWaiting for Ticketing: 3 people have no ticket yet]
+  by 26 Nov
+  [See who]
+  [Rooms2 people have no room]
+  by 30 Nov
+  [Tour managerTour Manager and Outside Manager]
+  [Children1 child needs a guardian and consent]
+  today
+  [PassportRavi Rao's passport runs out too soon]
+  2 days late
+  [People4 people, but the Job Card says 2]
+  Journey Textiles, Group 2, 10 to 15 Dec
+  Nobody is in this group yet.
+  4 people
+  [Everybody, 4]
+  [Group 1, 4]
+  [Group 2, 0]
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Add a person]
+  [Choose all 4]
+  Choose all 4 holds "not ticked"
+  [Name]
+  [Group]
+  [Passport]
+  [Visa]
+  [Room]
+  [Welcome call]
+  Choose Nila Rao holds "not ticked"
+  [Nila Rao]
+  Nila Rao | Group: Group 1
+  Nila Rao | Passport: Missing
+  Nila Rao | Visa: Not started
+  Nila Rao | Room: No room
+  Nila Rao | Welcome call: Not called
+  Choose Asha Rao holds "not ticked"
+  [Asha Rao]
+  Asha Rao | Group: Group 1
+  Asha Rao | Passport: Not compared
+  Asha Rao | Visa: Not started
+  Asha Rao | Room: Asha's hotel allocation
+  Asha Rao | Welcome call: Not called
+  Choose Ravi Rao holds "not ticked"
+  [Ravi Rao]
+  Ravi Rao | Group: Group 1
+  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Visa: Applied
+  Ravi Rao | Room: Ravi's hotel allocation
+  Ravi Rao | Welcome call: Not called
+  Choose Tara Rao holds "not ticked"
+  [Tara Rao]
+  Child
+  Tara Rao Child | Group: Group 1
+  Tara Rao Child | Passport: Not compared
+  Tara Rao Child | Visa: Granted
+  Tara Rao Child | Room: Tara's hotel allocation
+  Tara Rao Child | Welcome call: Not called

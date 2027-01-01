@@ -1,0 +1,106 @@
+New Query
+  crm/queries:create
+    batchingNotes = ""
+    budgetAmount = 50
+    clientName = "Typed Client / Company"
+    contactMobile = "Typed Mobile"
+    contactPerson = "Typed Contact Person"
+    contractingStaffId = "<staffUsers Contracting>"
+    destination = "Typed Destination"
+    notes = "Typed Notes"
+    paxCount = 1
+    queryType = "MICE"
+    salesOwnerName = ""
+    source = "Client"
+    ticketingScope = "Domestic"
+    travelEndDate = "2026-12-22"
+    travelInBatches = false
+    travelStartDate = "2026-12-21"
+    travelType = "International Travel"
+    Source: Website
+      not source = "Client"
+      but source = "Website"
+    Source: WhatsApp
+      not source = "Client"
+      but source = "WhatsApp"
+    Source: Email
+      not source = "Client"
+      but source = "Email"
+    Source: Referral
+      not source = "Client"
+      but source = "Referral"
+    Source: Citius Concierge
+      not source = "Client"
+      but source = "Citius Concierge"
+    Source: Sacred Bharat
+      not source = "Client"
+      but source = "Sacred Bharat"
+    Sales Rep: Sales
+      not salesOwnerName = ""
+      but salesOwnerName = "Sales"
+      but salesOwnerStaffId = "<staffUsers Sales>"
+    Sales Rep: Sales Cement
+      not salesOwnerName = ""
+      but salesOwnerName = "Sales Cement"
+      but salesOwnerStaffId = "<staffUsers Sales Cement>"
+    Sales Rep: Sales Head
+      not salesOwnerName = ""
+      but salesOwnerName = "Sales Head"
+      but salesOwnerStaffId = "<staffUsers Sales Head>"
+    Query Type: Cement
+      not queryType = "MICE"
+      but queryType = "Cement"
+    Query Type: Cement Bidding
+      not queryType = "MICE"
+      but queryType = "Cement Bidding"
+    Query Type: FIT
+      not queryType = "MICE"
+      but queryType = "FIT"
+    Query Type: Family Group
+      not queryType = "MICE"
+      but queryType = "Family Group"
+    Query Type: B2B
+      not queryType = "MICE"
+      but queryType = "B2B"
+    Query Type: Spiritual
+      not queryType = "MICE"
+      but queryType = "Spiritual"
+    Travel Type: Domestic Travel
+      not travelType = "International Travel"
+      but travelType = "Domestic Travel"
+    Contracting SPOC: Second Group Guide
+      not contractingStaffId = "<staffUsers Contracting>"
+      but contractingStaffId = "<staffUsers Second Group Guide>"
+    Ticketing Scope: International
+      not ticketingScope = "Domestic"
+      but ticketingScope = "International"
+    Ticketing Scope: Both
+      not ticketingScope = "Domestic"
+      but ticketingScope = "Both"
+    Ticketing Scope: Not required
+      not ticketingScope = "Domestic"
+      but ticketingScope = "Not required"
+    Travel in Series: Yes
+      not batchingNotes = ""
+      not travelInBatches = false
+      but batchingNotes = "Typed Series Details"
+      but travelInBatches = true
+    every field typed again
+      not budgetAmount = 50
+      not clientName = "Typed Client / Company"
+      not contactMobile = "Typed Mobile"
+      not contactPerson = "Typed Contact Person"
+      not destination = "Typed Destination"
+      not notes = "Typed Notes"
+      not paxCount = 1
+      not travelEndDate = "2026-12-22"
+      not travelStartDate = "2026-12-21"
+      but budgetAmount = 140
+      but clientName = "Again Client / Company"
+      but contactMobile = "Again Mobile"
+      but contactPerson = "Again Contact Person"
+      but destination = "Again Destination"
+      but notes = "Again Notes"
+      but paxCount = 174
+      but travelEndDate = "2026-12-25"
+      but travelStartDate = "2026-12-24"

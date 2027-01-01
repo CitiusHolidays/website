@@ -1,0 +1,13 @@
+trips for Tour Manager
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  Trips
+  Thursday 12 November. 1 trip in 2 groups, soonest departure first.
+  10 DecIn 28 days
+  [Journey Textiles, Group 1Baku, 4 people]
+  [2 visas to apply forDue by 26 Nov]
+  10 DecIn 28 daysNobody is in this group yet
+  [Journey Textiles, Group 2Baku, 1 person]
+  [Show trips that have ended]

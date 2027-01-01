@@ -1,0 +1,2 @@
+crm/tripPassportCleanup:clearDeletedByHand by Admin
+  answers {"cleared":0}

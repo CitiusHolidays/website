@@ -1,0 +1,90 @@
+crm/visa:create by Operations
+  answers {"id":"<new visaRecords>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new visaRecords>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Nila Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Nila Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<new visaRecords>","entityType":"visaRecord","message":"Visa tracking record created for Nila Rao","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Nila Rao> importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff","visaStatus":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Double|room 1","had":"","press":"<roomFillRuns #1>"}],"roomType":[{"at":"now","gave":"Double","had":"Double","press":"<roomFillRuns #1>"}]} -> {"room":[{"at":"now","gave":"staff|Double|room 1","had":"","press":"<roomFillRuns #1>"}],"roomType":[{"at":"now","gave":"Double","had":"Double","press":"<roomFillRuns #1>"}],"visaStatus":[{"at":"now","gave":"Not Started","had":"Not Started","press":"~10000000-0000"}]}
+  + visaRecords {"createdAt":"now","jobCardId":"<jobCards Journey Textiles>","status":"Not Started","travellerId":"<travellers Nila Rao>","updatedAt":"now","updatedBy":"https://auth.citius.test|Operations"}
+crm/visa:remove by Operations
+  answers {"id":"<visaRecords #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa record deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <visaRecords #1>
+crm/visa:removeMany by Operations
+  answers {"deletedCount":1}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<visaRecords #1>","entityType":"visaRecord"}]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa record deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <visaRecords #1>
+crm/visa:setMany by Operations
+  answers {"changed":1,"changedIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa status set to Submitted for Asha Rao","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff","visaStatus":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}],"visaStatus":[{"at":"now","gave":"Submitted","had":"Not Started","press":"~10000000-0000","visa":{"visaRequired":true}}]}; visaStatus: "Not Started" -> "Submitted"
+  ~ <visaRecords #1> status: "Not Started" -> "Submitted"; submittedAt: none -> "now"
+  ~ <tripCounts #1> visasAsked: 0 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded","visasAsked","withRoom"]
+crm/visa:updateRecord by Operations
+  answers {"id":"<visaRecords #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa record updated (Submitted)","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaNotes":"staff","visaRequired":"staff","visaStatus":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}],"visaStatus":[{"at":"now","gave":"Submitted","had":"Not Started","press":"~10000000-0000"}]}; visaStatus: "Not Started" -> "Submitted"
+  ~ <visaRecords #1> notes: none -> "Biometrics done"; status: "Not Started" -> "Submitted"; submittedAt: none -> "now"
+  ~ <tripCounts #1> visasAsked: 0 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded","visasAsked","withRoom"]
+crm/visa:updateStatus by Operations
+  answers {"id":"<visaRecords #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa status set to Approved","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff","visaStatus":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}],"visaStatus":[{"at":"now","gave":"Approved","had":"Not Started","press":"~10000000-0000"}]}; visaStatus: "Not Started" -> "Approved"
+  ~ <visaRecords #1> appointmentDate: none -> ""; approvedAt: none -> "now"; notes: none -> ""; status: "Not Started" -> "Approved"
+  ~ <tripCounts #1> visasDone: 0 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded","visasDone","withRoom"]
+crm/visa:updateRecord when the visa is refused by Operations
+  answers {"id":"<visaRecords #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<visaRecords #1>","entityType":"visaRecord","message":"Visa record updated (Rejected)","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaNotes":"staff","visaRequired":"staff","visaStatus":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}],"visaStatus":[{"at":"now","gave":"Rejected","had":"Not Started","press":"~10000000-0000"}]}; visaStatus: "Not Started" -> "Rejected"
+  ~ <visaRecords #1> notes: none -> "Biometrics done"; rejectedAt: none -> "now"; status: "Not Started" -> "Rejected"
+  ~ <tripCounts #1> visasRefused: 0 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded","visasRefused","withRoom"]

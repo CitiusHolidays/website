@@ -1,0 +1,11 @@
+crm/paymentReview:isOpen for Admin
+  true
+crm/paymentReview:list for Admin
+  next: null
+  on: true
+  rows: [{"amountMinor":100000,"canCheck":true,"checked":null,"currency":"INR","expectedMinor":30000000,"id":"booking:<bookings #3>:amount_mismatch:0:payment-order-short","invoiceId":null,"kind":"booking_amount","paymentId":"payment-order-short","refundedMinor":0,"since":"now","subject":"Kailash"},{"amountMinor":100000,"canCheck":true,"checked":{"at":"now","by":"Admin","checkId":"<paymentReviewChecks #1>","reason":"Asked the customer"},"currency":"INR","expectedMinor":30000000,"id":"booking:<bookings #4>:amount_mismatch:0:payment-order-seen","invoiceId":null,"kind":"booking_amount","paymentId":"payment-order-seen","refundedMinor":0,"since":"now","subject":"Kailash"}]
+  unclear: false
+  wholeCompany: true
+crm/paymentReview:waiting for Admin
+  ids: ["booking:<bookings #3>:amount_mismatch:0:payment-order-short"]
+  next: null

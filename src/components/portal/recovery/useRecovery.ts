@@ -139,7 +139,7 @@ export function useRetry() {
       }
       case "passport_file":
         await retryPassportFile({ tempDocId: retry.tempDocId });
-        return "The daily clean-up tries it again";
+        return "The next clean-up tries it again";
       case "reminders":
         await retryReminders({ runKey: retry.runKey });
         return "The reminders are running again";

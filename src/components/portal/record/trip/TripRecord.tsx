@@ -21,6 +21,7 @@ import {
 import { travelError } from "../../travel/travelPresentation";
 import { Badge } from "../../workspace/portalWorkspaceListUi";
 import { columnFacts } from "../columnFacts";
+import { editedLine } from "../editedLine";
 import { RecordGate } from "../ListRecord";
 import { RecordBody, RecordHeader, RecordTitle } from "../RecordDocument";
 import { type RecordFact, RecordSection } from "../RecordSection";
@@ -158,6 +159,7 @@ function TripDocument({ trip }: { trip: ScheduledTrip }) {
         }
         area={AREA}
         code={trip.personName}
+        edited={editedLine(trip.updatedAt)}
         main={canChange ? edit : null}
         noun={NOUN}
         state={<Badge label={trip.when.label} tone={trip.when.tone} />}

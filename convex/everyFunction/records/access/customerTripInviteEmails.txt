@@ -1,0 +1,6 @@
+customerTripInviteEmails:preview (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+customerTripInviteEmails:send (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

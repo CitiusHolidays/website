@@ -1,0 +1,57 @@
+Managers' feedback
+  crm/postTourFeedback:create
+    category = "overall"
+    comment = "Typed Comments"
+    jobCardId = "<jobCards Journey Textiles>"
+    vendorName = "Typed Hotel or restaurant, optional"
+    vendorRating = null
+    Feedback category: What went well
+      not category = "overall"
+      but category = "whatWentWell"
+    Feedback category: What could improve
+      not category = "overall"
+      but category = "improvements"
+    Feedback category: Itinerary
+      not category = "overall"
+      but category = "itinerary"
+    Feedback category: Hotel stay
+      not category = "overall"
+      but category = "hotel"
+    Feedback category: Food and restaurants
+      not category = "overall"
+      but category = "food"
+    Vendor rating: 1 / 10
+      not vendorRating = null
+      but vendorRating = 1
+    Vendor rating: 2 / 10
+      not vendorRating = null
+      but vendorRating = 2
+    Vendor rating: 3 / 10
+      not vendorRating = null
+      but vendorRating = 3
+    Vendor rating: 4 / 10
+      not vendorRating = null
+      but vendorRating = 4
+    Vendor rating: 5 / 10
+      not vendorRating = null
+      but vendorRating = 5
+    Vendor rating: 6 / 10
+      not vendorRating = null
+      but vendorRating = 6
+    Vendor rating: 7 / 10
+      not vendorRating = null
+      but vendorRating = 7
+    Vendor rating: 8 / 10
+      not vendorRating = null
+      but vendorRating = 8
+    Vendor rating: 9 / 10
+      not vendorRating = null
+      but vendorRating = 9
+    Vendor rating: 10 / 10
+      not vendorRating = null
+      but vendorRating = 10
+    every field typed again
+      not comment = "Typed Comments"
+      not vendorName = "Typed Hotel or restaurant, optional"
+      but comment = "Again Comments"
+      but vendorName = "Again Hotel or restaurant, optional"

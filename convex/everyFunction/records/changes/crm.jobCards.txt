@@ -1,0 +1,251 @@
+crm/jobCards:addCollaborator by Contracting
+  answers {"id":"<jobCards Journey Textiles>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> collaboratorStaffIds: [] -> ["<staffUsers Operations>"]; lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Contracting"; lastEditedByName: "Accounts" -> "Contracting"
+  + email to operations@citius.test: Job Card access shared: JC/SA/001/26-27 was shared with you for collaboration.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Operations>: Job Card access shared: JC/SA/001/26-27 was shared with you for collaboration.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/jobCards:assignContractingOwner by Contracting Head
+  answers {"id":"<jobCards Journey Textiles>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_contracting","actorId":"https://auth.citius.test|Contracting Head","actorName":"Contracting Head","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 assigned to Contracting Head (Contracting)","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> contractingOwnerId: "<staffUsers Contracting>" -> "<staffUsers Contracting Head>"; contractingOwnerName: "Contracting" -> "Contracting Head"
+  + email to contracting-head@citius.test: Contracting assignment: You were assigned as contracting SPOC for JC/SA/001/26-27.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting Head>: Contracting assignment: You were assigned as contracting SPOC for JC/SA/001/26-27.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/jobCards:assignOperationsOwner by Operations Head
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_operations","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 assigned to Operations (Operations)","metadata":null}
+  * crmMetricDirty follows
+crm/jobCards:createChecklistTask by Operations
+  answers {"id":"<new checklistTasks>"}
+  + checklistTasks {"category":"Visa","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Operations","jobCardId":"<jobCards Journey Textiles>","title":"New title","updatedAt":"now"}
+crm/jobCards:createFromQuery by Accounts
+  answers {"id":"<new jobCards>","jobCode":"JC/SA/003/26-27"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new jobCards>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Waiting Weavers>"],"sourceType":"queries"}
+  sends crm/tripPassportActions:tendFolders {}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<new jobCards>","entityType":"jobCard","message":"JC/SA/003/26-27 opened for Waiting Weavers","metadata":{"confirmedOfferId":"<confirmedOffers #1>","confirmedOfferPax":2,"confirmedOfferTravelEndDate":"2026-12-15","confirmedOfferTravelStartDate":"2026-12-10","jobCardPax":2,"jobCardTravelEndDate":"2026-12-15","jobCardTravelStartDate":"2026-12-10"}}
+  + checklistTasks {"category":"Contracting","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Contracting","title":"Destination management company","updatedAt":"now"}
+  + checklistTasks {"category":"Contracting","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Contracting","title":"Hotel confirmation","updatedAt":"now"}
+  + checklistTasks {"category":"Contracting","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Contracting","title":"Land arrangement","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Operations","title":"Client and internal updates shared","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Operations","title":"Food menu finalized","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","ownerRole":"Operations","title":"Rooming list prepared","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Final invoice and balance closure","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Final travel kit shared","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Flights and tickets confirmed","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Master sheet prepared","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Sales/Contracting handover acknowledged","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Tour manager briefing completed","updatedAt":"now"}
+  + checklistTasks {"category":"Operations","completed":false,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","jobCardId":"<new jobCards>","title":"Visa documents verified","updatedAt":"now"}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + jobCards {"airfarePerPax":500,"clientName":"Waiting Weavers","collaboratorStaffIds":[],"confirmedOfferId":"<confirmedOffers #1>","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","createdBy":"https://auth.citius.test|Accounts","destination":"Baku","jobCode":"JC/SA/003/26-27","landCostPerPax":1000,"lastEditedAt":"now","lastEditedBy":"https://auth.citius.test|Accounts","lastEditedByName":"Accounts","listSearchText":"JC/SA/003/26-27 Waiting Weavers Baku MICE","paymentTerms":{"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70},"preDepartureChecklist":[{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}],"profitPerPax":900,"proposalId":"<proposals Waiting Weavers>","queryId":"<queries Waiting Weavers>","queryType":"MICE","roomCount":1,"sellingPricePerPax":2500,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingRequired":true,"ticketingScope":"International","tourManagerName":"","travelBatchCount":0,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","tripEndMovedAt":"now","updatedAt":"now","visaCostPerPax":100}
+  + email to contracting-head@citius.test: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to contracting@citius.test: Job Card opened on your query: JC/SA/003/26-27 is ready. Continue contracting and coordinate operations deliverables.
+  + email to head-of-ticketing@citius.test: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to operations-head@citius.test: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to sales-head@citius.test: Job Card opened: JC/SA/003/26-27 has been created and is ready for operations.
+  + email to sales@citius.test: Job Card opened: JC/SA/003/26-27 has been created and is ready for operations.
+  + email to ticketing@citius.test: Job Card opened on your query: JC/SA/003/26-27 is ready. Begin ticketing for this departure.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting>: Job Card opened on your query: JC/SA/003/26-27 is ready. Continue contracting and coordinate operations deliverables.
+  + notice to <staffUsers Sales Head>: Job Card opened: JC/SA/003/26-27 has been created and is ready for operations.
+  + notice to <staffUsers Sales>: Job Card opened: JC/SA/003/26-27 has been created and is ready for operations.
+  + notice to <staffUsers Ticketing>: Job Card opened on your query: JC/SA/003/26-27 is ready. Begin ticketing for this departure.
+  + notice to Contracting Head: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  + notice to Head of Ticketing: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  + notice to Operations Head: Job Card opened — start operations: JC/SA/003/26-27 is live for Q-0005 (Waiting Weavers, Baku, 2 pax, 2026-12-10, Ticketing Scope International, Contracting Contracting, Ticketing Ticketing). Begin traveller master, tickets, passport, visa, and tour manager work.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + tripPassportFolders {"attempts":0,"createdAt":"now","jobCardId":"<new jobCards>","nextAttemptAt":"now","server":"made-up.convex.site","status":"waiting","updatedAt":"now"}
+  ~ <queries Waiting Weavers> jobCardPreview: none -> {"jobCardCode":"JC/SA/003/26-27","jobCardId":"<new jobCards>"}
+crm/jobCards:createTravelBatch by Operations
+  answers {"batchCode":"B03","batchReference":"JC/SA/001/26-27 / B03","id":"<new travelBatches>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"travel_batch_created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 / B03 created","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> travelBatchCount: 2 -> 3
+  + travelBatches {"batchCode":"B03","batchReference":"JC/SA/001/26-27 / B03","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","createdBy":"https://auth.citius.test|Operations","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","lastEditedAt":"now","lastEditedBy":"https://auth.citius.test|Operations","lastEditedByName":"Operations","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","paymentTerms":{"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70},"preDepartureChecklist":[{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}],"queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","tourManagerName":"Outside Manager","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","tripEndMovedAt":"now","updatedAt":"now"}
+crm/jobCards:remove by Accounts
+  answers {"id":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","status":"running"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travellers"}
+  then crm/tripPassportCleanup:eraseTripStep {"jobCardId":"<jobCards Spare Spices>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Spare Spices>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Spare Spices>"],"sourceType":"queries"}
+  then crm/queryCommercialProjection:reconcileQueryCommercialProjection {"generation":"now","workerId":"<new queryCommercialProjectionWorkers>"}
+  then crm/jobCardDeletion:continueTravellerWorkerQueue {"operationId":"<new jobCardDeletionOperations>"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travellerCountMarks"}
+  sends crm/tripPassportActions:cleanDrive {}
+  then crm/metricAggregates:processDirtyUnit {}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tripCounts"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tripRoomTexts"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"roomFillRequests"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"roomFillRuns"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"roomFillStarts"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"passportNameScanRuns"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"passportNameScanResults"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"passportNameScanApplications"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travelBatches"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"visaRecords"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"flightSegments"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"flightGroups"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"pnrs"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tickets"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"seatAllocations"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"hotels"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"roomingListEntries"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tourManagerAssignments"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tripContacts"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"tripPhotos"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travellerChecklists"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travellerChecklistStates"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"customerTripInvites"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"customerTripAccessHolds"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"customerParentalConsents"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"fieldHeadcountStops"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"fieldAnnouncements"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"postTourReports"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"postTourFeedbackPhotos"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"postTourFeedback"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travelerFeedbackPhotos"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travelerFeedbackResponses"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"travelerFeedbackRequests"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"vendors"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"itineraries"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"eventFlows"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"checklistTasks"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<checklistTasks Sales/Contracting handover acknowledged>","entityType":"checklistTask"},{"entityId":"<checklistTasks Hotel confirmation>","entityType":"checklistTask"},{"entityId":"<checklistTasks Destination management company>","entityType":"checklistTask"},{"entityId":"<checklistTasks Land arrangement>","entityType":"checklistTask"},{"entityId":"<checklistTasks Master sheet prepared>","entityType":"checklistTask"},{"entityId":"<checklistTasks Visa documents verified>","entityType":"checklistTask"},{"entityId":"<checklistTasks Flights and tickets confirmed>","entityType":"checklistTask"},{"entityId":"<checklistTasks Rooming list prepared>","entityType":"checklistTask"}]}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<checklistTasks Food menu finalized>","entityType":"checklistTask"},{"entityId":"<checklistTasks Client and internal updates shared>","entityType":"checklistTask"},{"entityId":"<checklistTasks Tour manager briefing completed>","entityType":"checklistTask"},{"entityId":"<checklistTasks Final travel kit shared>","entityType":"checklistTask"},{"entityId":"<checklistTasks Final invoice and balance closure>","entityType":"checklistTask"}]}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"invoices"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"additionalServices"}
+  then crm/jobCardDeletion:continueJobCardCascade {"jobCardId":"<jobCards Spare Spices>","operationId":"<new jobCardDeletionOperations>","stage":"expenseEntries"}
+  then sacredBharatTripStamps:syncJobCardStamps {"jobCardId":"<jobCards Spare Spices>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<jobCards Spare Spices>","entityType":"jobCard","message":"JC/SA/002/26-27 deleted","metadata":null}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + jobCardDeletionOperations {"completedAt":"now","deletedCount":13,"initiatedBy":"https://auth.citius.test|Accounts","initiatedByStaffId":"<staffUsers Accounts>","jobCardId":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","lastProgressAt":"now","stage":"complete","stageCounts":[{"count":0,"stage":"travellers"},{"count":0,"stage":"travellerCountMarks"},{"count":0,"stage":"tripCounts"},{"count":0,"stage":"tripRoomTexts"},{"count":0,"stage":"roomFillRequests"},{"count":0,"stage":"roomFillRuns"},{"count":0,"stage":"roomFillStarts"},{"count":0,"stage":"passportNameScanRuns"},{"count":0,"stage":"passportNameScanResults"},{"count":0,"stage":"passportNameScanApplications"},{"count":0,"stage":"travelBatches"},{"count":0,"stage":"visaRecords"},{"count":0,"stage":"flightSegments"},{"count":0,"stage":"flightGroups"},{"count":0,"stage":"pnrs"},{"count":0,"stage":"tickets"},{"count":0,"stage":"seatAllocations"},{"count":0,"stage":"hotels"},{"count":0,"stage":"roomingListEntries"},{"count":0,"stage":"tourManagerAssignments"},{"count":0,"stage":"tripContacts"},{"count":0,"stage":"tripPhotos"},{"count":0,"stage":"travellerChecklists"},{"count":0,"stage":"travellerChecklistStates"},{"count":0,"stage":"customerTripInvites"},{"count":0,"stage":"customerTripAccessHolds"},{"count":0,"stage":"customerParentalConsents"},{"count":0,"stage":"fieldHeadcountStops"},{"count":0,"stage":"fieldAnnouncements"},{"count":0,"stage":"postTourReports"},{"count":0,"stage":"postTourFeedbackPhotos"},{"count":0,"stage":"postTourFeedback"},{"count":0,"stage":"travelerFeedbackPhotos"},{"count":0,"stage":"travelerFeedbackResponses"},{"count":0,"stage":"travelerFeedbackRequests"},{"count":0,"stage":"vendors"},{"count":0,"stage":"itineraries"},{"count":0,"stage":"eventFlows"},{"count":13,"stage":"checklistTasks"},{"count":0,"stage":"invoices"},{"count":0,"stage":"additionalServices"},{"count":0,"stage":"expenseEntries"}],"startedAt":"now","status":"complete"}
+  - <jobCards Spare Spices>
+  * portalNavigationActivity follows
+  - <notifications Job Card opened on your query>
+  - <notifications Job Card opened on your query>
+  - <notifications Job Card opened — start operations>
+  - <notifications Job Card opened — start operations>
+  - <notifications Job Card opened — start operations>
+  - <notifications Job Card opened>
+  - <notifications Job Card opened>
+  * notificationTargetCounts follows
+  - <tripPassportFolders #2>
+  ~ <queries Spare Spices> jobCardPreview: {"jobCardCode":"JC/SA/002/26-27","jobCardId":"<jobCards Spare Spices>"} -> none
+  ! <new jobCardDeletionOperations> jobCardId still names <jobCards Spare Spices>
+crm/jobCards:removeChecklistTask by Operations
+  answers {"id":"<checklistTasks Sales/Contracting handover acknowledged>"}
+  - <checklistTasks Sales/Contracting handover acknowledged>
+crm/jobCards:removeCollaborator by Contracting
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Contracting"; lastEditedByName: "Accounts" -> "Contracting"
+crm/jobCards:setAppPilot by Operations
+  answers {"canManage":true,"changedAt":"now","changedByName":"Operations","enabled":true}
+crm/jobCards:update by Operations
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 updated","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Operations"; lastEditedByName: "Accounts" -> "Operations"; roomCount: 0 -> 3; travelEndDate: "2026-12-15" -> "2026-12-16"; travelStartDate: "2026-12-10" -> "2026-12-11"
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting>: Travel dates or destination changed: JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 11/12/2026 – 16/12/2026.
+  + notice to <staffUsers Ticketing>: Travel dates or destination changed: JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 11/12/2026 – 16/12/2026.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/jobCards:updateChecklist by Operations
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"checklist_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 checklist updated","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Operations"; lastEditedByName: "Accounts" -> "Operations"; preDepartureChecklist: [{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}] -> {}
+crm/jobCards:updateChecklistTask by Operations
+  answers {"id":"<checklistTasks Sales/Contracting handover acknowledged>"}
+  ~ <checklistTasks Sales/Contracting handover acknowledged> completed: false -> true; completedAt: none -> "now"
+crm/jobCards:updateStatus by Operations
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 moved to Ready for Departure","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Operations"; lastEditedByName: "Accounts" -> "Operations"; status: "Open" -> "Ready for Departure"
+crm/jobCards:updateTravelBatch by Operations
+  answers {"id":"<travelBatches #1>"}
+  + activityLogs {"action":"travel_batch_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 / B01 updated","metadata":null}
+  ~ <travelBatches #1> lastEditedBy: "https://auth.citius.test|Admin" -> "https://auth.citius.test|Operations"; lastEditedByName: "Admin" -> "Operations"; roomCount: 0 -> 2
+crm/jobCards:update when the trip moves by Operations
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 updated","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Operations"; lastEditedByName: "Accounts" -> "Operations"; roomCount: 0 -> 3; travelEndDate: "2026-12-15" -> "2026-12-20"; travelStartDate: "2026-12-10" -> "2026-12-16"
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting>: Travel dates or destination changed: JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Ticketing>: Travel dates or destination changed: JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/jobCards:updateStatus when the trip is over by Operations
+  answers {"id":"<jobCards Journey Textiles>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 moved to Closed","metadata":null}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <jobCards Journey Textiles> lastEditedBy: "https://auth.citius.test|Accounts" -> "https://auth.citius.test|Operations"; lastEditedByName: "Accounts" -> "Operations"; status: "Open" -> "Closed"
+crm/jobCards:updateTravelBatch when one travel series moves by Operations
+  answers {"id":"<travelBatches #1>"}
+  then sacredBharatTripStamps:syncJobCardStamps {"jobCardId":"<jobCards Journey Textiles>"}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Organizer"}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"travel_batch_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 / B01 updated","metadata":null}
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting>: Travel dates or destination changed: JC/SA/001/26-27 / B01 of JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Ticketing>: Travel dates or destination changed: JC/SA/001/26-27 / B01 of JC/SA/001/26-27 was changed by Operations. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <travelBatches #1> lastEditedBy: "https://auth.citius.test|Admin" -> "https://auth.citius.test|Operations"; lastEditedByName: "Admin" -> "Operations"; roomCount: 0 -> 2; travelEndDate: "2026-12-15" -> "2026-12-20"; travelStartDate: "2026-12-10" -> "2026-12-16"

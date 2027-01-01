@@ -1,0 +1,21 @@
+sheets 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Choose a sheet
+    does nothing that shows
+  Download Traveller list
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "traveller", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Passenger list
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "passenger", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Passport sheet
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "passport", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Visa sheet
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "visa", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Rooming list
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "rooming", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Insurance sheet
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "insurance", jobCardId = "<jobCards Journey Textiles>", verifiedPassportsOnly = true
+  Download Passports to put right
+    sends crm/importActions:startPassengerExport commandId = "<made-up id>", exportKind = "exceptions", jobCardId = "<jobCards Journey Textiles>"

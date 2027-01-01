@@ -6,6 +6,7 @@ import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { RecordSection } from "@/components/portal/record/RecordSection";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
@@ -118,6 +119,7 @@ function AssignmentForm({ profile }: { profile: Profile }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const create = useDueSoonMutation(api.crm.ops.createTourManager);
+  useReportUnsavedChanges(jobCardId !== "");
   const choose = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setJob(event.target.value);
     setBatch("");
@@ -185,6 +187,7 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   const unlinked = rows.results.filter((row) => !(row.staffId || row.externalProfileId));
   const link = useDueSoonMutation(api.crm.ops.updateTourManager);
   const [selected, setSelected] = useState("");
+  useReportUnsavedChanges(selected !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");

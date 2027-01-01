@@ -1,0 +1,62 @@
+crm/finance:createExpense (mutation)
+  yes done: every role, Second Group Guide
+  no  Choose the Job Card this expense belongs to: Outside Manager
+  no  FORBIDDEN: everyone else
+crm/finance:createInvoice (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:decideExpenseFinance (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:decideExpenseManager (mutation)
+  yes done: Admin, Directors, Sales Head, Director Cement
+  no  Only the reporting manager can approve this expense stage: everyone else
+  no  FORBIDDEN: Leaver, Customer, Organizer, Stranger, Signed out
+crm/finance:getExpenseListRow (query)
+  yes answered (a): Admin
+  yes answered (b): Directors, Finance, Director Cement
+  yes nothing: Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/finance:getFinanceOverview (query)
+  yes answered: Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:getInvoiceListRow (query)
+  yes answered: Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:listExpenses (query)
+  yes 5 rows (a): Admin
+  yes 5 rows (b): Directors, Director Cement
+  yes 3 rows (a): Sales
+  yes 3 rows (b): Sales Head
+  yes 2 rows: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Second Group Guide
+  yes 5 rows (c): Finance
+  yes 0 rows: HR, Contracting Cement, Operations Cement, Sales Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/finance:listFinanceOutstanding (query)
+  yes 2 rows: Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:listFinancePnl (query)
+  yes 2 rows: Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:listInvoices (query)
+  yes 2 rows: Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:removeExpense (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:removeInvoice (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:submitExpenseForApproval (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Ask an Admin or Director to set your reporting manager first: Finance
+crm/finance:updateExpense (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:updateExpenseStatus (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/finance:updateInvoice (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else

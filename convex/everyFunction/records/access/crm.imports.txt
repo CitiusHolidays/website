@@ -1,0 +1,18 @@
+crm/imports:commitFlightImport (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/imports:listBookedFlightChanges (query)
+  yes nothing: Admin, Directors, Ticketing, Head of Ticketing, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/imports:listFlightItinerary (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement
+crm/imports:listMyPassengerExportOperations (query)
+  yes 3 rows: Admin
+  yes 0 rows: Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/imports:listMyPassengerImportOperations (query)
+  yes 0 rows: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  yes 1 rows: Operations
+  no  FORBIDDEN: everyone else

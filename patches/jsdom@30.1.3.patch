@@ -1,0 +1,678 @@
+diff --git a/lib/jsdom/living/attributes.js b/lib/jsdom/living/attributes.js
+index 65486849e61e1bb55bd44846db0f578389eba4d2..15026e1105cb07e8292d0d75a57c8f836026e90d 100644
+--- a/lib/jsdom/living/attributes.js
++++ b/lib/jsdom/living/attributes.js
+@@ -3,6 +3,7 @@ const DOMException = require("../../generated/idl/DOMException");
+ 
+ const { HTML_NS } = require("./helpers/namespaces");
+ const { asciiLowercase } = require("./helpers/strings");
++const { noticeAttributeName } = require("./helpers/fast-selector");
+ const { queueAttributeMutationRecord } = require("./helpers/mutation-observers");
+ const { enqueueCECallbackReaction } = require("./helpers/custom-elements");
+ 
+@@ -59,6 +60,7 @@ exports.appendAttribute = function (element, attribute) {
+ 
+   // Sync name cache
+   const name = attribute._qualifiedName;
++  noticeAttributeName(element, name);
+   const cache = element._attributesByNameMap;
+   // This is a hot path, and measurements show that branching to avoid `push()` in the common case is worthwhile:
+   // https://github.com/jsdom/jsdom/pull/4266
+@@ -113,6 +115,7 @@ exports.replaceAttribute = function (element, oldAttr, newAttr) {
+       // Sync name cache
+       const oldName = oldAttr._qualifiedName;
+       const name = newAttr._qualifiedName;
++      noticeAttributeName(element, name);
+       const cache = element._attributesByNameMap;
+       const entry = cache.get(oldName);
+       if (oldName === name) {
+diff --git a/lib/jsdom/living/css/helpers/computed-style.js b/lib/jsdom/living/css/helpers/computed-style.js
+index d8a10a9f7e7c2c9825fe1beb0bb58886be6e5d86..f1759f8ca5abb3e2885d78fe40a177d6d4048b46 100644
+--- a/lib/jsdom/living/css/helpers/computed-style.js
++++ b/lib/jsdom/living/css/helpers/computed-style.js
+@@ -141,13 +141,33 @@ function collectCandidateStyles(elementImpl) {
+   }
+ 
+   const candidateStyles = [];
+-  collectCandidateStylesFrom(parsedDefaultStyleSheet, elementImpl, candidateStyles);
++  collectCandidateStylesFrom(defaultRulesFor(elementImpl), elementImpl, candidateStyles);
+   for (const sheetImpl of elementImpl._ownerDocument.styleSheets._list) {
+     collectCandidateStylesFrom(sheetImpl, elementImpl, candidateStyles);
+   }
+   return candidateStyles;
+ }
+ 
++// The default stylesheet never changes, and nearly all of its rules name a tag. This keeps, for each tag, the rules
++// that are left once those for other tags are out, in the order of the sheet.
++const defaultRulesByTag = new Map();
++function defaultRulesFor(elementImpl) {
++  const tag = elementImpl._localName.toLowerCase();
++  let rules = defaultRulesByTag.get(tag);
++  if (rules === undefined) {
++    const _list = parsedDefaultStyleSheet.cssRules._list.filter(ruleImpl => {
++      if (!CSSStyleRule.isImpl(ruleImpl)) {
++        return true;
++      }
++      const subjects = subjectsOf(ruleImpl, elementImpl);
++      return subjects.length === 0 || subjects.some(({ tag: named }) => !named || named.toLowerCase() === tag);
++    });
++    rules = { cssRules: { _list } };
++    defaultRulesByTag.set(tag, rules);
++  }
++  return rules;
++}
++
+ // `parentImpl` is a style sheet or a grouping rule; both expose `cssRules`.
+ function collectCandidateStylesFrom(parentImpl, elementImpl, candidateStyles) {
+   for (const ruleImpl of parentImpl.cssRules._list) {
+@@ -165,14 +185,26 @@ function collectCandidateStylesFrom(parentImpl, elementImpl, candidateStyles) {
+   }
+ }
+ 
++// The specificity of a selector depends only on its text.
++const specificityBySelector = new Map();
++
+ function matchCandidateStyle(candidate, elementImpl) {
+   if (candidate.matched === null) {
+-    const { ast, match } = matches(candidate.rule.selectorText, elementImpl);
++    const { selectorText } = candidate.rule;
++    const known = specificityBySelector.get(selectorText);
++    const plain = elementImpl._ownerDocument._getDOMSelector().test(selectorText, elementImpl);
++    if (plain === false || (plain === true && known !== undefined)) {
++      candidate.matched = plain;
++      candidate.specificity = plain ? known : null;
++      return plain;
++    }
++    const { ast, match } = matches(selectorText, elementImpl);
+     candidate.matched = match;
+     if (match) {
+       // The specificity only depends on the selector AST, not on any individual property, so it is computed once per
+       // rule rather than once per property. This is a significant win for rules with many declarations.
+       candidate.specificity = Specificity.max(...Specificity.calculate(ast)).value;
++      specificityBySelector.set(selectorText, candidate.specificity);
+     }
+   }
+   return candidate.matched;
+@@ -210,7 +242,7 @@ function handlePropertyForInlineStyle(property, declaration, style) {
+   }
+ }
+ 
+-function ruleMightMatchElement(ruleImpl, elementImpl) {
++function subjectsOf(ruleImpl, elementImpl) {
+   if (!ruleImpl._selectorSubjects) {
+     const domSelector = elementImpl._ownerDocument._getDOMSelector();
+     ruleImpl._selectorSubjects =
+@@ -219,21 +251,22 @@ function ruleMightMatchElement(ruleImpl, elementImpl) {
+         elementImpl._ownerDocument.contentType !== "text/html"
+       );
+   }
++  return ruleImpl._selectorSubjects;
++}
+ 
+-  const subjects = ruleImpl._selectorSubjects;
++function ruleMightMatchElement(ruleImpl, elementImpl) {
++  const subjects = subjectsOf(ruleImpl, elementImpl);
+   if (subjects.length === 0) {
+     return true;
+   }
+ 
+-  const id = elementImpl.getAttributeNS(null, "id");
+-  const { classList } = elementImpl;
+   // TODO: Remove toLowerCase() after updating the dom-selector.
+   const tag = elementImpl._localName.toLowerCase();
+   for (const keys of subjects) {
+     let mightMatch = true;
+-    if (keys.id && keys.id !== id) {
++    if (keys.id && keys.id !== elementImpl.getAttributeNS(null, "id")) {
+       mightMatch = false;
+-    } else if (keys.className && !classList.contains(keys.className)) {
++    } else if (keys.className && !elementImpl.classList.contains(keys.className)) {
+       mightMatch = false;
+       // TODO: Remove toLowerCase() after updating the dom-selector.
+     } else if (keys.tag && keys.tag.toLowerCase() !== tag) {
+diff --git a/lib/jsdom/living/helpers/fast-selector.js b/lib/jsdom/living/helpers/fast-selector.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..76f00187b745d13040fae769bfade8f3c5c89288
+--- /dev/null
++++ b/lib/jsdom/living/helpers/fast-selector.js
+@@ -0,0 +1,498 @@
++"use strict";
++// Answers the plain selectors (names, ids, classes, attributes, combinators, :is(), :not() and a few states)
++// straight from the tree. Everything else, and every node or document that is out of the ordinary, goes to
++// @asamuzakjp/dom-selector as before, so its answers and errors stay the reference.
++
++const ELEMENT_NODE = 1;
++const DOCUMENT_NODE = 9;
++const HTML_NS = "http://www.w3.org/1999/xhtml";
++const MAX_COMPILED = 4096;
++
++// HTML compares the values of these without regard to case.
++const CASELESS_VALUES = new Set([
++  "accept", "accept-charset", "align", "alink", "axis", "bgcolor", "charset", "checked", "clear", "codetype",
++  "color", "compact", "declare", "defer", "dir", "direction", "disabled", "enctype", "face", "frame", "hreflang",
++  "http-equiv", "language", "link", "media", "method", "multiple", "nohref", "noresize", "noshade", "nowrap",
++  "readonly", "rel", "rev", "rules", "scope", "scrolling", "selected", "shape", "target", "text", "type",
++  "valign", "valuetype", "vlink"
++]);
++const MAY_BE_DISABLED = new Set(["button", "fieldset", "input", "optgroup", "option", "select", "textarea"]);
++
++const NAME = /[a-z_][a-z0-9_-]*/y;
++const IDENT = /-?[A-Za-z_][A-Za-z0-9_-]*/y;
++const ATTRIBUTE = /\[\s*([a-z_][a-z0-9_-]*)\s*(?:([~|^$*]?=)\s*(?:"([^"\\\n\r\f]*)"|'([^'\\\n\r\f]*)'|(-?[A-Za-z_][A-Za-z0-9_-]*))(?:\s+([iI]))?\s*)?\]/y;
++const STATE = /:(link|any-link|visited|active|disabled|focus-visible|dir\((?:ltr|rtl)\))(?![\w(-])/y;
++// The engine does not support these, and says no.
++const NEVER = /:(?:popover-open|autofill|modal)(?![\w(-])/y;
++// As a query this is an error. While matching style rules it is a no.
++const NEVER_IN_STYLES = /::backdrop(?![\w(-])/y;
++const GROUP = /:(is|where|not)\(\s*/y;
++const COMBINATOR = /[ \t\n\r\f]*([>+~,])[ \t\n\r\f]*|[ \t\n\r\f]+/y;
++
++const unusual = new Error("Left to dom-selector");
++
++// A prefixed name (xlink:href) also answers to its local name, and in HTML one with capitals to its lower case.
++const plainNames = new Map();
++const plainForeignNames = new Map();
++function isPlainName(name, isHTML) {
++  const known = isHTML ? plainNames : plainForeignNames;
++  let plain = known.get(name);
++  if (plain === undefined) {
++    plain = !name.includes(":") && (!isHTML || name === name.toLowerCase());
++    known.set(name, plain);
++  }
++  return plain;
++}
++
++// Few pages have such a name, so until the first is seen a missing attribute needs no second look.
++let someUnusualName = false;
++exports.noticeAttributeName = (element, name) => {
++  someUnusualName ||= !isPlainName(name, element._namespaceURI === HTML_NS);
++};
++
++function attributeValue(element, name) {
++  const entry = element._attributesByNameMap.get(name);
++  if (entry !== undefined) {
++    if (entry.length !== 1) {
++      throw unusual;
++    }
++    return entry[0]._value;
++  }
++  if (!someUnusualName) {
++    return null;
++  }
++  const list = element._attributeList;
++  const isHTML = element._namespaceURI === HTML_NS;
++  for (let i = 0; i < list.length; i++) {
++    if (!isPlainName(list[i]._qualifiedName, isHTML)) {
++      throw unusual;
++    }
++  }
++  return null;
++}
++
++function isSpace(code) {
++  return code === 32 || code === 9 || code === 10 || code === 12 || code === 13;
++}
++
++function hasWord(value, word) {
++  for (let at = value.indexOf(word); at !== -1; at = value.indexOf(word, at + 1)) {
++    const end = at + word.length;
++    if ((at === 0 || isSpace(value.charCodeAt(at - 1))) && (end === value.length || isSpace(value.charCodeAt(end)))) {
++      return true;
++    }
++  }
++  return false;
++}
++
++function compareValue(operator, value, expected) {
++  switch (operator) {
++    case undefined:
++      return true;
++    case "=":
++      return value === expected;
++    case "^=":
++      return value.startsWith(expected);
++    case "$=":
++      return value.endsWith(expected);
++    case "*=":
++      return value.includes(expected);
++    case "~=":
++      return hasWord(value, expected);
++    default:
++      return value === expected || value.startsWith(`${expected}-`);
++  }
++}
++
++function isInFieldset(element) {
++  for (let node = parentElement(element); node !== null; node = parentElement(node)) {
++    if (node._localName === "fieldset") {
++      return true;
++    }
++  }
++  return false;
++}
++
++// Answers where that is certain. Any other state is the engine's to judge.
++function matchesState(name, element) {
++  const tag = element._localName;
++  if (name === "visited") {
++    return false;
++  }
++  if (name === "link" || name === "any-link") {
++    if (tag !== "a" && tag !== "area") {
++      return false;
++    }
++  } else if (name === "disabled") {
++    if (tag.includes("-") || attributeValue(element, "is") !== null) {
++      throw unusual;
++    }
++    if (!MAY_BE_DISABLED.has(tag) || element._namespaceURI !== HTML_NS) {
++      return false;
++    }
++    if (attributeValue(element, "disabled") !== null) {
++      return true;
++    }
++    if (tag !== "option" && tag !== "optgroup" && !isInFieldset(element)) {
++      return false;
++    }
++  } else if (name === "focus-visible") {
++    if (tag !== "body" && element._ownerDocument._lastFocusedElement !== element) {
++      return false;
++    }
++  }
++  throw unusual;
++}
++
++function matchesPart(part, element) {
++  switch (part.kind) {
++    case "tag": {
++      const name = element._localName;
++      if (name === part.value) {
++        // The engine leaves <x:p> out of a search for "p", though it says that it matches.
++        if (element._prefix !== null) {
++          throw unusual;
++        }
++        return true;
++      }
++      if (name.length > part.value.length && name.includes(":")) {
++        throw unusual;
++      }
++      return false;
++    }
++    case "id":
++      return attributeValue(element, "id") === part.value;
++    case "class": {
++      const value = attributeValue(element, "class");
++      return value !== null && hasWord(value, part.value);
++    }
++    case "attribute": {
++      const value = attributeValue(element, part.name);
++      if (value === null) {
++        return false;
++      }
++      if (part.caselessInHTML && element._namespaceURI !== HTML_NS) {
++        // What the engine compares here depends on the elements it looked at before.
++        throw unusual;
++      }
++      if (part.caseless || part.caselessInHTML) {
++        return compareValue(part.operator, value.toLowerCase(), part.value.toLowerCase());
++      }
++      return compareValue(part.operator, value, part.value);
++    }
++    case "is":
++      return matchesAny(part.selectors, element);
++    case "not":
++      return !matchesAny(part.selectors, element);
++    case "state":
++      return matchesState(part.value, element);
++    case "never":
++    case "pseudo-element":
++      return false;
++    default:
++      return true;
++  }
++}
++
++function matchesCompound(compound, element) {
++  for (let i = 0; i < compound.length; i++) {
++    if (!matchesPart(compound[i], element)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++function parentElement(element) {
++  const parent = element._links?.parent;
++  return parent && parent.nodeType === ELEMENT_NODE ? parent : null;
++}
++
++function previousElement(element) {
++  let node = element.previousSibling;
++  while (node !== null && node.nodeType !== ELEMENT_NODE) {
++    node = node.previousSibling;
++  }
++  return node;
++}
++
++// `steps` runs from the subject leftwards: compound, combinator, compound, ...
++function matchesFrom(steps, at, element) {
++  if (!matchesCompound(steps[at], element)) {
++    return false;
++  }
++  if (at + 1 === steps.length) {
++    return true;
++  }
++  const combinator = steps[at + 1];
++  const next = combinator === " " || combinator === ">" ? parentElement : previousElement;
++  const once = combinator === ">" || combinator === "+";
++  for (let node = next(element); node !== null; node = next(node)) {
++    if (matchesFrom(steps, at + 2, node)) {
++      return true;
++    }
++    if (once) {
++      return false;
++    }
++  }
++  return false;
++}
++
++function matchesAny(selectors, element) {
++  for (let i = 0; i < selectors.length; i++) {
++    if (matchesFrom(selectors[i], 0, element)) {
++      return true;
++    }
++  }
++  return false;
++}
++
++function read(pattern, text, at) {
++  pattern.lastIndex = at;
++  return pattern.exec(text);
++}
++
++// Returns [part, end], or null for anything that is not one of the plain forms.
++function readPart(text, at, first, forStyles) {
++  const sign = text[at];
++  if (sign === "#" || sign === ".") {
++    const name = read(IDENT, text, at + 1);
++    return name && [{ kind: sign === "#" ? "id" : "class", value: name[0] }, at + 1 + name[0].length];
++  }
++  if (sign === "[") {
++    const found = read(ATTRIBUTE, text, at);
++    // [lang] has rules of its own.
++    if (!found || found[1] === "lang") {
++      return null;
++    }
++    const [whole, name, operator] = found;
++    const value = found[3] ?? found[4] ?? found[5];
++    // An empty value never matches for some operators, and a word with a space never does.
++    if (operator !== undefined && operator !== "=" && (value === "" || (operator === "~=" && /\s/.test(value)))) {
++      return null;
++    }
++    return [{
++      kind: "attribute",
++      name,
++      operator,
++      value,
++      caseless: found[6] !== undefined,
++      caselessInHTML: operator !== undefined && CASELESS_VALUES.has(name)
++    }, at + whole.length];
++  }
++  if (sign === ":") {
++    const state = read(STATE, text, at);
++    if (state) {
++      return [{ kind: "state", value: state[1] }, at + state[0].length];
++    }
++    const never = read(NEVER, text, at);
++    if (never) {
++      return [{ kind: "never" }, at + never[0].length];
++    }
++    const pseudoElement = forStyles ? read(NEVER_IN_STYLES, text, at) : null;
++    if (pseudoElement) {
++      return [{ kind: "pseudo-element" }, at + pseudoElement[0].length];
++    }
++    const group = read(GROUP, text, at);
++    const inner = group && readSelectors(text, at + group[0].length, forStyles);
++    return inner && text[inner[1]] === ")" ?
++      [{ kind: group[1] === "not" ? "not" : "is", selectors: inner[0] }, inner[1] + 1] :
++      null;
++  }
++  if (first && sign === "*") {
++    return [{ kind: "any" }, at + 1];
++  }
++  const name = first ? read(NAME, text, at) : null;
++  return name && [{ kind: "tag", value: name[0] }, at + name[0].length];
++}
++
++const asksMore = part => part.kind === "state" || part.kind === "is" || part.kind === "not";
++
++// Returns [selectors, end], where `end` is the first character that is not part of the list.
++function readSelectors(text, start, forStyles) {
++  const selectors = [];
++  let steps = [];
++  let compound = [];
++  let at = start;
++  for (;;) {
++    const part = readPart(text, at, compound.length === 0, forStyles);
++    if (part) {
++      compound.push(part[0]);
++      at = part[1];
++      continue;
++    }
++    if (compound.length === 0) {
++      return null;
++    }
++    const combinator = read(COMBINATOR, text, at);
++    const end = combinator ? at + combinator[0].length : at;
++    const isOver = end === text.length || text[end] === ")";
++    if (isOver ? combinator?.[1] : !combinator) {
++      return null;
++    }
++    // The parts that may need the engine come last, since an earlier one often settles it.
++    steps.unshift([...compound.filter(item => !asksMore(item)), ...compound.filter(asksMore)]);
++    compound = [];
++    if (isOver) {
++      selectors.push(steps);
++      return [selectors, end];
++    }
++    if (combinator[1] === ",") {
++      selectors.push(steps);
++      steps = [];
++    } else {
++      steps.unshift(combinator[1] ?? " ");
++    }
++    at = end;
++  }
++}
++
++const someCompound = (selectors, isSo) => selectors.some(steps => steps.some(compound =>
++  Array.isArray(compound) && compound.some(part =>
++    isSo(part, steps) || (part.selectors !== undefined && someCompound(part.selectors, isSo)))));
++
++// The engine gives up on a whole list that names a pseudo-element.
++const isLeftToTheEngine = selectors =>
++  selectors.length > 1 && someCompound(selectors, part => part.kind === "pseudo-element");
++
++// A search in the engine has its own order and scope for `*` beside a combinator.
++const notSearched = new WeakSet();
++const hasAnyBesideCombinator = selectors =>
++  someCompound(selectors, (part, steps) => part.kind === "any" && steps.length > 1);
++
++// From an element, it looks for an id beside a combinator in the whole document.
++const notSearchedFromElement = new WeakSet();
++const hasIdBesideCombinator = selectors =>
++  someCompound(selectors, (part, steps) => part.kind === "id" && steps.length > 1);
++
++const compiledForQueries = new Map();
++const compiledForStyles = new Map();
++function selectorsFor(source, forStyles) {
++  if (typeof source !== "string") {
++    return null;
++  }
++  const compiled = forStyles ? compiledForStyles : compiledForQueries;
++  let selectors = compiled.get(source);
++  if (selectors === undefined) {
++    if (compiled.size >= MAX_COMPILED) {
++      compiled.clear();
++    }
++    const text = source.trim();
++    const found = readSelectors(text, 0, forStyles);
++    selectors = found && found[1] === text.length && !isLeftToTheEngine(found[0]) ? found[0] : null;
++    if (selectors !== null && hasAnyBesideCombinator(selectors)) {
++      notSearched.add(selectors);
++    }
++    if (selectors !== null && hasIdBesideCombinator(selectors)) {
++      notSearchedFromElement.add(selectors);
++    }
++    compiled.set(source, selectors);
++  }
++  return selectors;
++}
++
++const NO_ANSWER = Symbol("no answer");
++
++class FastDOMSelector {
++  #engine;
++  #wrap;
++
++  constructor(engine, idlUtils) {
++    this.#engine = engine;
++    this.#wrap = idlUtils.wrapperForImpl;
++  }
++
++  #answer(source, node, forStyles, work) {
++    const document = node._ownerDocument;
++    if ((node.nodeType !== ELEMENT_NODE && node.nodeType !== DOCUMENT_NODE) ||
++        document.contentType !== "text/html" || document.compatMode !== "CSS1Compat") {
++      return NO_ANSWER;
++    }
++    const selectors = selectorsFor(source, forStyles);
++    if (selectors === null) {
++      return NO_ANSWER;
++    }
++    try {
++      return work(selectors);
++    } catch (error) {
++      if (error === unusual) {
++        return NO_ANSWER;
++      }
++      throw error;
++    }
++  }
++
++  #collect(selectors, root, firstOnly) {
++    if (notSearched.has(selectors) || (root.nodeType === ELEMENT_NODE && notSearchedFromElement.has(selectors))) {
++      throw unusual;
++    }
++    const found = [];
++    let node = root;
++    for (;;) {
++      let next = node.firstChild;
++      while (next === null) {
++        if (node === root) {
++          return found;
++        }
++        next = node.nextSibling;
++        if (next === null) {
++          node = node._links.parent;
++        }
++      }
++      node = next;
++      if (node.nodeType === ELEMENT_NODE && matchesAny(selectors, node)) {
++        found.push(this.#wrap(node));
++        if (firstOnly) {
++          return found;
++        }
++      }
++    }
++  }
++
++  // For style rules: true or false when the plain path can tell, undefined when only the engine can.
++  test(source, element) {
++    const answer = this.#answer(source, element, true, selectors => matchesAny(selectors, element));
++    return answer === NO_ANSWER ? undefined : answer;
++  }
++
++  matches(source, element) {
++    const answer = this.#answer(source, element, false, selectors => matchesAny(selectors, element));
++    return answer === NO_ANSWER ? this.#engine.matches(source, element) : answer;
++  }
++
++  closest(source, element) {
++    const answer = this.#answer(source, element, false, selectors => {
++      for (let node = element; node !== null; node = parentElement(node)) {
++        if (matchesAny(selectors, node)) {
++          return this.#wrap(node);
++        }
++      }
++      return null;
++    });
++    return answer === NO_ANSWER ? this.#engine.closest(source, element) : answer;
++  }
++
++  querySelector(source, root) {
++    const answer = this.#answer(source, root, false, selectors => this.#collect(selectors, root, true)[0] ?? null);
++    return answer === NO_ANSWER ? this.#engine.querySelector(source, root) : answer;
++  }
++
++  querySelectorAll(source, root) {
++    const answer = this.#answer(source, root, false, selectors => this.#collect(selectors, root, false));
++    return answer === NO_ANSWER ? this.#engine.querySelectorAll(source, root) : answer;
++  }
++
++  check(source, element) {
++    return this.#engine.check(source, element);
++  }
++
++  extractSubjects(source, caseSensitive) {
++    return this.#engine.extractSubjects(source, caseSensitive);
++  }
++
++  clear(all) {
++    this.#engine.clear(all);
++  }
++}
++
++exports.FastDOMSelector = FastDOMSelector;
+diff --git a/lib/jsdom/living/nodes/Document-impl.js b/lib/jsdom/living/nodes/Document-impl.js
+index 1a4ff3d5a79d13e9543aaa2aae768464241f781d..80a99ae7f00da0a67977c431ddc93876fa7505bf 100644
+--- a/lib/jsdom/living/nodes/Document-impl.js
++++ b/lib/jsdom/living/nodes/Document-impl.js
+@@ -2,6 +2,7 @@
+ 
+ const { CookieJar } = require("tough-cookie");
+ const { DOMSelector } = require("@asamuzakjp/dom-selector");
++const { FastDOMSelector } = require("../helpers/fast-selector");
+ 
+ const NodeImpl = require("./Node-impl").implementation;
+ const idlUtils = require("../../../generated/idl/utils");
+@@ -220,7 +221,7 @@ class DocumentImpl extends NodeImpl {
+     this._workingNodeIterators = new IterableWeakSet();
+ 
+     this._referrer = referrer;
+-    this._lastModified = toLastModifiedString(lastModified);
++    this._lastModified = lastModified;
+     this._asyncQueue = new AsyncResourceQueue();
+     this._queue = new ResourceQueue({ asyncQueue: this._asyncQueue, paused: false });
+     this._deferQueue = new ResourceQueue({ paused: true });
+@@ -269,9 +270,9 @@ class DocumentImpl extends NodeImpl {
+   // The `DOMSelector` instance is lazily created, as it is somewhat expensive to create and not always needed.
+   _getDOMSelector() {
+     if (!this.#domSelector) {
+-      this.#domSelector = new DOMSelector(this._globalObject, this._ownerDocument, {
++      this.#domSelector = new FastDOMSelector(new DOMSelector(this._globalObject, this._ownerDocument, {
+         idlUtils
+-      });
++      }), idlUtils);
+     }
+     return this.#domSelector;
+   }
+@@ -499,7 +500,7 @@ class DocumentImpl extends NodeImpl {
+     return this._referrer || "";
+   }
+   get lastModified() {
+-    return this._lastModified;
++    return toLastModifiedString(this._lastModified);
+   }
+   get images() {
+     return this.getElementsByTagName("IMG");

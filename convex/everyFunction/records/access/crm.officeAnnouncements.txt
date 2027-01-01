@@ -1,0 +1,17 @@
+crm/officeAnnouncements:choices (query)
+  yes 4 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeAnnouncements:preview (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeAnnouncements:send (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeAnnouncements:sentTo (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeAnnouncements:sentTo when it went to chosen travellers (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeAnnouncements:sentTo when the tour manager wrote it (query)
+  no  FORBIDDEN: everyone else

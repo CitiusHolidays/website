@@ -1,0 +1,3 @@
+crm/retention/enquiries:purgeExpired by the clock
+  answers {"counts":{},"scheduledContinuation":true}
+  then crm/retention/enquiries:continuePurge {"asOf":"now","cursor":"<place>"}

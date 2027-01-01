@@ -1,0 +1,6 @@
+crm/leaveApprovers:applyMatrixDefaults (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/leaveApprovers:listHeadApproverCandidates (query)
+  yes 5 rows: Admin, Directors
+  no  FORBIDDEN: everyone else

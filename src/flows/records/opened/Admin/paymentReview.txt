@@ -1,0 +1,21 @@
+paymentReview for Admin
+  Wrong amount paid | What is wrong: Wrong amount paid
+  Wrong amount paid | Invoice or trip: Kailash
+  Wrong amount paid | Amount: INR 1,000
+  Wrong amount paid | Asked for: INR 3,00,000
+  Wrong amount paid | Refunded: -
+  Wrong amount paid | Since: 12/11/2026
+  Payment review
+  Payment review
+  Cashfree payments that do not match a booking or an invoice. Nothing here moves money. Look in Cashfree itself for a payment whose notice never came or was refused here, and for an older website payment without a booking.
+  1 is marked as checked.Show it
+  the first row, opened
+  Invoice or trip = Kailash
+  Amount = INR 1,000
+  Asked for = INR 3,00,000
+  Since = 12/11/2026, 11:30 IST
+  Id in Cashfree = payment-order-short
+  Wrong amount paid
+  What happened
+  What to do
+  What you found or did. It moves no money and tells nobody.

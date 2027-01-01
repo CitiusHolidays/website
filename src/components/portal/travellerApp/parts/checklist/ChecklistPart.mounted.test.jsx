@@ -525,11 +525,28 @@ test("what is written is saved, then published as it was saved", async () => {
   );
   await settled(() => document.querySelector('[role="dialog"] button[type="submit"]').click());
   await until(dialogIsGone);
+  expect(dialogIsGone()).toBe(true);
   expect(calls.map(({ expectedRevision, name }) => [name, expectedRevision])).toEqual([
     ["saveDraft", 1],
     ["publish", 2],
   ]);
   expect(server.published[0].title).toBe("Photo of your ID");
+});
+
+test("Keep editing closes the question, publishes nothing, and it can be asked again", async () => {
+  await open({ draft: ITEMS, people: [traveller(1)], published: null });
+  await press("Publish");
+  await until(dialogIsIn);
+  const keep = [...document.querySelectorAll('[role="dialog"] button')].find(
+    (each) => each.textContent === "Keep editing"
+  );
+  await settled(() => keep.click());
+  await until(dialogIsGone);
+  expect(dialogIsGone()).toBe(true);
+  expect(calls.filter(({ name }) => name === "publish")).toEqual([]);
+  await press("Publish");
+  await until(dialogIsIn);
+  expect(dialogIsIn()).toBe(true);
 });
 
 test("an item without a name is not saved; it opens and says what it needs", async () => {

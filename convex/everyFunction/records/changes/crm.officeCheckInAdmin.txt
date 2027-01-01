@@ -1,0 +1,11 @@
+crm/officeCheckInAdmin:assignStaffOffice by Admin
+  answers null
+  + officeCheckInAudit {"actorName":"Admin","actorStaffId":"<staffUsers Admin>","at":"now","kind":"office_assigned","officeId":"<offices Pune>","reason":"Made-up reason","subjectStaffId":"<staffUsers Operations>","summary":"Operations: PUNE -> PUNE"}
+crm/officeCheckInAdmin:createOffice by Admin
+  answers "<new offices>"
+  + offices {"active":true,"code":"MADE-UP","createdAt":"now","name":"New Name","updatedAt":"now"}
+  + officeCheckInAudit {"actorName":"Admin","actorStaffId":"<staffUsers Admin>","at":"now","kind":"office_created","officeId":"<new offices>","summary":"created office MADE-UP New Name"}
+crm/officeCheckInAdmin:saveRule by Admin
+  answers 2
+  + officeCheckInAudit {"actorName":"Admin","actorStaffId":"<staffUsers Admin>","at":"now","kind":"rule_saved","officeId":"<offices Pune>","reason":"Made-up reason","summary":"PUNE v2: network, report_only, 1 network ranges, no geofence, Asia/Kolkata -> network, report_only, 1 network ranges, no geofence, Asia/Kolkata"}
+  ~ <officeCheckInRules #1> version: 1 -> 2

@@ -283,6 +283,15 @@ test("the suggestion is taken with one press, and the focus lands on the choice"
   expect(document.activeElement).toBe(named("Change the destination page"));
 });
 
+test.each([
+  ["there are none", []],
+  ["none is about this place", [{ id: "g-1", published: true, title: "Bali" }]],
+])("when %s, the way to write a page is there", async (_why, choices) => {
+  await open({ choices, chosenId: null, note: "", page: null, suggestedId: null });
+  const way = [...host.querySelectorAll("a")].find((link) => link.textContent === "Write one");
+  expect(way?.getAttribute("href")).toBe("/portal/destination-pages");
+});
+
 test("pages about the place come first, and another choice keeps the saved note, not the typed one", async () => {
   await open();
   await write("Meet at the lake at 9.");

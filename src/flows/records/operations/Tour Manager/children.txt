@@ -1,0 +1,4 @@
+children 1 for Tour Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.

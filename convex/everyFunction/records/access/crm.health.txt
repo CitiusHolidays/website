@@ -1,0 +1,3 @@
+crm/health:lastWeek (query)
+  yes answered: Admin
+  no  FORBIDDEN: everyone else

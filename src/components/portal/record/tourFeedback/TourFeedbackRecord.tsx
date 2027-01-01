@@ -15,6 +15,7 @@ import { TeamNotes } from "../../postTour/TeamNotes";
 import { TravelerFeedbackPanel } from "../../postTour/TravelerFeedbackPanel";
 import { type FeedbackViewName, reportOf } from "../../postTour/useFeedbackLocation";
 import type { ReportWorkspace } from "../../postTour/usePostTourReportDraft";
+import { editedLine } from "../editedLine";
 import { RecordGate } from "../ListRecord";
 import { RecordBody, RecordHeader, RecordTitle } from "../RecordDocument";
 import { listedRow } from "../useRecordRow";
@@ -131,6 +132,7 @@ export function TourFeedbackRecord({
           <RecordHeader
             area={AREA}
             code={tour.jobCode}
+            edited={editedLine(report?.report?.updatedAt)}
             noun={NOUN}
             state={ASSIGNMENT?.render({ ...tour, id: tour.jobCardId })}
           />

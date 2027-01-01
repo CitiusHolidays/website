@@ -1,0 +1,2 @@
+crm/openImports:listOpenSheets for Admin
+  - {"id":"<passengerImportOperations #1>","importKinds":["traveller"],"isIn":3,"startedAt":"now","startedByName":"","state":"stopped","total":7}

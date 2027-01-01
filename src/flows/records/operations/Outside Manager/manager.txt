@@ -1,0 +1,6 @@
+manager 1 for Outside Manager
+  This is not here any more, or you may not open it.
+manager 2 for Outside Manager
+  This is not here any more, or you may not open it.
+manager 3 for Outside Manager
+  This is not here any more, or you may not open it.

@@ -1,0 +1,120 @@
+people for Ticketing
+  People
+  4 people on trips that have not ended, soonest trip first.
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Name]
+  [Trip]
+  [Passport]
+  [Ticket]
+  [Kind of room]
+  [Welcome call]
+  [Food]
+  [Leaves from]
+  [Passport runs out]
+  [Tara Rao]
+  Child
+  Tara Rao Child | Trip: Journey Textiles
+  Tara Rao Child | Passport: Not received
+  Tara Rao Child | Ticket: Pending Issue
+  Tara Rao Child | Kind of room: Double
+  Tara Rao Child | Welcome call: Not called
+  Tara Rao Child | Food: Veg
+  Tara Rao Child | Leaves from: Tara's travel hub
+  Tara Rao Child | Passport runs out: 10 August 2027
+  [Nila Rao]
+  Nila Rao | Trip: Journey Textiles
+  Nila Rao | Passport: Not received
+  Nila Rao | Ticket: Pending Issue
+  Nila Rao | Kind of room: Double
+  Nila Rao | Welcome call: Not called
+  Nila Rao | Food: Veg
+  [Ravi Rao]
+  Ravi Rao | Trip: Journey Textiles
+  Ravi Rao | Passport: Received
+  Ravi Rao | Ticket: Pending Issue
+  Ravi Rao | Kind of room: Double
+  Ravi Rao | Welcome call: Not called
+  Ravi Rao | Food: Veg
+  Ravi Rao | Leaves from: Ravi's travel hub
+  Ravi Rao | Passport runs out: 31 January 2027
+  [Asha Rao]
+  Asha Rao | Trip: Journey Textiles
+  Asha Rao | Passport: Not received
+  Asha Rao | Ticket: Issued
+  Asha Rao | Kind of room: Double
+  Asha Rao | Welcome call: Not called
+  Asha Rao | Food: Veg
+  Asha Rao | Leaves from: Asha's travel hub
+  Asha Rao | Passport runs out: 11 August 2027
+people, every column for Ticketing
+  People
+  4 people on trips that have not ended, soonest trip first.
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Name]
+  [Trip]
+  [Group]
+  [Visa]
+  [Ticket]
+  [Kind of room]
+  [Welcome call]
+  [Food]
+  [Leaves from]
+  [Phone]
+  [Email]
+  [Guest type]
+  [Passport runs out]
+  [Tara Rao]
+  Child
+  Tara Rao Child | Trip: Journey Textiles
+  Tara Rao Child | Group: Group 1
+  Tara Rao Child | Visa: Granted
+  Tara Rao Child | Ticket: Pending Issue
+  Tara Rao Child | Kind of room: Double
+  Tara Rao Child | Welcome call: Not called
+  Tara Rao Child | Food: Veg
+  Tara Rao Child | Leaves from: Tara's travel hub
+  Tara Rao Child | Phone: +919800000012
+  Tara Rao Child | Email: tara@guests.test
+  Tara Rao Child | Guest type: Client
+  Tara Rao Child | Passport runs out: 10 August 2027
+  [Nila Rao]
+  Nila Rao | Trip: Journey Textiles
+  Nila Rao | Group: Group 1
+  Nila Rao | Visa: Not started
+  Nila Rao | Ticket: Pending Issue
+  Nila Rao | Kind of room: Double
+  Nila Rao | Welcome call: Not called
+  Nila Rao | Food: Veg
+  Nila Rao | Phone: +919800000001
+  Nila Rao | Email: nila@guests.test
+  Nila Rao | Guest type: Client
+  [Ravi Rao]
+  Ravi Rao | Trip: Journey Textiles
+  Ravi Rao | Group: Group 1
+  Ravi Rao | Visa: Applied
+  Ravi Rao | Ticket: Pending Issue
+  Ravi Rao | Kind of room: Double
+  Ravi Rao | Welcome call: Not called
+  Ravi Rao | Food: Veg
+  Ravi Rao | Leaves from: Ravi's travel hub
+  Ravi Rao | Phone: +919800000011
+  Ravi Rao | Email: ravi@guests.test
+  Ravi Rao | Guest type: Client
+  Ravi Rao | Passport runs out: 31 January 2027
+  [Asha Rao]
+  Asha Rao | Trip: Journey Textiles
+  Asha Rao | Group: Group 1
+  Asha Rao | Visa: Not started
+  Asha Rao | Ticket: Issued
+  Asha Rao | Kind of room: Double
+  Asha Rao | Welcome call: Not called
+  Asha Rao | Food: Veg
+  Asha Rao | Leaves from: Asha's travel hub
+  Asha Rao | Phone: +919800000010
+  Asha Rao | Email: asha@guests.test
+  Asha Rao | Guest type: Client
+  Asha Rao | Passport runs out: 11 August 2027

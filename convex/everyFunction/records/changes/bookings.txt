@@ -1,0 +1,42 @@
+bookings:confirmBookingByOrderId by Sales
+  answers {"alreadyConfirmed":false,"booking":{"confirmedAt":"now","createdAt":"now","currency":"INR","id":"<bookings #2>","notes":null,"providerOrderId":"order-pending","providerPaymentId":"payment-2","status":"confirmed","totalAmount":30000000,"travelerDetails":null,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now","userId":"https://auth.citius.test|Customer"},"id":"<bookings #2>","ignored":false,"paymentMismatch":false,"paymentRefunded":false,"status":"confirmed","success":true}
+  then bookingPaymentFollowUps:afterBookingPaymentTransition {"bookingId":"<bookings #2>","transition":"confirmed"}
+  then sacredBharatTripStamps:syncTripStamps {"bookingId":"<bookings #2>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + bookingPaymentEvents {"bookingId":"<bookings #2>","createdAt":"now","outcome":"accepted","paidAmount":30000000,"paidCurrency":"INR","paymentId":"payment-2","providerEventId":"event-2","reason":"Made-up reason","statusAfter":"confirmed","statusBefore":"pending","transition":"confirmed"}
+  + bookingInvoices {"bookingId":"<bookings #2>","createdAt":"now","missingConfiguration":["CITIUS_INVOICE_LEGAL_NAME","CITIUS_INVOICE_GSTIN","CITIUS_INVOICE_ADDRESS","CITIUS_INVOICE_SAC","CITIUS_INVOICE_GST_RATE_PERCENT","CITIUS_INVOICE_SERIES_PREFIX"],"paymentId":"payment-2","pendingReason":"company_details_not_configured","status":"pending_configuration","updatedAt":"now"}
+  ~ <bookings #2> confirmedAt: none -> "now"; inventoryDebitedAt: none -> "now"; inventoryDebitedEventId: none -> "event-2"; providerPaymentId: none -> "payment-2"; razorpayPaymentId: "" -> "payment-2"; status: "pending" -> "confirmed"; updatedAt: "now" -> "now"
+  + email to customer@citius.test: booking_confirmation
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  ~ <trips Kailash> availableSeats: 8 -> 6; updatedAt: "now" -> "now"
+bookings:createPendingBooking by Sales
+  answers {"booking":{"id":"<new bookings>","status":"pending"},"currency":"INR","totalAmount":150000,"trip":{"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + bookings {"createdAt":"now","currency":"INR","notes":"","paymentProvider":"cashfree","providerOrderId":"order-new","providerPaymentId":"","razorpayOrderId":"order-new","razorpayPaymentId":"","status":"pending","totalAmount":150000,"travelerDetails":null,"travelers":1,"tripId":"<trips Kailash>","updatedAt":"now","userId":"https://auth.citius.test|Sales"}
+  + customerJourneyEntitlements {"authUserId":"https://auth.citius.test|Sales","bookingId":"<new bookings>","capabilities":["view_booking"],"createdAt":"now","role":"purchaser","source":"public_booking_owner","updatedAt":"now"}
+bookings:markPaymentFailedByOrderId by Sales
+  answers {"id":"<bookings #2>","status":"failed"}
+  then sacredBharatTripStamps:syncTripStamps {"bookingId":"<bookings #2>"}
+  + bookingPaymentEvents {"bookingId":"<bookings #2>","createdAt":"now","outcome":"accepted","paymentId":"payment-3","providerEventId":"event-3","reason":"Made-up reason","statusAfter":"failed","statusBefore":"pending","transition":"failed"}
+  ~ <bookings #2> providerPaymentId: none -> "payment-3"; razorpayPaymentId: "" -> "payment-3"; status: "pending" -> "failed"; updatedAt: "now" -> "now"
+bookings:markRefundedByPaymentId by Sales
+  answers {"id":"<bookings #1>","status":"refunded"}
+  then bookingPaymentFollowUps:afterBookingPaymentTransition {"bookingId":"<bookings #1>","transition":"refunded"}
+  then sacredBharatTripStamps:syncTripStamps {"bookingId":"<bookings #1>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + bookingPaymentEvents {"bookingId":"<bookings #1>","createdAt":"now","outcome":"accepted","paymentId":"payment-1","providerEventId":"cashfree:refund:refund-1","reason":"Made-up reason","refundAmount":30000000,"refundId":"refund-1","statusAfter":"refunded","statusBefore":"confirmed","transition":"refunded"}
+  ~ <bookings #1> providerPaymentId: none -> "payment-1"; refundAmount: none -> 30000000; refundReference: none -> "refund-1"; refundedAt: none -> "now"; status: "confirmed" -> "refunded"; updatedAt: "now" -> "now"
+  + email to customer@citius.test: booking_refund
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+bookings:confirmBookingByOrderId when too little was paid by Sales
+  answers {"alreadyConfirmed":false,"booking":{"confirmedAt":null,"createdAt":"now","currency":"INR","id":"<bookings #2>","notes":null,"providerOrderId":"order-pending","providerPaymentId":"","status":"pending","totalAmount":30000000,"travelerDetails":null,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now","userId":"https://auth.citius.test|Customer"},"id":"<bookings #2>","ignored":true,"paymentMismatch":true,"paymentRefunded":false,"status":"pending","success":false}
+  + bookingPaymentEvents {"bookingId":"<bookings #2>","createdAt":"now","outcome":"amount_mismatch","paidAmount":100,"paidCurrency":"INR","paymentId":"payment-2","providerEventId":"event-2","reason":"Made-up reason","statusAfter":"pending","statusBefore":"pending","transition":"confirmed"}
+  ~ <bookings #2> paymentCases: none -> [{"detectedAt":"now","expectedAmount":30000000,"expectedCurrency":"INR","paidAmount":100,"paidCurrency":"INR","paymentId":"payment-2","providerEventId":"event-2","reason":"amount_mismatch","refundedAmount":0}]; providerPaymentId: none -> ""; updatedAt: "now" -> "now"
+bookings:markRefundedByPaymentId when only a part goes back by Sales
+  answers {"id":"<bookings #1>","status":"confirmed"}
+  + bookingPaymentEvents {"bookingId":"<bookings #1>","createdAt":"now","outcome":"accepted","paymentId":"payment-1","providerEventId":"cashfree:refund:refund-2","reason":"Made-up reason","refundAmount":100,"refundId":"refund-2","statusAfter":"confirmed","statusBefore":"confirmed","transition":"refunded"}
+  ~ <bookings #1> providerPaymentId: none -> "payment-1"; refundAmount: none -> 100; refundReference: none -> "refund-2"; updatedAt: "now" -> "now"

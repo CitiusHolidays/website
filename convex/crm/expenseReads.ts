@@ -253,6 +253,7 @@ export async function presentExpenseListRow(
     submitNeeds: missing,
     submittedForApprovalAt: optionalIso(expense.submittedForApprovalAt),
     tourManagerName: valueOr(expense.tourManagerName, ""),
+    updatedAt: new Date(expense.updatedAt).toISOString(),
   };
 }
 

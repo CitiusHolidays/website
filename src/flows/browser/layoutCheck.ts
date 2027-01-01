@@ -4,6 +4,9 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fromAny } from "@total-typescript/shoehorn";
 import { isRuntimeObject } from "@/lib/runtimeValues";
+import { turnInput } from "../../../config/test/turn";
+import { findLayoutFaults, type LayoutFault as RuleFault } from "../../../e2e/helpers/layoutRules";
+import known from "../../../e2e/layout/known-crm-faults.json";
 import type { AnythingByName, TextByName } from "./anything";
 import { type LayoutAnswer, measureScreen } from "./layoutPage";
 import type { KeptScreen } from "./screens";
@@ -27,8 +30,45 @@ const TYPES: TextByName = {
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
-const FONTS =
-  ":root{--font-inter:ui-sans-serif,system-ui,sans-serif;--font-poppins:ui-sans-serif,system-ui,sans-serif}";
+/**
+ * The app's own fonts, as src/app/layout.js names them. Another font is wider or narrower, and which one a
+ * machine has differs. Each file is named in full, so that the dead-code check sees its package in use.
+ */
+const FONT_FILES = [
+  [
+    "Inter",
+    "100 900",
+    import.meta.resolve("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"),
+  ],
+  [
+    "Poppins",
+    "400",
+    import.meta.resolve("@fontsource/poppins/files/poppins-latin-400-normal.woff2"),
+  ],
+  [
+    "Poppins",
+    "500",
+    import.meta.resolve("@fontsource/poppins/files/poppins-latin-500-normal.woff2"),
+  ],
+  [
+    "Poppins",
+    "600",
+    import.meta.resolve("@fontsource/poppins/files/poppins-latin-600-normal.woff2"),
+  ],
+  [
+    "Poppins",
+    "700",
+    import.meta.resolve("@fontsource/poppins/files/poppins-latin-700-normal.woff2"),
+  ],
+] as const;
+const FONTS = `${FONT_FILES.map(([family, weight, file]) => {
+  const data = readFileSync(fileURLToPath(file)).toString("base64");
+  return `@font-face{font-family:"App ${family}";font-weight:${weight};src:url(data:font/woff2;base64,${data})}`;
+}).join("")}:root{--font-inter:"App Inter";--font-poppins:"App Poppins"}`;
+
+const KNOWN: ReadonlySet<string> = new Set(known.map(({ fault }) => fault));
+/** The app measures the page and puts these where there is room, which a drawing cannot. */
+const PLACED_LIVE = '[data-sonner-toast], [role=presentation][style*="--anchor-width"]';
 
 /** Blood answers before it has applied a style sheet, and a page without one covers nothing. */
 const IS_STYLED = `document.readyState === "complete" && typeof window.measureScreen === "function" && (() => {
@@ -37,15 +77,16 @@ const IS_STYLED = `document.readyState === "complete" && typeof window.measureSc
   const { display } = getComputedStyle(probe);
   probe.remove();
   return display === "none";
-})()`;
+})() && Promise.all([...document.fonts].map((font) => font.load())).then(() => true)`;
 
 export interface LayoutFault {
+  /** By the names that e2e/layout/known-crm-faults.json has them under. */
   faults: string[];
   screen: string;
 }
 
 function servePage(root: string, css: string) {
-  const page = `<!doctype html><html lang="en" data-portal><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${FONTS}</style><style>${css}</style><script>window.measureScreen=${measureScreen.toString()}</script></head><body></body></html>`;
+  const page = `<!doctype html><html lang="en" data-portal><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${FONTS}</style><style>${css}</style><script>window.measureScreen=${measureScreen.toString()};window.findLayoutFaults=${findLayoutFaults.toString()}</script></head><body></body></html>`;
   return createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     if (url.pathname === "/") {
@@ -130,7 +171,8 @@ async function startBlood() {
     // The version is the one in bun.lock: it may neither replace itself nor ask for a newer one.
     env: { ...process.env, BLOOD_BROWSER_AUTO_UPDATE: "0", BLOOD_BROWSER_NO_UPDATE_NOTIFIER: "1" },
     stderr: "pipe",
-    stdin: "ignore",
+    // It keeps the turn of a run that was killed until it has ended itself.
+    stdin: turnInput(),
     stdout: "ignore",
   });
   // A run that breaks off early ends without `finish`, and may not leave this behind.
@@ -220,6 +262,12 @@ async function openLane(send: Send, page: string) {
       return Buffer.from(String(data), "base64");
     },
     resize,
+    rules: async (isPhone: boolean) =>
+      fromAny<RuleFault[], unknown>(
+        await evaluate(
+          `window.findLayoutFaults(${JSON.stringify({ isPhone, isSecondLook: true, placedLive: PLACED_LIVE, smallestTarget: 24 })})`
+        )
+      ),
   };
 }
 
@@ -228,6 +276,8 @@ export interface LayoutCheck {
   finish: () => Promise<{
     checked: number;
     faults: LayoutFault[];
+    /** The known faults that were still there. */
+    met: ReadonlySet<string>;
     pictures: number;
     screens: number;
   }>;
@@ -247,6 +297,7 @@ export function startLayoutCheck({
   const line: KeptScreen[] = [];
   const faults: LayoutFault[] = [];
   let checked = 0;
+  const met = new Set<string>();
   let isEnding = false;
   let saved = 0;
   let screens = 0;
@@ -264,9 +315,17 @@ export function startLayoutCheck({
     screens += 1;
     const { checked: count, covered, cut, over } = await open.draw(screen.html);
     checked += count;
+    const byRule = (await open.rules(screen.phone)).flatMap(({ part, rule, what }) => {
+      const name = `${rule}: ${part}`;
+      if (KNOWN.has(name)) {
+        met.add(name);
+        return [];
+      }
+      return [`${name}. ${what}`];
+    });
     const wide = over > OVERFLOW_PX ? [`The page is ${over} pixels wider than its window`] : [];
-    if (covered.length + cut.length + wide.length > 0) {
-      faults.push({ faults: [...wide, ...cut, ...covered], screen: screen.name });
+    if (covered.length + cut.length + wide.length + byRule.length > 0) {
+      faults.push({ faults: [...wide, ...cut, ...covered, ...byRule], screen: screen.name });
     }
     if (pictures && screen.picture) {
       writeFileSync(resolve(pictures, `${screen.picture}.png`), await open.picture());
@@ -329,7 +388,7 @@ export function startLayoutCheck({
       isEnding = true;
       wakeAll();
       await running;
-      return { checked, faults, pictures: saved, screens };
+      return { checked, faults, met, pictures: saved, screens };
     },
     take: (screen) => {
       line.push(screen);

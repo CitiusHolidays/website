@@ -1,0 +1,11 @@
+crm/dayPlans:discardDraft by Operations
+  answers null
+  - <itineraries Baku>
+crm/dayPlans:publish by Operations
+  answers {"id":"<itineraries Baku>","version":1}
+  then customerTripReminders:announcePlan {"planId":"<itineraries Baku>"}
+  + activityLogs {"action":"day_plan_published","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 day plan published, version 1","metadata":{"changeNote":null}}
+  ~ <itineraries Baku> changeNote: none -> null; content: none -> "Day 1 (2026-12-10): 09:30 Old City."; frozen: false -> true; version: 0 -> 1
+crm/dayPlans:saveDraft by Operations
+  answers {"id":"<itineraries Baku>","revision":2}
+  ~ <itineraries Baku> days: [{"date":"2026-12-10","stops":[{"endTime":null,"id":"stop-1","mapPlace":null,"meetingPoint":null,"note":null,"place":"Old City","time":"09:30"}],"title":"Arrival"}] -> [{"date":"2026-12-10","stops":[],"title":"Rest"}]; revision: 1 -> 2; title: "Baku" -> "New title"

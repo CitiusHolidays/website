@@ -1,0 +1,8 @@
+tourManager 1 for Ticketing
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Outside Manager and Tour Manager lead this trip
+  The Operations Head chooses the tour manager. You can see who is free.
+  Outside ManagerOutside, knows BakuLeads it
+  Tour ManagerCitius staffLeads it
+  Second Group GuideCitius staffWith Journey Textiles, 10 to 15 Dec

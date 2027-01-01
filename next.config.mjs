@@ -43,6 +43,12 @@ export function resolveTestBuildConfig(env = process.env) {
   return { distDir, typescript: { ignoreBuildErrors: true, tsconfigPath } };
 }
 
+/** That build also starts no more workers than its run may, or Next starts one for each core. */
+export function resolveTestBuildWorkers(env = process.env) {
+  const cpus = env.CITIUS_TEST_BUILD_DIR ? Number(env.CITIUS_TEST_BUILD_WORKERS) : 0;
+  return cpus > 0 ? { cpus } : {};
+}
+
 /** @type {import('next').NextConfig} */
 // biome-ignore assist/source/useSortedKeys: Cache Components and Partial Prefetching stay adjacent for adoption review.
 const nextConfig = {
@@ -57,6 +63,7 @@ const nextConfig = {
     // Upgrades are the owner's call: keep `next dev` from adding upgrade instructions to AGENTS.md.
     agentUpgrade: false,
     optimizePackageImports: ["lucide-react"],
+    ...resolveTestBuildWorkers(),
   },
   generateBuildId: async () => resolveBuildRevision(),
 

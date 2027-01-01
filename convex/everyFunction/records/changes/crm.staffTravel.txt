@@ -1,0 +1,12 @@
+crm/staffTravel:cancel by Sales
+  answers {"id":"<staffTravelPlans #1>"}
+  + activityLogs {"action":"cancelled","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<staffTravelPlans #1>","entityType":"staffTravel","message":"Travel plan cancelled","metadata":null}
+  ~ <staffTravelPlans #1> status: "planned" -> "cancelled"
+crm/staffTravel:create by Sales
+  answers {"id":"<new staffTravelPlans>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new staffTravelPlans>","entityType":"staffTravel","message":"Travel plan recorded for Sales","metadata":null}
+  + staffTravelPlans {"createdAt":"now","createdBy":"https://auth.citius.test|Sales","destination":"Baku","endDate":"2027-01-05","staffId":"<staffUsers Sales>","startDate":"2027-01-04","status":"planned","updatedAt":"now","updatedBy":"https://auth.citius.test|Sales"}
+crm/staffTravel:update by Sales
+  answers {"id":"<staffTravelPlans #1>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<staffTravelPlans #1>","entityType":"staffTravel","message":"Travel plan updated","metadata":null}
+  ~ <staffTravelPlans #1> endDate: "2026-11-20" -> "2027-01-05"; startDate: "2026-11-18" -> "2027-01-04"

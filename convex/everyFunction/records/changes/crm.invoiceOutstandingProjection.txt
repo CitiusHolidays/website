@@ -1,0 +1,4 @@
+crm/invoiceOutstandingProjection:startProjectionReconciliation by the clock
+  answers {"generation":1,"processed":0,"ready":false,"residuals":0,"scheduled":true,"stage":"backfill","status":"running"}
+  sends crm/invoiceOutstandingProjection:processProjectionPage {"cursor":null,"generation":1,"stage":"backfill"}
+  * invoiceOutstandingProjectionReadiness follows

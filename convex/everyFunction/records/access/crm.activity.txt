@@ -1,0 +1,60 @@
+crm/activity:listActivity (query)
+  yes 25 rows: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/activity:listNotifications (query)
+  yes 15 rows: Admin
+  yes 16 rows: Directors
+  yes 7 rows: Sales
+  yes 4 rows (a): Sales Head
+  yes 14 rows (a): Contracting
+  yes 18 rows: Contracting Head, Operations Head, Head of Ticketing
+  yes 3 rows: Accounts, Accounts Head
+  yes 4 rows (b): Operations
+  yes 14 rows (b): Ticketing
+  yes 1 rows (a): Tour Manager
+  yes 5 rows: Finance
+  yes 1 rows (b): HR
+  yes 1 rows (c): Contracting Cement
+  yes 0 rows: Operations Cement, Sales Cement, Director Cement
+  yes 1 rows (d): Second Group Guide
+  yes 1 rows (e): Outside Manager
+  no  FORBIDDEN: everyone else
+crm/activity:markAllNotificationsRead (mutation)
+  yes done: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/activity:markNotificationRead (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/activity:notificationBellState (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head, Operations Head, Head of Ticketing
+  yes answered (g): Accounts, Accounts Head
+  yes answered (h): Operations
+  yes answered (i): Ticketing
+  yes answered (j): Tour Manager
+  yes answered (k): Finance
+  yes answered (l): HR
+  yes answered (m): Contracting Cement
+  yes answered (n): Operations Cement, Sales Cement, Director Cement
+  yes answered (o): Second Group Guide
+  yes answered (p): Outside Manager
+  no  FORBIDDEN: everyone else
+crm/activity:notificationSummary (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head, Operations
+  yes answered (e): Contracting, Ticketing
+  yes answered (f): Contracting Head, Operations Head, Head of Ticketing
+  yes answered (g): Accounts, Accounts Head
+  yes answered (h): Tour Manager, HR, Contracting Cement, Second Group Guide, Outside Manager
+  yes answered (i): Finance
+  yes answered (j): Operations Cement, Sales Cement, Director Cement
+  no  FORBIDDEN: everyone else
+crm/activity:removeNotification (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else

@@ -1,0 +1,161 @@
+activity
+  All
+  Notification email delivery
+  Unread
+contracting
+  Active queries
+  Assign teams
+  Client
+  Columns
+  Contracting SPOC
+  Contracting team1
+  Destination
+  Files
+  Filters
+  Job Card
+  Lost queries
+  More actions for Q-0001
+  Open Q-0001
+  Pax
+  Query
+  Status
+  Travel dates
+  Travel in Series
+  Waiting
+dashboard
+  30d
+  Active queries0No changeSame as the 30 days before
+  All time
+  Confirmation1
+  Confirmed jobs11Up 1 on the 30 days before
+  Create
+  Create proposal
+  Custom
+  Inquiry0
+  Lost0
+  MTD
+  Negotiation0
+  Open pipeline
+  Period: All time
+  Proposal0
+  Proposals sent11Up 1 on the 30 days before
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+pipeline
+  Board
+  Calendar
+  Confirmation–, total not available
+  Details: Journey Textiles
+  Filters
+  Fold Confirmation
+  Fold Inquiry
+  Fold Lost
+  Fold Negotiation
+  Fold Proposal
+  Fold board
+  Inquiry0, 0 queries
+  List
+  Lost–, total not available
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  Open Journey Textiles
+  Proposal0, 0 queries
+  Show details
+  View: Board
+proposals
+  Client
+  Columns
+  Files
+  Filters
+  Job Card
+  More actions for P-0001
+  Needs attention: Blocked: no linked query
+  New Proposal
+  Open P-0001
+  Prepared by
+  Proposal
+  Queries
+  Selling/Pax
+  Status
+proposals, the proposal opened
+  All files
+  Close proposal
+  Files
+  More actions for P-0001
+  Next proposal
+  Previous proposal
+  More: Close More actions for P-0001
+  More: Delete proposal
+  More: Edit proposal
+  More: Invite Contracting
+queries
+  Assign teams
+  Board
+  Calendar
+  Client
+  Columns
+  Confirmation–, total not available
+  Destination
+  Filters
+  Inquiry0, 0 queries
+  Job Card
+  List
+  Lost–, total not available
+  More actions for Q-0001
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  Open Q-0001
+  Pax
+  Proposal0, 0 queries
+  Query
+  Sales owner
+  Stage
+  Travel dates
+  View: List
+queries, the query opened
+  All files
+  Assign
+  Assign teams
+  Close query
+  More actions for Q-0001
+  Next query
+  Previous query
+  More: Close More actions for Q-0001
+  More: Files
+team
+  Columns
+  Department
+  Email
+  Email Contracting Head at person@citius.test
+  Filters
+  Function
+  Location
+  Name
+  Role
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

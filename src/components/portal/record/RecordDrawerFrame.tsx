@@ -17,6 +17,7 @@ import {
   UnsavedChangesProvider,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import { panelIsOpen, showRecordInPanel, subscribePanelLayers } from "@/lib/portal/panelLayers";
 import {
   closeRecordLink,
   followRouterAddress,
@@ -36,9 +37,11 @@ import {
   type RecordFrameApi,
   RecordFrameContext,
 } from "./recordDrawerContext";
+import { recordNoun } from "./recordNames";
 
 const EMPTY_ORDER: readonly string[] = [];
 const noAddressOnServer = () => "";
+const noPanelOnServer = () => false;
 /** Each section being edited drops its own text; closing the record would move through history. */
 const leaveToSections = () => undefined;
 
@@ -211,6 +214,10 @@ export function RecordDrawerFrame({
     shown ? listedIds(shown.kind) : undefined
   );
   const titleId = useId();
+  const open = Boolean(current) && allowed && record !== null;
+  const noun = open && current ? recordNoun(current.kind) : "";
+  useEffect(() => (noun ? showRecordInPanel(noun) : undefined), [noun]);
+  const underPanel = useSyncExternalStore(subscribePanelLayers, panelIsOpen, noPanelOnServer);
   const stepTo = (id: string, direction: "next" | "previous") => {
     leave(() => {
       if (shown) {
@@ -248,11 +255,11 @@ export function RecordDrawerFrame({
         <RouterAddress onChange={followAddress} />
       </Suspense>
       <RecordDrawer
-        covered={covered}
+        covered={covered || underPanel}
         finalFocus={finalFocus}
         instant={instant}
         onRequestClose={() => close()}
-        open={Boolean(current) && allowed && record !== null}
+        open={open}
         popupRef={popupRef}
         titleId={titleId}
       >

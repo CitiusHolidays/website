@@ -1385,6 +1385,7 @@ describe("Office check-in: team today", () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog.textContent).toContain("Add an entry for Dev Patel");
     const [clockIn] = dialog.querySelectorAll('input[type="time"]');
+    expect(document.activeElement).toBe(clockIn);
     await act(async () => typeInto(dom, clockIn, "09:30"));
     await press(findButton(dialog, "Add entry"));
     expect(recordManualEntry).not.toHaveBeenCalled();

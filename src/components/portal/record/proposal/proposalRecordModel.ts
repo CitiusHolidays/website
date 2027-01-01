@@ -5,6 +5,7 @@ import { getProposalAttention } from "@/lib/portal/proposalListPresentation";
 import type { PortalProposalListRow } from "../../workspace/portalViewTypes";
 import { linkedQueryCount, previewQueries } from "../../workspace/proposalList/linkedQueryPreview";
 import { proposalActions } from "../../workspace/proposalList/proposalActions";
+import type { MissingFact } from "../missingFact";
 import type { RecordAction, RecordChip } from "../RecordDocument";
 import type { RecordFact } from "../RecordSection";
 import { deleteRecordAction } from "../recordDelete";
@@ -102,4 +103,22 @@ export function proposalRecordActions(row: PortalProposalListRow, workspace: Rec
       : null,
   ];
   return { main: send ?? files, menu: menu.filter((item) => item !== null), openFiles };
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalProposalListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Add price",
+      id: "price",
+      message: "The selling price is not set.",
+      missing: !row.sellingPrice,
+    },
+    {
+      actionLabel: "Add itinerary",
+      id: "itinerary",
+      message: "There is no itinerary yet.",
+      missing: !row.itinerarySummary?.trim(),
+    },
+  ];
 }

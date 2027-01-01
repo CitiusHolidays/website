@@ -1,0 +1,2 @@
+crm/staffImport:importStaffFromSpreadsheet (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

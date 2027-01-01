@@ -1,0 +1,107 @@
+jobCard for Operations
+  Client = Journey Textiles
+  Destination = Baku
+  Travel dates = 10/12/2026 – 15/12/2026
+  Pax = 2
+  Query = Q-0006 · Sales Order Confirmed
+  Proposal = P-0004 · Sent
+  Itinerary summary = Four nights in Baku
+  Contracting = Contracting
+  Operations = Operations
+  Ticketing = Ticketing
+  Tour Manager = Outside Manager
+  Job Card JC/SA/001/26-27
+  Job Cards
+  JC/SA/001/26-27
+  Journey Textiles
+  Baku
+  10/12/2026 – 15/12/2026
+  In 28 days
+  2 pax
+  What needs doing
+  Readiness
+  Checklist tasks
+  Trip
+  Team
+  Documents
+  Tour manager app pilot
+  Field updates
+  What needs doing
+  Before departure on 10/12/2026 · Due in 28 days
+  Passports incomplete1 of 4
+  Visas incomplete0 of 4
+  Tickets incomplete2 of 4
+  Hotels/rooming incomplete1 of 4
+  Finance/payment incomplete0 of 2
+  Checklist tasks incomplete0 of 13
+  Sales/Contracting handover acknowledged
+  No due date
+  Hotel confirmation
+  No due date
+  Destination management company
+  No due date
+  Land arrangement
+  No due date
+  Master sheet prepared
+  No due date
+  Visa documents verified
+  No due date
+  Flights and tickets confirmed
+  No due date
+  Rooming list prepared
+  No due date
+  Readiness
+  Traveller master4 of 4
+  Passports1 of 4
+  Visas0 of 4
+  Tickets2 of 4
+  Hotels/rooming1 of 4
+  Tour manager1 of 1
+  Finance/payment0 of 2
+  Checklist tasks0 of 13
+  Checklist tasks
+  0 / 13 complete
+  Sales/Contracting handover acknowledged
+  Operations
+  Hotel confirmation
+  Contracting
+  Destination management company
+  Contracting
+  Land arrangement
+  Contracting
+  Master sheet prepared
+  Operations
+  Visa documents verified
+  Operations
+  Flights and tickets confirmed
+  Operations
+  Rooming list prepared
+  Operations
+  Food menu finalized
+  Operations
+  Client and internal updates shared
+  Operations
+  Tour manager briefing completed
+  Operations
+  Final travel kit shared
+  Operations
+  Final invoice and balance closure
+  Operations
+  Trip
+  Team
+  Documents
+  file.pdfQuery Q-0006 · 4 B
+  file.pdfProposal P-0004 · 4 B
+  Tour manager app pilot
+  OnStarted by Operations on 12/11/2026, 06:00. Assigned tour managers see this trip in the app and can use every app feature for it.
+  Field updates
+  Headcounts and announcements tour managers sent from the tour manager app.
+  Airport · Tour Manager · 06:00 AM
+  1 of 4 present
+  Missing: Ravi Rao, Nila Rao, Tara Rao
+  Your room has changed.
+  12/11/2026, 06:00 · Operations · Chosen travellers · Seen by 0 of 1
+  Bring a warm coat.
+  12/11/2026, 06:00 · Operations · Whole group · Seen by 0 of 4
+  Meet at the gate.
+  12/11/2026, 06:00 · Tour Manager · Whole group · Seen by 0 of 1

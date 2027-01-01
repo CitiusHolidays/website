@@ -1,0 +1,7 @@
+crm/googleDriveConnection:getConnectionStatus for Admin
+  leftoverPassports: []
+  leftoverTempDocs: []
+  manualRevocations: []
+  pendingRevocations: 0
+  signInInProgress: false
+  state: "not_connected"

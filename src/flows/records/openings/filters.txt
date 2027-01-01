@@ -1,0 +1,7 @@
+filters 1
+  Close
+    opens /portal/operations/people
+  Show 4 people
+    opens /portal/operations/people
+  Clear all
+    does nothing that shows

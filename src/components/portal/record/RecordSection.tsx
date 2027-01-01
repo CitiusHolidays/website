@@ -6,6 +6,7 @@ import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { PRIVATE_FORM } from "@/lib/privateForm";
+import type { AskedFact } from "./missingFact";
 import {
   PlainContent,
   type PlainRecordSectionProps,
@@ -312,6 +313,17 @@ export function RecordFormPrompt({
       </Button>
     </div>
   );
+}
+
+/** Asks for it in one line, through the record's own form. */
+export function MissingFactPrompt({ asked }: { asked: AskedFact }) {
+  return asked ? (
+    <RecordFormPrompt
+      actionLabel={asked.actionLabel}
+      message={asked.message}
+      onSelect={asked.onSelect}
+    />
+  ) : null;
 }
 
 function RecordPromptMessage({ message }: { message: string }) {

@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { commandPalette, searchIntent } from "@/components/portal/commandWindows";
+import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
 import { usePortalChrome } from "@/components/portal/portalChromeState";
 import { lateCodeHelp, useLateCode } from "@/components/portal/useLateCode";
 import { useLayoutCommands } from "@/components/portal/useLayoutCommands";
@@ -14,9 +15,12 @@ import {
   ControlledDialogClose,
   ControlledDialogTitle,
 } from "@/components/ui/application-dialog";
+import { isPanelInFront, openLayer } from "@/lib/portal/pageLeave";
 import { useOpenTable } from "@/lib/portal/tableLayout";
 
 const NO_LAYOUTS = [];
+/** A form's panel and a record's, which the search opens over. */
+const SIDE_PANEL = ".portal-record-drawer";
 const NOTHING_PICKED = { byPointer: false, id: null };
 
 function stopWheelPropagation(event) {
@@ -180,6 +184,7 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
   const [timesOpened, setTimesOpened] = useState(0);
   const originRef = useRef(null);
   const openTable = useOpenTable();
+  const isAsked = usePortalConfirmActive();
   const late = useLateCode(commandPalette, open);
   const { backdropStyle, frameStyle, panelStyle } = usePortalOverlayFrame({ open });
 
@@ -189,6 +194,25 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
     setOpen(true);
   };
   const closePalette = () => setOpen(false);
+  useEffect(() => (open ? openLayer({ back: () => setOpen(false) }).remove : undefined), [open]);
+  const popupRef = useRef(null);
+  // A panel takes the focus for its first field a moment after it opens. When the search came in between,
+  // it lies over that field and keeps the focus, and the field gets it as the search closes.
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+    const keepFocus = ({ target }) => {
+      if (target.closest?.(SIDE_PANEL)) {
+        originRef.current = target;
+        popupRef.current?.querySelector("input")?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("focusin", keepFocus);
+    return () => document.removeEventListener("focusin", keepFocus);
+  }, [open]);
+  // A page that is left may be kept and shown again. Its search goes with the visit.
+  useEffect(() => () => setOpen(false), []);
   const focusOrigin = () => {
     const origin = originRef.current;
     return origin?.isConnected && origin !== document.body ? origin : false;
@@ -208,7 +232,8 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
       event.preventDefault();
       if (open) {
         closePalette();
-      } else {
+      } else if (isPanelInFront() && !isAsked) {
+        // A question and a file preview lie over the search: behind them it would take what is typed.
         openPalette();
       }
     }
@@ -232,6 +257,7 @@ export function PortalCommandPaletteRoot({ workspace, onSaveView, children }) {
         panelStyle={panelStyle}
         popupClassName="material-floating portal-command-surface pointer-events-auto mx-auto w-full max-w-xl overflow-hidden rounded-xl border border-brand-border/80 bg-white/95 shadow-portal backdrop-blur-xl"
         popupFinalFocus={focusOrigin}
+        popupRef={popupRef}
         viewportClassName="portal-command-overlay"
         viewportStyle={frameStyle}
       >

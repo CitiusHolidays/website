@@ -1,0 +1,2 @@
+crm/tripSteps:countTrips by Tour Manager
+  answers null

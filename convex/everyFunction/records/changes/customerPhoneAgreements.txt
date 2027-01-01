@@ -1,0 +1,16 @@
+customerPhoneAgreements:chooseMine by Customer
+  answers null
+  + customerPhoneConsents {"action":"agreed","at":"now","channel":"whatsapp","contactId":"<new customerPhoneContacts>","jobCardId":"<jobCards Journey Textiles>","place":"account_profile","travellerId":"<travellers Asha Rao>","wording":"2026-12-31.3"}
+  + customerPhoneContacts {"agreedAt":"now","channel":"whatsapp","createdAt":"now","phone":"+919800000001","updatedAt":"now"}
+customerPhoneAgreements:recordForTraveller by Operations
+  answers null
+  + activityLogs {"action":"phone_messages_agreed","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao agreed to phone messages","metadata":null}
+  + customerPhoneConsents {"action":"agreed","at":"now","channel":"whatsapp","contactId":"<new customerPhoneContacts>","jobCardId":"<jobCards Journey Textiles>","place":"staff_phone_call","recordedByStaffId":"<staffUsers Operations>","travellerId":"<travellers Asha Rao>","wording":"2026-12-31.3"}
+  + customerPhoneContacts {"agreedAt":"now","channel":"whatsapp","createdAt":"now","phone":"+919800000001","updatedAt":"now"}
+customerPhoneAgreements:withdrawForTraveller by Operations
+  answers null
+  + activityLogs {"action":"phone_messages_stopped","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Phone messages stopped for the number of Asha Rao","metadata":null}
+  + customerPhoneConsents {"action":"stopped","at":"now","channel":"any","contactId":"<new customerPhoneContacts>","place":"staff_phone_call","recordedByStaffId":"<staffUsers Operations>","wording":"2026-12-31.3"}
+  + customerPhoneContacts {"channel":"whatsapp","createdAt":"now","phone":"+919800000001","stoppedAt":"now","updatedAt":"now"}
+customerPhoneAgreements:chooseMine when they want no more messages by Customer
+  answers null

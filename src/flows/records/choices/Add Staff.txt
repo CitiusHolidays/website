@@ -1,0 +1,79 @@
+Add Staff
+  crm/staff:upsertStaff
+    active = true
+    confirmationDate = "2026-12-22"
+    department = "Typed Department"
+    email = "typed@public.test"
+    emailAlertRoles = []
+    employmentStatus = "Confirmed"
+    function = "Typed Function"
+    joiningDate = ""
+    leaveHeadApproverId = ""
+    leavePolicyGroup = "Typed Leave policy group"
+    location = "Typed Location"
+    marriageLeaveUsed = false
+    maternityEventsUsed = 33
+    mobile = "Typed Mobile"
+    name = "Typed Name"
+    paternityEventsUsed = 17
+    reportingManagerName = "Accounts"
+    reportingManagerStaffId = "<staffUsers Accounts>"
+    roles = ["Sales"]
+    Reporting manager: Admin
+      not reportingManagerName = "Accounts"
+      not reportingManagerStaffId = "<staffUsers Accounts>"
+      but reportingManagerName = "Admin"
+      but reportingManagerStaffId = "<staffUsers Admin>"
+    Reporting manager: Contracting
+      not reportingManagerName = "Accounts"
+      not reportingManagerStaffId = "<staffUsers Accounts>"
+      but reportingManagerName = "Contracting"
+      but reportingManagerStaffId = "<staffUsers Contracting>"
+    Leave head approver: Contracting Head (Contracting Head)
+      not leaveHeadApproverId = ""
+      but leaveHeadApproverId = "<staffUsers Contracting Head>"
+    Leave head approver: Directors (Directors)
+      not leaveHeadApproverId = ""
+      but leaveHeadApproverId = "<staffUsers Directors>"
+    Leave head approver: Head of Ticketing (Head of Ticketing)
+      not leaveHeadApproverId = ""
+      but leaveHeadApproverId = "<staffUsers Head of Ticketing>"
+    Leave head approver: Operations Head (Operations Head)
+      not leaveHeadApproverId = ""
+      but leaveHeadApproverId = "<staffUsers Operations Head>"
+    Leave head approver: Sales Head (Sales Head)
+      not leaveHeadApproverId = ""
+      but leaveHeadApproverId = "<staffUsers Sales Head>"
+    Marriage leave taken: Yes
+      not marriageLeaveUsed = false
+      but marriageLeaveUsed = true
+    Active: Inactive
+      not active = true
+      but active = false
+    Roles: one more or less
+      not roles = ["Sales"]
+      but roles = ["Sales","Admin"]
+    Additional email alert roles: one more or less
+      not emailAlertRoles = []
+      but emailAlertRoles = ["Admin"]
+    every field typed again
+      not confirmationDate = "2026-12-22"
+      not department = "Typed Department"
+      not email = "typed@public.test"
+      not function = "Typed Function"
+      not leavePolicyGroup = "Typed Leave policy group"
+      not location = "Typed Location"
+      not maternityEventsUsed = 33
+      not mobile = "Typed Mobile"
+      not name = "Typed Name"
+      not paternityEventsUsed = 17
+      but confirmationDate = "2026-12-25"
+      but department = "Again Department"
+      but email = "again@public.test"
+      but function = "Again Function"
+      but leavePolicyGroup = "Again Leave policy group"
+      but location = "Again Location"
+      but maternityEventsUsed = 123
+      but mobile = "Again Mobile"
+      but name = "Again Name"
+      but paternityEventsUsed = 107

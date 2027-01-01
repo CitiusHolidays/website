@@ -1,0 +1,8 @@
+hotels for Operations
+  Hotels
+  1 hotel for 1 trip in 2 groups, soonest first.
+  Find a hotel holds ""
+  10 DecJourney HotelJourney Textiles, Group 1, Baku, 2 people have a room
+  [Open Journey Textiles, Group 1: Open]
+  10 DecJourney HotelJourney Textiles, Group 2, Baku
+  [Open Journey Textiles, Group 2: Open]

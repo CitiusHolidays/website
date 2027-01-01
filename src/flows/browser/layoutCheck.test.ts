@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { FAULTS, SOUND } from "../../../e2e/helpers/layoutRuleCases";
+import known from "../../../e2e/layout/known-crm-faults.json";
 import { startLayoutCheck } from "./layoutCheck";
 import type { KeptScreen } from "./screens";
 
 const ROOT = resolve(import.meta.dir, "../../..");
+const SKIP_LINK = /<a href="#main".*?<\/a>/s;
+const OWN_RULE = /^(?:covered|too wide): /;
 const CSS =
   "body{margin:0}.bar{position:fixed;inset:auto 0 0 0;height:60px;background:#fff}.end{margin-bottom:80px}.hidden{display:none}.slides{transition:left 1s,top 1s,transform 1s}";
 
@@ -47,8 +51,39 @@ describe("Layout check", () => {
       "wide",
       "wide pop-up",
     ]);
-    expect(byScreen.covered).toEqual([expect.stringContaining('"Save" lies under div')]);
+    expect(byScreen.covered).toEqual([
+      expect.stringContaining('"Save" lies under div'),
+      expect.stringContaining('unseen: button "Save"'),
+    ]);
     expect(byScreen["cut off"]).toEqual([expect.stringContaining('"Too long"')]);
     expect(byScreen.wide?.[0]).toBe("The page is 110 pixels wider than its window");
   }, 30_000);
+
+  test("Draws with the same rules as the public pages, and each of them finds its fault", async () => {
+    const check = startLayoutCheck({ css: CSS, root: ROOT });
+    // Shown only while the keyboard is on it, and the flows' own look at buttons does not know that.
+    check.take(screen("sound", SOUND.replace(SKIP_LINK, "")));
+    for (const [name, [body]] of Object.entries(FAULTS)) {
+      check.take(screen(name, body));
+    }
+    const { faults } = await check.finish();
+    const byScreen = new Map(faults.map((fault) => [fault.screen, fault.faults]));
+    expect(byScreen.get("sound")).toBeUndefined();
+    // What is covered or scrolls sideways has the words of the flows' own look.
+    const OWN = [" lies under ", " pixels wider than its window"];
+    const isSaid = (found: string, fault: string) =>
+      found.startsWith(fault) ||
+      (OWN_RULE.test(fault) && OWN.some((words) => found.includes(words)));
+    const missed = Object.entries(FAULTS)
+      .filter(([name, [, fault]]) => !byScreen.get(name)?.some((each) => isSaid(each, fault)))
+      .map(([name]) => name);
+    expect(missed).toEqual([]);
+  }, 30_000);
+
+  /** Only ever lower this. */
+  const KNOWN_TODAY = 4;
+  test("Has a list of known faults that only gets shorter, each with its reason", () => {
+    expect(known.length).toBeLessThanOrEqual(KNOWN_TODAY);
+    expect(known.filter(({ why }) => why.length < 20)).toEqual([]);
+  });
 });

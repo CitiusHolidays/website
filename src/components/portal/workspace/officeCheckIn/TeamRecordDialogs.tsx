@@ -14,10 +14,11 @@ import {
 } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import {
   AWAY_REASON_LABELS,
   formatOfficeDateTime,
@@ -154,15 +155,9 @@ function RecordSummary({ record, timeZone }: { record: CheckInRecord; timeZone: 
   );
 }
 
-function DialogHeading({ subtitle, title }: { subtitle: string; title: string }) {
-  return (
-    <div className="mb-4">
-      <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-        {title}
-      </ControlledDialogTitle>
-      <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
-    </div>
-  );
+/** What the record is about, under the panel's own first line. */
+function DialogSubtitle({ subtitle }: { subtitle: string }) {
+  return <p className="mb-4 text-brand-muted text-sm">{subtitle}</p>;
 }
 
 function useDialogSubmit(onBusyChange: (busy: boolean) => void) {
@@ -330,8 +325,9 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
         reason: reasonProblem(reason),
       })}
     >
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         <RecordSummary record={record} timeZone={row.timeZone} />
         <DecisionField decision={decision} focusFirst={focusFirst} onChange={setDecision} />
         <div className="mt-4">
@@ -470,8 +466,9 @@ function TimesMode({
       onSubmit={submit}
       problems={() => validateTimes(draft, workDate, row.timeZone).problems}
     >
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         {context.session ? (
           <RecordSummary record={context.session} timeZone={row.timeZone} />
         ) : null}
@@ -639,8 +636,9 @@ function DetailsMode({
   const addSession = () => onChoose({ kind: "manual" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         {row.sessions.length > 0 ? (
           <div className="grid gap-5">
             {row.sessions.map((session) => (

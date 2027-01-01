@@ -5,10 +5,11 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { Check, Loader2, Search } from "lucide-react";
 import { type ChangeEvent, useId, useState } from "react";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { DialogBody, DialogFooter, FIELD_HINT, OfficeDialog } from "./OfficeCheckInParts";
 import type { OfficeCheckInOverview, OverviewOffice } from "./officeCheckInTypes";
@@ -224,11 +225,9 @@ function StaffChecklist({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <PanelHead title={`Staff at ${office.name}`} />
       <DialogBody>
-        <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-          Staff at {office.name}
-        </ControlledDialogTitle>
-        <p className="mt-1 text-brand-muted text-sm">
+        <p className="text-brand-muted text-sm">
           Tick everyone who checks in at this office. Ticking someone from another office moves them
           here.
         </p>

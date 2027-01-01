@@ -1,0 +1,41 @@
+invoice 1 for Admin
+  Client = Journey Textiles
+  Job Card = JC/SA/001/26-27
+  Expected = INR 5,000
+  Received = INR 1,500
+  Balance = INR 3,500
+  Due date = 01/11/2026
+  Finance
+  INV-1
+  INV-1
+  Balance INR 3,500
+  Due 01/11/2026
+  Invoice
+  Payment
+  Payment links
+  Payments in rupees are added to this invoice automatically.
+  Journey Payer, Advance
+  Not texted or emailed. The customer's number ends 0000
+  Open until 19/11/2026, 11:30 IST
+  Made by Admin on 12/11/2026
+  Journey Payer, Advance
+  Not texted or emailed. The customer's number ends 0000
+  Expires 19/11/2026, 11:30 IST
+  Made by Admin on 12/11/2026
+  Cashfree has not confirmed this link. Press Check status.
+invoice 2 for Admin
+  Client = Journey Textiles
+  Job Card = JC/SA/001/26-27
+  Expected = INR 900
+  Received = INR 0
+  Balance = INR 900
+  Due date = 02/08/2027
+  Finance
+  INV-0
+  INV-0
+  Balance INR 900
+  Due 02/08/2027
+  Invoice
+  Payment
+  Payment links
+  No payment links yet. Make one to ask the customer for all or part of the balance.

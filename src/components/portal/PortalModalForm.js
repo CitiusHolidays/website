@@ -9,13 +9,16 @@ import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalDateInput } from "@/components/portal/PortalDateInput";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
+import {
+  openFinalizedProposalPdf,
+  openQueryAttachment,
+} from "@/components/portal/workspace/portalWorkspaceListHelpers";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { Input as StaffInput, Textarea as StaffTextarea } from "@/components/ui/application-field";
 import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
 import { formatDisplayDate as displayDate } from "@/lib/formatDate";
-import { requestDocumentPreview } from "@/lib/portal/documentPreview";
 import { REAL_DATE_MESSAGE } from "@/lib/portal/realDate";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { isRuntimeString } from "../../lib/runtimeValues";
@@ -66,24 +69,6 @@ async function uploadEntityFiles({ entityId, idField, files, generateUploadUrl, 
       });
     })
   );
-}
-
-function openPortalFile(url) {
-  return requestDocumentPreview({ sourceUrl: String(url) });
-}
-
-function openQueryAttachment(attachmentId, _getQueryAttachmentUrl, kind = "query") {
-  let routeKind = "query";
-  if (kind === "proposal") {
-    routeKind = "proposal";
-  } else if (kind === "expense") {
-    routeKind = "expense";
-  }
-  return openPortalFile(`/api/portal/files/${routeKind}/${encodeURIComponent(attachmentId)}`);
-}
-
-function openFinalizedProposalPdf(proposalId, _getFinalizedPdfUrl) {
-  return openPortalFile(`/api/portal/files/proposal-finalized/${encodeURIComponent(proposalId)}`);
 }
 
 const MAX_QUERY_NOTES_WORDS = 30;

@@ -15,10 +15,11 @@ import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } 
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { Select } from "@/components/ui/application-select";
 import { readConnection, withConnection } from "@/lib/officeCheckIn/connection";
 import {
@@ -554,17 +555,13 @@ function OfficeSettingsForm({
       onSubmit={handleSubmit}
       problems={() => checkRuleDraft(draft, office.rule).problems}
     >
+      <PanelHead title={`Edit ${office.name}`} />
       <DialogBody>
-        <div className="mb-5">
-          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-            Edit {office.name}
-          </ControlledDialogTitle>
-          <p className="mt-1 text-brand-muted text-sm">
-            {office.rule
-              ? `${ENFORCEMENT_LABELS[office.rule.enforcementMode]} · version ${office.rule.version}`
-              : "Not set up yet. Until it is, check-ins here are marked uncertain."}
-          </p>
-        </div>
+        <p className="mb-5 text-brand-muted text-sm">
+          {office.rule
+            ? `${ENFORCEMENT_LABELS[office.rule.enforcementMode]} · version ${office.rule.version}`
+            : "Not set up yet. Until it is, check-ins here are marked uncertain."}
+        </p>
 
         <div className="grid gap-6">
           <RequirementField
@@ -728,7 +725,7 @@ export function OfficeSettingsDialog({
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <OfficeDialog busy={busy} onClose={onClose} open={Boolean(office)} size="lg">
+    <OfficeDialog busy={busy} onClose={onClose} open={Boolean(office)}>
       {office ? (
         <OfficeSettingsForm
           key={`${office.id}:${office.rule?.version ?? 0}`}

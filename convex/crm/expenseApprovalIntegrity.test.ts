@@ -425,7 +425,7 @@ describe("Expense approval integrity", () => {
         approvalId: "approval_stale",
         status: "Approved",
       })
-    ).rejects.toThrow("changed after manager approval");
+    ).rejects.toThrow("changed after the manager approved it");
     expect(tables.approvalRequests[0]?.status).toBe("Pending");
     expect(tables.expenseEntries[0]?.approvalStatus).toBe("Pending");
   });

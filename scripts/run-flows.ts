@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../config/commands/cli";
+import { stepAside, waitForTurn, workersFor, writesRecords } from "../config/test/run-share";
+import { turnInput } from "../config/test/turn";
 import { closeBloodBrowserHost } from "../src/flows/flowBloodBrowser";
 import {
   activateFlowRegistry,
@@ -250,8 +251,7 @@ async function runTier1Pool(
   requestedWorkers: number | undefined
 ): Promise<FlowRunSummary> {
   const tStart = performance.now();
-  const defaultWorkers = Math.min(8, Math.max(1, availableParallelism()));
-  const workerCount = Math.min(requestedWorkers ?? defaultWorkers, repeat ?? 64);
+  const workerCount = Math.min(workersFor("flows", { asked: requestedWorkers }), repeat ?? 64);
 
   const workerEnv = {
     ...process.env,
@@ -283,7 +283,7 @@ async function runTier1Pool(
           ipc(rawMessage: WorkerInbound, selfProc) {
             handleWorkerMessage(poolState, rawMessage, selfProc);
           },
-          stdio: ["ignore", "inherit", "inherit"],
+          stdio: [turnInput(), "inherit", "inherit"],
         });
         poolState.procs.push(proc);
         proc.exited.then((exitCode) => {
@@ -482,6 +482,11 @@ if (import.meta.main) {
         : process.env.FLOW_SCREENSHOT_DIR;
       const jsonOutput = isRuntimeBoolean(parsed.values.json) && parsed.values.json;
 
+      if ((filter === undefined && repeat === undefined) || writesRecords()) {
+        await waitForTurn({ write: console.error });
+      } else {
+        await stepAside();
+      }
       const summary = useBrowser
         ? await runTier2BloodBrowser(files, filter, repeat, bloodBrowserBin, screenshotDir)
         : await runTier1Pool(files, filter, repeat, workers);

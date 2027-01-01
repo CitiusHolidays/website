@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { queryActions } from "@/components/portal/record/query/queryRecordModel";
 import { assignTeamsForm, assignTeamsQueryPatch } from "./assignTeamsForm";
+import { PORTAL_PERMISSIONS } from "./constants";
+import { modalFieldProblems } from "./formValidation";
 import { createProductionModalCommandAdapter } from "./modalCommandAdapter";
 import { executeModalCommand } from "./modalCommandExecutor";
 import { createInitialModalForm, JOB_CARD_MODALS } from "./modalLifecycle.js";
@@ -212,4 +214,14 @@ test("switching from Query B to Query C with its own team sends only C's changes
   ]);
   expect(JSON.stringify(sent)).not.toContain("staff-a");
   expect(JSON.stringify(sent)).not.toContain("staff-b");
+});
+
+test("Sales is told each thing that is missing, in the field it is missing from", () => {
+  const access = { permissions: [PORTAL_PERMISSIONS.MANAGE_QUERIES], roles: ["Sales"] };
+  const problems = (form) => modalFieldProblems("assignQueryTeams", form, { access });
+  expect(problems({ queryId: "query-1" })).toEqual({
+    staffId: "Select a Contracting SPOC.",
+    ticketingScope: "Select a Ticketing Scope.",
+  });
+  expect(problems({ queryId: "query-1", staffId: "staff-1", ticketingScope: "Both" })).toEqual({});
 });

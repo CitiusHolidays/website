@@ -1,0 +1,8 @@
+authSync:repairAuthLinks (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+authSync:syncMyAuthIdentity (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+authSync:syncMyPortalAccess (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out

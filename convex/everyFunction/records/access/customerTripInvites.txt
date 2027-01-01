@@ -1,0 +1,21 @@
+customerTripInvites:createInvites (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  no  Traveller not found on this Job Card: Second Group Guide
+customerTripInvites:listForJobCard (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Ticketing, Head of Ticketing, Tour Manager
+  no  Job Card not found: Operations Cement
+  yes answered (c): Second Group Guide
+customerTripInvites:revokeInvite (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  no  Invite not found: Second Group Guide
+customerTripInvites:revokeTravellerAccess (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found: Operations Cement
+  no  Traveller not found: Second Group Guide

@@ -51,3 +51,9 @@ export function resolvePortalRoute(pathname: string, fallbackView: string): Reso
   }
   return { params: {}, view: fallbackView };
 }
+
+/** Behind and ahead of a page stands nothing of an earlier one, so no step can lead there. */
+export function startAt(address: string) {
+  window.history.replaceState(null, "", address);
+  window.history.pushState(null, "", address);
+}

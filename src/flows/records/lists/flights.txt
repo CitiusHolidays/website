@@ -1,0 +1,18 @@
+flights for Admin
+  under PNRs
+  BACK01Copy | PNR: BACK01Copy
+  BACK01Copy | Job Card: JC/SA/001/26-27
+  BACK01Copy | Client: Journey Textiles
+  BACK01Copy | Airline: Journey Air
+  BACK01Copy | Route: GYD-BOM
+  BACK01Copy | Fare: -
+  BACK01Copy | Seats issued: 1/4
+  BACK01Copy | Action: Edit
+  JRNY01Copy | PNR: JRNY01Copy
+  JRNY01Copy | Job Card: JC/SA/001/26-27
+  JRNY01Copy | Client: Journey Textiles
+  JRNY01Copy | Airline: Journey Air
+  JRNY01Copy | Route: BOM-GYD
+  JRNY01Copy | Fare: -
+  JRNY01Copy | Seats issued: 1/4
+  JRNY01Copy | Action: Edit

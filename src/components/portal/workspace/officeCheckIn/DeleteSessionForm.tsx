@@ -4,10 +4,11 @@ import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { type FormEvent, useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import {
   DELETE_SESSION_COPY,
   deleteReasonProblem,
@@ -88,13 +89,9 @@ export function DeleteSessionForm({
       onSubmit={submit}
       problems={() => ({ reason: deleteReasonProblem(reason, deletion) })}
     >
+      <PanelHead title="Delete session?" />
       <DialogBody>
-        <div className="mb-4">
-          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-            Delete session?
-          </ControlledDialogTitle>
-          <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
-        </div>
+        <p className="mb-4 text-brand-muted text-sm">{subtitle}</p>
         <p className="font-heading font-semibold text-brand-dark text-lg tabular-nums">{span}</p>
         <p className="mt-2 text-brand-dark text-sm">{DELETE_SESSION_COPY[deletion]}</p>
         <div className="mt-4">

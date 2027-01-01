@@ -1,0 +1,22 @@
+rooms 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Rooms do not fill themselves now: an Admin switched that off. You can still give people a room here.
+  2 people have no room
+  3 double. Press a name to move somebody.
+  [Give 1 person a room]
+  [Nila Rao]
+  No room yetMan or woman is not recorded
+  Asha's hotel allocation
+  [Asha Rao]
+  [Kind of room for Asha Rao: Double]
+  Ravi's hotel allocation
+  [Ravi Rao]
+  [Kind of room for Ravi Rao: Double]
+  Tara's hotel allocation
+  [Tara Rao]
+  [Kind of room for Tara Rao: Double]
+  Hotels
+  Journey HotelBaku, 10 to 15 Dec, Own special instructions
+  [Change Journey Hotel: Change]
+  [Add a hotel]

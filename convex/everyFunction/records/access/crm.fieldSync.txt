@@ -1,0 +1,13 @@
+crm/fieldSync:listAnnouncements (query)
+  yes 3 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/fieldSync:listLatestHeadcounts (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  yes nothing: Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/fieldSync:pushHeadcountStop (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/fieldSync:recordAnnouncement (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else

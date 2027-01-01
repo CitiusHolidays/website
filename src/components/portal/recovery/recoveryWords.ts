@@ -53,10 +53,10 @@ export function kindLabel(kind: RecoveryKind, counts: readonly StuckCount[] | un
 }
 
 const kindList = new Intl.ListFormat("en-GB", { type: "conjunction" });
-const ALSO_FOR_YOU = "email about updates that were also for you";
+const TO_YOU = "emails to you (alone or with others)";
 /** What this person sees of each kind, which for some kinds is only their own work. */
 const WATCHED_WORDS = {
-  email: ALSO_FOR_YOU,
+  email: TO_YOU,
   exports: "your exports",
   imports: "your imports",
   job_card_clean_up: "the clean-up of Job Cards you deleted",
@@ -69,16 +69,14 @@ export function allClearWords(counts: readonly StuckCount[], everyones: boolean)
   const recent = counts.every(({ complete }) => complete) ? "" : " recent";
   const kinds = kindList.format(
     counts.flatMap(({ kind }) =>
-      kind === "email" && everyones
-        ? ["email to any one person", ALSO_FOR_YOU]
-        : WATCHED_WORDS[kind]
+      kind === "email" && everyones ? ["emails to a single colleague", TO_YOU] : WATCHED_WORDS[kind]
     )
   );
-  return `Nothing${recent} you can see here is stuck. This page watches ${kinds}.`;
+  return `Nothing${recent} here needs you. Problems with these show up on this page: ${kinds}.`;
 }
 
 const NOTHING_WORDS = {
-  email: "No email about an update that was also for you failed.",
+  email: "No email to you, alone or with others, has failed.",
   exports: "None of your exports is stuck.",
   imports: "None of your imports is stuck.",
   job_card_clean_up: "Every Job Card you deleted is cleaned up.",
@@ -89,7 +87,7 @@ const NOTHING_WORDS = {
 /** Said only when the server looked through everything of the kind. */
 export const nothingWords = (kind: RecoveryKind, everyones: boolean) =>
   kind === "email" && everyones
-    ? "No email to one person failed, and none about an update that was also for you."
+    ? "No email to you has failed, alone or with others, and none to a single colleague."
     : NOTHING_WORDS[kind];
 
 const figure = (count: number) => count.toLocaleString("en-IN");
@@ -142,7 +140,7 @@ function stuckWords(kind: RecoveryKind, item: StuckWork) {
         advice:
           state === "used_up"
             ? "It was tried three times. The next daily run starts afresh; tell an Admin if that fails too."
-            : "Try again goes on where it stopped. Nobody is reminded twice.",
+            : "Press Try again to go on where it stopped. Nobody is reminded twice.",
         linkLabel: "Open Settings",
         title: "Daily reminders",
         words: `${stopped || "They failed. "}${counted(count, "record was", "records were")} checked before that.`,
@@ -150,7 +148,7 @@ function stuckWords(kind: RecoveryKind, item: StuckWork) {
     default:
       return {
         advice:
-          "Try again gives it to the daily clean-up. If it comes back, delete the file in Google Drive and say so in Settings.",
+          "Press Try again, and the next clean-up tries once more. If this line comes back, delete the file in Google Drive, then confirm it in Settings under Google Drive.",
         linkLabel: "Open Settings",
         title: "Temporary passport file in Google Drive",
         words: `Google Drive refused to delete it ${counted(count, "time", "times")}.`,
@@ -190,7 +188,8 @@ const NO_RETRY = {
   address_changed: "Their address has changed since, so it is not sent again. Tell them yourself.",
   may_have_arrived:
     "It is not sent again, because it could arrive twice. Ask them if they have it.",
-  nobody: "Nobody it was for may get it any more. There is nothing to do.",
+  nobody:
+    "The people it was for can no longer open this record, so it is not sent again. There is nothing to do.",
   off: "Sending again is switched off. An Admin can switch it on in Settings.",
   sending: "It is on its way again.",
   too_old:
@@ -230,7 +229,7 @@ function emailAdvice({ failures, recipient, retry, sender }: FailedEmail) {
   const first = failures.map(({ reason }) => steps[reason]).find(Boolean) ?? "";
   const only =
     recipient && waits && sender === "recipient"
-      ? `${state === "off" || first ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again: only they can, on their own Recovery page.`
+      ? `${state === "off" || first ? "Then ask" : "Ask"} ${nameOf(recipient.name)} to send it again from their own Recovery page. Nobody else can.`
       : "";
   if (state !== "ready") {
     return `${(yours ? YOUR_NO_RETRY : NO_RETRY)[state]} ${only}`.trim();
@@ -249,6 +248,8 @@ function emailStanding({ recipient, retry, sender }: FailedEmail) {
   let who = "cannot be sent again";
   if (retry.state === "sending") {
     who = "on its way again";
+  } else if (retry.state === "off" && sender !== "nobody") {
+    who = "sending again is switched off";
   } else if (retry.state === "ready" && sender === "recipient") {
     who = "only they can send it again";
   } else if (retry.state === "ready" && sender === "you") {

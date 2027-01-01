@@ -1,0 +1,7 @@
+crm/listSearch:getReadiness for Admin
+  details: {"jobCards":{"generation":1,"state":"ready","updatedAt":"now","version":2},"proposals":{"generation":1,"state":"ready","updatedAt":"now","version":2},"queries":{"generation":1,"state":"ready","updatedAt":"now","version":2},"travellers":{"generation":1,"state":"ready","updatedAt":"now","version":2}}
+  dirty: {"hasPending":false,"oldestUpdatedAt":null}
+  errorSummary: null
+  ready: true
+  tables: {"jobCards":true,"proposals":true,"queries":true,"travellers":true}
+  version: 2

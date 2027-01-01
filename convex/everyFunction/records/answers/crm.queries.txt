@@ -1,0 +1,114 @@
+crm/queries:getDetail for Admin
+  acceptedProposalId: "<proposals Journey Textiles>"
+  approxMargin: null
+  attachmentCount: 0
+  attachments: []
+  batchingNotes: ""
+  budgetAmount: 0
+  clientName: "Journey Textiles"
+  commercialProjectionState: "ready"
+  confirmedAt: "now"
+  confirmedOffer: {"airfarePerPax":500,"approxMargin":null,"confirmedPax":2,"destination":"Baku","landCostPerPax":1000,"profitPerPax":900,"proposalId":"<proposals Journey Textiles>","sellingPricePerPax":2500,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","visaCostPerPax":100}
+  contactMobile: ""
+  contactPerson: ""
+  contractingAirlinesCost: 0
+  contractingLandCost: 0
+  contractingOwnerId: "<staffUsers Contracting>"
+  contractingOwnerName: "Contracting"
+  contractingStatus: "Order Confirmed"
+  contractingVisaCost: 0
+  createdAt: "now"
+  destination: "Baku"
+  id: "<queries Journey Textiles>"
+  jobCardCode: "JC/SA/001/26-27"
+  jobCardCreatorName: ""
+  jobCardCreatorStaffId: ""
+  jobCardId: "<jobCards Journey Textiles>"
+  leadStage: "Confirmation"
+  lostReason: ""
+  notes: ""
+  paxCount: 2
+  proposalDocument: null
+  proposalPreview: {"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0004","proposalId":"<proposals Journey Textiles>","proposalRevision":1,"status":"Sent","updatedAt":"now"}
+  queryCode: "Q-0006"
+  queryType: "MICE"
+  salesOwnerName: "Sales"
+  salesStatus: "Order Confirmed"
+  source: "Client"
+  submittedToContractingAt: "now"
+  ticketingOwnerId: "<staffUsers Ticketing>"
+  ticketingOwnerName: "Ticketing"
+  ticketingScope: "International"
+  travelEndDate: "2026-12-15"
+  travelInBatches: false
+  travelStartDate: "2026-12-10"
+  travelType: "International Travel"
+  updatedAt: "now"
+crm/queries:getListRow for Admin
+  acceptedProposalId: "<proposals Journey Textiles>"
+  approxMargin: null
+  attachmentCount: 0
+  attachments: []
+  batchingNotes: ""
+  budgetAmount: 0
+  clientName: "Journey Textiles"
+  commercialProjectionState: "ready"
+  confirmedAt: "now"
+  confirmedOffer: {"airfarePerPax":500,"approxMargin":null,"confirmedPax":2,"destination":"Baku","landCostPerPax":1000,"profitPerPax":900,"proposalId":"<proposals Journey Textiles>","sellingPricePerPax":2500,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","visaCostPerPax":100}
+  contactMobile: ""
+  contactPerson: ""
+  contractingAirlinesCost: 0
+  contractingLandCost: 0
+  contractingOwnerId: "<staffUsers Contracting>"
+  contractingOwnerName: "Contracting"
+  contractingStatus: "Order Confirmed"
+  contractingVisaCost: 0
+  createdAt: "now"
+  destination: "Baku"
+  id: "<queries Journey Textiles>"
+  jobCardCode: "JC/SA/001/26-27"
+  jobCardCreatorName: ""
+  jobCardCreatorStaffId: ""
+  jobCardId: "<jobCards Journey Textiles>"
+  leadStage: "Confirmation"
+  lostReason: ""
+  notes: ""
+  paxCount: 2
+  proposalDocument: null
+  proposalPreview: {"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0004","proposalId":"<proposals Journey Textiles>","proposalRevision":1,"status":"Sent","updatedAt":"now"}
+  queryCode: "Q-0006"
+  queryType: "MICE"
+  salesOwnerName: "Sales"
+  salesStatus: "Order Confirmed"
+  source: "Client"
+  submittedToContractingAt: "now"
+  ticketingOwnerId: "<staffUsers Ticketing>"
+  ticketingOwnerName: "Ticketing"
+  ticketingScope: "International"
+  travelEndDate: "2026-12-15"
+  travelInBatches: false
+  travelStartDate: "2026-12-10"
+  travelType: "International Travel"
+  updatedAt: "now"
+crm/queries:listPage for Admin
+  - {"acceptedProposalId":"<proposals Spare Spices>","approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Spare Spices","commercialProjectionState":"ready","confirmedAt":"now","contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Order Confirmed","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Spare Spices>","jobCardCode":"JC/SA/002/26-27","jobCardId":"<jobCards Spare Spices>","leadStage":"Confirmation","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0005","proposalId":"<proposals Spare Spices>","proposalRevision":1,"status":"Sent","updatedAt":"now"},"queryCode":"Q-0007","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Order Confirmed","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  - {"acceptedProposalId":"<proposals Journey Textiles>","approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Journey Textiles","commercialProjectionState":"ready","confirmedAt":"now","contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Order Confirmed","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Journey Textiles>","jobCardCode":"JC/SA/001/26-27","jobCardId":"<jobCards Journey Textiles>","leadStage":"Confirmation","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0004","proposalId":"<proposals Journey Textiles>","proposalRevision":1,"status":"Sent","updatedAt":"now"},"queryCode":"Q-0006","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Order Confirmed","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  - {"acceptedProposalId":"<proposals Waiting Weavers>","approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Waiting Weavers","commercialProjectionState":"ready","confirmedAt":"now","contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Order Confirmed","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Waiting Weavers>","jobCardCode":null,"jobCardId":null,"leadStage":"Confirmation","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0003","proposalId":"<proposals Waiting Weavers>","proposalRevision":1,"status":"Sent","updatedAt":"now"},"queryCode":"Q-0005","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Order Confirmed","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  - {"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Cement Works","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting Cement>","contractingOwnerName":"Contracting Cement","contractingStageChangedAt":"now","contractingStatus":"Query Received","contractingVisaCost":0,"createdAt":"now","destination":"Goa","id":"<queries Cement Works>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":40,"proposalDocument":null,"proposalPreview":null,"queryCode":"Q-0004","queryType":"Cement","salesOwnerName":"Sales Cement","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"","ticketingOwnerName":"","ticketingScope":"Domestic","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"Domestic Travel"}
+  - {"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Offered Optics","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Proposal sent","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Offered Optics>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0002","proposalId":"<proposals Offered Optics>","proposalRevision":1,"status":"Sent","updatedAt":"now"},"queryCode":"Q-0003","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  - {"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Priced Paper","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Proposal in progress","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Priced Paper>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":null,"proposalCode":"P-0001","proposalId":"<proposals Priced Paper>","proposalRevision":1,"status":"Draft","updatedAt":"now"},"queryCode":"Q-0002","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  - {"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Asked Mills","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Query Received","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Asked Mills>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":null,"queryCode":"Q-0001","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/queries:stageTotals for Admin
+  pipeline: "contracting"
+  scope: "all"
+  stages: [{"stage":"Query Received","total":{"count":2,"status":"available"}},{"stage":"Proposal in progress","total":{"count":1,"status":"available"}},{"stage":"Proposal sent","total":{"count":1,"status":"available"}},{"stage":"Change in destination","total":{"count":0,"status":"available"}},{"stage":"Date/Destination Change Required","total":{"count":0,"status":"available"}},{"stage":"Order Confirmed","total":{"reason":"notTracked","status":"notAvailable"}},{"stage":"Order Lost","total":{"reason":"notTracked","status":"notAvailable"}}]
+crm/queries:travelCalendar for Admin
+  moreExist: false
+  rows: [{"clientName":"Asked Mills","contractingStatus":"Query Received","destination":"Baku","firstDay":"2026-12-10","id":"<queries Asked Mills>","lastDay":"2026-12-15","leadStage":"Proposal","paxCount":2,"queryCode":"Q-0001","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Proposal in discussion"},{"clientName":"Priced Paper","contractingStatus":"Proposal in progress","destination":"Baku","firstDay":"2026-12-10","id":"<queries Priced Paper>","lastDay":"2026-12-15","leadStage":"Proposal","paxCount":2,"queryCode":"Q-0002","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Proposal in discussion"},{"clientName":"Offered Optics","contractingStatus":"Proposal sent","destination":"Baku","firstDay":"2026-12-10","id":"<queries Offered Optics>","lastDay":"2026-12-15","leadStage":"Proposal","paxCount":2,"queryCode":"Q-0003","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Proposal in discussion"},{"clientName":"Cement Works","contractingStatus":"Query Received","destination":"Goa","firstDay":"2026-12-10","id":"<queries Cement Works>","lastDay":"2026-12-15","leadStage":"Proposal","paxCount":40,"queryCode":"Q-0004","queryType":"Cement","salesOwnerName":"Sales Cement","salesStatus":"Proposal in discussion"},{"clientName":"Waiting Weavers","contractingStatus":"Order Confirmed","destination":"Baku","firstDay":"2026-12-10","id":"<queries Waiting Weavers>","lastDay":"2026-12-15","leadStage":"Confirmation","paxCount":2,"queryCode":"Q-0005","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Order Confirmed"},{"clientName":"Journey Textiles","contractingStatus":"Order Confirmed","destination":"Baku","firstDay":"2026-12-10","id":"<queries Journey Textiles>","lastDay":"2026-12-15","leadStage":"Confirmation","paxCount":2,"queryCode":"Q-0006","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Order Confirmed"},{"clientName":"Spare Spices","contractingStatus":"Order Confirmed","destination":"Baku","firstDay":"2026-12-10","id":"<queries Spare Spices>","lastDay":"2026-12-15","leadStage":"Confirmation","paxCount":2,"queryCode":"Q-0007","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Order Confirmed"}]
+  unreadable: 0
+crm/queries:travelCalendarUndated for Admin
+  count: 0
+  moreExist: false

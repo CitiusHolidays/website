@@ -1,0 +1,35 @@
+Add seat
+  crm/ticketing:saveSeatAllocation
+    jobCardId = "<jobCards Journey Textiles>"
+    notes = "Typed Notes"
+    seatNumber = "Typed Seat Number"
+    status = "Assigned"
+    Job Card: JC/SA/002/26-27 - Spare Spices
+      not jobCardId = "<jobCards Journey Textiles>"
+      but jobCardId = "<jobCards Spare Spices>"
+    Traveller: Tara Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Tara Rao>"
+    Traveller: Nila Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Nila Rao>"
+    Traveller: Ravi Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Ravi Rao>"
+    Traveller: Asha Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Asha Rao>"
+    PNR: BACK01 - GYD-BOM
+      but pnrId = "<pnrs BACK01>"
+    PNR: JRNY01 - BOM-GYD
+      but pnrId = "<pnrs JRNY01>"
+    Status: Available
+      not status = "Assigned"
+      but status = "Available"
+    Status: Held
+      not status = "Assigned"
+      but status = "Held"
+    Status: Blocked
+      not status = "Assigned"
+      but status = "Blocked"
+    every field typed again
+      not notes = "Typed Notes"
+      not seatNumber = "Typed Seat Number"
+      but notes = "Again Notes"
+      but seatNumber = "Again Seat Number"

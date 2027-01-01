@@ -1,0 +1,5 @@
+sacredBharatEditionEvents:getEdition001AttributionMetrics (query)
+  yes answered: Admin
+  no  FORBIDDEN: everyone else
+sacredBharatEditionEvents:recordEdition001EventGateway (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

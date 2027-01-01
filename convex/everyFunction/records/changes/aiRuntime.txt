@@ -1,0 +1,7 @@
+aiRuntime:cleanupExpired by the clock
+  answers {"deleted":0}
+aiRuntime:consumeRateLimit by Sales
+  answers {"allowed":true,"remaining":4,"retryAfterSec":0}
+aiRuntime:recordTelemetry by Sales
+  answers "<new aiTelemetry>"
+  + aiTelemetry {"createdAt":"now","fallback":true,"feature":"concierge","latencyMs":20,"model":"made-up-model","retentionUntil":"2026-12-12T06:00:00.001Z","terminalState":"completed"}

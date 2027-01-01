@@ -1,0 +1,96 @@
+person 1 for Ticketing
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Asha Rao
+  You can look, but only Operations can change this.
+  Visa
+  Visa = Not started
+  Ticket
+  Ticket = Issued
+  Welcome call
+  Welcome call = Not called
+  Kind of room
+  Kind of room = Double
+  Food
+  Food = Veg
+  Leaves from
+  Leaves from = Asha's travel hub
+  Sex
+  Sex = Asha's gender
+  Guardian of
+  Guardian of = Tara Rao
+  Phone
+  Phone = +919800000010
+  Email
+  Email = asha@guests.test
+person 2 for Ticketing
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Ravi Rao
+  You can look, but only Operations can change this.
+  Visa
+  Visa = Applied
+  Ticket
+  Ticket = Pending Issue
+  Welcome call
+  Welcome call = Not called
+  Kind of room
+  Kind of room = Double
+  Food
+  Food = Veg
+  Leaves from
+  Leaves from = Ravi's travel hub
+  Sex
+  Sex = Ravi's gender
+  Phone
+  Phone = +919800000011
+  Email
+  Email = ravi@guests.test
+person 3 for Ticketing
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Tara Rao
+  You can look, but only Operations can change this.
+  Visa
+  Visa = Granted
+  Ticket
+  Ticket = Pending Issue
+  Welcome call
+  Welcome call = Not called
+  Kind of room
+  Kind of room = Double
+  Food
+  Food = Veg
+  Leaves from
+  Leaves from = Tara's travel hub
+  Sex
+  Sex = Tara's gender
+  Guardian
+  Guardian = Asha Rao
+  Phone
+  Phone = +919800000012
+  Email
+  Email = tara@guests.test
+person 4 for Ticketing
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Nila Rao
+  You can look, but only Operations can change this.
+  Visa
+  Visa = Not started
+  Ticket
+  Ticket = Pending Issue
+  Welcome call
+  Welcome call = Not called
+  Kind of room
+  Kind of room = Double
+  Food
+  Food = Veg
+  Leaves from
+  Leaves from = Not recorded
+  Sex
+  Sex = Not recorded
+  Phone
+  Phone = +919800000001
+  Email
+  Email = nila@guests.test

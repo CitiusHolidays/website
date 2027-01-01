@@ -1,0 +1,3 @@
+eventPhotoBoothArtwork:uploadArtwork (action)
+  no  INVALID_ARTWORK: Admin, Directors
+  no  FORBIDDEN: everyone else

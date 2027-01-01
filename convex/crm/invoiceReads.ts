@@ -36,6 +36,7 @@ async function presentInvoiceListRow(
     jobCode: job.jobCode ?? "",
     receivedAmount: invoice.receivedAmount,
     status: invoice.status,
+    updatedAt: new Date(invoice.updatedAt).toISOString(),
   };
 }
 

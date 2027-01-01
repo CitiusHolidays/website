@@ -1,0 +1,6 @@
+crm/paymentReview:markChecked by Accounts
+  answers {"alreadyBy":null}
+  + paymentReviewChecks {"checkedAt":"now","checkedByName":"Accounts","checkedByStaffId":"<staffUsers Accounts>","reason":"Asked the bank","rowId":"booking:<bookings #3>:amount_mismatch:0:payment-order-short"}
+crm/paymentReview:undoCheck by Accounts
+  answers {"undone":true}
+  ~ <paymentReviewChecks #1> undoneAt: none -> "now"; undoneByName: none -> "Accounts"; undoneByStaffId: none -> "<staffUsers Accounts>"

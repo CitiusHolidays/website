@@ -1,0 +1,9 @@
+crm/postTourFeedbackActions:getPhotoDisplay (action)
+  no  Input buffer contains unsupported image format: everyone else
+  no  FORBIDDEN: Leaver, Customer, Organizer, Stranger, Signed out
+crm/postTourFeedbackActions:getPhotoFile (action)
+  yes done: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/postTourFeedbackActions:getPhotoThumbnail (action)
+  yes done: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else

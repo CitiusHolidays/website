@@ -437,6 +437,7 @@ export interface PortalTicketListRow {
   travelBatchReference?: string;
   travellerId?: null | string;
   travellerName?: string;
+  updatedAt?: string;
 }
 
 export interface PortalPnrListRow {
@@ -452,6 +453,7 @@ export interface PortalPnrListRow {
   route?: string;
   status?: string;
   totalSeats?: number;
+  updatedAt?: string;
 }
 
 export interface PortalFlightItineraryGroup {
@@ -490,6 +492,7 @@ export interface PortalSeatListRow {
   status?: string;
   travellerId?: null | string;
   travellerName?: string;
+  updatedAt?: string;
 }
 
 export interface TicketDashboardViewProps {
@@ -612,6 +615,7 @@ export interface PortalInvoiceListRow {
   jobCode?: string;
   receivedAmount?: number;
   status?: string;
+  updatedAt?: string;
 }
 
 export interface FinanceViewProps {
@@ -669,6 +673,7 @@ export interface PortalExpenseListRow {
   submitNeeds?: string | null;
   submittedForApprovalAt?: string | null;
   tourManagerName?: string;
+  updatedAt?: string;
 }
 
 export interface ExpensesViewProps {
@@ -707,6 +712,7 @@ export interface PortalApprovalListRow {
   status?: string;
   summary?: string;
   type?: string;
+  updatedAt?: string;
 }
 
 export interface ApprovalsViewProps {
@@ -854,6 +860,7 @@ export interface PortalLeaveListRow {
   staffName?: string;
   startDate?: string;
   status?: string;
+  updatedAt?: string;
 }
 
 export interface LeaveViewProps {

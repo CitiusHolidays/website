@@ -442,6 +442,22 @@ test("an upload shows how far it is, and the live list brings the photo", async 
   expect(document.body.textContent).toContain("Photo saved");
 });
 
+test("a point moved on the old photo is let go of when the new one arrives", async () => {
+  await open();
+  await key("ArrowRight");
+  expect(named("Save the point")).toBeDefined();
+  const request = await upload(file(), "Choose another photo");
+  await request.arrived();
+  await send({ ...LIST, trip: photo("newer") });
+  expect(shown()).toBe("/trip-photo/newer.webp");
+  await request.answer({ status: "success", value: null });
+  expect(where()).toBe("50% from the left, 50% from the top");
+  // The same picture comes back: the old move does not come back with it.
+  await send(LIST);
+  expect(where()).toBe("50% from the left, 50% from the top");
+  expect(named("Save the point")).toBeUndefined();
+});
+
 test("a cut upload keeps the file and goes again; a late answer does not bring it back", async () => {
   await open();
   const first = await upload(file());

@@ -1,0 +1,45 @@
+crm/leave:balances (query)
+  yes 7 rows (a): Admin
+  yes 7 rows (b): Directors
+  yes 7 rows (c): Sales
+  yes 7 rows (d): Sales Head
+  yes 7 rows (e): Contracting
+  yes 7 rows (f): Contracting Head
+  yes 7 rows (g): Accounts
+  yes 7 rows (h): Accounts Head
+  yes 7 rows (i): Operations
+  yes 7 rows (j): Operations Head
+  yes 7 rows (k): Ticketing
+  yes 7 rows (l): Head of Ticketing
+  yes 7 rows (m): Tour Manager
+  yes 7 rows (n): Finance
+  yes 7 rows (o): HR
+  yes 7 rows (p): Contracting Cement
+  yes 7 rows (q): Operations Cement
+  yes 7 rows (r): Sales Cement
+  yes 7 rows (s): Director Cement
+  yes 7 rows (t): Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/leave:create (mutation)
+  yes done: every role, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/leave:decide (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Department head approval is required before HR review: Sales Head, Contracting Head, Operations Head, Head of Ticketing, HR
+crm/leave:getListRow (query)
+  yes answered (a): Admin, Directors, Director Cement
+  yes answered (b): Sales, Sales Head, HR
+  yes nothing: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/leave:list (query)
+  yes 1 rows (a): Admin, Directors, Director Cement
+  yes 1 rows (b): Sales, Sales Head, HR
+  yes 0 rows: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/leave:remove (mutation)
+  yes done: Admin, Directors, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/leave:update (mutation)
+  yes done: Admin, Directors, Sales, HR, Director Cement
+  no  FORBIDDEN: everyone else

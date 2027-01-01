@@ -1,0 +1,31 @@
+crm/workflowNudges:classifyStaleNudgeRun by Director Cement
+  answers null
+crm/workflowNudges:runNudgesNow by Director Cement
+  answers {"checked":7,"sent":1,"status":"running"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/workflowNudges:runScheduledNudges {"continuationToken":2,"runKey":"manual:https://auth.citius.test|Director Cement"}
+  then crm/workflowNudges:runScheduledNudges {"continuationToken":3,"runKey":"manual:https://auth.citius.test|Director Cement"}
+  then crm/workflowNudges:runScheduledNudges {"continuationToken":4,"runKey":"manual:https://auth.citius.test|Director Cement"}
+  then crm/workflowNudges:runScheduledNudges {"continuationToken":5,"runKey":"manual:https://auth.citius.test|Director Cement"}
+  + email to accounts-head@citius.test: Confirmed query needs Job Card: Q-0005 is confirmed but no Job Card has been opened.
+  + email to accounts-head@citius.test: Invoice has overdue balance: INV-1 has an overdue balance.
+  + email to operations-head@citius.test: Passport validity blocks departure: JC/SA/001/26-27 has passport validity that blocks departure readiness.
+  + email to operations@citius.test: Passport validity blocks departure: JC/SA/001/26-27 has passport validity that blocks departure readiness.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Accounts Head>: Confirmed query needs Job Card: Q-0005 is confirmed but no Job Card has been opened.
+  + notice to <staffUsers Accounts Head>: Invoice has overdue balance: INV-1 has an overdue balance.
+  + notice to <staffUsers Operations Head>: Passport validity blocks departure: JC/SA/001/26-27 has passport validity that blocks departure readiness.
+  + notice to <staffUsers Operations>: Passport validity blocks departure: JC/SA/001/26-27 has passport validity that blocks departure readiness.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + portalWorkflowNudgeRuns {"checked":17,"consecutiveFailedRuns":0,"continuationToken":6,"cursor":null,"key":"manual:https://auth.citius.test|Director Cement","referenceNow":"now","retryCount":0,"sent":3,"stage":"complete","startedAt":"now","status":"completed","updatedAt":"now"}
+  + portalWorkflowRuleRuns {"entityId":"<invoices INV-1>","entityType":"invoice","lastTriggeredAt":"now","ruleKey":"invoice_overdue_balance"}
+  + portalWorkflowRuleRuns {"entityId":"<jobCards Journey Textiles>","entityType":"jobCard","lastTriggeredAt":"now","ruleKey":"passport_expiry_blocks_departure"}
+  + portalWorkflowRuleRuns {"entityId":"<queries Waiting Weavers>","entityType":"query","lastTriggeredAt":"now","ruleKey":"confirmed_query_without_job_card"}
+crm/workflowNudges:updateRule by Director Cement
+  answers {"id":"<new portalWorkflowRules>"}
+  + portalWorkflowRules {"createdAt":"now","enabled":true,"key":"departure_14d_visa_not_ready","recipientRole":"Operations Head","thresholdHours":48,"updatedAt":"now"}

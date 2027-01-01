@@ -1,0 +1,3 @@
+crm/staffImport:importStaffFromSpreadsheet by Sales
+  answers {"results":[{"action":"created","email":"sheet@citius.test","name":"Sheet Person","roles":["Sales"]}],"summary":{"created":1,"errors":0,"skipped":0,"updated":0}}
+  + staffUsers {"active":true,"confirmationDate":"","createdAt":"now","department":"","email":"sheet@citius.test","emailNormalized":"sheet@citius.test","employmentStatus":"Confirmed","function":"","invitedBy":"bulk-import","joiningDate":"","leavePolicyGroup":"","location":"","mobile":"","name":"Sheet Person","pendingPasswordSetup":true,"reportingManagerName":"","roles":["Sales"],"updatedAt":"now"}

@@ -1,0 +1,4 @@
+crm/openImports:finishSheetAsItIs by Operations
+  answers null
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"Sheet left as it is for JC/SA/001/26-27: 3 of 7 people are in","metadata":null}
+  ~ <passengerImportOperations #1> completedAt: none -> "now"; openState: "stopped" -> none; status: "running" -> "partial"; updatedAt: "now" -> "now"

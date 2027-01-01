@@ -18,9 +18,11 @@ const TEMPLATE_DOLLAR = String.fromCodePoint(36);
 const BUN_VERSION_PATTERN = /bun-version:\s*(\S+)/g;
 const TRIGGER_BLOCK_PATTERN = /^on:\n((?:[ #].*\n|\n)*)/m;
 const SECRET_NAME_PATTERN = /SECRET|KEY|TOKEN|PASSWORD|DEPLOYMENT/;
+const BUN_PART_PATTERN = /^ {12}part: (\S+)$/gm;
 const SHARD_GATES_PATTERN = /^ {12}gates: (\S+)$/gm;
 const REQUIRED_SCRIPT_PATTERN = / {8}run: \|\n((?: {10}.*\n)+)/;
 const DEPLOY_JOB_CONDITION_PATTERN = /^ {2}(\w+):\n(?: {4}.*\n)*? {4}if: >-\n((?: {6}.*\n)+)/gm;
+const LAYOUT_JOB_PATTERN = /^ {2}public-layout:\n((?: {4}.*\n|\n)+)/m;
 const PICTURE_JOB_PATTERN = /^ {2}flow-visual:\n((?: {4}.*\n|\n)+)/m;
 
 describe("Credential-free hosted quality workflow", () => {
@@ -31,6 +33,15 @@ describe("Credential-free hosted quality workflow", () => {
     expect(references).toEqual([
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
+      // Each part of the Bun tests hands its coverage to the job that joins the parts.
+      "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
+      "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "0c5077e51419868618aeaa5fe8019c62421857d6",
+      "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      // The public pages keep the traces of a failure.
+      "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "0c5077e51419868618aeaa5fe8019c62421857d6",
+      "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
       "3d3c42e5aac5ba805825da76410c181273ba90b1",
       "0c5077e51419868618aeaa5fe8019c62421857d6",
       "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
@@ -48,7 +59,7 @@ describe("Credential-free hosted quality workflow", () => {
     expect(job).not.toContain("--filter");
     expect(job).toContain("actions/upload-artifact@");
     expect(job).toContain("continue-on-error: true");
-    expect(workflow).toContain("needs: [quality-shard, signed-in-crm]");
+    expect(workflow).toContain("needs: [quality-shard, coverage, signed-in-crm, public-layout]");
   });
 
   test("Is read-only, cancellable, bounded, and revision-labelled", () => {
@@ -115,9 +126,15 @@ describe("Credential-free hosted quality workflow", () => {
     const shards = [...workflow.matchAll(SHARD_GATES_PATTERN)].map((match) => match[1] ?? "");
     expect(shards.length).toBeGreaterThan(1);
     const sharded = shards.flatMap((gates) => gates.split(","));
-    expect(sharded.toSorted()).toEqual(
+    // The Bun tests come in parts, and the coverage they measured is judged in a job of its own.
+    const parts = [...workflow.matchAll(BUN_PART_PATTERN)].map((match) => match[1]);
+    expect(parts).toEqual(parts.map((_, index) => `${index + 1}/${parts.length}`));
+    expect(sharded.filter((gate) => gate === "bun-tests")).toHaveLength(parts.length);
+    expect([...new Set(sharded), "coverage"].toSorted()).toEqual(
       TARGET_NEUTRAL_QUALITY_GATES.map((gate) => gate.id).toSorted()
     );
+    expect(new Set(sharded).size).toBe(sharded.length - parts.length + 1);
+    expect(workflow).toContain(`test "$(ls coverage/parts | wc -l)" = ${parts.length}`);
     expect(workflow).toContain(
       `run: bun run quality:target-neutral --only ${TEMPLATE_DOLLAR}{{ matrix.gates }}`
     );
@@ -125,14 +142,23 @@ describe("Credential-free hosted quality workflow", () => {
 
     const required = workflow.slice(workflow.indexOf("  target-neutral:\n"));
     expect(required).toContain("name: Required quality");
-    expect(required).toContain("needs: [quality-shard, signed-in-crm]");
+    expect(required).toContain("needs: [quality-shard, coverage, signed-in-crm, public-layout]");
     expect(required).toContain(`if: ${TEMPLATE_DOLLAR}{{ always() }}`);
     expect(required).toContain(`SHARDS: ${TEMPLATE_DOLLAR}{{ needs.quality-shard.result }}`);
+    expect(required).toContain(`COVERAGE: ${TEMPLATE_DOLLAR}{{ needs.coverage.result }}`);
     expect(required).toContain(`test "${TEMPLATE_DOLLAR}{SHARDS}" = "success"`);
+    expect(required).toContain(`test "${TEMPLATE_DOLLAR}{COVERAGE}" = "success"`);
+  });
+
+  test("Looks at every public page in a job that counts", () => {
+    const [, job = ""] = LAYOUT_JOB_PATTERN.exec(workflow) ?? [];
+    expect(job).toContain("run: bun run test:layout\n");
+    expect(job).toContain("run: bunx playwright install --only-shell chromium");
+    expect(job).not.toContain("continue-on-error");
   });
 
   test(
-    "Blocks a release on the signed-in run, whichever way it did not pass",
+    "Blocks a release on the signed-in run and the public pages, whichever way they did not pass",
     async () => {
       expect(workflow).toContain(
         "  signed-in-crm:\n    name: Signed-in CRM\n    uses: ./.github/workflows/signed-in-crm.yml\n"
@@ -141,20 +167,29 @@ describe("Credential-free hosted quality workflow", () => {
       expect(required).toContain(`SIGNED_IN: ${TEMPLATE_DOLLAR}{{ needs.signed-in-crm.result }}`);
       const gate = required.match(REQUIRED_SCRIPT_PATTERN)?.[1] ?? "";
       const outcomes = [
-        ["success", "success", true],
-        ["success", "failure", false],
-        ["success", "cancelled", false],
-        ["success", "skipped", false],
-        ["success", "", false],
-        ["failure", "success", false],
+        ["success", "success", "success", true],
+        ["success", "failure", "success", false],
+        ["success", "cancelled", "success", false],
+        ["success", "skipped", "success", false],
+        ["success", "", "success", false],
+        ["failure", "success", "success", false],
+        ["success", "success", "failure", false],
+        ["success", "success", "skipped", false],
+        ["success", "success", "", false],
       ] as const;
       await Promise.all(
-        outcomes.map(async ([shards, signedIn, passes]) => {
+        outcomes.map(async ([shards, signedIn, layout, passes]) => {
           // GitHub runs a step with `bash -e`, so its first failing line ends it.
           const { status } = await runChild("bash", ["-e", "-c", gate], {
-            env: { PATH: process.env.PATH, SHARDS: shards, SIGNED_IN: signedIn },
+            env: {
+              COVERAGE: "success",
+              LAYOUT: layout,
+              PATH: process.env.PATH,
+              SHARDS: shards,
+              SIGNED_IN: signedIn,
+            },
           });
-          expect(status === 0, `${shards} and ${signedIn}`).toBe(passes);
+          expect(status === 0, `${shards}, ${signedIn} and ${layout}`).toBe(passes);
         })
       );
     },

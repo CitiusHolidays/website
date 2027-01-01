@@ -1,0 +1,42 @@
+eventPhotoBooth:getManagementState for Admin
+  availability: "closed"
+  canManageAssignments: true
+  draftScenes: [{"artwork":{"key":"paris","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/paris.webp","caption":{"en":"France","hi":"फ्रांस"},"category":"travel","id":"paris","title":{"en":"Paris","hi":"पेरिस"},"visible":true},{"artwork":{"key":"bali","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/bali.webp","caption":{"en":"Indonesia","hi":"इंडोनेशिया"},"category":"travel","id":"bali","title":{"en":"Bali","hi":"बाली"},"visible":true},{"artwork":{"key":"dubai","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/dubai.webp","caption":{"en":"United Arab Emirates","hi":"संयुक्त अरब अमीरात"},"category":"travel","id":"dubai","title":{"en":"Dubai","hi":"दुबई"},"visible":true},{"artwork":{"key":"kashi","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kashi.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"kashi","title":{"en":"Kashi","hi":"काशी"},"visible":true},{"artwork":{"key":"ayodhya","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/ayodhya.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"ayodhya","title":{"en":"Ayodhya","hi":"अयोध्या"},"visible":true},{"artwork":{"key":"kedarnath","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kedarnath.webp","caption":{"en":"Uttarakhand, India","hi":"उत्तराखंड, भारत"},"category":"pilgrimage","id":"kedarnath","title":{"en":"Kedarnath","hi":"केदारनाथ"},"visible":true}]
+  metrics: {"creation_completed":0,"download_action":0,"enquiry_entry":0,"share_attempt":0,"visit":0}
+  publishedScenes: [{"artwork":{"key":"paris","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/paris.webp","caption":{"en":"France","hi":"फ्रांस"},"category":"travel","id":"paris","title":{"en":"Paris","hi":"पेरिस"},"visible":true},{"artwork":{"key":"bali","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/bali.webp","caption":{"en":"Indonesia","hi":"इंडोनेशिया"},"category":"travel","id":"bali","title":{"en":"Bali","hi":"बाली"},"visible":true},{"artwork":{"key":"dubai","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/dubai.webp","caption":{"en":"United Arab Emirates","hi":"संयुक्त अरब अमीरात"},"category":"travel","id":"dubai","title":{"en":"Dubai","hi":"दुबई"},"visible":true},{"artwork":{"key":"kashi","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kashi.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"kashi","title":{"en":"Kashi","hi":"काशी"},"visible":true},{"artwork":{"key":"ayodhya","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/ayodhya.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"ayodhya","title":{"en":"Ayodhya","hi":"अयोध्या"},"visible":true},{"artwork":{"key":"kedarnath","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kedarnath.webp","caption":{"en":"Uttarakhand, India","hi":"उत्तराखंड, भारत"},"category":"pilgrimage","id":"kedarnath","title":{"en":"Kedarnath","hi":"केदारनाथ"},"visible":true}]
+  revision: 0
+eventPhotoBooth:getMyAccess for Admin
+  canManage: true
+  canManageAssignments: true
+  canParticipateWhenClosed: true
+eventPhotoBooth:getParticipantState for Admin
+  availability: "closed"
+  canParticipate: true
+  privilegedAccess: true
+  revision: 0
+  scenes: [{"artwork":{"key":"paris","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/paris.webp","caption":{"en":"France","hi":"फ्रांस"},"category":"travel","id":"paris","title":{"en":"Paris","hi":"पेरिस"},"visible":true},{"artwork":{"key":"bali","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/bali.webp","caption":{"en":"Indonesia","hi":"इंडोनेशिया"},"category":"travel","id":"bali","title":{"en":"Bali","hi":"बाली"},"visible":true},{"artwork":{"key":"dubai","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/dubai.webp","caption":{"en":"United Arab Emirates","hi":"संयुक्त अरब अमीरात"},"category":"travel","id":"dubai","title":{"en":"Dubai","hi":"दुबई"},"visible":true},{"artwork":{"key":"kashi","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kashi.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"kashi","title":{"en":"Kashi","hi":"काशी"},"visible":true},{"artwork":{"key":"ayodhya","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/ayodhya.webp","caption":{"en":"Uttar Pradesh, India","hi":"उत्तर प्रदेश, भारत"},"category":"pilgrimage","id":"ayodhya","title":{"en":"Ayodhya","hi":"अयोध्या"},"visible":true},{"artwork":{"key":"kedarnath","kind":"bundled"},"artworkUrl":"/images/event-photo-booth/kedarnath.webp","caption":{"en":"Uttarakhand, India","hi":"उत्तराखंड, भारत"},"category":"pilgrimage","id":"kedarnath","title":{"en":"Kedarnath","hi":"केदारनाथ"},"visible":true}]
+eventPhotoBooth:listAssignableStaff for Admin
+  - {"active":true,"assigned":false,"id":"<staffUsers Accounts>","name":"Accounts","roles":["Accounts"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Accounts Head>","name":"Accounts Head","roles":["Accounts Head"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Admin>","name":"Admin","roles":["Admin"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Contracting>","name":"Contracting","roles":["Contracting"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Contracting Cement>","name":"Contracting Cement","roles":["Contracting Cement"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Contracting Head>","name":"Contracting Head","roles":["Contracting Head"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Director Cement>","name":"Director Cement","roles":["Director Cement"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Directors>","name":"Directors","roles":["Directors"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Finance>","name":"Finance","roles":["Finance"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers HR>","name":"HR","roles":["HR"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Head of Ticketing>","name":"Head of Ticketing","roles":["Head of Ticketing"]}
+  - {"active":false,"assigned":false,"id":"<staffUsers Leaver>","name":"Leaver","roles":["Admin","Directors","Sales","Sales Head","Contracting","Contracting Head","Accounts","Accounts Head","Operations","Operations Head","Ticketing","Head of Ticketing","Tour Manager","Finance","HR","Contracting Cement","Operations Cement","Sales Cement","Director Cement"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Operations>","name":"Operations","roles":["Operations"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Operations Cement>","name":"Operations Cement","roles":["Operations Cement"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Operations Head>","name":"Operations Head","roles":["Operations Head"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Sales>","name":"Sales","roles":["Sales"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Sales Cement>","name":"Sales Cement","roles":["Sales Cement"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Sales Head>","name":"Sales Head","roles":["Sales Head"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Second Group Guide>","name":"Second Group Guide","roles":["Tour Manager","Operations","Ticketing","Contracting"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Ticketing>","name":"Ticketing","roles":["Ticketing"]}
+  - {"active":true,"assigned":false,"id":"<staffUsers Tour Manager>","name":"Tour Manager","roles":["Tour Manager"]}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

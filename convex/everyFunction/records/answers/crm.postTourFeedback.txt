@@ -1,0 +1,19 @@
+crm/postTourFeedback:getJobContext for Admin
+  canCompose: false
+  clientName: "Journey Textiles"
+  destination: "Baku"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  travelEndDate: "2026-12-15"
+  travelStartDate: "2026-12-10"
+crm/postTourFeedback:list for Admin
+  - {"authorName":"Tour Manager","canDelete":true,"canEdit":true,"category":"hotel","comment":"Rooms were ready late.","createdAt":"now","id":"<postTourFeedback hotel>","job":{"clientName":"Journey Textiles","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"},"photos":[{"fileName":"photo.jpg","fileSize":4,"id":"<postTourFeedbackPhotos photo.jpg>","mimeType":"image/jpeg"}],"updatedAt":"now","vendorName":"Journey Hotel","vendorRating":3}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/postTourFeedback:listJobs for Admin
+  - {"canCompose":false,"clientName":"Spare Spices","destination":"Baku","jobCardId":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"}
+  - {"canCompose":false,"clientName":"Journey Textiles","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","reportStatus":"draft","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

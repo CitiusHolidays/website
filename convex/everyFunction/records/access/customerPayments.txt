@@ -1,0 +1,15 @@
+customerPayments:getMyPayment (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Customer, Stranger, Signed out
+  yes answered: Organizer
+customerPayments:getMyPaymentForCheck (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Customer, Stranger, Signed out
+  yes answered: Organizer
+customerPayments:listMyInvoices (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Customer, Stranger, Signed out
+  yes 2 rows: Organizer
+customerPayments:listMyJourneys (query)
+  yes 0 rows: every role, Second Group Guide, Outside Manager, Leaver, Customer, Stranger, Signed out
+  yes 1 rows: Organizer
+customerPayments:prepareMyPayment (mutation)
+  no  {"code":"not_found","kind":"customer_payment_refused"}: everyone else
+  yes done: Organizer

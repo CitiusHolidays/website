@@ -1,0 +1,40 @@
+Operations, a new hotel
+  crm/ops:createHotel
+    address = "Typed Address"
+    checkInDate = "2026-12-10"
+    checkOutDate = "2026-12-15"
+    city = "Baku"
+    jobCardId = "<jobCards Journey Textiles>"
+    mapPlace = "Typed Place on the map"
+    name = "Typed Hotel"
+    phone = "+919800000077"
+    specialInstructions = "Typed Notes for the hotel"
+    travelBatchId = "<travelBatches #1>"
+    travellerNote = "Typed Note travellers see in the app"
+    Who stays here: Everybody
+      not travelBatchId = "<travelBatches #1>"
+      but travelBatchId = ""
+    Who stays here: Group 2
+      not travelBatchId = "<travelBatches #1>"
+      but travelBatchId = "<travelBatches #2>"
+    Early check in: Yes
+    Late check out: Yes
+    every field typed again
+      not address = "Typed Address"
+      not checkInDate = "2026-12-10"
+      not checkOutDate = "2026-12-15"
+      not city = "Baku"
+      not mapPlace = "Typed Place on the map"
+      not name = "Typed Hotel"
+      not phone = "+919800000077"
+      not specialInstructions = "Typed Notes for the hotel"
+      not travellerNote = "Typed Note travellers see in the app"
+      but address = "Again Address"
+      but checkInDate = "2026-12-25"
+      but checkOutDate = "2026-12-25"
+      but city = "Again City"
+      but mapPlace = "Again Place on the map"
+      but name = "Again Hotel"
+      but phone = "+919800000078"
+      but specialInstructions = "Again Notes for the hotel"
+      but travellerNote = "Again Note travellers see in the app"

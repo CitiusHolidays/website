@@ -1,0 +1,14 @@
+crm/productionTestLab:listActiveRuns (query)
+  yes 0 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/productionTestLab:listRecipes (query)
+  yes 34 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/productionTestLab:listRuns (query)
+  yes 0 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/productionTestLab:resumeRun (action)
+  no  Validator error: Expected ID for table "productionTestRuns", got `made-up`: everyone else
+crm/productionTestLab:runRecipes (action)
+  yes done: Admin
+  no  FORBIDDEN: everyone else

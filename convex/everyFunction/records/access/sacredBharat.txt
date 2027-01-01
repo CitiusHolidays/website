@@ -1,0 +1,74 @@
+sacredBharat:archiveGroup (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+sacredBharat:clearMyPassport (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:createGroup (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:getGroupLeaderboard (query)
+  no  FORBIDDEN: everyone else
+  yes answered (a): Customer
+  yes answered (b): Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:getLeaderboard (query)
+  yes 0 rows: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+sacredBharat:getLeaderboardWithMe (query)
+  yes answered: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+sacredBharat:getMyLeaderboardRank (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+sacredBharat:getMyPassportProfile (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer
+sacredBharat:getMyProgress (query)
+  yes answered (a): every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger
+  yes answered (b): Customer
+  yes nothing: Signed out
+sacredBharat:getPublicPassportBySlug (query)
+  yes answered: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+sacredBharat:joinGroupByInviteCode (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:joinLeaderboard (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:leaveGroup (mutation)
+  no  FORBIDDEN: everyone else
+  no  Archive the group before leaving as owner: Customer
+  yes done: Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:leaveLeaderboard (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:listMyGroups (query)
+  yes 0 rows: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Signed out
+  yes 1 rows (a): Customer
+  yes 1 rows (b): Stranger
+sacredBharat:markTempleVisited (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:mergeGuestProgress (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:readServerTime (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:renameGroup (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+sacredBharat:rotateGroupInviteCode (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+sacredBharat:toggleWishlistItem (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:unmarkTempleVisited (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+sacredBharat:upsertMyPassportProfile (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out

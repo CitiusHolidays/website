@@ -1,0 +1,48 @@
+crm/ops:getHotelListRow for Admin
+  address: ""
+  checkInDate: "2026-12-10"
+  checkOutDate: "2026-12-15"
+  city: "Baku"
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  earlyCheckIn: false
+  id: "<hotels Journey Hotel>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  lateCheckout: false
+  mapPlace: ""
+  name: "Journey Hotel"
+  phone: ""
+  specialInstructions: ""
+  travelBatchId: null
+  travellerNote: ""
+crm/ops:getTourManagerListRow for Admin
+  availabilityDate: ""
+  callingStatus: "Pending"
+  createdAt: "now"
+  currentTour: "Journey Textiles"
+  email: "tour-manager@citius.test"
+  externalProfileId: null
+  id: "<tourManagerAssignments Tour Manager>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  languages: []
+  name: "Tour Manager"
+  notes: ""
+  phone: ""
+  reportingInstructions: ""
+  staffId: "<staffUsers Tour Manager>"
+  status: "Assigned"
+  travelBatchId: null
+crm/ops:listHotels for Admin
+  - {"address":"","checkInDate":"2026-12-10","checkOutDate":"2026-12-15","city":"Baku","clientName":"Journey Textiles","createdAt":"now","earlyCheckIn":false,"id":"<hotels Journey Hotel>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","lateCheckout":false,"mapPlace":"","name":"Journey Hotel","phone":"","specialInstructions":"","travelBatchId":null,"travellerNote":""}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/ops:listTourManagers for Admin
+  - {"availabilityDate":"","callingStatus":"Pending","createdAt":"now","currentTour":"Journey Textiles","email":"outside@guides.test","externalProfileId":"<externalTourManagerProfiles Outside Manager>","id":"<tourManagerAssignments Outside Manager>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","languages":[],"name":"Outside Manager","notes":"","phone":"","reportingInstructions":"","staffId":"<staffUsers Outside Manager>","status":"Assigned","travelBatchId":"<travelBatches #1>"}
+  - {"availabilityDate":"","callingStatus":"Pending","createdAt":"now","currentTour":"Journey Textiles","email":"second-group-guide@citius.test","externalProfileId":null,"id":"<tourManagerAssignments Second Group Guide>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","languages":[],"name":"Second Group Guide","notes":"","phone":"","reportingInstructions":"","staffId":"<staffUsers Second Group Guide>","status":"Assigned","travelBatchId":"<travelBatches #2>"}
+  - {"availabilityDate":"","callingStatus":"Pending","createdAt":"now","currentTour":"Journey Textiles","email":"tour-manager@citius.test","externalProfileId":null,"id":"<tourManagerAssignments Tour Manager>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","languages":[],"name":"Tour Manager","notes":"","phone":"","reportingInstructions":"","staffId":"<staffUsers Tour Manager>","status":"Assigned","travelBatchId":null}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

@@ -1,0 +1,14 @@
+group 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Save
+    changes the page
+group 2
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Save
+    sends crm/jobCards:updateTravelBatch confirmedPax = 2, destination = "Baku", seen.confirmedPax = 2, seen.travelEndDate = "2026-12-15", seen.travelStartDate = "2026-12-10", travelBatchId = "<travelBatches #1>", travelEndDate = "2026-12-15", travelStartDate = "2026-12-10"

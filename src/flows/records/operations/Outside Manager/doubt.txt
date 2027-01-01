@@ -1,0 +1,12 @@
+doubt 1 for Outside Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.
+doubt 2 for Outside Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.
+doubt 3 for Outside Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.

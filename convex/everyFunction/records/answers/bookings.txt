@@ -1,0 +1,31 @@
+bookings:getMyBookings for Customer
+  - {"booking":{"confirmedAt":null,"createdAt":"now","currency":"INR","id":"<bookings #4>","status":"pending","totalAmount":30000000,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now"},"trip":{"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}}
+  - {"booking":{"confirmedAt":null,"createdAt":"now","currency":"INR","id":"<bookings #3>","status":"pending","totalAmount":30000000,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now"},"trip":{"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}}
+  - {"booking":{"confirmedAt":null,"createdAt":"now","currency":"INR","id":"<bookings #2>","status":"pending","totalAmount":30000000,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now"},"trip":{"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}}
+  - {"booking":{"confirmedAt":"now","createdAt":"now","currency":"INR","id":"<bookings #1>","status":"confirmed","totalAmount":30000000,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now"},"trip":{"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}}
+bookings:getMyJourneyDetail for Customer
+  booking: {"confirmedAt":"now","createdAt":"now","currency":"INR","id":"<bookings #1>","status":"confirmed","totalAmount":30000000,"travelers":2,"tripId":"<trips Kailash>","updatedAt":"now"}
+  category: "upcoming"
+  detailAvailable: true
+  entitlement: {"role":"purchaser","source":"legacy_booking_owner"}
+  trip: {"coverImage":"","description":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"inclusions":[],"itinerary":[],"name":"Kailash","slug":"kailash","startDate":"2027-05-01"}
+bookings:getMyJourneySummaries for Admin
+  referenceNow: "now"
+  summaries: []
+bookings:getMyPaymentOrder for Customer
+  confirmedAt: "now"
+  createdAt: "now"
+  currency: "INR"
+  id: "<bookings #1>"
+  status: "confirmed"
+  totalAmount: 30000000
+  travelers: 2
+  tripId: "<trips Kailash>"
+  updatedAt: "now"
+bookings:prepareCheckout for Admin
+  currency: "INR"
+  pricePerPerson: 150000
+  totalAmount: 150000
+  travelers: 1
+  trip: {"availableSeats":8,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-05-12","exclusions":[],"gallery":[],"id":"<trips Kailash>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Kailash","priceInr":150000,"priceUsd":1900,"slug":"kailash","startDate":"2027-05-01","totalSeats":10,"updatedAt":"now"}
+  user: {"email":"admin@citius.test","id":"account_553085cc1a5f94b51d505f8e126a3922","name":"Admin","phoneNumber":""}

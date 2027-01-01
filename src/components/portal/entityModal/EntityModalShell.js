@@ -1,31 +1,22 @@
 "use client";
 
-import { X } from "lucide-react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
 import { useDialogPresence } from "@/components/portal/dialogPresence";
-import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { LifecycleDates } from "@/components/portal/PortalModalForm";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import {
   UnsavedChangesProvider,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
-import {
-  ControlledDialog,
-  ControlledDialogClose,
-  ControlledDialogTitle,
-} from "@/components/ui/application-dialog";
-import {
-  getEntityModalFieldColumns,
-  getEntityModalMaxWidthClass,
-} from "@/lib/portal/entityModalLayout";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
+import { getEntityModalFieldColumns } from "@/lib/portal/entityModalLayout";
 import { portalMotionTransition } from "@/lib/portal/portalMotion";
 import { READ_ONLY_MODALS } from "@/lib/portal/workspaceContract";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { EntityModalFieldsPrimary } from "./EntityModalFieldsPrimary";
 import { EntityModalFieldsSecondary } from "./EntityModalFieldsSecondary";
 import { getEntityModalSectionMeta } from "./entityModalSectionMeta";
@@ -66,10 +57,6 @@ function renderFieldContent({ fieldBody, fieldColumns, isDetailLoading, isDetail
   );
 }
 
-function entityModalPopupClassName(modal) {
-  return `portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full ${getEntityModalMaxWidthClass(modal)} flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0`;
-}
-
 /** Moves focus to the modal error, or else to the first invalid field, after each change. */
 function useEntityModalFocusTargets(error, fieldErrorSignature) {
   const formRef = useRef(null);
@@ -106,36 +93,18 @@ function useEntityModalFocusTargets(error, fieldErrorSignature) {
 }
 
 /** `subject` names the record behind the window, for a form that shows none of its fields. */
-function EntityModalHeader({ description, savePending, subject, title }) {
+function EntityModalIntro({ description, subject }) {
+  if (!(description || subject)) {
+    return null;
+  }
   return (
-    <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b bg-white py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-      <div className="min-w-0 pt-1">
-        <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-          {title}
-        </ControlledDialogTitle>
-        {subject ? (
-          <p className="mt-1 break-words text-brand-dark text-sm" id="portal-entity-modal-subject">
-            {subject}
-          </p>
-        ) : null}
-        {description ? (
-          <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <ControlledDialogClose
-        render={
-          <Button
-            aria-label="Close dialog"
-            className="portal-record-icon-btn"
-            disabled={savePending}
-            type="button"
-          />
-        }
-      >
-        <X aria-hidden="true" size={18} />
-      </ControlledDialogClose>
+    <div className="mb-5">
+      {subject ? (
+        <p className="mb-1 break-words text-brand-dark text-sm" id="portal-entity-modal-subject">
+          {subject}
+        </p>
+      ) : null}
+      {description ? <p className="text-pretty text-brand-muted text-sm">{description}</p> : null}
     </div>
   );
 }
@@ -259,7 +228,6 @@ export function EntityModalShell({
   unsaved = false,
 }) {
   const shouldReduceMotion = useReducedMotion();
-  const confirmActive = usePortalConfirmActive();
   const { errorRef, formRef } = useEntityModalFocusTargets(error, JSON.stringify(fieldErrors));
 
   const { gone, leaving } = useDialogPresence();
@@ -273,11 +241,6 @@ export function EntityModalShell({
 
   const saveButtonState = resolveSaveButtonState({ error, isSaving });
 
-  const handleOpenChange = (nextOpen) => {
-    if (!(nextOpen || isSaving)) {
-      close();
-    }
-  };
   const handleSubmit = (event) => {
     if (isSaving || !open) {
       event.preventDefault();
@@ -308,15 +271,12 @@ export function EntityModalShell({
   );
 
   return (
-    <ControlledDialog
+    <PortalPanel
       allowClose={allowClose}
-      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={open && (confirmActive || isSaving)}
+      busy={isSaving}
       initialFocus={resolveInitialFocus}
-      modal={!confirmActive}
-      onOpenChange={handleOpenChange}
+      onClose={close}
       open={open}
-      popupClassName={entityModalPopupClassName(modal)}
       popupRef={formRef}
       popupRender={
         <PortalForm
@@ -328,19 +288,16 @@ export function EntityModalShell({
           tabIndex={-1}
         />
       }
-      triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
     >
       <PortalDialogContents onGone={gone} open={open}>
         {modal ? (
           <UnsavedChangesProvider report={report}>
-            <EntityModalHeader
-              description={getEntityModalSectionMeta(modal)?.description}
-              savePending={isSaving}
-              subject={subject}
-              title={title}
-            />
+            <PanelHead title={title} />
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 [scrollbar-gutter:stable] max-sm:px-4 max-sm:py-5">
+              <EntityModalIntro
+                description={getEntityModalSectionMeta(modal)?.description}
+                subject={subject}
+              />
               <EntityModalErrorAlert
                 error={error}
                 errorRef={errorRef}
@@ -370,6 +327,6 @@ export function EntityModalShell({
           </UnsavedChangesProvider>
         ) : null}
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }

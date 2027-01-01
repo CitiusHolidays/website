@@ -1,0 +1,207 @@
+activity
+  All
+  Unread
+dashboard
+  30d
+  Add expense
+  All time
+  Custom
+  Departures in 30 days1Next on 27 Nov
+  Journey Textiles
+  MTD
+  Open job cards11Up 1 on the 30 days before
+  Period: All time
+  Rooming Follow-ups1
+  See all departures
+  Tickets pending1
+  Visa Follow-ups1
+  Visa pending1
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+flights
+  Filters
+  PNRs
+  Schedule
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+seat-allocation
+  Columns
+  Filters
+ticketing
+  All tickets
+  Columns
+  Copy PNR JRNY01
+  FIT tickets–
+  Filters
+  Group tickets–
+  Issued–
+  Job Card
+  Name change
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  PNRs–
+  Pending–
+  Refund pending
+  Reissue
+  Seats issued–
+  Status
+  Ticket number
+  Traveller
+ticketing, the pnr opened
+  Close PNR
+  Copy PNR JRNY01
+  JC-0001
+tickets
+  Columns
+  Copy PNR JRNY01
+  Filters
+  Job Card
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  Status
+  Ticket number
+  Travel date
+  Traveller
+tickets, the ticket opened
+  Close ticket
+  Copy PNR JRNY01
+  JC-0001
+  Next ticket
+  Previous ticket
+operations todo
+  Calendar
+  To do
+  Trips
+  Whose trips
+operations trips
+  Asha Rao has no passport yet15 days late
+  Calendar
+  Journey TextilesBaku, 1 of 2 people
+  Show trips that have ended
+  To do 1
+  Trips
+  Whose trips
+operations calendar
+  Asha Rao has no passport yet15 days late
+  Calendar
+  Four weeks earlier
+  Four weeks later
+  Journey TextilesBaku, 1 of 2 people
+  To do 1
+  Today
+  Trips
+  Whose trips
+operations hotels
+  Open Journey Textiles
+operations managers
+operations people
+  Asha Rao
+  Bring in a sheet
+  Columns
+  Filter
+  Name
+  Passport
+  Room
+  Trip
+  Visa
+  Welcome call
+operations trip
+  Add a person
+  Add passports
+  Asha Rao
+  Calendar
+  Columns
+  CompareAfter the passports are read
+  Filter
+  Name
+  Passport
+  PassportsAsha Rao has no passport yet
+  Room
+  RoomsFilled when the passports are in
+  See who
+  Sheets
+  TicketsWaiting for Ticketing: 1 person has no ticket yet
+  To do 1
+  Tour managerThe Operations Head chooses the tour manager
+  Trip details
+  Trips
+  Visa
+  VisasAfter the passports are in
+  Welcome call
+beside the trip, details
+  Add a group
+  Change the dates
+  Close
+  JC-0001
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, hotel
+  Close
+  Delete
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+  No
+  Save
+beside the trip, person
+  Change
+  Client
+  Close
+  Company Paid
+  Delete from the trip
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+  No
+  Not called
+  Not recorded
+  Not started
+  Not travelling
+  Save
+  Veg
+beside the trip, rooms
+  Add a hotel
+  Asha Rao
+  Change Journey Hotel
+  Close
+  Give 1 person a room
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, sheets
+  Choose a sheet
+  Close
+  Download Insurance sheet
+  Download Passenger list
+  Download Passport sheet
+  Download Passports to put right
+  Download Rooming list
+  Download Traveller list
+  Download Visa sheet
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tickets
+  Asha Rao
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tourManager
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, visas
+  All applied for
+  Asha Rao
+  Close
+  Get the visa sheet
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people

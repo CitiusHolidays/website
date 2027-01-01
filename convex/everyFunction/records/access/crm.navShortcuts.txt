@@ -1,0 +1,56 @@
+crm/navShortcuts:acknowledgeActivity (mutation)
+  no  Invalid navigation acknowledgement: everyone else
+  yes done: Sales
+  no  FORBIDDEN: Leaver, Customer, Organizer, Stranger, Signed out
+crm/navShortcuts:dueSoon (query)
+  yes answered (a): Admin, Directors, Operations Head, Director Cement
+  yes answered (b): Sales
+  yes answered (c): Sales Head
+  yes answered (d): Contracting, Contracting Head
+  yes answered (e): Accounts, Accounts Head, Finance
+  yes answered (f): Operations, Tour Manager
+  yes answered (g): Ticketing, Head of Ticketing
+  yes answered (h): HR
+  yes answered (i): Contracting Cement
+  yes answered (j): Operations Cement
+  yes answered (k): Sales Cement
+  yes answered (l): Second Group Guide
+  yes answered (m): Outside Manager
+  no  FORBIDDEN: everyone else
+crm/navShortcuts:list (query)
+  yes answered (a): Admin, Directors, Operations Head, Head of Ticketing, Director Cement
+  yes answered (b): Sales
+  yes answered (c): Sales Head
+  yes answered (d): Contracting
+  yes answered (e): Contracting Head
+  yes answered (f): Accounts, Finance
+  yes answered (g): Accounts Head
+  yes answered (h): Operations, Tour Manager, Outside Manager
+  yes answered (i): Ticketing
+  yes answered (j): HR, Operations Cement
+  yes answered (k): Contracting Cement, Sales Cement
+  yes answered (l): Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/navShortcuts:workState (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes answered (o): HR
+  yes answered (p): Contracting Cement
+  yes answered (q): Operations Cement
+  yes answered (r): Sales Cement
+  yes answered (s): Director Cement
+  yes answered (t): Second Group Guide
+  yes answered (u): Outside Manager
+  no  FORBIDDEN: everyone else

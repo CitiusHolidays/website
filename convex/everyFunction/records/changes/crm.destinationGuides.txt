@@ -1,0 +1,16 @@
+crm/destinationGuides:publish by Operations
+  answers {"id":"<destinationGuides #1>","revision":2}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<destinationGuides #1>","entityType":"destinationGuide","message":"Destination Baku published","metadata":null}
+  ~ <destinationGuides #1> published: none -> {"intro":"Windy city.","matches":["baku"],"sections":[],"title":"Baku"}; publishedAt: none -> "now"; revision: 1 -> 2; updatedByName: "Admin" -> "Operations"
+crm/destinationGuides:remove by Operations
+  answers null
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<destinationGuides #1>","entityType":"destinationGuide","message":"Destination Baku removed","metadata":null}
+  - <destinationGuides #1>
+crm/destinationGuides:saveDraft by Operations
+  answers {"id":"<new destinationGuides>","revision":1}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<new destinationGuides>","entityType":"destinationGuide","message":"Destination Leh added","metadata":null}
+  + destinationGuides {"createdAt":"now","createdBy":"https://auth.citius.test|Operations","draft":{"intro":"Snow.","matches":["leh"],"sections":[],"title":"Leh"},"revision":1,"updatedAt":"now","updatedByName":"Operations"}
+crm/destinationGuides:setForTrip by Operations
+  answers null
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 destination information set to Baku","metadata":null}
+  ~ <jobCards Journey Textiles> destinationGuideId: none -> "<destinationGuides #1>"; destinationGuideNote: none -> "made-up"

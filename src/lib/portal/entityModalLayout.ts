@@ -33,22 +33,11 @@ const ENTITY_MODAL_SIZES = {
   traveller: "full",
 } satisfies Record<string, EntityModalSize>;
 
-const SIZE_CLASS = {
-  compact: "max-w-md",
-  full: "max-w-3xl",
-  medium: "max-w-xl",
-  wide: "max-w-2xl",
-} satisfies Record<EntityModalSize, string>;
-
 export function getEntityModalSize(modal: string | null | undefined): EntityModalSize {
   if (!modal) {
     return "full";
   }
   return hasOwnKey(ENTITY_MODAL_SIZES, modal) ? ENTITY_MODAL_SIZES[modal] : "full";
-}
-
-export function getEntityModalMaxWidthClass(modal: string | null | undefined): string {
-  return SIZE_CLASS[getEntityModalSize(modal)];
 }
 
 export function getEntityModalFieldColumns(modal: string | null | undefined): 1 | 2 {

@@ -1,0 +1,2 @@
+crm/retention/travellers:purgeExpired by the clock
+  answers {"counts":{"kept_trip_recent":4},"scheduledContinuation":false}

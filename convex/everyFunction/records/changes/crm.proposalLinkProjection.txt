@@ -1,0 +1,4 @@
+crm/proposalLinkProjection:reconcileProposalLinkProjections by the clock
+  answers {"scheduled":true}
+  then crm/proposalLinkProjection:reconcileProposalLinkPage {"cursor":null,"generation":1}
+  * crmListSearchReadiness follows

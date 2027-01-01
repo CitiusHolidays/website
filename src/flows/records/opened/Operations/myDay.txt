@@ -1,0 +1,16 @@
+myDay for Operations
+  Clocked in = 11:30
+  Clocked out = —
+  Office check-in
+  Office check-in
+  My day
+  Pune · 12/11/2026
+  In since 11:30
+  This office checks that you're on the office internet.
+  Results are recorded for review. Nothing is blocked during the pilot.
+  If you're at the office, connect to the office internet, then check again.
+  Where are you working today?
+  We couldn't confirm you're at the office. Choose one so your manager knows.
+  On tour and Sales call share your location at that moment with the people who oversee you, so they can check it. It is kept with this check-in for 3 months.
+  Office internet: fail. Not connected through the office internet.
+  Times in Asia/Kolkata.

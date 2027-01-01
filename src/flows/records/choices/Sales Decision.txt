@@ -1,0 +1,46 @@
+Sales Decision
+  crm/queries:applySalesDecision
+    queryId = "<queries Offered Optics>"
+    salesStatus = "Proposal in discussion"
+    seen.salesStatus = "Proposal in discussion"
+    Sales Decision: Date/Destination Change Required
+      not salesStatus = "Proposal in discussion"
+      but destination = "Typed Destination"
+      but salesStatus = "Date/Destination Change Required"
+      but seen.destination = ""
+      but seen.travelEndDate = ""
+      but seen.travelStartDate = ""
+      but travelEndDate = "2026-12-22"
+      but travelStartDate = "2026-12-21"
+    Sales Decision: Order Confirmed
+      not salesStatus = "Proposal in discussion"
+      but approxMargin = 52
+      but commandId = "<made-up id>"
+      but destination = "Typed Destination"
+      but proposalId = "<proposals Offered Optics>"
+      but proposalRevision = 1
+      but salesStatus = "Order Confirmed"
+      but seen.confirmedPax = 1
+      but seen.destination = ""
+      but seen.travelEndDate = ""
+      but seen.travelStartDate = ""
+      but travelEndDate = "2026-12-22"
+      but travelStartDate = "2026-12-21"
+    Sales Decision: Order Lost
+      not salesStatus = "Proposal in discussion"
+      but lostReason = "Price"
+      but salesStatus = "Order Lost"
+    Sales Decision: Order Lost, Lost Reason: Competition
+      not salesStatus = "Proposal in discussion"
+      but lostReason = "Competition"
+      but salesStatus = "Order Lost"
+    Sales Decision: Order Lost, Lost Reason: Not travelling
+      not salesStatus = "Proposal in discussion"
+      but lostReason = "Not travelling"
+      but salesStatus = "Order Lost"
+    Sales Decision: Order Lost, Lost Reason: Other
+      not salesStatus = "Proposal in discussion"
+      but lostReason = "Other"
+      but lostReasonOther = "Typed Other Lost Reason"
+      but salesStatus = "Order Lost"
+    every field typed again

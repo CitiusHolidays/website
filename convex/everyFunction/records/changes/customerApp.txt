@@ -1,0 +1,15 @@
+customerApp:claimInvite by Customer
+  answers {"tripId":"<customerJourneyEntitlements #2>"}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  ~ <customerJourneyEntitlements #2> updatedAt: "now" -> "now"
+  ~ <customerTripInvites #1> claimedAt: none -> "now"; claimedByAuthUserId: none -> "https://auth.citius.test|Customer"; entitlementId: none -> "<customerJourneyEntitlements #2>"; status: "pending" -> "claimed"; updatedAt: "now" -> "now"
+customerApp:closeParentalConsentChoice by Customer
+  answers {"consent":"none","consentTurn":1,"outcome":"not_counted"}
+  ~ <customerJourneyEntitlements #2> consentTurns: none -> {"<travellers Tara Rao>":1}
+customerApp:setMyChecklistItem by Customer
+  answers {"state":"done","updatedAt":"now"}
+  + travellerChecklistStates {"itemId":"item-1","jobCardId":"<jobCards Journey Textiles>","setBy":"traveller","state":"done","travellerId":"<travellers Asha Rao>","updatedAt":"now"}
+customerApp:setParentalConsent by Customer
+  answers null
+  ~ <customerJourneyEntitlements #2> consentTurns: none -> {"<travellers Tara Rao>":1}
+  + customerParentalConsents {"action":"granted","authUserId":"https://auth.citius.test|Customer","consentTextVersion":"2026-11-07","entitlementId":"<customerJourneyEntitlements #2>","guardianTravellerId":"<travellers Asha Rao>","jobCardId":"<jobCards Journey Textiles>","minorTravellerId":"<travellers Tara Rao>","recordedAt":"now","source":"guardian_invite","turn":1}

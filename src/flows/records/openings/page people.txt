@@ -1,0 +1,34 @@
+people
+  Filter
+    opens /portal/operations/people?thing=filters.people
+  Columns
+    opens /portal/operations/people?thing=columns.people
+  Bring in a sheet
+    opens /portal/operations/people?thing=bringIn.people
+  Choose all 4
+    changes the page
+  Name
+    changes the page
+  Trip
+    changes the page
+  Group
+    changes the page
+  Passport
+    changes the page
+  Visa
+    changes the page
+  Room
+    changes the page
+  Welcome call
+    changes the page
+  Tara Rao
+    opens /portal/operations/people?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Tara Rao>"
+  Nila Rao
+    opens /portal/operations/people?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Nila Rao>
+  Ravi Rao
+    opens /portal/operations/people?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Asha Rao
+    opens /portal/operations/people?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Asha Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Asha Rao>"

@@ -1,0 +1,73 @@
+crm/queries:applySalesDecision (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:assignContracting (mutation)
+  yes done: Admin, Directors, Contracting Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:assignJobCardCreator (mutation)
+  yes done: Admin, Directors, Accounts Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:assignQueryTeams (mutation)
+  yes done: Admin, Directors, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+  no  Only heads can reassign query teams.: Sales, Sales Head
+  no  FORBIDDEN: everyone else
+crm/queries:assignQueryTicketing (mutation)
+  yes done: Admin, Directors, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:create (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Cement roles can only work with Cement query types: Sales Cement
+crm/queries:getDetail (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  yes nothing: Operations, Tour Manager, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/queries:getListRow (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  yes nothing: Operations, Tour Manager, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/queries:listPage (query)
+  yes 7 rows: Admin, Directors, Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, Director Cement
+  yes 6 rows: Sales, Contracting, Ticketing
+  yes 3 rows: Accounts, Finance
+  yes 0 rows: Operations, Tour Manager, Operations Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 1 rows: Contracting Cement, Sales Cement
+crm/queries:moveContractingPipelineStage (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can send this proposal to Sales: Head of Ticketing
+  no  Cement roles can only move Cement query types: Director Cement
+crm/queries:moveSalesPipelineStage (mutation)
+  yes done: Admin, Directors, Sales, Sales Head
+  no  FORBIDDEN: everyone else
+  no  Cement roles can only move Cement query types: Director Cement
+crm/queries:remove (mutation)
+  yes done: Admin, Directors, Director Cement
+  no  Only Admin or Directors can delete queries: Sales, Sales Head, Sales Cement
+  no  FORBIDDEN: everyone else
+crm/queries:stageTotals (query)
+  yes answered (a): Admin, Directors, Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, Director Cement
+  yes answered (b): Sales, Contracting, Ticketing
+  yes answered (c): Accounts, Operations, Tour Manager, Finance, Operations Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes answered (d): Contracting Cement, Sales Cement
+crm/queries:submitToContracting (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:travelCalendar (query)
+  yes answered (a): Admin, Directors, Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, Director Cement
+  yes answered (b): Sales, Contracting, Ticketing
+  yes answered (c): Accounts, Finance
+  yes answered (d): Operations, Tour Manager, Operations Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes answered (e): Contracting Cement, Sales Cement
+crm/queries:travelCalendarUndated (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/queries:update (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queries:updateContractingProgress (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else

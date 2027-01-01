@@ -1,0 +1,6 @@
+crm/leaveLapse:getClSlLapseStatus (query)
+  yes nothing: Admin, Directors, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/leaveLapse:runClSlLapse (mutation)
+  yes done: Admin, Directors, HR, Director Cement
+  no  FORBIDDEN: everyone else

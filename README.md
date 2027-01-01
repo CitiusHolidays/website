@@ -274,7 +274,7 @@ target-aware codegen refreshes the reviewed surface during an authorized build o
 | `check:fast` | Tests only |
 | `lint:fix` / `format` | Auto-fix with Ultracite |
 | `lint:doctor` | Ultracite doctor |
-| `typecheck` | Next route typegen + `tsc` |
+| `typecheck` | Next route typegen + a type check (`bloody-tsc` first, `tsc` in CI and for the last word) |
 | `test` | Bun test suite |
 | `test:e2e` / strict tagged subsets | Fail-closed authenticated Playwright evidence |
 | `test:e2e:optional` | Skip-friendly Playwright discovery; not authenticated proof |

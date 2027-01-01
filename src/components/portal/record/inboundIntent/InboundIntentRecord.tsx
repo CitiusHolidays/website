@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useEffect, useEffectEvent, useState } from "react";
+import { formatDisplayDate } from "@/lib/formatDate";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { describeSacredBharatIntentContext } from "@/lib/sacredBharat/inboundIntent";
 import { InboundLeadTriage } from "../../workspace/inboundLeads/InboundLeadTriage";
@@ -14,6 +15,7 @@ import { recordedOutcomeCopy } from "../../workspace/inboundLeads/inboundLeadPre
 import { Badge } from "../../workspace/portalWorkspaceListUi";
 import { Missing } from "../../workspace/queryList/QueryCells";
 import { columnFacts } from "../columnFacts";
+import { editedLine } from "../editedLine";
 import { RecordGate } from "../ListRecord";
 import { RecordBody, RecordHeader, RecordTitle } from "../RecordDocument";
 import { type RecordFact, RecordSection } from "../RecordSection";
@@ -81,6 +83,7 @@ function InboundLeadDocument({ lead }: { lead: InboundLeadRow }) {
       <RecordHeader
         area={AREA}
         code={lead.clientName}
+        edited={editedLine(lead.triagedAt) ?? `Received ${formatDisplayDate(lead.createdAt)}`}
         noun={NOUN}
         state={
           <Badge

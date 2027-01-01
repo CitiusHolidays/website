@@ -1,0 +1,8 @@
+sacredBharatEditionEvents:getEdition001AttributionMetrics for Admin
+  anonymousPlayers: 0
+  attributedCompletions: 0
+  attributedResharers: 0
+  attributedStarts: 0
+  eventCounts: {"edition_completed":0,"edition_restarted":0,"edition_started":0,"journey_cta_clicked":0,"question_answered":0,"result_downloaded":0,"share_clicked":0,"share_link_copied":0}
+  scannedEvents: 0
+  truncated: false

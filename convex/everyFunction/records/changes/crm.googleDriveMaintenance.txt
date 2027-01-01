@@ -1,0 +1,5 @@
+crm/googleDriveMaintenance:runMaintenance by the clock
+  answers null
+  sends crm/googleDriveMaintenanceActions:maintain {}
+  sends crm/tripPassportActions:cleanDrive {}
+  sends crm/tripPassportActions:sweep {}

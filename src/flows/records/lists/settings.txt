@@ -1,0 +1,133 @@
+settings for Admin
+  Accountsaccounts@citius.test | Name: Accountsaccounts@citius.test
+  Accountsaccounts@citius.test | Roles: Accounts
+  Accountsaccounts@citius.test | Department: -
+  Accountsaccounts@citius.test | Status: Active · Ready
+  Accountsaccounts@citius.test | Action: Edit
+  Accounts Headaccounts-head@citius.test | Name: Accounts Headaccounts-head@citius.test
+  Accounts Headaccounts-head@citius.test | Roles: Accounts Head
+  Accounts Headaccounts-head@citius.test | Department: -
+  Accounts Headaccounts-head@citius.test | Status: Active · Ready
+  Accounts Headaccounts-head@citius.test | Action: Edit
+  Adminadmin@citius.test | Name: Adminadmin@citius.test
+  Adminadmin@citius.test | Roles: Admin
+  Adminadmin@citius.test | Department: -
+  Adminadmin@citius.test | Status: Active · Ready
+  Adminadmin@citius.test | Action: Edit
+  Contractingcontracting@citius.test | Name: Contractingcontracting@citius.test
+  Contractingcontracting@citius.test | Roles: Contracting
+  Contractingcontracting@citius.test | Department: -
+  Contractingcontracting@citius.test | Status: Active · Ready
+  Contractingcontracting@citius.test | Action: Edit
+  Contracting Cementcontracting-cement@citius.test | Name: Contracting Cementcontracting-cement@citius.test
+  Contracting Cementcontracting-cement@citius.test | Roles: Contracting Cement
+  Contracting Cementcontracting-cement@citius.test | Department: -
+  Contracting Cementcontracting-cement@citius.test | Status: Active · Ready
+  Contracting Cementcontracting-cement@citius.test | Action: Edit
+  Contracting Headcontracting-head@citius.test | Name: Contracting Headcontracting-head@citius.test
+  Contracting Headcontracting-head@citius.test | Roles: Contracting Head
+  Contracting Headcontracting-head@citius.test | Department: -
+  Contracting Headcontracting-head@citius.test | Status: Active · Ready
+  Contracting Headcontracting-head@citius.test | Action: Edit
+  Director Cementdirector-cement@citius.test | Name: Director Cementdirector-cement@citius.test
+  Director Cementdirector-cement@citius.test | Roles: Director Cement
+  Director Cementdirector-cement@citius.test | Department: -
+  Director Cementdirector-cement@citius.test | Status: Active · Ready
+  Director Cementdirector-cement@citius.test | Action: Edit
+  Directorsdirectors@citius.test | Name: Directorsdirectors@citius.test
+  Directorsdirectors@citius.test | Roles: Directors
+  Directorsdirectors@citius.test | Department: -
+  Directorsdirectors@citius.test | Status: Active · Ready
+  Directorsdirectors@citius.test | Action: Edit
+  Financefinance@citius.test | Name: Financefinance@citius.test
+  Financefinance@citius.test | Roles: Finance
+  Financefinance@citius.test | Department: -
+  Financefinance@citius.test | Status: Active · Ready
+  Financefinance@citius.test | Action: Edit
+  HRhr@citius.test | Name: HRhr@citius.test
+  HRhr@citius.test | Roles: HR
+  HRhr@citius.test | Department: -
+  HRhr@citius.test | Status: Active · Ready
+  HRhr@citius.test | Action: Edit
+  Head of Ticketinghead-of-ticketing@citius.test | Name: Head of Ticketinghead-of-ticketing@citius.test
+  Head of Ticketinghead-of-ticketing@citius.test | Roles: Head of Ticketing
+  Head of Ticketinghead-of-ticketing@citius.test | Department: -
+  Head of Ticketinghead-of-ticketing@citius.test | Status: Active · Ready
+  Head of Ticketinghead-of-ticketing@citius.test | Action: Edit
+  Leaverleaver@citius.test | Name: Leaverleaver@citius.test
+  Leaverleaver@citius.test | Roles: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+  Leaverleaver@citius.test | Department: -
+  Leaverleaver@citius.test | Status: Inactive
+  Leaverleaver@citius.test | Action: Edit
+  Operationsoperations@citius.test | Name: Operationsoperations@citius.test
+  Operationsoperations@citius.test | Roles: Operations
+  Operationsoperations@citius.test | Department: -
+  Operationsoperations@citius.test | Status: Active · Ready
+  Operationsoperations@citius.test | Action: Edit
+  Operations Cementoperations-cement@citius.test | Name: Operations Cementoperations-cement@citius.test
+  Operations Cementoperations-cement@citius.test | Roles: Operations Cement
+  Operations Cementoperations-cement@citius.test | Department: -
+  Operations Cementoperations-cement@citius.test | Status: Active · Ready
+  Operations Cementoperations-cement@citius.test | Action: Edit
+  Operations Headoperations-head@citius.test | Name: Operations Headoperations-head@citius.test
+  Operations Headoperations-head@citius.test | Roles: Operations Head
+  Operations Headoperations-head@citius.test | Department: -
+  Operations Headoperations-head@citius.test | Status: Active · Ready
+  Operations Headoperations-head@citius.test | Action: Edit
+  Salessales@citius.test | Name: Salessales@citius.test
+  Salessales@citius.test | Roles: Sales
+  Salessales@citius.test | Department: -
+  Salessales@citius.test | Status: Active · Ready
+  Salessales@citius.test | Action: Edit
+  Sales Cementsales-cement@citius.test | Name: Sales Cementsales-cement@citius.test
+  Sales Cementsales-cement@citius.test | Roles: Sales Cement
+  Sales Cementsales-cement@citius.test | Department: -
+  Sales Cementsales-cement@citius.test | Status: Active · Ready
+  Sales Cementsales-cement@citius.test | Action: Edit
+  Sales Headsales-head@citius.test | Name: Sales Headsales-head@citius.test
+  Sales Headsales-head@citius.test | Roles: Sales Head
+  Sales Headsales-head@citius.test | Department: -
+  Sales Headsales-head@citius.test | Status: Active · Ready
+  Sales Headsales-head@citius.test | Action: Edit
+  Second Group Guidesecond-group-guide@citius.test | Name: Second Group Guidesecond-group-guide@citius.test
+  Second Group Guidesecond-group-guide@citius.test | Roles: Tour Manager, Operations, Ticketing, Contracting
+  Second Group Guidesecond-group-guide@citius.test | Department: -
+  Second Group Guidesecond-group-guide@citius.test | Status: Active · Ready
+  Second Group Guidesecond-group-guide@citius.test | Action: Edit
+  Ticketingticketing@citius.test | Name: Ticketingticketing@citius.test
+  Ticketingticketing@citius.test | Roles: Ticketing
+  Ticketingticketing@citius.test | Department: -
+  Ticketingticketing@citius.test | Status: Active · Ready
+  Ticketingticketing@citius.test | Action: Edit
+  Tour Managertour-manager@citius.test | Name: Tour Managertour-manager@citius.test
+  Tour Managertour-manager@citius.test | Roles: Tour Manager
+  Tour Managertour-manager@citius.test | Department: -
+  Tour Managertour-manager@citius.test | Status: Active · Ready
+  Tour Managertour-manager@citius.test | Action: Edit
+  under Dropdown values
+  callingStatus = PendingDoneNo response
+  contractingStatus = Query ReceivedProposal in progressProposal sentChange in destinationDate/Destination Change RequiredOrder Confirmed
+  foodPreference = VegNon-VegJainVegan
+  guestType = EmployeeClientVIP
+  lostReason = PriceCompetitionNot travellingOther
+  paymentType = Company PaidSelf PaidUpgraded Self Paid
+  queryType = MICEMICE BiddingCementCement BiddingFITFamily GroupB2BSpiritual
+  roomType = SingleTwinDoubleTripleChild with BedFamily Room
+  salesStatus = Proposal in discussionChange in destinationDate/Destination Change RequiredOrder ConfirmedOrder Lost
+  ticketStatus = Pending IssueIssuedName Change RequiredReissue RequiredCancelledRefund PendingRefunded
+  travelType = Domestic TravelInternational Travel
+  visaStatus = Not RequiredVisa on ArrivalNot StartedChecklist SharedDocuments PendingDocuments VerifiedAppointment ScheduledSubmittedAwaitingApprovedRejectedRe-applied
+  under Health
+  Sent = Unknown
+  On the way = Unknown
+  Not sent = Unknown
+  Answered = Unknown
+  Failed = Unknown
+  Stopped early = Unknown
+  Usual time = Unknown
+  9 in 10 within = Unknown
+  Answered = Unknown
+  Failed = Unknown
+  Stopped early = Unknown
+  Usual time = Unknown
+  9 in 10 within = Unknown

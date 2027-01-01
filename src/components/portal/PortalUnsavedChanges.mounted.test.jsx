@@ -203,6 +203,14 @@ const PAGES = {
   ],
 };
 
+ANSWERS["crm/passportNameScans:getScanAvailability"] = {
+  boundFolderId: null,
+  canRebind: false,
+  connection: "connected",
+};
+ANSWERS["crm/passportNameScans:getLatestScan"] = null;
+ANSWERS["crm/tripSacredPlaces:forTrip"] = { hasEndDate: true, siteIds: NONE };
+
 const parts = {};
 
 beforeAll(async () => {
@@ -265,6 +273,10 @@ beforeAll(async () => {
       ),
     useQuery: (reference, args) =>
       args === "skip" ? undefined : ANSWERS[getFunctionName(reference)],
+    useQuery_experimental: ({ query }) => ({
+      data: ANSWERS[getFunctionName(query)],
+      status: "success",
+    }),
   }));
   mock.module("./record/recordKinds", () => ({
     RECORD_DEFINITIONS: { query: { Document: RecordWithOneSection, listOrder: () => NONE } },
@@ -289,6 +301,15 @@ beforeAll(async () => {
     import("next/dist/shared/lib/hooks-client-context.shared-runtime"),
     import("next/dist/shared/lib/app-router-context.shared-runtime"),
     import("./destinations/AddDestinationDialog"),
+    import("./travellerApp/parts/destination/SacredPlaces"),
+    import("./operations/people/PeoplePanels"),
+    import("./operations/people/peopleState"),
+    import("./operations/operationsContext"),
+    import("./postTour/TravelerFeedbackPanel"),
+    import("./travel/externalTourManagers/ProfileAssignments"),
+    import("./workspace/modals/sheetInPanel"),
+    import("./travellerApp/parts/day-plan/PlanDialog"),
+    import("./record/SidePanelForm"),
     import("./destinations/DestinationEditor"),
     import("./postTour/PostTourFeedbackWorkspace").then((page) => ({
       PostTourFeedbackWorkspace: page.default,
@@ -487,6 +508,49 @@ function OfficeReason({ onChange, reason }) {
   );
 }
 
+function PlanForm() {
+  const [reason, setReason] = useState("");
+  return (
+    <parts.PlanDialog
+      busy={false}
+      closeLabel="Cancel"
+      error={null}
+      help={null}
+      onClose={closed}
+      onSubmit={nothing}
+      open
+      submitLabel="Start"
+      title="Start a plan?"
+      unsaved={reason !== ""}
+    >
+      <label>
+        Reason
+        <input onChange={(event) => setReason(event.target.value)} value={reason} />
+      </label>
+    </parts.PlanDialog>
+  );
+}
+
+function ShortForm() {
+  const [reason, setReason] = useState("");
+  return (
+    <parts.SidePanelForm
+      onClose={closed}
+      open
+      save={nothing}
+      saveLabel="Save"
+      savingLabel="Saving…"
+      title="Give a reason"
+      unsaved={reason !== ""}
+    >
+      <label>
+        Reason
+        <input onChange={(event) => setReason(event.target.value)} value={reason} />
+      </label>
+    </parts.SidePanelForm>
+  );
+}
+
 function TypedInOperations() {
   return (
     <parts.SearchParamsContext value={NO_PARAMS}>
@@ -548,16 +612,21 @@ const editClient = async () => {
   await type("Contact Person");
 };
 
-/** Everything that asks before closing: where it does so, how to show it and how to change it. */
+/**
+ * Everything that asks before closing: where it does so, how to show it and how to change it. Back closes
+ * a `panel` and leaves its page where it is.
+ */
 const GUARDED = [
   {
     change: () => type("Client / Company"),
     file: "entityModal/EntityModalShell.js",
+    panel: true,
     show: () => <StaffForm />,
   },
   {
     change: () => type(),
     file: "SaveViewDialog.js",
+    panel: true,
     show: () => <parts.SaveViewDialog onClose={closed} onSave={nothing} open />,
   },
   {
@@ -588,6 +657,7 @@ const GUARDED = [
       await type("Upload note");
     },
     file: "workspace/modals/CommercialFilesModal.tsx",
+    panel: true,
     show: () => (
       <parts.CommercialFilesModal
         close={closed}
@@ -599,6 +669,7 @@ const GUARDED = [
   {
     change: chooseFile,
     file: "workspace/modals/PassengerImportModal.tsx",
+    panel: true,
     show: () => (
       <parts.PassengerImportModal
         close={closed}
@@ -612,6 +683,7 @@ const GUARDED = [
   {
     change: chooseFile,
     file: "workspace/modals/FlightImportModal.tsx",
+    panel: true,
     show: () => (
       <parts.FlightImportModal close={closed} commitFlightImport={nothing} jobCards={NONE} open />
     ),
@@ -633,6 +705,7 @@ const GUARDED = [
   {
     change: () => type(),
     file: "workspace/officeCheckIn/OfficeCheckInParts.tsx",
+    panel: true,
     show: () => <OfficeForm />,
   },
   {
@@ -706,17 +779,22 @@ const GUARDED = [
     show: () => <TravellerAppPart part="InvitesPart" />,
   },
   {
-    change: async () => {
-      await act(async () => document.querySelector('[aria-label="Take access away: Oma"]').click());
-      await type("Reason");
-    },
+    change: () => type("Reason"),
     file: "record/SidePanelForm.tsx",
-    name: "a form in the side panel",
-    show: () => <TravellerAppPart part="InvitesPart" />,
+    panel: true,
+    show: () => <ShortForm />,
+  },
+  {
+    change: () => type("Reason"),
+    file: "travellerApp/parts/day-plan/PlanDialog.tsx",
+    panel: true,
+    show: () => <PlanForm />,
   },
   {
     change: () => type("Name of the place"),
-    file: "destinations/AddDestinationDialog.tsx",
+    file: "travellerApp/parts/day-plan/PlanDialog.tsx",
+    name: "a new destination page",
+    panel: true,
     show: () => (
       <parts.AddDestinationDialog guides={NONE} onAdded={nothing} onClose={closed} open />
     ),
@@ -851,6 +929,70 @@ test.each([
   }
 );
 
+/** Its page takes the form away as soon as it is told to, as the real pages do. */
+function AddedToAPage() {
+  const [open, setOpen] = useState(true);
+  return (
+    <parts.AddDestinationDialog
+      guides={NONE}
+      onAdded={nothing}
+      onClose={() => setOpen(false)}
+      open={open}
+    />
+  );
+}
+
+const ticked = () => document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length;
+const tickTwo = async () => {
+  await press("Choose the sacred places");
+  await until(() => document.querySelector('[role="checkbox"]'));
+  for (const box of [...document.querySelectorAll('[role="checkbox"]')].slice(0, 2)) {
+    // biome-ignore lint/performance/noAwaitInLoops: one tick at a time.
+    await act(async () => box.click());
+  }
+};
+
+test.each([
+  [
+    "The name of a new destination page",
+    () => <AddedToAPage />,
+    () => type("Name of the place"),
+    () => textField("Name of the place")?.value === "Typed",
+  ],
+  [
+    "Two ticked sacred places",
+    () => <parts.SacredPlaces jobCardId="job-1" />,
+    tickTwo,
+    () => ticked() === 2,
+  ],
+])("%s stays after Escape, Back and Keep editing, and goes on Discard", async (...row) => {
+  const [, render, change, isThere] = row;
+  await show({ show: render });
+  await change();
+  expect(isThere()).toBe(true);
+  const ways = [
+    () =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" })
+      ),
+    () => window.history.back(),
+  ];
+  for (const leave of ways) {
+    // biome-ignore lint/performance/noAwaitInLoops: one question at a time.
+    await act(async () => leave());
+    await until(() => question() || !isThere());
+    expect(question()).not.toBeNull();
+    await press("Keep editing", question());
+    await until(() => !question());
+    await settle(300);
+    expect(isThere()).toBe(true);
+  }
+  await act(async () => ways[0]());
+  await press("Discard changes", question());
+  await until(() => !isThere());
+  expect(isThere()).toBe(false);
+});
+
 test.each(GUARDED.map((entry) => [entry.name ?? entry.file, entry]))(
   "%s asks before a link, Back, the command window or a reload loses typed text, and drops it on Discard",
   async (_file, entry) => {
@@ -881,10 +1023,39 @@ test.each(GUARDED.map((entry) => [entry.name ?? entry.file, entry]))(
     expect(holdsWork()).toBe(true);
     closes = 0;
     await press(drop, question());
-    await until(() => moves.length > 0);
+    await until(() => moves.length > 0 || (entry.panel && closes > 0));
     // The page may be kept and shown again, so the form lets go of the text itself, or is closed.
     expect(!holdsWork() || closes > 0).toBe(true);
-    expect(moves).toEqual(["popstate /portal/dashboard"]);
+    expect(moves).toEqual(entry.panel ? [] : ["popstate /portal/dashboard"]);
+    expect(address()).toBe(entry.panel ? here : "/portal/dashboard");
+  },
+  60_000
+);
+
+test.each(GUARDED.filter(({ panel }) => panel).map((entry) => [entry.name ?? entry.file, entry]))(
+  "A quick search command that opens another form asks for %s first, and runs only after Discard",
+  async (_file, entry) => {
+    await show(entry);
+    await entry.change();
+    const ran = [];
+    await act(async () => parts.leavePanelFor(() => ran.push("first")));
+    await until(question);
+    await press("Keep editing", question());
+    await until(() => !question());
+    expect(holdsWork()).toBe(true);
+    closes = 0;
+    await act(async () => parts.leavePanelFor(() => ran.push("second")));
+    await until(question);
+    await press("Discard changes", question());
+    await until(() => closes > 0);
+    expect(closes).toBe(1);
+    // The panel has gone once its owner takes it away, and only then the command runs.
+    for (const cleanup of cleanups.splice(0)) {
+      // biome-ignore lint/performance/noAwaitInLoops: the page is taken down in order.
+      await cleanup();
+    }
+    await until(() => ran.length > 0);
+    expect(ran).toEqual(["second"]);
   },
   60_000
 );
@@ -948,4 +1119,106 @@ test("Leaving the page asks a form's own question, with nothing added to it", as
   await press(LINKS.confirmLabel, question());
   await until(() => moves.length > 0);
   expect(moves).toEqual(["link"]);
+});
+
+const SEVERAL = "people";
+const PEOPLE_LINES = [
+  { person: { fullName: "Asha Rao", id: "traveller-1" }, trip: { jobCardId: "job-1" } },
+];
+function ChangeSeveral() {
+  return (
+    <parts.OperationsContext value={{ finish: nothing, reader: {}, trips: NONE }}>
+      <parts.SeveralPanel id={SEVERAL} />
+    </parts.OperationsContext>
+  );
+}
+function SheetInOperations() {
+  return (
+    <parts.SheetInPanelContext value={true}>
+      <parts.PassengerImportModal
+        close={closed}
+        commitPassengerImport={nothing}
+        jobCards={NONE}
+        open
+        previewPassengerImport={nothing}
+      />
+    </parts.SheetInPanelContext>
+  );
+}
+/** What the form for a tour manager lists. Only here: the other pages read these lists too. */
+const TO_ASSIGN = {
+  "crm/ops:listTourManagers": [{ id: "assignment-1", jobCode: "JC/1", name: "Rohan Das" }],
+  "crm/postTourFeedback:listJobs": [
+    { destination: "Kashmir", jobCardId: "job-1", jobCode: "JC/1" },
+  ],
+};
+const FEEDBACK_ACCESS = "crm/travelerFeedback:getRequestAccess";
+const PROFILE = { active: true, canManage: true, id: "profile-1", name: "Rohan Das" };
+
+async function choose(label, value) {
+  const entryLabel = [...document.querySelectorAll("label")].find((entry) =>
+    entry.textContent.startsWith(label)
+  );
+  const field = entryLabel.control ?? entryLabel.querySelector("select");
+  await act(() => {
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await settle();
+}
+
+/** The panel around these asks, so each has to tell it. */
+test.each([
+  [
+    "A change for several people in Operations",
+    () => <ChangeSeveral />,
+    async () => {
+      const field = document.querySelector('[data-field-key="value"]');
+      await act(async () =>
+        field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))
+      );
+      await until(() => document.querySelectorAll('[role="option"]').length > 1);
+      await act(async () => document.querySelectorAll('[role="option"]')[1].click());
+    },
+  ],
+  ["A sheet that an Operations panel has read", () => <SheetInOperations />, () => chooseFile()],
+  [
+    "A name for a feedback link",
+    () => <parts.TravelerFeedbackPanel job={TOUR} jobCardId="job-1" />,
+    () => type("Trip name travellers will see"),
+  ],
+  [
+    "A Job Card chosen for a tour manager",
+    () => <parts.AssignmentHistory profile={PROFILE} />,
+    () => choose("Assign to a Job Card", "job-1"),
+  ],
+  [
+    "An assignment chosen for a tour manager",
+    () => <parts.AssignmentHistory profile={PROFILE} />,
+    () => choose("Unlinked assignment", "assignment-1"),
+  ],
+])("%s is told to the panel it is in", async (...row) => {
+  const [, render, change] = row;
+  Object.assign(PAGES, TO_ASSIGN);
+  ANSWERS[FEEDBACK_ACCESS] = { canManage: true };
+  cleanups.push(() => {
+    delete ANSWERS[FEEDBACK_ACCESS];
+    for (const name of Object.keys(TO_ASSIGN)) {
+      delete PAGES[name];
+    }
+  });
+  const told = new Map();
+  const report = (source, unsaved) => told.set(source, unsaved);
+  const isUnsaved = () => [...told.values()].includes(true);
+  parts.noteTableLines(SEVERAL, { isWhole: true, lines: PEOPLE_LINES });
+  parts.changePeopleView(SEVERAL, { chosen: new Set(["traveller-1"]) });
+  await show({
+    show: () => (
+      <parts.UnsavedChangesProvider report={report}>{render()}</parts.UnsavedChangesProvider>
+    ),
+  });
+  expect(isUnsaved()).toBe(false);
+  await change();
+  await until(isUnsaved);
+  expect(isUnsaved()).toBe(true);
 });

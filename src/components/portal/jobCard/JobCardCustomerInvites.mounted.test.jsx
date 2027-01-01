@@ -156,6 +156,23 @@ test("creates links for the adults not invited and sends only token hashes", asy
   expect(node.textContent).not.toContain(args.invites[0].tokenHash);
 });
 
+test("offline, no link is made and the person is told why", async () => {
+  data = { canInvite: true, rows };
+  const node = await mount();
+  const setOnline = (value) =>
+    act(() => {
+      for (const each of new Set([globalThis.navigator, dom.window.navigator])) {
+        Object.defineProperty(each, "onLine", { configurable: true, value });
+      }
+      dom.window.dispatchEvent(new dom.window.Event(value ? "online" : "offline"));
+    });
+  await setOnline(false);
+  await click(button(node, "Make 1 link"));
+  expect(mutationCalls).toEqual([]);
+  expect(node.textContent).toContain("offline");
+  await setOnline(true);
+});
+
 test("a caller who cannot invite sees the list without controls", async () => {
   data = { canInvite: false, rows };
   const node = await mount();

@@ -57,6 +57,7 @@ async function publicApproval(
     status: approval.status,
     summary: approval.summary,
     type: approval.type,
+    updatedAt: new Date(approval.updatedAt).toISOString(),
   };
 }
 

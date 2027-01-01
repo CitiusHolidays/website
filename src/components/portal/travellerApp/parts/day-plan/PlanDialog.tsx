@@ -1,18 +1,14 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these handlers.
 "use client";
 
-import { Loader2, X } from "lucide-react";
-import type { FormEvent, ReactNode, RefObject } from "react";
-import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
+import { Loader2 } from "lucide-react";
+import { type FormEvent, type ReactNode, type RefObject, useRef } from "react";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
+import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
-import {
-  ControlledDialog,
-  ControlledDialogClose,
-  ControlledDialogTitle,
-} from "@/components/ui/application-dialog";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 
 /** The frame of this part's dialogs: a question, what it means, and one filled button. */
 export function PlanDialog({
@@ -29,6 +25,7 @@ export function PlanDialog({
   submitDisabled = false,
   submitLabel,
   title,
+  unsaved = false,
   wide = false,
 }: {
   busy: boolean;
@@ -46,9 +43,18 @@ export function PlanDialog({
   submitDisabled?: boolean;
   submitLabel: string;
   title: string;
+  /** Something was chosen or typed here that closing would lose. */
+  unsaved?: boolean;
   wide?: boolean;
 }) {
-  const confirmActive = usePortalConfirmActive();
+  const popupRef = useRef<HTMLDivElement>(null);
+  const { allowClose } = useUnsavedChangesGuard({
+    busy: () => busy,
+    close: onClose,
+    open,
+    popupRef,
+    unsaved,
+  });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!(busy || submitDisabled)) {
@@ -56,45 +62,23 @@ export function PlanDialog({
     }
   };
   return (
-    <ControlledDialog
-      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={confirmActive || busy}
+    <PortalPanel
+      allowClose={allowClose}
+      busy={busy}
+      finalFocus={finalFocus}
       initialFocus={initialFocus}
-      modal={!confirmActive}
-      onOpenChange={(next: boolean) => {
-        if (!next) {
-          onClose();
-        }
-      }}
+      onClose={onClose}
       open={open}
-      popupClassName={`portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0 ${wide ? "max-w-3xl" : "max-w-xl"}`}
-      popupFinalFocus={finalFocus}
+      popupRef={popupRef}
       popupRender={<PortalForm aria-busy={busy || undefined} onSubmit={submit} />}
-      triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
+      wide={wide}
     >
       <PortalDialogContents open={open}>
-        <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-          <div className="min-w-0 pt-1">
-            <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-              {title}
-            </ControlledDialogTitle>
-            <div className="mt-1 text-pretty text-brand-muted text-sm">{help}</div>
-          </div>
-          <ControlledDialogClose
-            render={
-              <Button
-                aria-label="Close dialog"
-                className="portal-record-icon-btn"
-                disabled={busy}
-                type="button"
-              />
-            }
-          >
-            <X aria-hidden="true" size={18} />
-          </ControlledDialogClose>
+        <PanelHead title={title} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:px-4 max-sm:py-5">
+          {help ? <div className="mb-5 text-pretty text-brand-muted text-sm">{help}</div> : null}
+          {children}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:px-4 max-sm:py-5">{children}</div>
         <div className="shrink-0 border-brand-border border-t bg-white px-6 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,var(--safe-area-inset-bottom))]">
           {error ? (
             <p className="mb-2.5 text-portal-danger text-sm" role="alert">
@@ -119,6 +103,6 @@ export function PlanDialog({
           </div>
         </div>
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }

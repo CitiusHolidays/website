@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { fetchWhenQuiet, lateCode, listShows, pageIsLeaving } from "./lateCode";
 
 function download() {
@@ -12,7 +12,7 @@ function download() {
   return { load, waiting };
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 describe("Code that loads after the page", () => {
   test("Downloads once, however often it is asked for, and tells who listens", async () => {
@@ -108,7 +108,11 @@ describe("Code that loads after the page", () => {
 
 describe("Fetching ahead", () => {
   const { navigator, window } = globalThis;
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
   afterEach(() => {
+    jest.useRealTimers();
     Object.assign(globalThis, { window });
     Object.defineProperty(globalThis, "navigator", { configurable: true, value: navigator });
   });
@@ -131,8 +135,9 @@ describe("Fetching ahead", () => {
     const second = download();
     fetchWhenQuiet(lateCode(first.load));
     fetchWhenQuiet(lateCode(second.load));
+    jest.advanceTimersByTime(1999);
     expect(idle).toHaveLength(0);
-    await new Promise((resolve) => setTimeout(resolve, 2100));
+    jest.advanceTimersByTime(1);
     expect(idle).toHaveLength(1);
     idle.shift()?.();
     expect(first.load).toHaveBeenCalledTimes(1);
@@ -155,8 +160,9 @@ describe("Fetching ahead", () => {
     fetchWhenQuiet(lateCode(palette.load), { withList: true });
     listShows();
     listShows();
+    jest.advanceTimersByTime(499);
     expect(idle).toHaveLength(0);
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    jest.advanceTimersByTime(1);
     expect(idle).toHaveLength(1);
     idle.shift()?.();
     expect(palette.load).toHaveBeenCalledTimes(1);
@@ -168,24 +174,24 @@ describe("Fetching ahead", () => {
     stopOther();
   });
 
-  test("A page asked for right after the list goes first", async () => {
+  test("A page asked for right after the list goes first", () => {
     const idle = inBrowser(false);
     const palette = download();
     const stop = fetchWhenQuiet(lateCode(palette.load), { withList: true });
     listShows();
     pageIsLeaving();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    jest.advanceTimersByTime(600);
     expect(idle).toHaveLength(0);
     stop();
   });
 
-  test("Fetches nothing for a person who saves data, or whose page has gone", async () => {
+  test("Fetches nothing for a person who saves data, or whose page has gone", () => {
     const idle = inBrowser(true);
     const { load } = download();
     fetchWhenQuiet(lateCode(load));
     const gone = inBrowser(false);
     fetchWhenQuiet(lateCode(load))();
-    await new Promise((resolve) => setTimeout(resolve, 2100));
+    jest.advanceTimersByTime(2100);
     expect([...idle, ...gone]).toHaveLength(0);
     expect(load).not.toHaveBeenCalled();
   });

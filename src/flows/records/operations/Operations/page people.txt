@@ -1,0 +1,145 @@
+people for Operations
+  People
+  4 people on trips that have not ended, soonest trip first.
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Bring in a sheet]
+  [Choose all 4]
+  Choose all 4 holds "not ticked"
+  [Name]
+  [Trip]
+  [Group]
+  [Passport]
+  [Visa]
+  [Room]
+  [Welcome call]
+  Choose Tara Rao holds "not ticked"
+  [Tara Rao]
+  Child
+  Tara Rao Child | Trip: Journey Textiles
+  Tara Rao Child | Group: Group 1
+  Tara Rao Child | Passport: Not compared
+  Tara Rao Child | Visa: Granted
+  Tara Rao Child | Room: Tara's hotel allocation
+  Tara Rao Child | Welcome call: Not called
+  Choose Nila Rao holds "not ticked"
+  [Nila Rao]
+  Nila Rao | Trip: Journey Textiles
+  Nila Rao | Group: Group 1
+  Nila Rao | Passport: Missing
+  Nila Rao | Visa: Not started
+  Nila Rao | Room: No room
+  Nila Rao | Welcome call: Not called
+  Choose Ravi Rao holds "not ticked"
+  [Ravi Rao]
+  Ravi Rao | Trip: Journey Textiles
+  Ravi Rao | Group: Group 1
+  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Visa: Applied
+  Ravi Rao | Room: Ravi's hotel allocation
+  Ravi Rao | Welcome call: Not called
+  Choose Asha Rao holds "not ticked"
+  [Asha Rao]
+  Asha Rao | Trip: Journey Textiles
+  Asha Rao | Group: Group 1
+  Asha Rao | Passport: Not compared
+  Asha Rao | Visa: Not started
+  Asha Rao | Room: Asha's hotel allocation
+  Asha Rao | Welcome call: Not called
+people, every column for Operations
+  People
+  4 people on trips that have not ended, soonest trip first.
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Bring in a sheet]
+  [Choose all 4]
+  Choose all 4 holds "not ticked"
+  [Name]
+  [Trip]
+  [Group]
+  [Passport]
+  [Visa]
+  [Ticket]
+  [Room]
+  [Kind of room]
+  [Welcome call]
+  [Food]
+  [Leaves from]
+  [Phone]
+  [Email]
+  [Guest type]
+  [Who pays]
+  [Passport runs out]
+  [Special requests]
+  Choose Tara Rao holds "not ticked"
+  [Tara Rao]
+  Child
+  Tara Rao Child | Trip: Journey Textiles
+  Tara Rao Child | Group: Group 1
+  Tara Rao Child | Passport: Not compared
+  Tara Rao Child | Visa: Granted
+  Tara Rao Child | Ticket: Pending Issue
+  Tara Rao Child | Room: Tara's hotel allocation
+  Tara Rao Child | Kind of room: Double
+  Tara Rao Child | Welcome call: Not called
+  Tara Rao Child | Food: Veg
+  Tara Rao Child | Leaves from: Tara's travel hub
+  Tara Rao Child | Phone: +919800000012
+  Tara Rao Child | Email: tara@guests.test
+  Tara Rao Child | Guest type: Client
+  Tara Rao Child | Who pays: Company Paid
+  Tara Rao Child | Passport runs out: 10 August 2027
+  Tara Rao Child | Special requests: Tara's special requests
+  Choose Nila Rao holds "not ticked"
+  [Nila Rao]
+  Nila Rao | Trip: Journey Textiles
+  Nila Rao | Group: Group 1
+  Nila Rao | Passport: Missing
+  Nila Rao | Visa: Not started
+  Nila Rao | Ticket: Pending Issue
+  Nila Rao | Room: No room
+  Nila Rao | Kind of room: Double
+  Nila Rao | Welcome call: Not called
+  Nila Rao | Food: Veg
+  Nila Rao | Phone: +919800000001
+  Nila Rao | Email: nila@guests.test
+  Nila Rao | Guest type: Client
+  Nila Rao | Who pays: Company Paid
+  Choose Ravi Rao holds "not ticked"
+  [Ravi Rao]
+  Ravi Rao | Trip: Journey Textiles
+  Ravi Rao | Group: Group 1
+  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Visa: Applied
+  Ravi Rao | Ticket: Pending Issue
+  Ravi Rao | Room: Ravi's hotel allocation
+  Ravi Rao | Kind of room: Double
+  Ravi Rao | Welcome call: Not called
+  Ravi Rao | Food: Veg
+  Ravi Rao | Leaves from: Ravi's travel hub
+  Ravi Rao | Phone: +919800000011
+  Ravi Rao | Email: ravi@guests.test
+  Ravi Rao | Guest type: Client
+  Ravi Rao | Who pays: Company Paid
+  Ravi Rao | Passport runs out: 31 January 2027
+  Ravi Rao | Special requests: Ravi's special requests
+  Choose Asha Rao holds "not ticked"
+  [Asha Rao]
+  Asha Rao | Trip: Journey Textiles
+  Asha Rao | Group: Group 1
+  Asha Rao | Passport: Not compared
+  Asha Rao | Visa: Not started
+  Asha Rao | Ticket: Issued
+  Asha Rao | Room: Asha's hotel allocation
+  Asha Rao | Kind of room: Double
+  Asha Rao | Welcome call: Not called
+  Asha Rao | Food: Veg
+  Asha Rao | Leaves from: Asha's travel hub
+  Asha Rao | Phone: +919800000010
+  Asha Rao | Email: asha@guests.test
+  Asha Rao | Guest type: Client
+  Asha Rao | Who pays: Company Paid
+  Asha Rao | Passport runs out: 11 August 2027
+  Asha Rao | Special requests: Asha's special requests

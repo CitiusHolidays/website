@@ -23,6 +23,7 @@ const publicSeat = (
   status: seat.status,
   travellerId: seat.travellerId ?? null,
   travellerName: traveller?.fullName ?? "",
+  updatedAt: new Date(seat.updatedAt).toISOString(),
 });
 
 export async function handleListSeatAllocations(

@@ -1,0 +1,6 @@
+crm/passportNameScans:getLatestScan for Admin
+  null
+crm/passportNameScans:getScanAvailability for Admin
+  boundFolderId: null
+  canRebind: true
+  connection: "not_connected"

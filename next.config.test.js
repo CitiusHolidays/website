@@ -5,6 +5,7 @@ import nextConfig, {
   resolveBuildRevision,
   resolveReactInspectionModules,
   resolveTestBuildConfig,
+  resolveTestBuildWorkers,
 } from "./next.config.mjs";
 import { buildContentSecurityPolicy } from "./src/lib/security/contentSecurityPolicy.mjs";
 
@@ -92,6 +93,18 @@ describe("Next config cache headers", () => {
         tsconfigPath: ".scratch/run/next/../tsconfig.json",
       },
     });
+  });
+
+  test("Limits the workers of a test build only", () => {
+    const CITIUS_TEST_BUILD_WORKERS = "3";
+    expect(resolveTestBuildWorkers({ CITIUS_TEST_BUILD_WORKERS })).toEqual({});
+    expect(resolveTestBuildWorkers({ CITIUS_TEST_BUILD_DIR: ".scratch/run/next" })).toEqual({});
+    expect(
+      resolveTestBuildWorkers({
+        CITIUS_TEST_BUILD_DIR: ".scratch/run/next",
+        CITIUS_TEST_BUILD_WORKERS,
+      })
+    ).toEqual({ cpus: 3 });
   });
 
   test("Refuses the test build on Vercel", () => {

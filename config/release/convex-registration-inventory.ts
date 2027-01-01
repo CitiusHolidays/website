@@ -156,12 +156,22 @@ export function registrationsInSource(
   return registrations;
 }
 
+/** What each file held when it was last read. Parsing all of Convex takes seconds, and its tests ask often. */
+const foundInFile = new Map<string, { registrations: ConvexRegistration[]; source: string }>();
+
 export function discoverConvexRegistrations(
   convexRoot: string,
   allowedFactories: ReadonlySet<string> = new Set()
 ) {
   return sourceFiles(convexRoot).flatMap((path) => {
     const file = relative(convexRoot, path).split(sep).join("/");
-    return registrationsInSource(readFileSync(path, "utf8"), file, allowedFactories);
+    const source = readFileSync(path, "utf8");
+    const key = JSON.stringify([path, file, [...allowedFactories]]);
+    let found = foundInFile.get(key);
+    if (found?.source !== source) {
+      found = { registrations: registrationsInSource(source, file, allowedFactories), source };
+      foundInFile.set(key, found);
+    }
+    return found.registrations.map((registration) => ({ ...registration }));
   });
 }

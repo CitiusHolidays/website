@@ -1,0 +1,9 @@
+crm/googleDriveConnectionActions:disconnect (action)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/googleDriveConnectionActions:retryRevocations (action)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/googleDriveConnectionActions:startConnection (action)
+  yes done: Admin
+  no  FORBIDDEN: everyone else

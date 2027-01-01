@@ -1,0 +1,67 @@
+Operations, a passport in doubt
+  crm/tripPassportActions:settlePassport
+    fields.dateOfBirth = "1990-07-08"
+    fields.expiryDate = "2033-02-03"
+    fields.issueDate = "2023-02-04"
+    fields.nationality = "Indian"
+    fields.number = "Z2000002"
+    fields.placeOfBirth = "NASHIK"
+    fields.placeOfIssue = "THANE"
+    fields.sex = "F"
+    fileId = "<tripPassportFiles #3>"
+    givenNames = "MEERA"
+    replaceDiffering = false
+    revision = 1
+    surname = "IYER"
+    target.kind = "new"
+    target.travelBatchId = "<travelBatches #1>"
+    Whose passport is this?: Somebody new, in JC/SA/001/26-27 / B02
+      not target.travelBatchId = "<travelBatches #1>"
+      but target.travelBatchId = "<travelBatches #2>"
+    Whose passport is this?: Tara Rao
+      not target.kind = "new"
+      not target.travelBatchId = "<travelBatches #1>"
+      but target.kind = "existing"
+      but target.travellerId = "<travellers Tara Rao>"
+    Whose passport is this?: Nila Rao
+      not target.kind = "new"
+      not target.travelBatchId = "<travelBatches #1>"
+      but target.kind = "existing"
+      but target.travellerId = "<travellers Nila Rao>"
+    Whose passport is this?: Ravi Rao
+      not target.kind = "new"
+      not target.travelBatchId = "<travelBatches #1>"
+      but target.kind = "existing"
+      but target.travellerId = "<travellers Ravi Rao>"
+    Whose passport is this?: Asha Rao
+      not target.kind = "new"
+      not target.travelBatchId = "<travelBatches #1>"
+      but target.kind = "existing"
+      but target.travellerId = "<travellers Asha Rao>"
+    Sex: Not set
+      not fields.sex = "F"
+    Sex: M (male)
+      not fields.sex = "F"
+      but fields.sex = "M"
+    Sex: X (not stated)
+      not fields.sex = "F"
+      but fields.sex = "X"
+    every field typed again
+      not fields.dateOfBirth = "1990-07-08"
+      not fields.expiryDate = "2033-02-03"
+      not fields.issueDate = "2023-02-04"
+      not fields.nationality = "Indian"
+      not fields.number = "Z2000002"
+      not fields.placeOfBirth = "NASHIK"
+      not fields.placeOfIssue = "THANE"
+      not givenNames = "MEERA"
+      not surname = "IYER"
+      but fields.dateOfBirth = "1988-04-07"
+      but fields.expiryDate = "2031-11-22"
+      but fields.issueDate = "2021-11-23"
+      but fields.nationality = "Again Nationality"
+      but fields.number = "Again Passport number"
+      but fields.placeOfBirth = "Again Place of birth"
+      but fields.placeOfIssue = "Again Place of issue"
+      but givenNames = "Again Given names"
+      but surname = "Again Surname"

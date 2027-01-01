@@ -1,0 +1,41 @@
+crm/commercialFiles:deleteCurrentProposalDoc by Contracting
+  answers {"success":true}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<proposals Journey Textiles>"],"sourceType":"proposals"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Journey Textiles>"],"sourceType":"queries"}
+  then crm/queryCommercialProjection:reconcileQueryCommercialProjection {"generation":"now","workerId":"<new queryCommercialProjectionWorkers>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"commercial_file_deleted","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Journey Textiles>","entityType":"proposal","message":"file.pdf moved to Recoverable Deletion","metadata":{"category":"proposalDoc","fileId":"<commercialFiles proposalDoc>"}}
+  ~ <commercialFiles proposalDoc> deletedAt: none -> "now"; deletedBy: none -> "https://auth.citius.test|Contracting"; lifecycle: "active" -> "deleted"; priorLifecycle: none -> "active"; purgeAfter: none -> "2026-11-26T06:00:00.001Z"; updatedAt: "now" -> "now"
+  * crmMetricDirty follows
+crm/commercialFiles:deleteFile by Contracting
+  answers {"success":true}
+  + activityLogs {"action":"commercial_file_deleted","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Journey Textiles>","entityType":"proposal","message":"file.pdf moved to Recoverable Deletion","metadata":{"fileId":"<commercialFiles workingFile>","purgeAfter":"2026-11-26T06:00:00.001Z"}}
+  ~ <commercialFiles workingFile> deletedAt: none -> "now"; deletedBy: none -> "https://auth.citius.test|Contracting"; lifecycle: "active" -> "deleted"; priorLifecycle: none -> "active"; purgeAfter: none -> "2026-11-26T06:00:00.001Z"; updatedAt: "now" -> "now"
+crm/commercialFiles:purgeExpired by the clock
+  answers {"continuation":0,"failedFiles":0,"failedSessions":0,"generation":1,"processedFiles":0,"processedSessions":0,"purgedFiles":0,"purgedSessions":0,"runId":"<new commercialFilePurgeRuns>","scheduled":true,"stage":"upload_sessions","status":"queued"}
+  then crm/commercialFiles:continuePurgeExpired {"continuation":0,"runId":"<new commercialFilePurgeRuns>"}
+  then crm/commercialFiles:continuePurgeExpired {"continuation":1,"runId":"<new commercialFilePurgeRuns>"}
+  + commercialFilePurgeRuns {"completedAt":"now","continuation":2,"createdAt":"now","cutoffAt":"now","failedFiles":0,"failedSessions":0,"generation":1,"key":"commercialFiles","leaseExpiresAt":"2026-11-12T06:05:00.001Z","processedFiles":0,"processedSessions":0,"purgedFiles":0,"purgedSessions":0,"stage":"deleted_files","startedAt":"now","status":"completed","updatedAt":"now"}
+  + commercialFilePurgeState {"activeRunId":"<new commercialFilePurgeRuns>","generation":1,"key":"commercialFiles","updatedAt":"now"}
+crm/commercialFiles:restoreFile by Contracting
+  answers {"success":true}
+  then crm/documentPreview:prepareUploadedSource {"sourceId":"<commercialFiles workingFile>","sourceType":"commercialFile"}
+  + activityLogs {"action":"commercial_file_restored","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Journey Textiles>","entityType":"proposal","message":"file.pdf restored","metadata":{"fileId":"<commercialFiles workingFile>","lifecycle":"active"}}
+  ~ <commercialFiles workingFile> lifecycle: "deleted" -> "active"; purgeAfter: "2026-11-13T06:00:00.000Z" -> none; restoredAt: none -> "now"; updatedAt: "now" -> "now"
+crm/commercialFiles:restoreProposalHistory by Contracting
+  answers {"success":true}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<proposals Journey Textiles>"],"sourceType":"proposals"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Journey Textiles>"],"sourceType":"queries"}
+  then crm/queryCommercialProjection:reconcileQueryCommercialProjection {"generation":"now","workerId":"<new queryCommercialProjectionWorkers>"}
+  then crm/documentPreview:prepareUploadedSource {"sourceId":"<commercialFiles proposalDoc>","sourceType":"commercialFile"}
+  then crm/documentPreview:prepareUploadedSource {"sourceId":"<proposals Journey Textiles>","sourceType":"proposalDocument"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"proposal_doc_history_restored","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Journey Textiles>","entityType":"proposal","message":"file.pdf restored as the active Proposal Doc","metadata":{"fileId":"<commercialFiles proposalDoc>"}}
+  ~ <commercialFiles proposalDoc> lifecycle: "history" -> "active"; restoredAt: none -> "now"; updatedAt: "now" -> "now"
+  * crmMetricDirty follows
+  ~ <proposals Journey Textiles> finalizedPdfFileName: none -> "file.pdf"; finalizedPdfStorageId: none -> "<stored file #4>"; finalizedPdfUploadedAt: none -> "now"; finalizedPdfUploadedBy: none -> "https://auth.citius.test|Admin"
+  ~ <queries Journey Textiles> proposalDocumentPreview: none -> {"fileName":"file.pdf","proposalId":"<proposals Journey Textiles>","uploadedAt":"now"}
+crm/commercialFiles:updateNote by Contracting
+  answers {"success":true}
+  + activityLogs {"action":"commercial_file_note_updated","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Journey Textiles>","entityType":"proposal","message":"file.pdf note updated","metadata":{"fileId":"<commercialFiles workingFile>"}}
+  ~ <commercialFiles workingFile> updatedAt: "now" -> "now"

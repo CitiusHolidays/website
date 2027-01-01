@@ -1,0 +1,24 @@
+Add PNR
+  crm/ticketing:createPnr
+    airline = "Typed Airline"
+    fareType = "Typed Fare Type"
+    jobCardId = "<jobCards Journey Textiles>"
+    pnrCode = "Typed PNR"
+    route = "Typed Route"
+    totalSeats = 1
+    Job Card: JC/SA/002/26-27 - Spare Spices
+      not jobCardId = "<jobCards Journey Textiles>"
+      but jobCardId = "<jobCards Spare Spices>"
+    Flight: Thu 10/12/2026, 09:00 · JA 100 BOM-GYD · Journey Air · Outbound
+      but flightGroupId = "<flightGroups Outbound>"
+    every field typed again
+      not airline = "Typed Airline"
+      not fareType = "Typed Fare Type"
+      not pnrCode = "Typed PNR"
+      not route = "Typed Route"
+      not totalSeats = 1
+      but airline = "Again Airline"
+      but fareType = "Again Fare Type"
+      but pnrCode = "Again PNR"
+      but route = "Again Route"
+      but totalSeats = 145

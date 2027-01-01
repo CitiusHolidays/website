@@ -1,0 +1,14 @@
+leave 1 for Admin
+  Department = General
+  Leave type = Casual
+  Start date = 25/11/2026
+  End date = 26/11/2026
+  Progress = Waiting for head approval (Own head approver name)
+  Reason = Family
+  Leave
+  Sales
+  Sales
+  Casual
+  25/11/2026 – 26/11/2026
+  2 days
+  Request

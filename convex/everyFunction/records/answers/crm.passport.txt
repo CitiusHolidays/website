@@ -1,0 +1,10 @@
+crm/passport:getPassportMetadata for Admin
+  createdAt: "now"
+  expiryDate: "2027-01-31"
+  fileName: "passport.pdf"
+  id: "<passportDetails passport.pdf>"
+  lastFour: "0000"
+  mimeType: "application/pdf"
+  status: "Received"
+  storageId: "<stored file #18>"
+  travellerId: "<travellers Ravi Rao>"

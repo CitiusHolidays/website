@@ -5,6 +5,8 @@
 export const REAL_BROWSER_SPECS = {
   "auth-smoke.spec.ts": "Real sign-in for every role, and sign-out",
   "customer-account-confirmed-trip.spec.ts": "A customer's own sign-in and page, outside the CRM",
+  "customer-account-layout.spec.ts":
+    "How a customer's own pages are drawn: a flow opens only the CRM",
   "customer-and-recovery.spec.ts": "A customer's own page, and the real password reset email",
   "journeys/bell.spec.ts": "Where a pop-up opens, which is worked out from the real layout",
   "journeys/earlyTap.spec.ts": "A tap before React has started the server's page",

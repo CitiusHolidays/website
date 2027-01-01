@@ -35,6 +35,7 @@ const approvalOutputValidator = v.object({
   ),
   summary: v.string(),
   type: v.string(),
+  updatedAt: isoDateTimeValidator,
 });
 export const approvalListResultValidator = v.array(approvalOutputValidator);
 export const approvalListPageResultValidator = paginationResultValidator(approvalOutputValidator);
@@ -77,6 +78,7 @@ export const leaveOutputValidator = v.object({
   staffName: v.string(),
   startDate: v.string(),
   status: reviewStatusValidator,
+  updatedAt: isoDateTimeValidator,
 });
 export const leaveListResultValidator = v.array(leaveOutputValidator);
 export const leaveListPageResultValidator = paginationResultValidator(leaveOutputValidator);

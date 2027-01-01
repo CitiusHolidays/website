@@ -35,6 +35,18 @@ const AGREED_MS = 2000;
 const RETURN_TIMEOUT_MS = 500;
 
 const guards = new Set<LeaveGuard>();
+
+interface OpenLayer {
+  /** What Back and Forward do while this is in front. Null: they step through history, which closes it. */
+  back: (() => void) | null;
+  /** Closes a side panel, asking first where that would lose something. Only panels have it. */
+  leave?: () => void;
+}
+
+/** Everything open over the page (side panels, quick search, the file preview), the front one last. */
+const layers: OpenLayer[] = [];
+/** What to do once a panel has closed, while it asks whether it may. */
+let afterPanel: { layer: OpenLayer; move: () => void } | null = null;
 let agreedUntil = 0;
 let downloadUntil = 0;
 let clickingAgain = false;
@@ -56,6 +68,14 @@ const guardsAgainst = (to: URL | null) =>
 
 /** The guard whose work this move would lose; the one opened last answers. */
 const guardAgainst = (to: URL | null) => guardsAgainst(to).at(0);
+
+/** Back and Forward belong to what is in front. A panel closes, and may ask first; the page stays. */
+function guardAgainstStep(to: URL): LeaveGuard | undefined {
+  const close = layers.at(-1)?.back;
+  return close
+    ? { ask: () => close(), check: () => "ask", discard: () => undefined }
+    : guardAgainst(to);
+}
 
 function askFirst(guard: LeaveGuard, to: URL | null, move: () => void) {
   if (guard.check(to) === "ask") {
@@ -145,7 +165,7 @@ function holdTraversal(event: Event) {
     return;
   }
   const to = new URL(url);
-  const guard = Date.now() < agreedUntil ? undefined : guardAgainst(to);
+  const guard = Date.now() < agreedUntil ? undefined : guardAgainstStep(to);
   if (guard) {
     event.preventDefault();
     askFirst(guard, to, () => browserNavigation()?.traverseTo?.(key));
@@ -170,7 +190,7 @@ function holdHistory(event: PopStateEvent) {
     return;
   }
   const to = new URL(window.location.href);
-  const guard = guardAgainst(to);
+  const guard = guardAgainstStep(to);
   if (!guard) {
     return;
   }
@@ -194,7 +214,7 @@ function noteEntry(event: Event) {
   if (navigationType === "traverse" && !returning) {
     leftIndex = from?.index ?? null;
     // The router may render before `popstate` gets here; the record must stay open meanwhile.
-    undoing = Date.now() >= agreedUntil && Boolean(guardAgainst(new URL(window.location.href)));
+    undoing = Date.now() >= agreedUntil && Boolean(guardAgainstStep(new URL(window.location.href)));
   }
 }
 
@@ -204,25 +224,81 @@ function holdUnload(event: BeforeUnloadEvent) {
   }
 }
 
-/** Keeps the page until `guard` allows leaving it. Returns the function that stops it. */
-export function guardPageLeave(guard: LeaveGuard) {
-  if (guards.size === 0) {
+const watching = () => guards.size > 0 || layers.length > 0;
+
+function watchAddress() {
+  if (!watching()) {
     window.addEventListener("click", holdLink, true);
     window.addEventListener("popstate", holdHistory, true);
     window.addEventListener("beforeunload", holdUnload);
     browserNavigation()?.addEventListener("navigate", holdTraversal);
     browserNavigation()?.addEventListener("currententrychange", noteEntry);
   }
+}
+
+function stopWatchingAddress() {
+  if (!watching()) {
+    window.removeEventListener("click", holdLink, true);
+    window.removeEventListener("popstate", holdHistory, true);
+    window.removeEventListener("beforeunload", holdUnload);
+    browserNavigation()?.removeEventListener("navigate", holdTraversal);
+    browserNavigation()?.removeEventListener("currententrychange", noteEntry);
+    undoing = false;
+  }
+}
+
+/** Keeps the page until `guard` allows leaving it. Returns the function that stops it. */
+export function guardPageLeave(guard: LeaveGuard) {
+  watchAddress();
   guards.add(guard);
   return () => {
     guards.delete(guard);
-    if (guards.size === 0) {
-      window.removeEventListener("click", holdLink, true);
-      window.removeEventListener("popstate", holdHistory, true);
-      window.removeEventListener("beforeunload", holdUnload);
-      browserNavigation()?.removeEventListener("navigate", holdTraversal);
-      browserNavigation()?.removeEventListener("currententrychange", noteEntry);
-      undoing = false;
-    }
+    stopWatchingAddress();
   };
+}
+
+/** Puts something in front of all that is open. `isFront` says whether Escape is for it too. */
+export function openLayer(layer: OpenLayer) {
+  watchAddress();
+  // A panel lies under quick search and the file preview, also when it comes after them.
+  const topPanel = layers.filter(({ leave }) => leave).at(-1);
+  const overPanels = topPanel ? layers.indexOf(topPanel) + 1 : 0;
+  layers.splice(layer.leave ? overPanels : layers.length, 0, layer);
+  return {
+    isFront: () => layers.at(-1) === layer,
+    remove: () => {
+      layers.splice(layers.lastIndexOf(layer), 1);
+      stopWatchingAddress();
+      if (afterPanel?.layer === layer) {
+        const { move } = afterPanel;
+        afterPanel = null;
+        setTimeout(() => leavePanelFor(move), 0);
+      }
+    },
+  };
+}
+
+/** Whether what lies in front is the page or a side panel. A file preview or quick search is neither. */
+export function isPanelInFront() {
+  const front = layers.at(-1);
+  return !front || front.leave !== undefined;
+}
+
+/**
+ * Runs `move` once no side panel is open, for a command that opens a form of its own or changes the page.
+ * Each open panel closes first, and asks where something typed would be lost.
+ */
+export function leavePanelFor(move: () => void) {
+  const layer = layers.filter(({ leave }) => leave).at(-1);
+  if (!layer) {
+    move();
+    return;
+  }
+  afterPanel = { layer, move };
+  layer.leave?.();
+}
+
+/** The panel stays open: what waited for it to close is off. */
+export function stayInPanel() {
+  afterPanel = null;
 }

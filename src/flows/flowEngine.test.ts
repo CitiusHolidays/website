@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -529,15 +531,27 @@ describe("Flow engine round 2 fixes (B1, B2, B3, B5, Q1)", () => {
 
   test("B2: bad flow filter exits non-zero quickly with no lingering worker processes", async () => {
     const started = performance.now();
-    const result = await runChild("bun", ["scripts/run-flows.ts", "--filter", "__no_such_flow__"], {
+    // Its own process group holds this run and every worker it starts, and none of another run's.
+    const run = spawn("bun", [join(ROOT, "scripts/run-flows.ts"), "--filter", "__no_such_flow__"], {
       cwd: ROOT,
-      timeoutMs: 15_000,
+      detached: true,
+      killSignal: "SIGKILL",
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 15_000,
     });
+    let stderr = "";
+    run.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    const [status] = await once(run, "close");
     const elapsedMs = performance.now() - started;
-    expect(result.status).toBe(1);
+    expect(status).toBe(1);
     expect(elapsedMs).toBeLessThan(15_000);
-    expect(result.stderr).toContain("No flows matched filter");
-    const lingering = await runChild("pgrep", ["-fl", "flow-worker.ts"], { cwd: ROOT });
+    expect(stderr).toContain("No flows matched filter");
+    const group = String(run.pid);
+    const lingering = await runChild("pgrep", ["-g", group, "-fl", "flow-worker.ts"], {
+      cwd: ROOT,
+    });
     expect(lingering.stdout.trim()).toBe("");
   }, 20_000);
 

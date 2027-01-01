@@ -1,0 +1,17 @@
+crm/recovery:counts (query)
+  yes 6 rows: Admin
+  yes 5 rows: Directors, Director Cement
+  yes 0 rows: Sales, Contracting, Tour Manager, Finance, Contracting Cement, Sales Cement
+  yes 1 rows (a): Sales Head, Contracting Head, HR
+  yes 1 rows (b): Accounts
+  yes 2 rows (a): Accounts Head
+  yes 2 rows (b): Operations, Ticketing, Operations Cement, Second Group Guide
+  yes 4 rows: Operations Head
+  yes 3 rows: Head of Ticketing
+  no  FORBIDDEN: everyone else
+crm/recovery:list (query)
+  yes 1 rows: Admin
+  yes 0 rows: Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/recovery:retryPassportFile (mutation)
+  no  Validator error: Expected ID for table "passportNameScanTempDocs", got `made-up`: everyone else

@@ -1,0 +1,20 @@
+crm/staff:removeStaff by Admin
+  answers {"id":"<staffUsers Operations Head>"}
+  - <staffUsers Operations Head>
+  ! <notifications Assign Ticketing SPOC> projectionTargetKey still names <staffUsers Operations Head>
+  ! <notifications Assign Ticketing SPOC> recipientStaffId still names <staffUsers Operations Head>
+  ! <notifications Query team assignment updated> projectionTargetKey still names <staffUsers Operations Head>
+  ! <notifications Query team assignment updated> recipientStaffId still names <staffUsers Operations Head>
+crm/staff:setJobCardCreatorAccess by Accounts Head
+  answers {"id":"<staffUsers Accounts>"}
+  ~ <staffUsers Accounts> jobCardCreatorEnabled: none -> true; updatedAt: "now" -> "now"
+crm/staff:upsertStaff by Admin
+  answers {"created":true,"id":"<new staffUsers>"}
+  sends crm/staffAction:provisionStaffUser {"email":"new-person@citius.test","name":"New Person","staffId":"<new staffUsers>"}
+  + staffUsers {"active":true,"confirmationDate":"","createdAt":"now","department":"","email":"new-person@citius.test","emailAlertRoles":[],"emailNormalized":"new-person@citius.test","employmentStatus":"Confirmed","function":"","invitedBy":"https://auth.citius.test|Admin","joiningDate":"","leavePolicyGroup":"","location":"","marriageLeaveUsed":false,"maternityEventsUsed":0,"mobile":"","name":"New Person","paternityEventsUsed":0,"pendingPasswordSetup":true,"reportingManagerName":"","roles":["Sales"],"updatedAt":"now"}
+crm/staff:upsertStaff when somebody gets a second role by Admin
+  answers {"created":false,"id":"<staffUsers Sales>"}
+  ~ <staffUsers Sales> confirmationDate: none -> ""; department: none -> ""; emailAlertRoles: none -> []; employmentStatus: none -> "Confirmed"; function: none -> ""; joiningDate: none -> ""; leavePolicyGroup: none -> ""; location: none -> ""; marriageLeaveUsed: none -> false; maternityEventsUsed: none -> 0; mobile: none -> ""; paternityEventsUsed: none -> 0; reportingManagerName: "Sales Head" -> ""; reportingManagerStaffId: "<staffUsers Sales Head>" -> none; roles: ["Sales"] -> ["Sales","Finance"]
+crm/staff:upsertStaff when somebody leaves by Admin
+  answers {"created":false,"id":"<staffUsers Sales>"}
+  ~ <staffUsers Sales> active: true -> false; confirmationDate: none -> ""; department: none -> ""; emailAlertRoles: none -> []; employmentStatus: none -> "Confirmed"; function: none -> ""; joiningDate: none -> ""; leavePolicyGroup: none -> ""; location: none -> ""; marriageLeaveUsed: none -> false; maternityEventsUsed: none -> 0; mobile: none -> ""; paternityEventsUsed: none -> 0; reportingManagerName: "Sales Head" -> ""; reportingManagerStaffId: "<staffUsers Sales Head>" -> none

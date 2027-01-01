@@ -1,0 +1,20 @@
+customerPhoneAgreements:chooseMine (mutation)
+  no  PHONE_NOT_REACHABLE: everyone else
+  yes done: Customer
+  no  PHONE_NUMBER_CHANGED: Organizer
+customerPhoneAgreements:getForTraveller (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Ticketing, Head of Ticketing, Tour Manager, Outside Manager
+  yes nothing: Operations Cement, Second Group Guide
+customerPhoneAgreements:getMine (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer
+customerPhoneAgreements:recordForTraveller (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Traveller not found: Operations Cement, Second Group Guide
+customerPhoneAgreements:withdrawForTraveller (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Traveller not found: Operations Cement, Second Group Guide

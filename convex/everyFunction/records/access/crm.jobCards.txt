@@ -1,0 +1,100 @@
+crm/jobCards:addCollaborator (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs and heads can add collaborators: Accounts, Accounts Head, Second Group Guide
+crm/jobCards:assignContractingOwner (mutation)
+  yes done: Admin, Directors, Contracting Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:assignOperationsOwner (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:createChecklistTask (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can add tasks: Accounts, Accounts Head, Finance, Second Group Guide
+crm/jobCards:createFromQuery (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only Accounts can create Job Cards after order confirmation: Operations Head
+crm/jobCards:createTravelBatch (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can create Travel Batches: Accounts, Accounts Head, Second Group Guide
+crm/jobCards:getAppPilot (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Second Group Guide, Outside Manager
+  yes nothing: Contracting Cement, Operations Cement
+crm/jobCards:getCommandCenter (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance
+  yes answered (c): Second Group Guide
+  yes answered (d): Outside Manager
+crm/jobCards:getDetail (query)
+  yes answered (a): Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Tour Manager, Second Group Guide, Outside Manager
+  yes nothing: Contracting Cement, Operations Cement
+crm/jobCards:getJobCardIdForTourManagerAssignment (query)
+  yes answered: Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide, Outside Manager
+  yes nothing: Sales, Sales Head, HR, Contracting Cement, Operations Cement, Sales Cement, Leaver, Customer, Organizer, Stranger, Signed out
+crm/jobCards:getListRow (query)
+  yes answered (a): Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Tour Manager, Second Group Guide, Outside Manager
+  yes nothing: Contracting Cement, Operations Cement
+crm/jobCards:hasTripFolder (query)
+  yes answered: Admin, Directors, Accounts, Accounts Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:listMyAssignedPage (query)
+  yes 0 rows: Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Finance, Contracting Cement, Operations Cement, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 1 rows: Tour Manager, Second Group Guide, Outside Manager
+crm/jobCards:listMyDeletionOperations (query)
+  yes 0 rows: Admin, Directors, Accounts, Accounts Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:listPage (query)
+  yes 2 rows (a): Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 2 rows (b): Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Finance
+  yes 1 rows (a): Operations
+  yes 1 rows (b): Tour Manager, Second Group Guide, Outside Manager
+  yes 0 rows: Contracting Cement, Operations Cement
+crm/jobCards:listTravelBatches (query)
+  yes 2 rows: Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/jobCards:remove (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:removeChecklistTask (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can remove tasks: Accounts, Accounts Head, Finance, Second Group Guide
+crm/jobCards:removeCollaborator (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs and heads can remove collaborators: Accounts, Accounts Head, Second Group Guide
+crm/jobCards:setAppPilot (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/jobCards:update (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can edit this Job Card: Accounts, Accounts Head, Second Group Guide
+crm/jobCards:updateChecklist (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can update this checklist: Accounts, Accounts Head, Finance, Second Group Guide
+crm/jobCards:updateChecklistTask (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can update this task: Accounts, Accounts Head, Finance, Second Group Guide
+crm/jobCards:updateStatus (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Operations SPOC, collaborators, and heads can update status: Accounts, Accounts Head, Finance, Second Group Guide
+crm/jobCards:updateTravelBatch (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned SPOCs, collaborators, and heads can update Travel Batches: Accounts, Accounts Head, Second Group Guide

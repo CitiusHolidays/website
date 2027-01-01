@@ -1,0 +1,9 @@
+customerTripReminders:choose by Sales
+  answers {"isOn":false}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+customerTripReminders:confirmCode by Sales
+  answers {"status":"ended"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+customerTripReminders:requestCode by Sales
+  answers {"reason":"not_available","status":"refused"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}

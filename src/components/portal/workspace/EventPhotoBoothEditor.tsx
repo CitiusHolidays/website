@@ -1455,7 +1455,7 @@ function BoothStatus({
 function BoothTotals({ metrics }: { metrics: BoothManagementState["metrics"] }) {
   return (
     <Panel
-      subtitle="Action counts, not unique visitors or confirmed saves and shares."
+      subtitle="These count presses, not people. A press on Share does not prove that the photo was shared."
       title="Event totals"
     >
       <PortalFigureStrip

@@ -1,0 +1,3 @@
+crm/documentPreviewActions:getPreviewFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else

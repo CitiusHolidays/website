@@ -1,0 +1,16 @@
+Operations, a new group
+  crm/jobCards:createTravelBatch
+    confirmedPax = 82
+    destination = "Baku"
+    jobCardId = "<jobCards Journey Textiles>"
+    travelEndDate = "2026-12-15"
+    travelStartDate = "2026-12-10"
+    every field typed again
+      not confirmedPax = 82
+      not destination = "Baku"
+      not travelEndDate = "2026-12-15"
+      not travelStartDate = "2026-12-10"
+      but confirmedPax = 172
+      but destination = "25/12/2026"
+      but travelEndDate = "2026-12-25"
+      but travelStartDate = "2026-12-25"

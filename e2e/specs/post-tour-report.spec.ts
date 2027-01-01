@@ -166,7 +166,7 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
     }
     await page.getByRole("button", { exact: true, name: "Submit report" }).click();
     await expect(
-      page.getByText("Submitted report. All CRM staff can read this snapshot.", { exact: true })
+      page.getByText("Submitted. All CRM staff can read it.", { exact: true })
     ).toBeVisible();
     await expect(reportDocument(page)).toBeVisible();
     await expect(reportForm(page)).toHaveCount(0);
@@ -234,7 +234,7 @@ test("@workflow internal tour report preserves drafts, submits once, shares with
       await admin.page.getByRole("button", { exact: true, name: "Restore report" }).click();
       await admin.page.getByTestId("portal-confirm-submit").click();
       await expect(
-        admin.page.getByText("Submitted report. All CRM staff can read this snapshot.", {
+        admin.page.getByText("Submitted. All CRM staff can read it.", {
           exact: true,
         })
       ).toBeVisible();

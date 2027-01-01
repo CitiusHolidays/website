@@ -1,0 +1,41 @@
+proposals for Admin
+  P-0005 | Proposal: P-0005
+  P-0005 | Client: Spare Spices
+  P-0005 | Selling/Pax: INR 2,500
+  P-0005 | Queries: Q-0007
+  P-0005 | Job Card: JC/SA/002/26-27
+  P-0005 | Status: With Sales
+  P-0005 | Prepared by: Contracting
+  P-0005 | Action: Files
+  P-0004 | Proposal: P-0004
+  P-0004 | Client: Journey Textiles
+  P-0004 | Selling/Pax: INR 2,500
+  P-0004 | Queries: Q-0006
+  P-0004 | Job Card: JC/SA/001/26-27
+  P-0004 | Status: With Sales
+  P-0004 | Prepared by: Contracting
+  P-0004 | Action: Files
+  P-0003 | Proposal: P-0003
+  P-0003 | Client: Waiting Weavers
+  P-0003 | Selling/Pax: INR 2,500
+  P-0003 | Queries: Q-0005
+  P-0003 | Job Card: -
+  P-0003 | Status: With Sales
+  P-0003 | Prepared by: Contracting
+  P-0003 | Action: Files
+  P-0002 | Proposal: P-0002
+  P-0002 | Client: Offered Optics
+  P-0002 | Selling/Pax: INR 2,500
+  P-0002 | Queries: Q-0003
+  P-0002 | Job Card: -
+  P-0002 | Status: With Sales
+  P-0002 | Prepared by: Contracting
+  P-0002 | Action: Files
+  P-0001 | Proposal: P-0001
+  P-0001 | Client: Priced Paper
+  P-0001 | Selling/Pax: INR 2,500
+  P-0001 | Queries: Q-0002
+  P-0001 | Job Card: -
+  P-0001 | Status: Draft
+  P-0001 | Prepared by: Contracting
+  P-0001 | Action: Send to Sales

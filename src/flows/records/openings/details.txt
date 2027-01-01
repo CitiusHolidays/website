@@ -1,0 +1,13 @@
+details 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  JC/SA/001/26-27
+    leads to /portal/job-cards/<jobCards Journey Textiles>
+  Change Group 1
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=group.<jobCards Journey Textiles>~<travelBatches #1>.<travelBatches #1>
+  Change Group 2
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=group.<jobCards Journey Textiles>~<travelBatches #1>.<travelBatches #2>
+  Add a group
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=group.<jobCards Journey Textiles>~<travelBatches #1>.new

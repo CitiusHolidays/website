@@ -1,0 +1,38 @@
+crm/travellers:create (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travellers:getListRow (query)
+  yes answered (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Ticketing, Head of Ticketing, Tour Manager, Outside Manager
+  yes nothing: Operations Cement, Second Group Guide
+crm/travellers:getRoomCountSummary (query)
+  yes answered (a): Admin, Directors, Operations Head, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Ticketing, Tour Manager, Second Group Guide, Outside Manager
+  yes answered (c): Operations Cement
+crm/travellers:listGuardianOptions (query)
+  yes 2 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/travellers:listPage (query)
+  yes 4 rows (a): Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 4 rows (b): Ticketing, Head of Ticketing
+  yes 4 rows (c): Tour Manager, Outside Manager
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/travellers:remove (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travellers:removeMany (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travellers:update (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travellers:updateCallingStatus (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travellers:updateMany (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

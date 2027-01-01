@@ -1,0 +1,41 @@
+New payment link
+  /api/portal/payment-links
+    amount = 1500
+    clientRequestId = "<made-up id>"
+    customerEmail = "typed@public.test"
+    customerName = "Journey Textiles"
+    customerPhone = "+919800000077"
+    expiresInDays = 7
+    invoiceId = "<invoices INV-1>"
+    purpose = "Invoice INV-1"
+    sendEmail = false
+    sendSms = true
+    Link stays open for: 1 day
+      not expiresInDays = 7
+      but expiresInDays = 1
+    Link stays open for: 3 days
+      not expiresInDays = 7
+      but expiresInDays = 3
+    Link stays open for: 14 days
+      not expiresInDays = 7
+      but expiresInDays = 14
+    Link stays open for: 30 days
+      not expiresInDays = 7
+      but expiresInDays = 30
+    Text the link: one more or less
+      not sendSms = true
+      but sendSms = false
+    Email the link: one more or less
+      not sendEmail = false
+      but sendEmail = true
+    every field typed again
+      not amount = 1500
+      not customerEmail = "typed@public.test"
+      not customerName = "Journey Textiles"
+      not customerPhone = "+919800000077"
+      not purpose = "Invoice INV-1"
+      but amount = 147
+      but customerEmail = "again@public.test"
+      but customerName = "Again Customer name"
+      but customerPhone = "+919800000078"
+      but purpose = "Again What the payment is for"

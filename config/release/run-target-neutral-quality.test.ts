@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   assertPinnedBunVersion,
+  inLanes,
   PINNED_BUN_VERSION,
   partitionQualityGateWaves,
   runTargetNeutralQuality,
   selectTargetNeutralQualityGates,
+  shareCoverageRun,
   TARGET_NEUTRAL_QUALITY_GATES,
 } from "./run-target-neutral-quality";
 
@@ -79,17 +81,65 @@ describe("Required target-neutral quality suite", () => {
   });
 
   test("partitions fast static/flow gates before heavy test/coverage suites", () => {
-    const fast = ["lint-all", "app-types", "convex-types", "flows", "deadcode", "doctor"];
-    const wavesOf = (lanesTogether: boolean) =>
-      partitionQualityGateWaves(TARGET_NEUTRAL_QUALITY_GATES, lanesTogether).map((wave) =>
-        wave.map((gate) => gate.id)
-      );
-    expect(wavesOf(true)).toEqual([fast, ["bun-tests", "convex-tests", "coverage"]]);
-    expect(wavesOf(false)).toEqual([fast, ["bun-tests", "coverage"], ["convex-tests"]]);
+    const waves = partitionQualityGateWaves(TARGET_NEUTRAL_QUALITY_GATES).map((wave) =>
+      wave.map((gate) => gate.id)
+    );
+    // The static ones together, the longest first. Each suite fills the cores it may take, and coverage judges what the
+    // Bun tests measured.
+    expect(waves).toEqual([
+      ["flows", "doctor", "lint-all", "app-types", "convex-types", "deadcode"],
+      ["bun-tests"],
+      ["coverage"],
+      ["convex-tests"],
+    ]);
+    expect(waves.flat().toSorted()).toEqual(
+      TARGET_NEUTRAL_QUALITY_GATES.map((gate) => gate.id).toSorted()
+    );
     expect(
       partitionQualityGateWaves(selectTargetNeutralQualityGates("coverage")).map((wave) =>
         wave.map((gate) => gate.id)
       )
     ).toEqual([["coverage"]]);
+  });
+
+  test("starts the next gate as soon as a lane is free, and never more than the lanes there are", async () => {
+    const ends = new Map<string, () => void>();
+    const started: string[] = [];
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const all = inLanes(["long", "a", "b", "c"], 2, async (piece, lane) => {
+      started.push(`${piece} in ${lane}`);
+      await new Promise<void>((resolve) => ends.set(piece, resolve));
+    });
+    expect(started).toEqual(["long in 0", "a in 1"]);
+    for (const [piece, next] of [
+      ["a", "b in 1"],
+      ["b", "c in 1"],
+    ] as const) {
+      ends.get(piece)?.();
+      // biome-ignore lint/performance/noAwaitInLoops: one ends after the other.
+      await turn();
+      expect(started.at(-1)).toBe(next);
+    }
+    ends.get("c")?.();
+    ends.get("long")?.();
+    await all;
+    expect(started).toHaveLength(4);
+  });
+
+  test("measures coverage in the Bun tests when both gates run, and by itself when one does", () => {
+    const argsOf = (only?: string) => {
+      const { env, gates } = shareCoverageRun(selectTargetNeutralQualityGates(only), {});
+      const args = gates.find((gate) => gate.id === "coverage")?.args;
+      return { args, measuredIn: env.CITIUS_COVERAGE_DIR };
+    };
+    expect(argsOf()).toEqual({
+      args: ["run", "coverage:check", "--", "--lcov", "coverage/lcov.info"],
+      measuredIn: "coverage",
+    });
+    expect(argsOf("coverage")).toEqual({
+      args: ["run", "coverage:check"],
+      measuredIn: undefined,
+    });
+    expect(argsOf("bun-tests")).toEqual({ args: undefined, measuredIn: undefined });
   });
 });

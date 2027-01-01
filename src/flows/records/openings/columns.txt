@@ -1,0 +1,7 @@
+columns 1
+  Close
+    opens /portal/operations/people
+  Done
+    opens /portal/operations/people
+  Back to normal
+    does nothing that shows

@@ -1,0 +1,23 @@
+sheets 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Sheets
+  Drop an Excel sheet to bring it in. The kind of sheet is seen from its columns, and you see what changes first.
+  Choose a sheet holds ""
+  [Choose a sheet]
+  Download
+  Leave out the 3 passports nobody has compared yet. Their rows stay, with the passport blank. holds "ticked"
+  Traveller listEveryone, with rooms, food and guardians
+  [Download Traveller list: Download]
+  Passenger listFor the airline or Ticketing
+  [Download Passenger list: Download]
+  Passport sheetNumbers and dates
+  [Download Passport sheet: Download]
+  Visa sheetWhat the visa agent asks for
+  [Download Visa sheet: Download]
+  Rooming listWho sleeps where, for the hotel
+  [Download Rooming list: Download]
+  Insurance sheetNames, birth dates and passport numbers
+  [Download Insurance sheet: Download]
+  Passports to put rightMissing, not compared, expired or running out too soon
+  [Download Passports to put right: Download]

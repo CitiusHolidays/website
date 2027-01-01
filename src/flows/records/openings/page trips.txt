@@ -1,0 +1,19 @@
+trips
+  To do 6
+    leads to /portal/operations/todo
+  Trips
+    leads to /portal/operations/trips
+  Calendar
+    leads to /portal/operations/calendar
+  Journey Textiles, Group 1Baku, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  2 passports need you2 days late, and 4 more
+    opens /portal/operations/trips?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  Spare SpicesBaku, 2 people
+    leads to /portal/operations/trip/<jobCards Spare Spices>
+  Waiting for its passports2 days late
+    opens /portal/operations/trips?thing=passports.<jobCards Spare Spices>
+  Journey Textiles, Group 2Baku, 1 person
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Show trips that have ended
+    changes the page

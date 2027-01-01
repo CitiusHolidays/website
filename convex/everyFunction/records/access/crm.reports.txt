@@ -1,0 +1,4 @@
+crm/reports:overview (query)
+  yes answered (a): Admin, Directors, Accounts Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Accounts, Finance

@@ -1,0 +1,52 @@
+expense 1 for Admin
+  Category = Transport
+  Date = 09/11/2026
+  Job Card = JC/SA/001/26-27
+  Tour Manager = Admin
+  Notes = Own notes
+  Amount = INR 123
+  Currency = INR
+  Split = Card INR 100 / Cash INR 20 / E-Pay INR 3
+  Paid by = Company card
+  Approval = Pending · Not submitted
+  Reason = Own rejection reason
+  Reimbursement = Not Submitted
+  Manager review = Pending · Own manager reviewed by name
+  Finance review = Pending · Own finance reviewed by name
+  Expenses
+  Transport expense
+  Own particulars
+  INR 123
+  09/11/2026
+  JC/SA/001/26-27
+  No proof is attached yet.
+  Expense
+  Payment
+  Approval
+expense 2 for Admin
+  Category = F&B
+  Date = 10/11/2026
+  Job Card = Office
+  Tour Manager = Sales
+  Notes = Own notes
+  Amount = INR 1,200
+  Currency = INR
+  Split = Card INR 1,200 / Cash INR 1,092 / E-Pay INR 1,203
+  Paid by = Company card
+  Approval = Pending · With Manager
+  Reason = Own rejection reason
+  Reimbursement = Pending
+  Manager review = Pending · Own manager reviewed by name
+  Finance review = Pending · Own finance reviewed by name
+  Submitted for approval = 12/11/2026
+  Expenses
+  F&B expense
+  Own particulars
+  INR 1,200
+  10/11/2026
+  Office
+  No proof is attached yet.
+  Expense
+  Payment
+  Approval
+  Once an expense was submitted, it is kept as a record.

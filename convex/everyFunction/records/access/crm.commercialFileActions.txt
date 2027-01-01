@@ -1,0 +1,10 @@
+crm/commercialFileActions:generateUploadUrl (action)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/commercialFileActions:getDownloadFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  no  Commercial file not found: Contracting Cement, Operations Cement, Sales Cement, Outside Manager
+crm/commercialFileActions:uploadFile (action)
+  no  Upload session is invalid or expired: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else

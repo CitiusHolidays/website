@@ -1,0 +1,6 @@
+crm/emailRetry:listFailed (query)
+  yes 0 rows: Admin, Directors, Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/emailRetry:retry (mutation)
+  no  This email was not found: Admin, Directors, Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, HR, Director Cement
+  no  FORBIDDEN: everyone else

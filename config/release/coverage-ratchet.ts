@@ -1,8 +1,9 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isRuntimeString } from "../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
+import { runBunSuite } from "../test/bun-suite";
+import { FULL_SPEED_OPTION, takeShare, waitForTurn } from "../test/run-share";
 
 interface CoverageCounter {
   covered: number;
@@ -42,10 +43,11 @@ const COVERAGE_CLI = {
     "Run isolated Bun coverage and enforce the reviewed high-risk line/function/branch-contract ratchet.",
   options: [
     {
-      description: "Evaluate an existing LCOV file instead of running tests",
+      description: "Evaluate existing LCOV files, separated by commas, instead of running tests",
       name: "lcov",
       type: "string",
     },
+    FULL_SPEED_OPTION,
   ],
 } as const;
 
@@ -135,6 +137,61 @@ export function parseLcov(value: string): Record<string, FileCoverage> {
   );
 }
 
+interface CoverageRecord {
+  coverage: FileCoverage;
+  lines: Map<number, boolean>;
+}
+
+function readLcovLines(value: string) {
+  const lines = new Map<string, Map<number, boolean>>();
+  let current = new Map<number, boolean>();
+  for (const line of value.split("\n")) {
+    if (line.startsWith("SF:")) {
+      current = new Map();
+      lines.set(line.slice(3), current);
+    } else if (line.startsWith("DA:")) {
+      const [number = 0, hits = 0] = line.slice(3).split(",").map(Number);
+      current.set(number, hits > 0);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Joins the reports of runs that each ran a part of the tests. A line counts when any part ran it. Bun doesn't say which
+ * functions ran, only how many, so the best single part counts: never more than the whole run would show.
+ */
+export function joinCoverage(reports: readonly string[]): Record<string, FileCoverage> {
+  const joined = new Map<string, CoverageRecord>();
+  for (const report of reports) {
+    const lines = readLcovLines(report);
+    for (const [path, coverage] of Object.entries(parseLcov(report))) {
+      const ran = lines.get(path) ?? new Map<number, boolean>();
+      const before = joined.get(path);
+      if (!before) {
+        joined.set(path, { coverage, lines: ran });
+        continue;
+      }
+      for (const [number, isRun] of ran) {
+        before.lines.set(number, isRun || before.lines.get(number) === true);
+      }
+      if (coverage.functions.covered > before.coverage.functions.covered) {
+        before.coverage = { ...before.coverage, functions: coverage.functions };
+      }
+    }
+  }
+  return Object.fromEntries(
+    [...joined].map(([path, { coverage, lines }]) => {
+      const covered = [...lines.values()].filter(Boolean).length;
+      const counted = { covered, found: lines.size, percent: percent(covered, lines.size, path) };
+      return [
+        path,
+        { functions: coverage.functions, lines: reports.length > 1 ? counted : coverage.lines },
+      ];
+    })
+  );
+}
+
 export function compareCoverage(
   policy: Pick<CoveragePolicy, "files">,
   coverage: Record<string, FileCoverage>
@@ -205,35 +262,17 @@ export function buildCoverageEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.P
   return { ...env, TZ: "UTC" };
 }
 
-const POSITIVE_INT_PATTERN = /^[1-9]\d*$/;
-
-function buildCoverageParallelArg(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.BUN_TEST_PARALLEL?.trim();
-  if (raw && POSITIVE_INT_PATTERN.test(raw)) {
-    return `--parallel=${raw}`;
-  }
-  return "--parallel";
-}
-
 function runCoverage(root: string, lcovPath: string) {
   const started = performance.now();
-  const result = spawnSync(
-    "bun",
-    [
-      "test",
-      buildCoverageParallelArg(process.env),
-      "--isolate",
-      "--path-ignore-patterns=e2e/specs/**",
-      "--path-ignore-patterns=e2e/public/**",
-      "--coverage",
-      "--coverage-reporter=lcov",
-      `--coverage-dir=${dirname(lcovPath)}`,
-    ],
-    // The Tests gate runs these on the staff clock, so this run keeps the hosted app's.
-    { cwd: root, env: buildCoverageEnv(process.env), stdio: "inherit" }
-  );
-  if (result.status !== 0) {
-    throw new Error(`Coverage test suite failed with exit ${result.status ?? "unknown"}`);
+  const status = runBunSuite({
+    coverageDir: dirname(lcovPath),
+    env: buildCoverageEnv(process.env),
+    root,
+    // The Tests gate repeats these on the staff clock. Coverage needs only the hosted app's.
+    zones: [],
+  });
+  if (status !== 0) {
+    throw new Error(`Coverage test suite failed with exit ${status}`);
   }
   return Number((performance.now() - started).toFixed(2));
 }
@@ -249,8 +288,15 @@ if (import.meta.main) {
       const lcovPath = isRuntimeString(parsed.values.lcov)
         ? resolve(root, parsed.values.lcov)
         : resolve(root, "coverage/lcov.info");
+      if (!isRuntimeString(parsed.values.lcov)) {
+        takeShare(Boolean(parsed.values["full-speed"]));
+        await waitForTurn();
+      }
       const durationMs = isRuntimeString(parsed.values.lcov) ? null : runCoverage(root, lcovPath);
-      const coverage = parseLcov(readFileSync(lcovPath, "utf8"));
+      const reports = isRuntimeString(parsed.values.lcov)
+        ? parsed.values.lcov.split(",").map((path) => resolve(root, path))
+        : [lcovPath];
+      const coverage = joinCoverage(reports.map((path) => readFileSync(path, "utf8")));
       const findings = compareCoverage(policy, coverage);
       const branches = verifyBranchContracts(root, policy.branchContracts ?? []);
       findings.push(...branches.findings);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { guardPageLeave } from "./pageLeave";
+import { guardPageLeave, isPanelInFront, openLayer } from "./pageLeave";
 
 const before = globalThis.window;
 let dom: JSDOM;
@@ -62,4 +62,16 @@ test("Back within the page, and moves the app makes itself, are left alone", () 
   expect(traverse("/portal/queries")).toBe(false);
   expect(traverse("/portal/pipeline", { navigationType: "push" })).toBe(false);
   expect(asked).toHaveLength(0);
+});
+
+test("A panel that opens under quick search or a preview does not come in front of it", () => {
+  const search = openLayer({ back: null });
+  const panel = openLayer({ back: null, leave: () => undefined });
+  expect([search.isFront(), panel.isFront(), isPanelInFront()]).toEqual([true, false, false]);
+  search.remove();
+  expect([panel.isFront(), isPanelInFront()]).toEqual([true, true]);
+  const second = openLayer({ back: null, leave: () => undefined });
+  expect([panel.isFront(), second.isFront()]).toEqual([false, true]);
+  second.remove();
+  panel.remove();
 });

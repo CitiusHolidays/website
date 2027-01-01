@@ -1,0 +1,151 @@
+Operations, an adult
+  crm/travellers:update
+    marketingConsent = "not_recorded"
+    marketingConsentNote = "Typed How we know"
+    seen.marketingConsentNote = ""
+    travellerId = "<travellers Asha Rao>"
+    Visa: No visa needed
+    Visa: Visa on arrival
+    Visa: Getting ready, list sent
+    Visa: Getting ready, papers to come
+    Visa: Getting ready, papers checked
+    Visa: Getting ready, appointment made
+    Visa: Applied
+    Visa: Applied, waiting for an answer
+    Visa: Applied again
+    Visa: Granted
+    Visa: Refused
+    Welcome call: Called
+    Welcome call: No answer
+    Food: Not recorded
+    Food: Non-Veg
+      but foodPreference = "Non-Veg"
+    Food: Jain
+      but foodPreference = "Jain"
+    Group: Group 2, 10 to 15 Dec
+      but seen.travelBatchId = "<travelBatches #1>"
+      but travelBatchId = "<travelBatches #2>"
+    Adult or child: Not recorded
+      but isMinor = null
+    Adult or child: Child
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Adult or child: Child, Parent or guardian: Nila Rao
+      but guardianTravellerIds = ["<travellers Nila Rao>"]
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Adult or child: Child, Parent or guardian: Ravi Rao
+      but guardianTravellerIds = ["<travellers Ravi Rao>"]
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Adult or child: Child, Second parent or guardian: Nila Rao
+      but guardianTravellerIds = ["<travellers Nila Rao>"]
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Adult or child: Child, Second parent or guardian: Ravi Rao
+      but guardianTravellerIds = ["<travellers Ravi Rao>"]
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Adult or child: Child, Parent's consent received: Yes
+      but isMinor = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = true
+    Adult or child as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Offers by email: Said yes
+      not marketingConsent = "not_recorded"
+      but marketingConsent = "granted"
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Offers by email: Took it back
+      not marketingConsent = "not_recorded"
+      but marketingConsent = "withdrawn"
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Offers by email as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Needs a flight inside India: Yes
+      but domesticTravelRequired = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but seen.domesticTravelRequired = false
+    Needs a flight inside India as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Arrives early: Yes
+      but arrivingEarly = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but seen.arrivingEarly = false
+    Arrives early as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Stays longer: Yes
+      but extensionOfTour = true
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but seen.extensionOfTour = false
+    Stays longer as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Guest type: Not recorded
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Guest type: Employee
+      but guestType = "Employee"
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Guest type: VIP
+      but guestType = "VIP"
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Guest type as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Who pays: Not recorded
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    Who pays: Self Paid
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but paymentType = "Self Paid"
+    Who pays: Upgraded Self Paid
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but paymentType = "Upgraded Self Paid"
+    Who pays as it was
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+    every field typed again
+      not marketingConsentNote = "Typed How we know"
+      but biometricAppointmentDate = "2026-12-25"
+      but contactNo = "+919800000078"
+      but email = "again@public.test"
+      but fullName = "Again Given names Again Surname"
+      but gender = "Again Man or woman"
+      but givenName = "Again Given names"
+      but guestCompanions = "Again Travelling with"
+      but marketingConsentNote = "Again How we know"
+      but parentalConsentNote = "Typed Note on the consent"
+      but parentalConsentReceived = false
+      but seen.biometricAppointmentDate = "2027-08-19"
+      but seen.contactNo = "+919800000010"
+      but seen.email = "asha@guests.test"
+      but seen.gender = "Asha's gender"
+      but seen.givenName = "Asha's given name"
+      but seen.guestCompanions = "Asha's guest companions"
+      but seen.specialRequests = "Asha's special requests"
+      but seen.surname = "Asha's surname"
+      but seen.travelDate = "2027-08-10"
+      but seen.travelHub = "Asha's travel hub"
+      but specialRequests = "Again Special requests"
+      but surname = "Again Surname"
+      but travelDate = "2026-12-25"
+      but travelHub = "24/12/2026"

@@ -85,10 +85,20 @@ jobs:
           bun-version: 1.5.0
       - name: Install root dependencies
         run: bun install --frozen-lockfile
+      # The browser and the Convex backend change only with their pinned versions, so these jobs read one
+      # copy that a run on main saved. Without a copy, each job downloads them as before.
+      - name: Read the browser and the Convex backend
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/citius-signed-in-crm/*/convex-local-backend
+          key: signed-in-crm-tools-${{ runner.os }}-${{ hashFiles('bun.lock', 'config/e2e/signed-in/backend.ts') }}
       - name: Install the headless browser
         run: bunx playwright install --only-shell chromium
       # v6.1.0. A build that finds this takes about 5 seconds instead of 40. These jobs read it, and one
-      # saves it: the key names the commit, so a new commit starts from the newest it may read.
+      # job of a run on main saves it: a pull request starts from the newest copy of main.
       - name: Read the app's build cache
         id: build-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -100,11 +110,19 @@ jobs:
       - name: Sign in and run the specs that need a real browser
         run: bun run test:e2e:signed-in --part ${{ matrix.part }} ${{ matrix.shard }}
       - name: Save the app's build cache
-        if: matrix.part == 'browser' && steps.build-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.part == 'browser' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .scratch/signed-in-crm/next/cache
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - name: Save the browser and the Convex backend
+        if: github.ref == 'refs/heads/main' && matrix.part == 'browser' && steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/citius-signed-in-crm/*/convex-local-backend
+          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
       # v6.0.0. The records are made up, and the passwords in the logs ended with the run.
       - name: Keep the traces, screenshots and server logs of a failure
         if: failure()

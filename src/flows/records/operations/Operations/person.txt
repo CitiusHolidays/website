@@ -1,0 +1,256 @@
+person 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  No picture yet
+  The CRM has no picture of this passport. Drop it here. A phone photo is fine.
+  JPEG, PNG, HEIC or PDF, up to 10 MB.
+  Upload the passport holds ""
+  Asha Rao
+  Passport not compared.
+  On this trip
+  Visa
+  [Visa: Not started]
+  Welcome call
+  [Welcome call: Not called]
+  Food
+  [Food: Veg]
+  Leaves from holds "Asha's travel hub"
+  Group
+  [Group: Group 1, 10 to 15 Dec]
+  Room
+  Asha's hotel allocation
+  [Change]
+  Adult or child
+  [Adult or child: Adult]
+  Special requests
+  Special requests holds "Asha's special requests"
+  Visa notes
+  Visa notes holds "Own notes"
+  Phone, email and permission
+  Phone, with country code holds "+919800000010"
+  Email holds "asha@guests.test"
+  Offers by email
+  [Offers by email: Not recorded]
+  How we know holds ""
+  Visa and travel details
+  Visa appointment holds "19/08/2027"
+  Open calendar picker holds "2027-08-19"
+  Travels on another day holds "10/08/2027"
+  Open calendar picker holds "2027-08-10"
+  Needs a flight inside India
+  [Needs a flight inside India: No]
+  Arrives early
+  [Arrives early: No]
+  Stays longer
+  [Stays longer: No]
+  Name and guest details
+  Surname holds "Asha's surname"
+  Given names holds "Asha's given name"
+  Man or woman holds "Asha's gender"
+  Guest type
+  [Guest type: Client]
+  Who pays
+  [Who pays: Company Paid]
+  Travelling with holds "Asha's guest companions"
+  [New picture]
+  [Not travelling]
+  [Delete from the trip]
+  [Write a thank-you email]
+  [Save]
+  [Compare]
+  Phone messages
+  Ask first: “May Citius Holidays send you messages about your trip on WhatsApp? You can stop at any time by replying STOP.”
+  [Record a yes: phone messages: Record a yes]
+  No agreement yet, so invites go by email.
+person 2 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  This scan could not be drawn. Try again, or download it.
+  [Load the scan again]
+  [Download]
+  Ravi Rao
+  Passport not compared.
+  This passport runs out on 31 January 2027. It must be good for six months after travel.
+  On this trip
+  Visa
+  [Visa: Applied]
+  Welcome call
+  [Welcome call: Not called]
+  Food
+  [Food: Veg]
+  Leaves from holds "Ravi's travel hub"
+  Group
+  [Group: Group 1, 10 to 15 Dec]
+  Room
+  Ravi's hotel allocation
+  [Change]
+  Adult or child
+  [Adult or child: Adult]
+  Special requests
+  Special requests holds "Ravi's special requests"
+  Visa notes holds ""
+  Phone, email and permission
+  Phone, with country code holds "+919800000011"
+  Email holds "ravi@guests.test"
+  Offers by email
+  [Offers by email: Not recorded]
+  How we know holds ""
+  Visa and travel details
+  Visa appointment holds "14/08/2027"
+  Open calendar picker holds "2027-08-14"
+  Travels on another day holds "04/08/2027"
+  Open calendar picker holds "2027-08-04"
+  Needs a flight inside India
+  [Needs a flight inside India: No]
+  Arrives early
+  [Arrives early: No]
+  Stays longer
+  [Stays longer: No]
+  Name and guest details
+  Surname holds "Ravi's surname"
+  Given names holds "Ravi's given name"
+  Man or woman holds "Ravi's gender"
+  Guest type
+  [Guest type: Client]
+  Who pays
+  [Who pays: Company Paid]
+  Travelling with holds "Ravi's guest companions"
+  [New picture]
+  [Delete the passport]
+  [Not travelling]
+  [Delete from the trip]
+  [Write a thank-you email]
+  [Save]
+  [Compare]
+  Phone messages
+  Ask first: “May Citius Holidays send you messages about your trip on WhatsApp? You can stop at any time by replying STOP.”
+  [Record a yes: phone messages: Record a yes]
+  No agreement yet, so invites go by email.
+person 3 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  No picture yet
+  The CRM has no picture of this passport. Drop it here. A phone photo is fine.
+  JPEG, PNG, HEIC or PDF, up to 10 MB.
+  Upload the passport holds ""
+  Tara Rao
+  Child. Passport not compared.
+  On this trip
+  Visa
+  [Visa: Granted]
+  Welcome call
+  [Welcome call: Not called]
+  Food
+  [Food: Veg]
+  Leaves from holds "Tara's travel hub"
+  Group
+  [Group: Group 1, 10 to 15 Dec]
+  Room
+  Tara's hotel allocation
+  [Change]
+  Adult or child
+  [Adult or child: Child]
+  Special requests
+  Special requests holds "Tara's special requests"
+  Visa notes holds ""
+  Child
+  Parent or guardian
+  [Parent or guardian: Asha Rao]
+  Second parent or guardian
+  [Second parent or guardian: Nobody]
+  Parent's consent received
+  [Parent's consent received: No]
+  Note on the consent holds ""
+  Phone, email and permission
+  Phone, with country code holds "+919800000012"
+  Email holds "tara@guests.test"
+  Offers by email
+  [Offers by email: Not recorded]
+  How we know holds ""
+  Visa and travel details
+  Visa appointment holds "14/08/2027"
+  Open calendar picker holds "2027-08-14"
+  Travels on another day holds "12/08/2027"
+  Open calendar picker holds "2027-08-12"
+  Needs a flight inside India
+  [Needs a flight inside India: No]
+  Arrives early
+  [Arrives early: No]
+  Stays longer
+  [Stays longer: No]
+  Name and guest details
+  Surname holds "Tara's surname"
+  Given names holds "Tara's given name"
+  Man or woman holds "Tara's gender"
+  Guest type
+  [Guest type: Client]
+  Who pays
+  [Who pays: Company Paid]
+  Travelling with holds "Tara's guest companions"
+  [New picture]
+  [Not travelling]
+  [Delete from the trip]
+  [Write a thank-you email]
+  [Save]
+  [Compare]
+  Phone messages
+  A minor cannot agree to messages. Their guardian can, for their own number.
+person 4 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  No picture yet
+  The CRM has no picture of this passport yet. Drop it here. A phone photo is fine.
+  JPEG, PNG, HEIC or PDF, up to 10 MB.
+  Upload the passport holds ""
+  Nila Rao
+  The passport details fill in when the picture is read.
+  On this trip
+  Visa
+  [Visa: Not started]
+  Welcome call
+  [Welcome call: Not called]
+  Food
+  [Food: Veg]
+  Leaves from holds ""
+  Group
+  [Group: Group 1, 10 to 15 Dec]
+  Room
+  No room yet
+  [Change]
+  Adult or child
+  [Adult or child: Adult]
+  Special requests holds ""
+  Phone, email and permission
+  Phone, with country code holds "+919800000001"
+  Email holds "nila@guests.test"
+  Offers by email
+  [Offers by email: Not recorded]
+  How we know holds ""
+  Visa and travel details
+  Visa appointment holds ""
+  Open calendar picker holds ""
+  Travels on another day holds ""
+  Open calendar picker holds ""
+  Needs a flight inside India
+  [Needs a flight inside India: No]
+  Arrives early
+  [Arrives early: No]
+  Stays longer
+  [Stays longer: No]
+  Name and guest details
+  Surname holds ""
+  Given names holds ""
+  Man or woman holds ""
+  Guest type
+  [Guest type: Client]
+  Who pays
+  [Who pays: Company Paid]
+  Travelling with holds ""
+  [Not travelling]
+  [Delete from the trip]
+  [Write a thank-you email]
+  [Save]
+  Phone messages
+  Ask first: “May Citius Holidays send you messages about your trip on WhatsApp? You can stop at any time by replying STOP.”
+  [Record a yes: phone messages: Record a yes]
+  No agreement yet, so invites go by email.

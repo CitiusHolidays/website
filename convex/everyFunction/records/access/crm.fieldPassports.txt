@@ -1,0 +1,11 @@
+crm/fieldPassports:canListFieldPassportAccess (query)
+  yes answered (a): Admin, Operations Head
+  yes answered (b): Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/fieldPassports:listFieldPassportAccess (query)
+  yes 0 rows: Admin, Operations Head
+  no  FORBIDDEN: everyone else
+crm/fieldPassports:listFieldPassports (query)
+  no  FORBIDDEN: everyone else
+  yes answered (a): Tour Manager, Outside Manager
+  yes answered (b): Second Group Guide

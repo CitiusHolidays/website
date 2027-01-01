@@ -1,0 +1,68 @@
+queries for Admin
+  Q-0007 | Query: Q-0007
+  Q-0007 | Client: Spare Spices
+  Q-0007 | Destination: Baku
+  Q-0007 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0007 | Stage: ConfirmationToday in this stage
+  Q-0007 | Pax: 2
+  Q-0007 | Sales owner: Sales
+  Q-0007 | Job Card: JC/SA/002/26-27
+  Q-0007 | Reference itinerary: Add file
+  Q-0006 | Query: Q-0006
+  Q-0006 | Client: Journey Textiles
+  Q-0006 | Destination: Baku
+  Q-0006 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0006 | Stage: ConfirmationToday in this stage
+  Q-0006 | Pax: 2
+  Q-0006 | Sales owner: Sales
+  Q-0006 | Job Card: JC/SA/001/26-27
+  Q-0006 | Reference itinerary: Add file
+  Q-0005 | Query: Q-0005
+  Q-0005 | Client: Waiting Weavers
+  Q-0005 | Destination: Baku
+  Q-0005 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0005 | Stage: ConfirmationToday in this stage
+  Q-0005 | Pax: 2
+  Q-0005 | Sales owner: Sales
+  Q-0005 | Job Card: Awaiting Job Card
+  Q-0005 | Reference itinerary: Add file
+  Q-0004 | Query: Q-0004
+  Q-0004 | Client: Cement Works
+  Q-0004 | Destination: Goa
+  Q-0004 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0004 | Stage: ProposalToday in this stage
+  Q-0004 | Pax: 40
+  Q-0004 | Sales owner: Sales C.Sales Cement
+  Q-0004 | Job Card: -
+  Q-0004 | Reference itinerary: Add file
+  Q-0004 | Action: Sales Decision
+  Q-0003 | Query: Q-0003
+  Q-0003 | Client: Offered Optics
+  Q-0003 | Destination: Baku
+  Q-0003 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0003 | Stage: ProposalToday in this stage
+  Q-0003 | Pax: 2
+  Q-0003 | Sales owner: Sales
+  Q-0003 | Job Card: -
+  Q-0003 | Reference itinerary: Add file
+  Q-0003 | Action: Sales Decision
+  Q-0002 | Query: Q-0002
+  Q-0002 | Client: Priced Paper
+  Q-0002 | Destination: Baku
+  Q-0002 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0002 | Stage: ProposalToday in this stage
+  Q-0002 | Pax: 2
+  Q-0002 | Sales owner: Sales
+  Q-0002 | Job Card: -
+  Q-0002 | Reference itinerary: Add file
+  Q-0002 | Action: Sales Decision
+  Q-0001 | Query: Q-0001
+  Q-0001 | Client: Asked Mills
+  Q-0001 | Destination: Baku
+  Q-0001 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026
+  Q-0001 | Stage: ProposalToday in this stage
+  Q-0001 | Pax: 2
+  Q-0001 | Sales owner: Sales
+  Q-0001 | Job Card: -
+  Q-0001 | Reference itinerary: Add file
+  Q-0001 | Action: Sales Decision

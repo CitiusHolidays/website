@@ -125,7 +125,7 @@ test("a submitted report opens to read, even for someone who could prepare it", 
   const host = await mount(workspace({ report: report("report-1", { status: "submitted" }) }));
   expect(host.querySelector("form")).toBeNull();
   expect(host.querySelector('article[aria-label="Internal post-tour report"]')).not.toBeNull();
-  expect(host.textContent).toContain("All CRM staff can read this snapshot.");
+  expect(host.textContent).toContain("All CRM staff can read it.");
 });
 
 test("archive and restore confirm first, then send the expected revision", async () => {

@@ -1,0 +1,49 @@
+hotel 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Add a hotel
+  Hotel holds ""
+  City holds "Baku"
+  Phone holds ""
+  Who stays here
+  [Who stays here: Group 1]
+  Check in holds "10/12/2026"
+  Open calendar picker holds "2026-12-10"
+  Check out holds "15/12/2026"
+  Open calendar picker holds "2026-12-15"
+  Notes for the hotel holds ""
+  Address, early and late, note for travellers
+  Address holds ""
+  Place on the map holds ""
+  Early check in
+  [Early check in: No]
+  Late check out
+  [Late check out: No]
+  Note travellers see in the app holds ""
+  [Save]
+hotel 2 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Change the hotel
+  Hotel holds "Journey Hotel"
+  City holds "Baku"
+  Phone holds "Own phone"
+  Who stays here
+  [Who stays here: Everybody]
+  Check in holds "10/12/2026"
+  Open calendar picker holds "2026-12-10"
+  Check out holds "15/12/2026"
+  Open calendar picker holds "2026-12-15"
+  Notes for the hotel
+  Notes for the hotel holds "Own special instructions"
+  Address, early and late, note for travellers
+  Address holds "Own address"
+  Place on the map holds "Own map place"
+  Early check in
+  [Early check in: No]
+  Late check out
+  [Late check out: No]
+  Note travellers see in the app
+  Note travellers see in the app holds "Own traveller note"
+  [Save]
+  [Delete]

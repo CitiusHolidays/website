@@ -1,0 +1,165 @@
+crm/ticketing:assignTicketingOwner by Head of Ticketing
+  answers {"id":"<jobCards Journey Textiles>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_ticketing","actorId":"https://auth.citius.test|Head of Ticketing","actorName":"Head of Ticketing","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 assigned to Head of Ticketing (Ticketing)","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> ticketingOwnerId: "<staffUsers Ticketing>" -> "<staffUsers Head of Ticketing>"; ticketingOwnerName: "Ticketing" -> "Head of Ticketing"
+  + email to head-of-ticketing@citius.test: Ticketing assignment: You were assigned as ticketing owner for JC/SA/001/26-27.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Head of Ticketing>: Ticketing assignment: You were assigned as ticketing owner for JC/SA/001/26-27.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/ticketing:createPnr by Ticketing
+  answers {"id":"<new pnrs>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new pnrs>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<new pnrs>","entityType":"pnr","message":"JRNY02 added to JC/SA/001/26-27","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + pnrs {"airline":"Journey Air","createdAt":"now","createdBy":"https://auth.citius.test|Ticketing","fareType":"","issuedSeats":0,"jobCardId":"<jobCards Journey Textiles>","pnrCode":"JRNY02","route":"GYD-BOM","status":"Active","totalSeats":6,"updatedAt":"now"}
+crm/ticketing:createTicket by Ticketing
+  answers {"id":"<new tickets>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Ravi Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Ravi Rao>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new tickets>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<new tickets>","entityType":"ticket","message":"Ticket <new tickets> added to JC/SA/001/26-27","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + tickets {"cabinClass":"Economy","createdAt":"now","createdBy":"https://auth.citius.test|Ticketing","jobCardId":"<jobCards Journey Textiles>","paymentType":"Company Paid","seatNumber":"","seatPreference":"","ticketNumber":"","ticketStatus":"Pending Issue","travellerId":"<travellers Ravi Rao>","updatedAt":"now"}
+crm/ticketing:removeManyPnrs by Ticketing
+  answers {"deletedCount":1}
+  then crm/ticketing:continuePnrCleanup {"pnrId":"<pnrs JRNY01>","stage":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tickets #1>","entityType":"ticket"}]}
+  then crm/ticketing:continuePnrCleanup {"pnrId":"<pnrs JRNY01>","stage":"seatAllocations"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<seatAllocations #1>","entityType":"seatAllocation"}]}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<pnrs JRNY01>","entityType":"pnr","message":"JRNY01 deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <pnrs JRNY01>
+crm/ticketing:removeManySeatAllocations by Ticketing
+  answers {"deletedCount":1}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<seatAllocations #1>","entityType":"seatAllocation"}]}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<seatAllocations #1>","entityType":"seatAllocation","message":"Seat 12A deleted","metadata":null}
+  - <seatAllocations #1>
+  ~ <tickets #1> seatNumber: "12A" -> ""
+crm/ticketing:removeManyTickets by Ticketing
+  answers {"deletedCount":1}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tickets #1>","entityType":"ticket"}]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<tickets #1>","entityType":"ticket","message":"Ticket T-1 deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  - <tickets #1>
+crm/ticketing:removePnr by Ticketing
+  answers {"id":"<pnrs JRNY01>"}
+  then crm/ticketing:continuePnrCleanup {"pnrId":"<pnrs JRNY01>","stage":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tickets #1>","entityType":"ticket"}]}
+  then crm/ticketing:continuePnrCleanup {"pnrId":"<pnrs JRNY01>","stage":"seatAllocations"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<seatAllocations #1>","entityType":"seatAllocation"}]}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<pnrs JRNY01>","entityType":"pnr","message":"JRNY01 deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <pnrs JRNY01>
+crm/ticketing:removeSeatAllocation by Ticketing
+  answers {"id":"<seatAllocations #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<seatAllocations #1>","entityType":"seatAllocation","message":"Seat 12A deleted","metadata":null}
+  - <seatAllocations #1>
+  ~ <tickets #1> seatNumber: "12A" -> ""
+crm/ticketing:removeTicket by Ticketing
+  answers {"id":"<tickets #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<tickets #1>","entityType":"ticket","message":"Ticket T-1 deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  - <tickets #1>
+crm/ticketing:saveSeatAllocation by Ticketing
+  answers {"id":"<new seatAllocations>"}
+  + activityLogs {"action":"saved","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<new seatAllocations>","entityType":"seatAllocation","message":"Seat 14C saved","metadata":null}
+  + seatAllocations {"createdAt":"now","createdBy":"https://auth.citius.test|Ticketing","jobCardId":"<jobCards Journey Textiles>","notes":"","seatNumber":"14C","status":"Available","updatedAt":"now"}
+crm/ticketing:updatePnr by Ticketing
+  answers {"id":"<pnrs JRNY01>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<pnrs JRNY01>","entityType":"pnr","message":"JRNY01 updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs JRNY01> route: "BOM-GYD" -> "BOM-DXB-GYD"; totalSeats: 4 -> 5
+crm/ticketing:updateSeatAllocation by Ticketing
+  answers {"id":"<seatAllocations #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<seatAllocations #1>","entityType":"seatAllocation","message":"Seat 12C updated","metadata":null}
+  ~ <seatAllocations #1> seatNumber: "12A" -> "12C"; status: "Assigned" -> "Held"
+  ~ <tickets #1> seatNumber: "12A" -> ""
+crm/ticketing:updateTicket by Ticketing
+  answers {"id":"<tickets #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<tickets #1>","entityType":"ticket","message":"Ticket T-1 updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <tickets #1> seatNumber: "12A" -> "15F"; ticketNumber: "T-1" -> "T-2"
+crm/ticketing:updateTicketStatus by Ticketing
+  answers {"id":"<tickets #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<tickets #1>","entityType":"ticket","message":"Ticket status set to Cancelled","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  ~ <tickets #1> ticketStatus: "Issued" -> "Cancelled"
+crm/ticketing:updateTicketStatus when money must come back by Ticketing
+  answers {"id":"<tickets #1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Ticketing","actorName":"Ticketing","createdAt":"now","entityId":"<tickets #1>","entityType":"ticket","message":"Ticket status set to Refund Pending","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  ~ <tickets #1> ticketStatus: "Issued" -> "Refund Pending"

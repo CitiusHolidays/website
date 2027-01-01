@@ -1,0 +1,48 @@
+Make a lead a query
+  crm/inboundQueryIntents:convertToQuery
+    clientName = "Website Visitor"
+    contactMobile = ""
+    contactPerson = ""
+    destination = "Leh"
+    intentId = "<inboundQueryIntents Website Visitor>"
+    notes = "Typed Notes"
+    paxCount = 1
+    queryType = "FIT"
+    salesOwnerName = ""
+    salesOwnerStaffId = ""
+    travelEndDate = "2026-12-22"
+    travelStartDate = "2026-12-21"
+    travelType = "International Travel"
+    Query type: Family Group
+      not queryType = "FIT"
+      but queryType = "Family Group"
+    Query type: MICE
+      not queryType = "FIT"
+      but queryType = "MICE"
+    Query type: MICE Bidding
+      not queryType = "FIT"
+      but queryType = "MICE Bidding"
+    Query type: B2B
+      not queryType = "FIT"
+      but queryType = "B2B"
+    Query type: Spiritual
+      not queryType = "FIT"
+      but queryType = "Spiritual"
+    Travel type: Domestic Travel
+      not travelType = "International Travel"
+      but travelType = "Domestic Travel"
+    Reason: Duplicate enquiry
+    Reason: Unable to reach
+    every field typed again
+      not clientName = "Website Visitor"
+      not destination = "Leh"
+      not notes = "Typed Notes"
+      not paxCount = 1
+      not travelEndDate = "2026-12-22"
+      not travelStartDate = "2026-12-21"
+      but clientName = "Again Client name"
+      but destination = "Again Destination"
+      but notes = "Again Notes"
+      but paxCount = 99
+      but travelEndDate = "2026-12-25"
+      but travelStartDate = "2026-12-24"

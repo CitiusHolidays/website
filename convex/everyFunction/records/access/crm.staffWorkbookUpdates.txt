@@ -1,0 +1,6 @@
+crm/staffWorkbookUpdates:applyStaffWorkbookUpdates (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/staffWorkbookUpdates:previewStaffWorkbookUpdates (query)
+  yes answered: Admin, Directors
+  no  FORBIDDEN: everyone else

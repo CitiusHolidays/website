@@ -1,0 +1,12 @@
+customerTripReminders:choose (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+customerTripReminders:confirmCode (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+customerTripReminders:getMine (query)
+  yes answered (a): every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  yes answered (b): Signed out
+customerTripReminders:requestCode (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out

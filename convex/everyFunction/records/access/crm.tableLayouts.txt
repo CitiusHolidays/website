@@ -1,0 +1,11 @@
+crm/tableLayouts:listForTable (query)
+  yes 1 rows (a): Admin, Directors
+  yes 1 rows (b): Sales
+  yes 0 rows: Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/tableLayouts:remove (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/tableLayouts:save (mutation)
+  yes done: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else

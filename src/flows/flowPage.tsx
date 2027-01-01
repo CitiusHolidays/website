@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
 import type { connectFlowBackend } from "./flowBackend";
-import { resolvePortalRoute } from "./flowPortalRouting";
+import { resolvePortalRoute, startAt } from "./flowPortalRouting";
 import { type FlowFrame, getFlowRuntime, hashFlowContent } from "./flowRuntime";
 
 const DEADLINE_MS = 5000;
@@ -138,7 +138,7 @@ export async function openPage({
   deadlineMs = DEADLINE_MS,
   view,
 }: OpenFlowPageOptions): Promise<FlowPage> {
-  window.history.replaceState(null, "", address);
+  startAt(address);
   const canReuseRoot = getFlowRuntime().reuseRoot && !sharedRootInUse;
   let place: HTMLDivElement;
   let root: Root;

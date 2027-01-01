@@ -1,0 +1,32 @@
+crm/settings:applyOperationalChangeSet (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:clearPortalPresetData (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/settings:getOperationalControlTargetIdentity (query)
+  yes answered: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:listDropdowns (query)
+  yes answered: every role, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/settings:listOperationalChangeSets (query)
+  yes 3 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:listOperationalControlAudit (query)
+  yes 4 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:listOperationalControls (query)
+  yes 53 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:listOperationalEffectReceipts (query)
+  yes 25 rows: Admin
+  no  FORBIDDEN: everyone else
+crm/settings:resolveOperationalControlsForGateway (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/settings:setDropdownOptionActive (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+crm/settings:undoOperationalChangeSet (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else

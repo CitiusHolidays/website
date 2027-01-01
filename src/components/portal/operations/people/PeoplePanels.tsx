@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { Input, Select } from "@/components/portal/PortalModalForm";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { dayRange, groupName, personName, plural } from "@/lib/portal/tripNeeds";
@@ -204,6 +205,7 @@ export function SeveralPanel({ id }: { id: string }) {
   const staffId = useStaffId();
   const [what, setWhat] = useState("visa");
   const [value, setValue] = useState("");
+  useReportUnsavedChanges(value !== "" && people.length > 0);
   if (people.length === 0) {
     return <PanelMessage>Tick the people in the table first.</PanelMessage>;
   }

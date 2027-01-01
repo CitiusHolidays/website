@@ -1,0 +1,16 @@
+hotel 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Save
+    changes the page
+hotel 2
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Save
+    sends crm/ops:updateHotel address = "Own address", checkInDate = "2026-12-10", checkOutDate = "2026-12-15", city = "Baku", earlyCheckIn = false, hotelId = "<hotels Journey Hotel>", lateCheckout = false, mapPlace = "Own map place", name = "Journey Hotel", phone = "Own phone", specialInstructions = "Own special instructions", travelBatchId = "", travellerNote = "Own traveller note"
+  Delete
+    asks Delete this hotel?Journey Hotel leaves this trip.CancelHold to deleteHold to delete

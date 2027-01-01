@@ -1,0 +1,9 @@
+crm/tableLayouts:remove by Admin
+  answers null
+  - <portalTableLayouts Short list>
+crm/tableLayouts:save by Sales
+  answers {"id":"<new portalTableLayouts>"}
+  + portalTableLayouts {"columns":["client","stage"],"createdAt":"now","createdBy":"https://auth.citius.test|Sales","hidden":["client"],"name":"Mine","ownerAuthUserId":"https://auth.citius.test|Sales","tableId":"queries","updatedAt":"now"}
+crm/tableLayouts:save when it is for a whole role by Admin
+  answers {"id":"<new portalTableLayouts>"}
+  + portalTableLayouts {"columns":["client","stage"],"createdAt":"now","createdBy":"https://auth.citius.test|Admin","hidden":["client"],"name":"Mine","sharedRole":"Sales","tableId":"queries","updatedAt":"now"}

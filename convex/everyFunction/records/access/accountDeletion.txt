@@ -1,0 +1,8 @@
+accountDeletion:deleteMyAccount (mutation)
+  no  STAFF_ACCOUNT_DELETION_REFUSED: everyone else
+  no  REAUTHENTICATION_REQUIRED: Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+accountDeletion:getMyAccountDeletionEligibility (query)
+  yes answered (a): every role, Second Group Guide, Outside Manager, Leaver
+  yes answered (b): Customer, Organizer, Stranger
+  yes nothing: Signed out

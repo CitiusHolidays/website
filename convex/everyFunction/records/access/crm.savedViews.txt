@@ -1,0 +1,13 @@
+crm/savedViews:create (mutation)
+  yes done: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/savedViews:listForPortal (query)
+  yes 0 rows: Admin, Directors, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager
+  yes 1 rows: Sales
+  no  FORBIDDEN: everyone else
+crm/savedViews:remove (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Sales
+crm/savedViews:update (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Sales

@@ -6,6 +6,8 @@ import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { PortalPnrListRow } from "../../workspace/portalViewTypes";
 import { BookingBadge } from "../../workspace/ticketing/BookingBadge";
 import { PnrCode } from "../../workspace/ticketing/ticketList/PnrCode";
+import { editedLine } from "../editedLine";
+import { askedFact } from "../missingFact";
 import {
   RecordBody,
   RecordHeader,
@@ -14,11 +16,11 @@ import {
   RecordTitle,
 } from "../RecordDocument";
 import { RecordJobCard, RecordRows } from "../RecordParts";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps, RecordWorkspace } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
-import { pnrActions, pnrChips, pnrFlights } from "./pnrRecordModel";
+import { missingFacts, pnrActions, pnrChips, pnrFlights } from "./pnrRecordModel";
 
 const { area: AREA, noun: NOUN } = RECORD_NAMES.pnr;
 
@@ -46,6 +48,7 @@ export function PnrRecord({ id, workspace }: RecordDocumentProps) {
 
 function PnrDocument({ pnr, workspace }: { pnr: PortalPnrListRow; workspace: RecordWorkspace }) {
   const { main, menu } = pnrActions(pnr, workspace);
+  const asked = askedFact([main, ...menu], missingFacts(pnr));
   const state = pnr.status ? (
     <BookingBadge
       codes={[pnr.pnrCode]}
@@ -60,6 +63,7 @@ function PnrDocument({ pnr, workspace }: { pnr: PortalPnrListRow; workspace: Rec
         actions={menu}
         area={AREA}
         code={pnr.pnrCode}
+        edited={editedLine(pnr.updatedAt)}
         main={main}
         noun={NOUN}
         state={state}
@@ -67,6 +71,7 @@ function PnrDocument({ pnr, workspace }: { pnr: PortalPnrListRow; workspace: Rec
       <RecordBody>
         <RecordTitle chips={pnrChips(pnr)} title={pnr.pnrCode} />
         <div className="mt-6">
+          <MissingFactPrompt asked={asked} />
           <RecordSection
             facts={[
               { id: "pnr", label: "PNR", value: <PnrCode code={pnr.pnrCode} /> },

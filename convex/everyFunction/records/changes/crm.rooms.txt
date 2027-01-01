@@ -1,0 +1,99 @@
+crm/rooms:confirmRoom by Operations
+  answers {"people":1}
+  + activityLogs {"action":"room_confirmed","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: Room 2 confirmed","metadata":null}
+  ~ <travellers Asha Rao> roomLookedAt: none -> "tzck2g"
+crm/rooms:confirmRoomTypes by Operations
+  answers {"people":0,"travellerIds":[]}
+crm/rooms:fillNow by Operations
+  answers {"changed":0,"more":false,"movesWithoutUndo":null}
+crm/rooms:giveRoomEach by Operations
+  answers {"more":false,"people":0,"runId":null}
+crm/rooms:letAutomatic by Operations
+  answers {"id":"<travellers Asha Rao>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"room_released","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao: room left to automatic rooms","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <roomingListEntries #2>
+  ~ <travellers Asha Rao> hotelAllocation: "Room 2" -> ""; importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","isMinor":"staff","name":"staff","paymentType":"staff","travelBatch":"staff","visaRequired":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}; listSearchText: "Asha Rao JC/SA/001/26-27 Pending Room 2 Single JC/SA/001/26-27 / B01" -> "Asha Rao JC/SA/001/26-27 Pending Single JC/SA/001/26-27 / B01"
+  ~ <tripCounts #1> withRoom: 2 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded"]; roomFacts: "jkil42" -> "9jk5wc"
+crm/rooms:moveToRoom by Operations
+  answers {"before":{"placedBy":"staff","room":"Room 2"},"press":"~10000000-0000","room":"made-up"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"room_set","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao: put in made-up","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <roomingListEntries #2> roomNumber: "Room 2" -> "made-up"
+  ~ <travellers Asha Rao> hotelAllocation: "Room 2" -> "made-up"; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Single|made-up","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}; listSearchText: "Asha Rao JC/SA/001/26-27 Pending Room 2 Single JC/SA/001/26-27 / B01" -> "Asha Rao JC/SA/001/26-27 Pending made-up Single JC/SA/001/26-27 / B01"
+  ~ <tripCounts #1> namedRooms: 0 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded","withRoom","namedRooms"]; roomFacts: "jkil42" -> "ce5cxc"; roomText: none -> "made up"
+  + tripRoomTexts {"jobCardId":"<jobCards Journey Textiles>","key":"made up","people":1,"travelBatchId":"<travelBatches #1>"}
+crm/rooms:setRoomKind by Operations
+  answers {"before":{"kind":"Single","people":[{"id":"<travellers Asha Rao>","placedBy":"staff","roomType":"Single","roomTypeConfirmed":true}]},"press":"~10000000-0000"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"room_kind_set","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: Room 2 is a Twin room","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <roomingListEntries #2> roomType: "Single" -> "Twin"
+  ~ <travellers Asha Rao> lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"room":[{"at":"now","gave":"staff|Twin|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Twin","had":"Double","press":"~10000000-0000"}]}; listSearchText: "Asha Rao JC/SA/001/26-27 Pending Room 2 Single JC/SA/001/26-27 / B01" -> "Asha Rao JC/SA/001/26-27 Pending Room 2 Twin JC/SA/001/26-27 / B01"; roomType: "Single" -> "Twin"
+  ~ <travellerCountMarks #1> roomFacts: "jkil42" -> "jf37xq"
+crm/rooms:setTravelling by Operations
+  answers {"changed":false,"travelling":true}
+  ~ <travellers Asha Rao> lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"going":[{"at":"now","gave":"true","had":"true","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}
+crm/rooms:takeBackRoomEach by Operations
+  answers {"kept":0,"more":false,"people":1}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Nila Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Nila Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"rooms_each_undone","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a room each taken back for 1 person"}
+  - <roomingListEntries #1>
+  ~ <travellers Nila Rao> hotelAllocation: "Room 1" -> ""; lastChanges: {"room":[{"at":"now","gave":"staff|Double|room 1","had":"","press":"<roomFillRuns #1>"}],"roomType":[{"at":"now","gave":"Double","had":"Double","press":"<roomFillRuns #1>"}]} -> none; listSearchText: "Nila Rao JC/SA/001/26-27 Pending Room 1 Double JC/SA/001/26-27 / B01" -> "Nila Rao JC/SA/001/26-27 Pending Double JC/SA/001/26-27 / B01"
+  ~ <tripCounts #1> withRoom: 2 -> 1
+  ~ <travellerCountMarks #3> counted: ["everAdded","active","withoutTicket","visasNeeded","withRoom"] -> ["everAdded","active","withoutTicket","visasNeeded"]; roomFacts: "mynpxa" -> "eu4s8p"
+  ~ <roomFillRuns #1> undoneAt: none -> "now"; undoneByName: none -> "Operations"; undonePeople: none -> 1
+crm/rooms:undoMove by Operations
+  answers {"note":null,"room":null}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"room_move_undone","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao: put back without a room","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <roomingListEntries #2>
+  ~ <travellers Asha Rao> hotelAllocation: "Room 2" -> ""; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> none; listSearchText: "Asha Rao JC/SA/001/26-27 Pending Room 2 Single JC/SA/001/26-27 / B01" -> "Asha Rao JC/SA/001/26-27 Pending Single JC/SA/001/26-27 / B01"
+  ~ <tripCounts #1> withRoom: 2 -> 1
+  ~ <travellerCountMarks #1> counted: ["everAdded","active","visasNeeded","withRoom"] -> ["everAdded","active","visasNeeded"]; roomFacts: "jkil42" -> "9jk5wc"
+crm/rooms:undoRoomKind by Operations
+  answers {"note":null}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"room_kind_undone","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: Room 2 is a Double room again","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <roomingListEntries #2> roomType: "Single" -> "Double"
+  ~ <travellers Asha Rao> lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> none; listSearchText: "Asha Rao JC/SA/001/26-27 Pending Room 2 Single JC/SA/001/26-27 / B01" -> "Asha Rao JC/SA/001/26-27 Pending Room 2 Double JC/SA/001/26-27 / B01"; roomType: "Single" -> "Double"
+  ~ <travellerCountMarks #1> roomFacts: "jkil42" -> "njdyw7"
+crm/rooms:undoRun by Operations
+  answers {"kept":0,"more":false,"stayed":[],"undone":0}
+  + activityLogs {"action":"rooms_undone","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: automatic room change undone for 0 people"}
+  ~ <roomFillStarts #1> state: "asked" -> "waits"
+  ~ <roomFillRuns #2> undoneAt: none -> "now"; undoneByName: none -> "Operations"; undonePeople: none -> 0

@@ -1,0 +1,4 @@
+crm/expenseAttachments:startProofUpload by Finance
+  answers {"expiresAt":"2026-11-15T06:00:00.001Z","missingParts":[0],"partBytes":32768,"state":"open","uploadId":"<new partUploads>"}
+  in 4320 min partUploads:purge {"uploadId":"<new partUploads>"}
+  + partUploads {"expiresAt":"2026-11-15T06:00:00.001Z","fileName":"loose.pdf","fileSize":5,"mimeType":"application/pdf","ownerAuthUserId":"https://auth.citius.test|Finance","partBytes":32768,"purpose":{"expenseId":"<expenseEntries Visa>","kind":"expenseProof"},"replaces":"<attachments receipt.pdf>","sha256":"<hash>","status":"open"}

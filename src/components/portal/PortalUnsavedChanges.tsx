@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
-import { guardPageLeave } from "@/lib/portal/pageLeave";
+import { guardPageLeave, stayInPanel } from "@/lib/portal/pageLeave";
 
 type ReportUnsavedChanges = (source: string, unsaved: boolean) => void;
 
@@ -124,6 +124,8 @@ export function useUnsavedChangesGuard({
     }).then((agreed) => {
       if (agreed) {
         move();
+      } else {
+        stayInPanel();
       }
     });
   };
@@ -132,6 +134,7 @@ export function useUnsavedChangesGuard({
       return true;
     }
     if (active || busy?.()) {
+      stayInPanel();
       return false;
     }
     if (!unsaved && sources.size === 0) {

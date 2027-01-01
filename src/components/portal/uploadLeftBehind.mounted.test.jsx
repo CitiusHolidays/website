@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { Activity, act } from "react";
 import { until } from "./portalTestWaits";
@@ -131,3 +131,30 @@ test.each(PANELS)(
     expect(notices()[0]).toMatch(FAILED);
   }
 );
+
+test("a long list of files loads the rest when it is asked to", async () => {
+  const more = mock(nothing);
+  const place = document.body.appendChild(document.createElement("div"));
+  const root = parts.createRoot(place);
+  await act(async () =>
+    root.render(
+      <parts.PortalToastProvider>
+        <parts.PortalConfirmProvider>
+          <parts.QueryAttachmentsPanel
+            attachments={[{ fileName: "first.pdf", id: "file-1" }]}
+            onLoadMore={more}
+            queryId="query-one"
+            showLoadMore
+          />
+        </parts.PortalConfirmProvider>
+      </parts.PortalToastProvider>
+    )
+  );
+  const button = [...place.querySelectorAll("button")].find(
+    (each) => each.textContent === "Load more files"
+  );
+  await act(async () => button.click());
+  expect(more).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+  place.remove();
+});

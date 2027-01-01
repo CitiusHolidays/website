@@ -1,0 +1,76 @@
+tourFeedback 1 for Admin
+  Client / Company = Journey Textiles
+  Destination = Baku
+  Tour start date = 10/12/2026
+  Tour end date = 15/12/2026
+  Tour Manager = Tour Manager
+  Number of guests = 2
+  Programme type = MICE / Corporate
+  How would you rate the overall tour? = 4 of 5
+  How satisfied was the client / group? = 5 of 5
+  How smoothly was the itinerary executed? = 4 of 5
+  How well did the hotel, food and transport meet expectations? = 4 of 5
+  How effectively did the team handle unexpected situations? = 4 of 5
+  What were the three biggest highlights of the tour? = Old City
+  What worked well? (Hits) = Food / restaurants
+  What needs improvement? (Misses) = Nothing selected
+  Describe the most important issue encountered = Not set
+  How was the issue resolved? = Not set
+  What should we do differently next time? = Not set
+  Hotel = N.A.
+  Restaurant / catering = N.A.
+  Transport provider = N.A.
+  DMC / local operator = N.A.
+  Event venue / production = N.A.
+  Airline = N.A.
+  Unexpected additional cost? = No
+  Cost variation against approved budget? = No
+  Refund or recovery pending? = No
+  Billing and supplier closure completed? = Completed
+  Overall tour rating = 8 of 10
+  Overall status = Good
+  Repeat this destination and itinerary for a similar group? = Yes
+  Top three learnings for future trips = Book early
+  Prepared by = Tour Manager
+  Date of submission = Recorded when you submit
+  Feedback
+  JC/SA/001/26-27
+  Journey Textiles
+  Baku
+  10/12/2026 to 15/12/2026
+  Post-Tour Feedback & Learning Form
+  Save a private draft or submit the completed report. This is separate from traveller feedback.
+  Internal use only. For Operations, Tour Managers and Management. About 5–7 minutes on a phone.
+  1. Tour details
+  2. Overall tour performance
+  3. Hit & Miss report
+  4. Supplier performance
+  5. Financial and operational closure
+  6. Final assessment and ownership
+tourFeedback 2 for Admin
+  Feedback
+  JC/SA/001/26-27
+  Journey Textiles
+  Baku
+  10/12/2026 to 15/12/2026
+  Ask travellers for feedback
+  Create a link for this tour. Anyone with it can submit feedback until it expires, it is full, or you revoke it.
+  Baku in December
+  Open until 12/12/2026 · 1 responses
+  Traveller responses for this tour
+  From a feedback link
+  Happy
+  Good beds
+  photo.jpg
+tourFeedback 3 for Admin
+  Feedback
+  JC/SA/001/26-27
+  Journey Textiles
+  Baku
+  10/12/2026 to 15/12/2026
+  Feedback for this tour
+  Rooms were ready late.
+  Journey Hotel · 3 / 10
+  photo.jpgRemove photo
+  By Tour Manager
+  JPEG, PNG or WebP. Up to 4 MB each and 8 photos per feedback.

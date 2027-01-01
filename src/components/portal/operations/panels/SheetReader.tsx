@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { PassengerKind } from "@convex/crm/passengerKindPolicy";
 import { useQuery } from "convex/react";
 import { FileSpreadsheet } from "lucide-react";
-import { type ChangeEvent, type DragEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
@@ -75,6 +75,14 @@ export function SheetReader({ trip }: { trip: Departure }) {
   const { confirm } = usePortalConfirm();
   const kindId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
+  /** Back from the report of a sheet, whose panel took the focus with it. */
+  const [isBack, setIsBack] = useState(false);
+  useEffect(() => {
+    if (isBack) {
+      chooseRef.current?.focus();
+    }
+  }, [isBack]);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [state, setState] = useState({ isLooking: false, isOver: false, problem: "" });
   const { commitPassengerImport, previewPassengerImport } = usePassengerSheets();
@@ -93,6 +101,7 @@ export function SheetReader({ trip }: { trip: Departure }) {
     if (!file) {
       return;
     }
+    setIsBack(false);
     setState({ isLooking: true, isOver: false, problem: "" });
     let problem = "";
     try {
@@ -140,6 +149,7 @@ export function SheetReader({ trip }: { trip: Departure }) {
           <Button
             disabled={state.isLooking}
             onClick={() => inputRef.current?.click()}
+            ref={chooseRef}
             type="button"
             variant="outline"
           >
@@ -200,6 +210,10 @@ export function SheetReader({ trip }: { trip: Departure }) {
             initialFile={seen.file}
             jobCards={[{ clientName: trip.clientName, id: trip.jobCardId, jobCode: trip.jobCode }]}
             key={seen.kind}
+            onAnotherSheet={() => {
+              setSeen(null);
+              setIsBack(true);
+            }}
             onRead={(count) => setSeen({ ...seen, people: count })}
             open
             operations={operations}

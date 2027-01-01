@@ -44,11 +44,7 @@ function RecoveryOfKind({ everyones, kind }: { everyones: boolean; kind: Recover
       ) : null}
       {rows?.length === 0 ? (
         <div className="py-10 text-center text-brand-muted text-sm">
-          <p>
-            {canLookBack
-              ? "Nothing recent you can see here is stuck."
-              : nothingWords(kind, everyones)}
-          </p>
+          <p>{canLookBack ? "Nothing recent here needs you." : nothingWords(kind, everyones)}</p>
           {more}
         </div>
       ) : null}

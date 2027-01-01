@@ -1,0 +1,84 @@
+accounts-job-cards
+  Columns
+  Filters
+  Job Card creators
+  Payment terms reference
+  Waiting for a Job Card0
+activity
+  All
+  Unread
+approvals
+  Columns
+  Filters
+dashboard
+  30d
+  All time
+  Create
+  Create job card
+  Custom
+  Journey Textiles
+  MTD
+  OutstandingINR 5001 unpaid invoiceINR 500 on 1 unpaid invoice
+  Period: All time
+  See all departures
+  See all overdue invoices
+  Total revenueINR 700All invoicesINR 700 on all invoices
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+finance
+  Balance
+  Client
+  Columns
+  Due date
+  Edit INV-1
+  Expected
+  Filters
+  Invoice
+  Job Card
+  More actions for INV-1
+  Needs attention: Overdue: due 11/11/2026
+  Open INV-1
+  Status
+finance, the invoice opened
+  Close invoice
+  Edit invoice
+  JC-0001
+  More actions for INV-1
+  Next invoice
+  Previous invoice
+  More: Close More actions for INV-1
+  More: Delete invoice
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+reports
+  Confirmed Budget
+  Confirmed Queries
+  Filters
+  Headcount
+  Location
+  Type
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

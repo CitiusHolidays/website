@@ -1,0 +1,47 @@
+crm/tripPassports:getAvailability for Admin
+  isConnected: false
+  isOn: true
+crm/tripPassports:getDeparture for Admin
+  confirmedPax: 2
+  isPartial: false
+  minorsWithoutConsent: 1
+  minorsWithoutGuardian: 0
+  notRecorded: 0
+  passportsExpired: 0
+  passportsExpiringSoon: 1
+  passportsMissing: 3
+  passportsNotChecked: 1
+  passportsWithoutPicture: 0
+  roomsMissing: 2
+  tourManagerMissing: false
+  travellers: 4
+  travellersOverConfirmed: 2
+  visasMissing: 4
+crm/tripPassports:getProgress for Admin
+  alreadyThere: 0
+  completed: 0
+  dropped: 4
+  failed: 1
+  filesInside: 2
+  folder: "ready"
+  isOn: true
+  jobCardId: "<jobCards Journey Textiles>"
+  made: 0
+  missing: {"counting":false,"passports":3,"pictures":0,"rooms":2,"tourManager":false,"travellers":4,"visas":4}
+  notPassports: 1
+  processing: 0
+  read: 3
+  waiting: 2
+crm/tripPassports:listFiles for Admin
+  - {"addedAt":"now","canTakeBack":true,"dropId":"<tripPassportDrops #1>","droppedByName":"","failure":null,"id":"<tripPassportFiles #4>","isAutomatic":false,"mimeType":"image/png","outcome":null,"revision":1,"size":70,"status":"dismissed","traveller":null}
+  - {"addedAt":"now","canTakeBack":false,"dropId":"<tripPassportDrops #1>","droppedByName":"","failure":null,"id":"<tripPassportFiles #3>","isAutomatic":false,"mimeType":"image/png","outcome":null,"revision":1,"size":70,"status":"waiting","traveller":null}
+  - {"addedAt":"now","canTakeBack":false,"dropId":"<tripPassportDrops #1>","droppedByName":"","failure":null,"id":"<tripPassportFiles #2>","isAutomatic":false,"mimeType":"image/png","outcome":null,"revision":1,"size":70,"status":"waiting","traveller":null}
+  - {"addedAt":"now","canTakeBack":false,"dropId":"<tripPassportDrops #1>","droppedByName":"","failure":{"code":"photo_unreadable","words":"This photo could not be opened. Upload it as a JPEG or PDF."},"id":"<tripPassportFiles #1>","isAutomatic":false,"mimeType":"image/png","outcome":null,"revision":1,"size":70,"status":"failed","traveller":null}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/tripPassports:listProgress for Admin
+  no rows
+crm/tripPassports:listWaiting for Admin
+  hasMore: false
+  passports: [{"addedAt":"now","candidates":[{"fullName":"Asha Rao","id":"<travellers Asha Rao>"}],"givenNames":"ASHA","id":"<tripPassportFiles #2>","mimeType":"image/png","reason":{"code":"similar_name","words":"Somebody on the list has a similar name."},"revision":1,"surname":"RAO"},{"addedAt":"now","candidates":[],"givenNames":"MEERA","id":"<tripPassportFiles #3>","mimeType":"image/png","reason":{"code":"check_digits_wrong","words":"Part of the passport was hard to read, so its numbers do not add up."},"revision":1,"surname":"IYER"}]

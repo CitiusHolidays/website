@@ -142,7 +142,10 @@ function StaffDialog({ initial, modal, onSubmit }) {
 
 async function mount(element) {
   const container = document.createElement("div");
-  document.body.append(container);
+  // The button a person pressed. Without one a dialog first waits a quarter of a second for it.
+  const opener = document.createElement("button");
+  document.body.append(opener, container);
+  opener.focus();
   const root = createRoot(container);
   await act(async () => root.render(<PortalConfirmProvider>{element}</PortalConfirmProvider>));
   // A dialog arrives a moment after its first render, and then takes the focus.
@@ -152,6 +155,7 @@ async function mount(element) {
   return async () => {
     await act(async () => root.unmount());
     container.remove();
+    opener.remove();
   };
 }
 
@@ -190,20 +194,18 @@ async function faultsOnSave(name, form, sent) {
   const faults = [];
   const expected = new Set([...wrongFields(form), ...markedFields(form)]);
   await act(async () => form.querySelector('[type="submit"]').click());
-  const answered = () => {
-    const wrong = form.querySelector('[aria-invalid="true"]:not([aria-hidden="true"])');
-    return (
-      sent.count > 0 ||
-      form.querySelector(".portal-form-alert") ||
-      (wrong && form.querySelector('[role="alert"]')?.textContent)
-    );
-  };
+  const flaggedNow = () =>
+    [
+      ...form.querySelectorAll(
+        '[aria-invalid="true"]:not([aria-hidden="true"]), fieldset[data-field-key], [role="group"][data-field-key]'
+      ),
+    ].filter((field) => field.matches('[aria-invalid="true"]') || messageOf(field));
+  const answered = () =>
+    sent.count > 0 ||
+    form.querySelector(".portal-form-alert") ||
+    (flaggedNow().length > 0 && form.querySelector('[role="alert"]')?.textContent);
   await until(() => answered() && !document.activeElement.matches('[type="submit"]'));
-  const flagged = [
-    ...form.querySelectorAll(
-      '[aria-invalid="true"]:not([aria-hidden="true"]), fieldset[data-field-key], [role="group"][data-field-key]'
-    ),
-  ].filter((field) => field.matches('[aria-invalid="true"]') || messageOf(field));
+  const flagged = flaggedNow();
   const loose = form.querySelector(".portal-form-alert");
   if (flagged.length > 0 && loose) {
     faults.push(`${name}: "${loose.textContent}" is not under its field`);

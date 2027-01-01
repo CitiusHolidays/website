@@ -1,0 +1,18 @@
+crm/activity:markAllNotificationsRead by Sales
+  answers {"marked":7}
+  + notificationReads {"notificationId":"<notifications Job Card opened>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications Job Card opened>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications New website enquiry>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"role\",\"Sales\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications Proposal ready for review>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications Proposal ready for review>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications Proposal ready for review>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  + notificationReads {"notificationId":"<notifications Proposal ready for review>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Sales>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Sales>"}
+  * notificationReadTargetCounts follows
+crm/activity:markNotificationRead by Admin
+  answers {"id":"<notifications Assign Ticketing SPOC>"}
+  + notificationReads {"notificationId":"<notifications Assign Ticketing SPOC>","projectionIdentityKey":"[1,\"staff\",\"<staffUsers Admin>\"]","projectionTargetKey":"[1,\"staff\",\"<staffUsers Admin>\"]","projectionVersion":1,"readAt":"now","staffId":"<staffUsers Admin>"}
+  * notificationReadTargetCounts follows
+crm/activity:removeNotification by Admin
+  answers {"id":"<notifications Assign Ticketing SPOC>"}
+  - <notifications Assign Ticketing SPOC>
+  * notificationTargetCounts follows

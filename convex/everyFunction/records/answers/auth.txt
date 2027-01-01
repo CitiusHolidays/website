@@ -1,0 +1,9 @@
+auth:getCurrentUser for Admin
+  createdAt: null
+  email: "admin@citius.test"
+  hasPassportDetails: false
+  id: "account_553085cc1a5f94b51d505f8e126a3922"
+  image: null
+  name: "Admin"
+  phoneNumber: ""
+  updatedAt: null

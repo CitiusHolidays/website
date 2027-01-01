@@ -1,0 +1,27 @@
+crm/postTourFeedback:create (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Tour Manager, Second Group Guide, Outside Manager
+crm/postTourFeedback:getJobContext (query)
+  yes answered (a): Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+  yes answered (b): Tour Manager, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/postTourFeedback:list (query)
+  yes 1 rows (a): Admin, Directors, Tour Manager, Director Cement
+  yes 1 rows (b): Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/postTourFeedback:listJobs (query)
+  yes 2 rows (a): Admin, Operations Head
+  yes 2 rows (b): Directors, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  yes 1 rows (a): Sales, Sales Head, HR, Contracting Cement, Operations Cement, Sales Cement
+  yes 1 rows (b): Operations
+  yes 1 rows (c): Tour Manager, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/postTourFeedback:remove (mutation)
+  yes done: Admin, Directors, Tour Manager, Director Cement
+  no  FORBIDDEN: everyone else
+crm/postTourFeedback:removePhoto (mutation)
+  yes done: Admin, Directors, Tour Manager, Director Cement
+  no  FORBIDDEN: everyone else
+crm/postTourFeedback:update (mutation)
+  yes done: Admin, Directors, Tour Manager, Director Cement
+  no  FORBIDDEN: everyone else
