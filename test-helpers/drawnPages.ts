@@ -1,11 +1,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { startLayoutCheck } from "@/flows/browser/layoutCheck";
-import { prepareStyles } from "@/flows/browser/styles";
+import { type AppStyles, prepareStyles } from "@/flows/browser/styles";
 
 const ROOT = resolve(import.meta.dir, "..");
 const CLASS_NAME = /\.([a-zA-Z][\w-]*)/g;
-const HEIGHTS: Record<number, number> = { 320: 568, 390: 844, 1280: 720 };
+const DESKTOP_HEIGHT = 900;
+const HEIGHTS = new Map([
+  [320, 568],
+  [390, 844],
+  [1280, 720],
+]);
 
 export interface DrawnPage {
   /** Attributes of `body`, which the app sets while it runs. */
@@ -28,11 +33,11 @@ export function moduleStyles(path: string, names: Record<string, string>) {
  * edge of the window.
  */
 export async function unreachableOn(pages: readonly DrawnPage[], extraCss = "") {
-  const { css } = JSON.parse(readFileSync(await prepareStyles(ROOT), "utf8"));
+  const { css }: AppStyles = await globalThis.Bun.file(await prepareStyles(ROOT)).json();
   const check = startLayoutCheck({ css: `${css}${extraCss}`, root: ROOT });
   for (const { marks = "", markup, name, width } of pages) {
     check.take({
-      height: HEIGHTS[width] ?? 900,
+      height: HEIGHTS.get(width) ?? DESKTOP_HEIGHT,
       html: `<body ${marks}><div class="public-site">${markup}</div></body>`,
       name: `${name} ${width}`,
       parts: [name],
