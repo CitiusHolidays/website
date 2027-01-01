@@ -7,6 +7,7 @@ import { PORTAL_ROUTES } from "../../src/lib/portal/portalRouteManifest";
 import { isRecordKind } from "../../src/lib/portal/recordLink";
 import { hasOwnKey } from "../../src/lib/runtimeValues";
 import { type E2eRoleProfileKey, loadE2eStaffProfiles } from "../fixtures/staffProfiles";
+import { placeOf } from "./savingButtons";
 
 export interface WorkspacePage {
   heading: RegExp | string;
@@ -89,6 +90,12 @@ export function workspaceMain(page: Page) {
 
 export function recordDrawer(page: Page) {
   return page.getByTestId("portal-record-drawer").filter(onScreen);
+}
+
+/** Presses the plain Save of one kind of panel, and no other. */
+export async function saveThing(page: Page, kind: string) {
+  await expect.poll(() => placeOf(page.url()), "the panel whose Save is meant").toBe(kind);
+  await recordDrawer(page).getByRole("button", { exact: true, name: "Save" }).click();
 }
 
 /** What waits: a part that says so, or a grey stand-in. A list has only the second until its rows come. */

@@ -163,7 +163,7 @@ server beside it is safe. One run at a time per checkout.
 - **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
 - **A new button** needs nothing: the button specs find it, press it and fail with its name when
   nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
-  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` in
+  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` or, for a plain "Save", `SAVED_IN` in
   `e2e/helpers/savingButtons.ts` names the spec that presses it.
 - **A spec** that is empty, holds its tests in a comment, or whose name does not end in `.spec.ts`, fails
   the run.

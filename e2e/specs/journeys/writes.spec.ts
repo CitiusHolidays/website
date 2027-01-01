@@ -8,6 +8,7 @@ import {
   recordDrawer,
   recordRowNamed,
   recordRows,
+  saveThing,
   workspaceMain,
   workspaceOf,
 } from "../../helpers/workspacePages";
@@ -121,7 +122,7 @@ test("admin: a person is called, stays home and travels after all", async ({ ope
       recordDrawer(page).getByRole("combobox", { name: "Welcome call" }),
       new RegExp(`^${answer}$`)
     );
-    await recordDrawer(page).getByRole("button", { exact: true, name: "Save" }).click();
+    await saveThing(page, "person");
     await expect(recordDrawer(page)).toHaveCount(0);
     await expect(row.getByText(answer, { exact: true })).toBeVisible();
   }
@@ -185,6 +186,26 @@ test("admin: an outside tour manager's profile is saved", async ({ openAs }) => 
   await expect(
     workspaceMain(page).locator("li").filter({ hasText: "Journey External Relief" })
   ).toContainText("Leh, Baku");
+});
+
+test("admin: a hotel and a new group are saved", async ({ openAs }) => {
+  const page = await openAs("admin", { saveData: true });
+  await page.goto("/portal/operations/trips");
+  const trip = workspaceMain(page)
+    .getByRole("link", { name: /^Journey Textiles/ })
+    .first();
+  const id = ((await trip.getAttribute("href")) ?? "").split("/").at(-1);
+  await page.goto(`/portal/operations/trip/${id}?thing=hotel.${id}.new`);
+  await recordDrawer(page)
+    .getByRole("textbox", { name: /^Hotel\b/ })
+    .fill("Journey Inn");
+  await saveThing(page, "hotel");
+  await expect(page.getByText("Journey Inn is saved.")).toBeVisible();
+
+  await page.goto(`/portal/operations/trip/${id}?thing=group.${id}.new`);
+  await recordDrawer(page).getByLabel("Number of people").fill("2");
+  await saveThing(page, "group");
+  await expect(page.getByText("The group is saved.")).toBeVisible();
 });
 
 test("admin: the note for a tour manager is saved", async ({ openAs }) => {

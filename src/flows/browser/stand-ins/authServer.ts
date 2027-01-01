@@ -29,6 +29,14 @@ export const isRetryableAuthTokenExchangeError = () => false;
 export const resolveTrustedAppOrigin = () => ORIGIN;
 export const getToken = () => Promise.resolve(TOKEN);
 export const fetchConvexTokenFromHeaders = getToken;
+/** The page asks for its token before it sends a file to the backend. Nothing else of sign-in is here. */
+const answerAuth = (request: Request) =>
+  Promise.resolve(
+    new URL(request.url).pathname === "/api/auth/convex/token"
+      ? Response.json({ token: TOKEN })
+      : new Response(null, { status: 404 })
+  );
+export const handler = { GET: answerAuth, POST: answerAuth };
 export const fetchAuthQuery = (reference: FunctionReference<"query">, args: Args = {}) =>
   person().backend.client.query(reference, args);
 export const fetchAuthMutation = (reference: FunctionReference<"mutation">, args: Args = {}) =>

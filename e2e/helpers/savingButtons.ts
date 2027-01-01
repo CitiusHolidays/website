@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { hasOwnKey } from "../../src/lib/runtimeValues";
 
 /**
  * Which spec presses each button that saves with one press, by its whole name. A trailing * stands for
@@ -23,7 +24,6 @@ const SAVED_BY = {
   "Not travelling": "journeys/writes.spec.ts",
   "Put them together": "journeys/writes.spec.ts",
   "Resend verification": "journeys/adminOnly.spec.ts",
-  Save: "journeys/writes.spec.ts",
   "Save draft": "post-tour-report.spec.ts",
   "Save profile": "journeys/writes.spec.ts",
   "Save the note": "journeys/broughtBack.spec.ts",
@@ -38,6 +38,24 @@ const SAVED_BY = {
   "Take out *": "journeys/writes.spec.ts",
 } satisfies Record<string, string>;
 
+/**
+ * "Save" stands on many forms and says nothing about which one is meant. So each is named with the
+ * panel it is in, and its spec presses it with `saveThing`, which looks at that panel.
+ */
+const SAVED_IN = {
+  group: "journeys/writes.spec.ts",
+  hotel: "journeys/writes.spec.ts",
+  person: "journeys/writes.spec.ts",
+} satisfies Record<string, string>;
+
+/** The panel an address opens in Operations or beside a list, by its kind. Else the page. */
+export function placeOf(address: string) {
+  const { pathname, searchParams } = new URL(address);
+  return searchParams.get("thing")?.split(".")[0] || searchParams.get("open") || pathname;
+}
+
+const codeOf = (spec: string) => readFileSync(join(process.cwd(), "e2e/specs", spec), "utf8");
+
 /** The style sheet can write a first letter large, so its size says nothing here. */
 const plain = (text: string) => text.toLowerCase();
 
@@ -48,18 +66,25 @@ export function isNamed(known: string, name: string) {
     : plain(name) === plain(known);
 }
 
+const withoutComments = (source: string) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+
 /** Whether a spec holds the name as a string of its code. In a comment it presses nothing. */
 export function isInCode(source: string, known: string) {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const code = withoutComments(source);
   const start = known.endsWith("*") ? `"${known.slice(0, -1)}` : `"${known}"`;
   return plain(code).includes(plain(start));
 }
 
 /** Whether SAVED_BY names a spec for this button, and that spec's code names the button. */
-export function isPressedElsewhere(name: string) {
+export function isPressedElsewhere(name: string, place: string) {
+  if (plain(name) === "save") {
+    return (
+      hasOwnKey(SAVED_IN, place) &&
+      withoutComments(codeOf(SAVED_IN[place])).includes(`saveThing(page, "${place}")`)
+    );
+  }
   return Object.entries(SAVED_BY).some(
-    ([known, spec]) =>
-      isNamed(known, name) &&
-      isInCode(readFileSync(join(process.cwd(), "e2e/specs", spec), "utf8"), known)
+    ([known, spec]) => isNamed(known, name) && isInCode(codeOf(spec), known)
   );
 }

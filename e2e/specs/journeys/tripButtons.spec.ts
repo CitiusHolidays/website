@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS, type E2eRoleProfileKey } from "../../fixtures/staffProfiles";
@@ -5,7 +6,9 @@ import { whatDirectorsHave } from "../../helpers/directors";
 import { expectNothingDead } from "../../helpers/everyButton";
 import {
   expectLoadedWithoutError,
+  openRow,
   recordDrawer,
+  recordRowNamed,
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
@@ -90,6 +93,38 @@ test("admin: every button and link of what a trip's steps open does something", 
         return drawer;
       })
     );
+  }
+});
+
+// Made up: a plain blue picture. The company's own passport is a PDF, which cannot be turned.
+const PICTURE = {
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAfUlEQVRoge2SAQkAURSDFsVAF8/AF2M8/sAAOhY+T5O6AQuwviK7kHdJ3YAFWF+RXci7pG7AAqyvyC7kXVI3YAHWV2QX8i6pG7AA6yuyC3mX1A1YgPUV2YW8S+oGLMD6iuxC3iV1AxZgfUV2Ie+SugELsL4iu5B3Sd2AxwN+bXkAtRW2MDEAAAAASUVORK5CYII=",
+    "base64"
+  ),
+  mimeType: "image/png",
+  name: "made-up-passport.png",
+};
+
+test("admin: a passport that is a picture is drawn larger, smaller, turned and as it was", async ({
+  openAs,
+}) => {
+  const page = await openAs("admin", { saveData: true });
+  const people = "/portal/operations/people";
+  await openAddress(page, people);
+  await openRow(page, people, recordRowNamed(page, "Open Journey Companion"));
+  const scan = recordDrawer(page).getByRole("region", { name: "Passport scan" });
+  await scan.locator('input[type="file"]').setInputFiles(PICTURE);
+  const drawn = scan.locator("img").filter({ visible: true });
+  // Each press by itself, so that one that does nothing fails under its own name.
+  for (const [name, looks] of [
+    ["Zoom in", /scale\(1\.25\) rotate\(0deg\)/],
+    ["Turn the scan", /scale\(1\.25\) rotate\(90deg\)/],
+    ["Fit the scan", /scale\(1\) rotate\(90deg\)/],
+    ["Zoom out", /scale\(0\.75\) rotate\(90deg\)/],
+  ] as const) {
+    await scan.getByRole("button", { exact: true, name }).click();
+    await expect(drawn, name).toHaveAttribute("style", looks);
   }
 });
 

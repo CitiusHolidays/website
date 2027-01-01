@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { followEveryLink, linksOf, withoutIds } from "./links";
-import { isPressedElsewhere } from "./savingButtons";
+import { isPressedElsewhere, placeOf } from "./savingButtons";
 import {
   hasRecordPages,
   openPage,
@@ -121,6 +121,13 @@ async function watchForChange(page: Page, button: Locator | null) {
         const isPressed = Boolean(element?.closest("[data-press-now]"));
         // The menu around the page keeps its own counts up to date.
         const isMenu = !element?.closest("#portal-main") && Boolean(element?.closest("aside, nav"));
+        // A picture that is drawn larger, smaller or turned changes nothing else. It answers only the
+        // buttons of its own frame: another one can still be on its way.
+        const isSize = ["height", "style", "width"].includes(attributeName ?? "");
+        const frame = document.querySelector("[data-press-now]")?.closest("section");
+        if (isSize && !(element?.matches("canvas, img") && frame?.contains(element))) {
+          return false;
+        }
         return (
           target !== body &&
           !isMenu &&
@@ -136,9 +143,9 @@ async function watchForChange(page: Page, button: Locator | null) {
         "aria-pressed",
         "aria-sort",
         "disabled",
-        // A page of a PDF that is drawn larger or smaller changes only its size.
         "height",
         "src",
+        "style",
         "width",
       ],
       attributes: true,
@@ -300,6 +307,32 @@ async function waitUntilWhole(part: Locator) {
   }
 }
 
+/** A page of a PDF has this size until something is drawn on it. */
+const UNDRAWN = { height: 150, width: 300 };
+
+/** Waits until every picture of a part is drawn, for one that comes late would answer for any button. */
+async function waitUntilDrawn(part: Locator) {
+  await expect
+    .poll(
+      () =>
+        part
+          .locator("canvas, img")
+          .evaluateAll(
+            (pictures, { height, width }) =>
+              pictures
+                .filter((picture) => picture.checkVisibility())
+                .every((picture) =>
+                  picture instanceof HTMLCanvasElement
+                    ? picture.width !== width || picture.height !== height
+                    : !(picture instanceof HTMLImageElement) || picture.complete
+                ),
+            UNDRAWN
+          ),
+      { timeout: 15_000 }
+    )
+    .toBe(true);
+}
+
 /** Presses every button of a part, and every line of the menus they open. Returns those that did nothing. */
 async function findDeadButtons({ open, page, skip }: Sweep) {
   let part = await open();
@@ -326,6 +359,7 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
   /** Presses it, once more when a window that an earlier press opened late lies over it. */
   const press = async (kind: string) => {
     const button = await find(kind);
+    await waitUntilDrawn(part);
     await watchForChange(page, button);
     try {
       await button?.click({ timeout: 1500 });
@@ -395,7 +429,8 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
       part = await open();
     }
   }
-  const saves = seen.filter((name) => WRITES.test(name) && !isPressedElsewhere(name));
+  const place = placeOf(address);
+  const saves = seen.filter((name) => WRITES.test(name) && !isPressedElsewhere(name, place));
   return { dead, links, pressed, saves };
 }
 
