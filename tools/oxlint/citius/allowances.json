@@ -536,6 +536,10 @@
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
     },
+    "src/components/ui/ConciergeContactHandoff.js": {
+      "count": 1,
+      "reason": "A visitor's own local day, for the date field of the contact form. Meant so."
+    },
     "src/lib/portal/sheetReading.ts": {
       "count": 1,
       "reason": "Excel keeps a day as midnight UTC, so the UTC day is the day in the cell."
