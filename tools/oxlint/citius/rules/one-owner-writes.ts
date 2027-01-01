@@ -31,6 +31,11 @@ function isDatabase(sourceCode: SourceCode, value: AstNode): boolean {
   if (initializer) {
     return isDatabase(sourceCode, initializer);
   }
+  const name = variable?.identifiers[0];
+  const annotation = name && "typeAnnotation" in name ? name.typeAnnotation : null;
+  if (annotation && /^:\s*(?:Map|Set|WeakMap)\b/.test(sourceCode.getText(annotation))) {
+    return false;
+  }
   const pattern = variable?.defs[0]?.node;
   const property =
     pattern?.type === "VariableDeclarator" && pattern.id.type === "ObjectPattern"

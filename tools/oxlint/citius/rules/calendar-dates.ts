@@ -1,4 +1,4 @@
-import type { SourceCode } from "@oxlint/plugins";
+import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import {
   type AstNode,
@@ -10,7 +10,7 @@ import {
   unwrap,
   walk,
 } from "../shared/ast.ts";
-import { isCheckedDay } from "../shared/checked-day.ts";
+import { isCheckedDay } from "../shared/holds.ts";
 
 /** The one place that turns text into a day and an instant into an India day. */
 const HELPER = "convex/crm/referenceTimePolicy.ts";
@@ -26,8 +26,8 @@ const LOCAL_FIELDS = new Set([
   "setHours",
   "setMonth",
 ]);
-/** What a date is called. A date picker has a `setDate` too, and it reads no clock. */
-const CALLED_A_DATE = /(?:^|[a-z])(?:date|day|end|now|start|time|today|tomorrow|when|yesterday)$/i;
+/** What a date is usually called, for one that is handed in without a type. */
+const CALLED_A_DATE = /(?:^|[a-z])(?:at|changed|clock|date|day|end|now|probe|start|time|today|when)$/i;
 /** Ways of writing a date that put the year first, used to cut a day out of the local clock. */
 const YEAR_FIRST = new Set(["en-CA", "sv-SE"]);
 const ISO_TEXTS = new Set(["toISOString", "toJSON"]);
@@ -63,23 +63,55 @@ function isIsoText(sourceCode: SourceCode, value: AstNode): boolean {
   return initializer ? isIsoText(sourceCode, initializer) : false;
 }
 
-/** `setDate` and its like move a date only when it is one: made here, typed as one or called one. */
-function isMovedDate(sourceCode: SourceCode, holder: AstNode) {
+/** `new Date()`, a name for one, or a name typed as one. Null when nothing here says what it is. */
+function isDateValue(sourceCode: SourceCode, holder: AstNode, depth = 0): boolean | null {
   const node = unwrap(holder);
   if (node.type === "NewExpression") {
     return isDateClass(sourceCode, node.callee);
   }
-  if (node.type !== "Identifier") {
-    return CALLED_A_DATE.test(memberName(sourceCode, node) ?? "");
+  if (node.type !== "Identifier" || depth > 3) {
+    return null;
   }
   const variable = resolveVariable(sourceCode, node);
-  const made = initializerOf(variable);
   const name = variable?.identifiers[0];
   const annotation = name && "typeAnnotation" in name ? name.typeAnnotation : null;
+  if (annotation) {
+    return /\bDate\b/.test(sourceCode.getText(annotation));
+  }
+  const made = initializerOf(variable);
+  if (!made) {
+    return null;
+  }
+  return /\bnew Date\b/.test(sourceCode.getText(made)) || isDateValue(sourceCode, made, depth + 1);
+}
+
+/** A picker and a calendar have `setDate` and `getMonth` too, and those read no clock. */
+function readsLocalClock(sourceCode: SourceCode, method: string, call: ESTree.CallExpression) {
+  const callee = unwrap(call.callee);
+  const holder = callee.type === "MemberExpression" ? unwrap(callee.object) : null;
+  const known = holder ? isDateValue(sourceCode, holder) : null;
+  if (known !== null || method.startsWith("set")) {
+    return known === true;
+  }
+  // `api.getDay(id)` asks for something. A date's own getters take nothing.
+  const name = holder?.type === "Identifier" ? holder.name : null;
+  return call.arguments.length === 0 && (name === null || CALLED_A_DATE.test(name));
+}
+
+/** Options that say a time zone, or that this file does not spell out. */
+function mayNameZone(sourceCode: SourceCode, options: AstNode): boolean {
+  const node = unwrap(options);
+  if (node.type === "Identifier") {
+    const made = initializerOf(resolveVariable(sourceCode, node));
+    return made ? mayNameZone(sourceCode, made) : node.name !== "undefined";
+  }
   return (
-    CALLED_A_DATE.test(node.name) ||
-    Boolean(made && /\bDate\b/.test(sourceCode.getText(made))) ||
-    Boolean(annotation && /\bDate\b/.test(sourceCode.getText(annotation)))
+    node.type !== "ObjectExpression" ||
+    /\btimeZone\b/.test(sourceCode.getText(node)) ||
+    node.properties.some(
+      (property) =>
+        property.type === "SpreadElement" && mayNameZone(sourceCode, property.argument)
+    )
   );
 }
 
@@ -89,7 +121,7 @@ function isLocalDayText(sourceCode: SourceCode, method: string, args: readonly A
   return (
     method === "toLocaleDateString" &&
     YEAR_FIRST.has((locale && staticText(sourceCode, locale)) ?? "") &&
-    !(options && /\btimeZone\b/.test(sourceCode.getText(options)))
+    !(options && mayNameZone(sourceCode, options))
   );
 }
 
@@ -125,10 +157,22 @@ function isMovedToIndia(sourceCode: SourceCode, source: AstNode) {
   return INDIA_OFFSET.test(sourceCode.getText(source));
 }
 
-/** `.slice(0, 16)` keeps the time as well, so it is a minute and not a day. */
-function keepsTheTime(sourceCode: SourceCode, args: readonly AstNode[]) {
-  const end = args[1] ? Number(staticText(sourceCode, args[1])) : Number.NaN;
-  return end > DAY_LENGTH;
+/** `.slice(0, 16)`, `.slice(0, -1)` and `.slice(11)` keep the time, so they make no day. */
+function keepsTheTime(sourceCode: SourceCode, call: ESTree.CallExpression) {
+  const [start, end] = call.arguments.map((argument) => Number(sourceCode.getText(argument)));
+  if (memberName(sourceCode, call.callee) === "split") {
+    const { parent } = call;
+    const isPart = parent?.type === "MemberExpression" && parent.object === call && parent.computed;
+    return isPart && sourceCode.getText(parent.property) === "1";
+  }
+  const isLong = end === undefined ? false : end > DAY_LENGTH || (end < 0 && end > -DAY_LENGTH);
+  return start >= DAY_LENGTH || isLong;
+}
+
+/** `new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day` asks whether a day is real. */
+function isAskedBack(sourceCode: SourceCode, source: AstNode, call: AstNode) {
+  const [text] = source.type === "NewExpression" ? source.arguments : [];
+  return Boolean(text && isCheckedDay(sourceCode, text, call));
 }
 
 /** The date a cut-up ISO text was made from. */
@@ -166,7 +210,7 @@ export const calendarDatesRule = guardRule(
           return;
         }
         const isLocal = LOCAL_FIELDS.has(method)
-          ? method.startsWith("get") || isMovedDate(context.sourceCode, callee.object)
+          ? readsLocalClock(context.sourceCode, method, node)
           : isLocalDayText(context.sourceCode, method, node.arguments);
         if (isLocal) {
           report({
@@ -178,9 +222,10 @@ export const calendarDatesRule = guardRule(
         } else if (CUTS.has(method) && isIsoText(context.sourceCode, callee.object)) {
           const source = isoSource(context.sourceCode, callee.object);
           const isRight =
-            keepsTheTime(context.sourceCode, node.arguments) ||
+            keepsTheTime(context.sourceCode, node) ||
             (source &&
-              (isWholeDay(context.sourceCode, source) ||
+              (isAskedBack(context.sourceCode, unwrap(source), node) ||
+                isWholeDay(context.sourceCode, source) ||
                 isMovedToIndia(context.sourceCode, source)));
           if (!isRight) {
             report({ data, guard: "utc-day", messageId: "utcDay", node });

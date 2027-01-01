@@ -80,20 +80,63 @@ function limitsLength(path: string, field: string) {
   return false;
 }
 
-/** `KNOWN.get(args.name)` or `args.name === "a"`: the text is asked about and then forgotten. */
-function isLookup(sourceCode: SourceCode, use: AstNode, parent: AstNode) {
-  if (parent.type === "BinaryExpression") {
-    return ["===", "!=="].includes(parent.operator);
+const ASKS = new Set(["eq", "get", "has", "hasOwn", "includes", "indexOf"]);
+/** `name.trim().toLowerCase()` is still the name. */
+const SAME_TEXT = new Set(["normalize", "toLowerCase", "toUpperCase", "trim"]);
+
+/** The text is asked about and then forgotten: nothing keeps it or sends it on. */
+function isForgotten(sourceCode: SourceCode, use: AstNode): boolean {
+  const { parent } = use;
+  switch (parent?.type) {
+    case "BinaryExpression":
+      return ["!==", "===", "in"].includes(parent.operator);
+    case "SwitchStatement":
+      return parent.discriminant === use;
+    case "CallExpression":
+      return (
+        parent.arguments.some((argument) => argument === use) &&
+        ASKS.has(memberName(sourceCode, parent.callee) ?? "")
+      );
+    case "MemberExpression": {
+      if (parent.property === use) {
+        // `WORDS[name]`, read and not written.
+        return parent.parent?.type !== "AssignmentExpression" || parent.parent.left !== parent;
+      }
+      const call = parent.parent;
+      const isSame = SAME_TEXT.has(memberName(sourceCode, parent) ?? "");
+      return isSame && call?.type === "CallExpression" && isForgotten(sourceCode, call);
+    }
+    case "TemplateLiteral":
+      // Said back to whoever sent it.
+      return /^(?:New|Throw)/.test(parent.parent?.type ?? "");
+    case "UnaryExpression":
+      return parent.operator === "!";
+    case "VariableDeclarator":
+      return parent.id.type === "Identifier" && areForgotten(sourceCode, parent);
+    default:
+      return false;
   }
-  const callee = parent.type === "CallExpression" ? unwrap(parent.callee) : null;
-  return (
-    parent.type === "CallExpression" &&
-    callee?.type === "MemberExpression" &&
-    parent.arguments.length === 1 &&
-    parent.arguments[0] === use &&
-    unwrap(callee.object).type === "Identifier" &&
-    ["get", "has", "includes"].includes(memberName(sourceCode, callee) ?? "")
+}
+
+/** Every read of the name that a declaration makes. */
+function areForgotten(sourceCode: SourceCode, declaration: AstNode, name?: string) {
+  const reads = sourceCode
+    .getDeclaredVariables(declaration)
+    .filter((variable) => !name || variable.name === name)
+    .flatMap(({ references }) => references.filter(({ init }) => !init));
+  return reads.length > 0 && reads.every(({ identifier }) => isForgotten(sourceCode, identifier));
+}
+
+/** The name a field gets in `{ templateName }` or `{ templateName: wanted }`. */
+function nameInPattern(pattern: ESTree.ObjectPattern, field: string) {
+  const isOpen = pattern.properties.some(({ type }) => type === "RestElement");
+  const property = pattern.properties.find(
+    (item) =>
+      item.type === "Property" && item.key.type === "Identifier" && item.key.name === field
   );
+  return !isOpen && property?.type === "Property" && property.value.type === "Identifier"
+    ? property.value.name
+    : null;
 }
 
 export const boundedTextRule = guardRule(
@@ -117,20 +160,26 @@ export const boundedTextRule = guardRule(
       );
       const fn = handler?.type === "Property" ? handler.value : null;
       const [, args] = isFunction(fn) ? fn.params : [];
-      if (!fn || args?.type !== "Identifier") {
-        return false;
+      if (fn && args?.type === "ObjectPattern") {
+        const name = nameInPattern(args, field);
+        return Boolean(name && areForgotten(context.sourceCode, fn, name));
       }
-      const uses = (resolveVariable(context.sourceCode, args)?.references ?? []).map(
-        ({ identifier }) => identifier.parent
-      );
-      const own = uses.filter(
-        (use) => use && memberName(context.sourceCode, use) === field
-      );
-      return (
-        own.length > 0 &&
-        uses.every((use) => use?.type === "MemberExpression" && !use.computed) &&
-        own.every((use) => use?.parent && isLookup(context.sourceCode, use, use.parent))
-      );
+      const uses =
+        args?.type === "Identifier"
+          ? (resolveVariable(context.sourceCode, args)?.references ?? [])
+          : [];
+      const verdicts = uses.map(({ identifier }) => {
+        const use = identifier.parent;
+        if (use?.type === "MemberExpression" && !use.computed) {
+          const isOwn = memberName(context.sourceCode, use) === field;
+          return isOwn ? isForgotten(context.sourceCode, use) : null;
+        }
+        // `const { templateName } = args;`
+        const pattern = use?.type === "VariableDeclarator" ? use.id : null;
+        const name = pattern?.type === "ObjectPattern" ? nameInPattern(pattern, field) : null;
+        return Boolean(use && name && areForgotten(context.sourceCode, use, name));
+      });
+      return verdicts.includes(true) && !verdicts.includes(false);
     }
 
     /** This file, and the files whose functions are handed the arguments. */

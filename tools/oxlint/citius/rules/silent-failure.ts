@@ -16,7 +16,7 @@ const CHANGES =
   /^(?:add|approve|assign|attach|book|cancel|commit|confirm|create|delete|finish|insert|invite|mark|move|patch|pay|post|provision|publish|refund|remove|replace|revoke|runAction|runMutation|save|send|set|store|submit|sync|update|upload|upsert)(?:[A-Z]|$)/;
 /** State and timers that cannot fail, and closing something that is already finished with. */
 const NOT_WORK =
-  /^set(?:Timeout|Interval|State|Item|Attribute|Property|Pointer[A-Z]\w*|[A-Z]\w*)$|^remove(?:Item|Child|EventListener)$|^add(?:EventListener)?$|^(?:cancel|delete)$/;
+  /^set(?:Timeout|Interval|State|Item|Attribute|Property|Pointer[A-Z]\w*|[A-Z]\w*)$|^remove(?:Item|Child|EventListener)$|^add(?:EventListener)?$|^set$|^create(?:Element|Hash|ImageBitmap|ObjectURL)$|^(?:cancel|delete)$/;
 const SHOWS_FAILURE = /\bshowToast\b|\btoast\.error\(|\bconsole\.error\(/;
 const STATEMENT = /Statement$|^VariableDeclaration$/;
 const SAYS_WHAT_FOLLOWS = /\b(?:fail|fails|failed|failure|failing)\b/i;

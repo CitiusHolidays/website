@@ -26,15 +26,14 @@ function attributeValue(element: ESTree.JSXOpeningElement, name: string): AstNod
     : attribute.value;
 }
 
-function namesIn(sourceCode: SourceCode, value: AstNode) {
-  const names = new Set<string>();
+/** The names a condition asks, and what those names stand for: `const off = busy || isEmpty`. */
+function namesIn(sourceCode: SourceCode, value: AstNode, names = new Set<string>()) {
   walk(sourceCode, value, (node) => {
-    if (node.type === "Identifier" && node.name !== "undefined") {
+    if (node.type === "Identifier" && node.name !== "undefined" && !names.has(node.name)) {
       names.add(node.name);
-      // `const off = busy` is `busy` under another name.
       const made = initializerOf(resolveVariable(sourceCode, node));
-      if (made?.type === "Identifier") {
-        names.add(made.name);
+      if (made && !isFunction(made) && made.type !== "CallExpression") {
+        namesIn(sourceCode, made, names);
       }
     }
     return true;

@@ -336,10 +336,6 @@
       "count": 1,
       "reason": "Shows text it cannot read as it was given, by design."
     },
-    "convex/lib/postTourReportContent.ts": {
-      "count": 1,
-      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
-    },
     "convex/lib/sacredBharatVisits.ts": {
       "count": 1,
       "reason": "Old saved visits. Their pattern is checked first and the day is only compared."

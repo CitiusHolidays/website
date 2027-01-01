@@ -78,17 +78,49 @@ function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode
   });
 }
 
-/** The time goes into a log line and nowhere else, so no answer depends on it. */
+/** `console.warn(...)`, or a block with nothing else in it. */
+function isLogLine(sourceCode: SourceCode, value: AstNode): boolean {
+  const node = unwrap(value);
+  switch (node.type) {
+    case "BlockStatement":
+      return node.body.every((statement) => isLogLine(sourceCode, statement));
+    case "ExpressionStatement":
+      return isLogLine(sourceCode, node.expression);
+    case "CallExpression": {
+      const callee = unwrap(node.callee);
+      return callee.type === "MemberExpression" && sourceCode.getText(callee.object) === "console";
+    }
+    default:
+      return false;
+  }
+}
+
+/** What only writes a number in another way, on its way to a log line. */
+const WRITES_NUMBER = /^(?:JSON\.stringify|Math\.\w+|Number|String)$/;
+
+/** The time goes into a log line, or decides whether one is written, so no answer depends on it. */
 function isOnlyLogged(sourceCode: SourceCode, value: AstNode): boolean {
   const { parent } = value;
   switch (parent?.type) {
     case "BinaryExpression":
+    case "ObjectExpression":
+    case "Property":
     case "TemplateLiteral":
       return isOnlyLogged(sourceCode, parent);
-    case "CallExpression": {
-      const callee = unwrap(parent.callee);
-      return callee.type === "MemberExpression" && sourceCode.getText(callee.object) === "console";
-    }
+    case "CallExpression":
+      return (
+        isLogLine(sourceCode, parent) ||
+        (WRITES_NUMBER.test(sourceCode.getText(parent.callee)) && isOnlyLogged(sourceCode, parent))
+      );
+    case "IfStatement":
+      return (
+        parent.test === value && !parent.alternate && isLogLine(sourceCode, parent.consequent)
+      );
+    case "LogicalExpression":
+      return (
+        (parent.left === value && parent.operator === "&&" && isLogLine(sourceCode, parent.right)) ||
+        isOnlyLogged(sourceCode, parent)
+      );
     case "VariableDeclarator": {
       const reads = sourceCode
         .getDeclaredVariables(parent)

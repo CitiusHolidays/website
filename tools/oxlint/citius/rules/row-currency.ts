@@ -8,6 +8,7 @@ import {
   staticText,
   unwrap,
 } from "../shared/ast.ts";
+import { holdsAt } from "../shared/holds.ts";
 
 /** The amounts that sit beside a `currency` on the same row: expenses, approvals and bookings. */
 const ROW_AMOUNTS = new Set([
@@ -118,6 +119,38 @@ function isRupeeFormat(sourceCode: SourceCode, value: AstNode): boolean {
   );
 }
 
+const CURRENCY = /\bcurrency\b/i;
+
+/** `row.currency === "INR"` has just been asked, or `case "INR":` was reached. */
+function isInRupees(sourceCode: SourceCode, place: AstNode) {
+  const isCurrency = (value: AstNode) => {
+    const node = unwrap(value);
+    const made =
+      node.type === "Identifier" ? initializerOf(resolveVariable(sourceCode, node)) : null;
+    return CURRENCY.test(sourceCode.getText(made ?? node)) || CURRENCY.test(sourceCode.getText(node));
+  };
+  let around: AstNode | null | undefined = place;
+  while (around) {
+    if (around.type === "SwitchCase" && around.parent?.type === "SwitchStatement") {
+      const isRupees = around.test && staticText(sourceCode, around.test) === "INR";
+      if (isRupees && isCurrency(around.parent.discriminant)) {
+        return true;
+      }
+    }
+    around = around.parent;
+  }
+  return holdsAt(sourceCode, place, (test, outcome) => {
+    if (test.type !== "BinaryExpression") {
+      // A row without a currency is in rupees.
+      return !outcome && test.type === "MemberExpression" && isCurrency(test);
+    }
+    const sides = [test.left, test.right];
+    const isAsked =
+      sides.some((side) => staticText(sourceCode, side) === "INR") && sides.some(isCurrency);
+    return isAsked && test.operator === (outcome ? "===" : "!==");
+  });
+}
+
 export const rowCurrencyRule = guardRule(
   {
     docs: { description: "An amount is shown in the currency of its own row." },
@@ -131,7 +164,7 @@ export const rowCurrencyRule = guardRule(
   ({ context, report }) => {
     function flag(amount: AstNode, node: AstNode) {
       const field = amountField(context.sourceCode, amount);
-      if (field) {
+      if (field && !isInRupees(context.sourceCode, node)) {
         const data = { field, page: GUARDS_PAGE };
         report({ data, guard: "row-currency", messageId: "fixedCurrency", node });
       }

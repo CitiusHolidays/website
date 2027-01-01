@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
-import { CORRECT_CODE, KNOWN_ESCAPES, PAST_FAULTS, type Sample, WORKAROUNDS } from "./samples";
+import {
+  CORRECT_CODE,
+  KNOWN_ESCAPES,
+  PAST_FAULTS,
+  REFUSED_THOUGH_CORRECT,
+  type Sample,
+  WORKAROUNDS,
+} from "./samples";
 
 /**
  * Runs the real Oxlint with the real plugin on a small made-up project: past faults of this one, the
@@ -39,6 +46,7 @@ const all = {
   ...WORKAROUNDS,
   ...CORRECT_CODE,
   ...KNOWN_ESCAPES,
+  ...REFUSED_THOUGH_CORRECT,
 };
 const messages = new Map<string, string[]>();
 let project = "";
@@ -100,6 +108,14 @@ describe("Guards stop the faults this project has had", () => {
 describe("Guards stay silent on correct code", () => {
   test.each(Object.entries(CORRECT_CODE))("%s", (name, sample) => {
     expect(heard(name, sample)).toEqual([]);
+  });
+});
+
+describe("What is refused although it can be right, each with a short way round", () => {
+  test.each(Object.entries(REFUSED_THOUGH_CORRECT))("%s", (name, sample) => {
+    const said = heard(name, sample).map((message) => GUARD_NAME.exec(message)?.[1]);
+    expect(said).toContain(sample.guard);
+    expect(sample.instead.length).toBeGreaterThan(0);
   });
 });
 

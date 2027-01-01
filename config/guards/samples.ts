@@ -150,6 +150,10 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
 } satisfies Record<string, Sample>;
 
 export const WORKAROUNDS = {
+  "a checked day that is then changed": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string) => { if (!isCalendarDate(day)) { return null; } day = day.replace("02-28", "02-31"); return Date.parse(\`${D}{day}T00:00:00+05:30\`); };`,
+    guard: "raw-date-parse",
+  },
   "a date moved on the reader's clock": {
     code: "export const next = (at: number) => { const date = new Date(at); date.setDate(date.getDate() + 1); return date; }; export const late = (day: Date) => { day.setHours(23); };",
     guard: "local-clock",
@@ -157,6 +161,10 @@ export const WORKAROUNDS = {
   },
   "a day checked and then read from another text": {
     code: `import { isCalendarDate } from "./referenceTimePolicy"; export const start = (day: string, other: string) => isCalendarDate(day) ? Date.parse(\`${D}{other}T00:00:00+05:30\`) : null;`,
+    guard: "raw-date-parse",
+  },
+  "a day only one of two checks holds for": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string, sure: boolean) => sure || isCalendarDate(day) ? Date.parse(\`${D}{day}T00:00:00+05:30\`) : null;`,
     guard: "raw-date-parse",
   },
   "a day read where the check said no": {
@@ -200,12 +208,20 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     guard: "dead-look",
     path: "src/components/portal/ClassHelper.tsx",
   },
+  "a name kept under another name": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { const wanted = args.templateName.trim(); await ctx.db.insert("offices", { name: wanted }); } });`,
+    guard: "bounded-text",
+  },
   "a name looked up and then kept": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { KNOWN.get(args.templateName); await ctx.db.insert("offices", { name: args.templateName }); } });`,
     guard: "bounded-text",
   },
   "a name looked up with the whole form kept": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { KNOWN.get(args.templateName); await ctx.db.insert("offices", { ...args }); } });`,
+    guard: "bounded-text",
+  },
+  "a name taken out of the arguments and kept": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Set(["a"]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, { templateName }) => { KNOWN.has(templateName); await ctx.db.insert("offices", { name: templateName }); } });`,
     guard: "bounded-text",
   },
   "a noop handler": {
@@ -262,6 +278,10 @@ export const call = async (ctx, id, contactNo) => { await step(ctx, id, { contac
     code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
     guard: "linked-identities",
   },
+  "a slow read that changes the answer": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); if (Date.now() - began > 500) { console.warn("slow"); return []; } return rows; } });`,
+    guard: "query-clock",
+  },
   "a table held in a constant": {
     code: `const TABLE = "invoices"; export const settle = async (ctx, id) => { await ctx.db.patch(TABLE, id, { receivedAmount: 5 }); };`,
     guard: "invoice-money",
@@ -286,6 +306,10 @@ export const set = async (ctx, id, n) => { await patchWithE2eOwnership(ctx, "pnr
     code: `import { keep } from "../lib/keep"; export const set = async (ctx, id) => { await keep(ctx, "pnrs", id, { issuedSeats: 3 }); };`,
     guard: "pnr-issued-seats",
   },
+  "another trip's day than the one checked": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (a: { startDate: string }, b: { startDate: string }) => isCalendarDate(a.startDate) ? Date.parse(\`${D}{b.startDate}T00:00:00+05:30\`) : null;`,
+    guard: "raw-date-parse",
+  },
   "Date parse taken apart": {
     code: "const { parse } = Date; export const when = (text: string) => parse(text);",
     guard: "raw-date-parse",
@@ -293,6 +317,16 @@ export const set = async (ctx, id, n) => { await patchWithE2eOwnership(ctx, "pnr
   "Date parse under another name": {
     code: "const read = Date.parse; export const when = (text: string) => read(text);",
     guard: "raw-date-parse",
+  },
+  "rupees beside a test of something else": {
+    code: `import { formatMoney } from "@convex/lib/money"; export const words = (row) => (row.status === "INR" ? formatMoney(row.amount) : "");`,
+    guard: "row-currency",
+    path: "src/lib/portal/otherTest.ts",
+  },
+  "rupees where the row is not in rupees": {
+    code: `export const words = (row) => (row.currency === "INR" ? "" : "₹" + row.amount);`,
+    guard: "row-currency",
+    path: "src/lib/portal/notRupees.ts",
   },
   "the clock logged and then used in a query": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const now = Date.now(); console.log(now); return (await ctx.db.query("offices").take(5)).filter((row) => row.at < now); } });`,
@@ -312,6 +346,11 @@ export const ages = query({ args: {}, handler: read });`,
   "the invoice deleted elsewhere": {
     code: `export const drop = async (ctx, id) => { await ctx.db.delete("invoices", id); };`,
     guard: "record-deletes",
+  },
+  "the local day with options that name no zone": {
+    code: `const DAY = { day: "2-digit" }; export const today = () => new Date().toLocaleDateString("en-CA", DAY);`,
+    guard: "local-clock",
+    path: "src/lib/portal/noZone.ts",
   },
   "the trip's dates taken apart in a retention job": {
     code: "export const end = (job) => { const { travelEndDate } = job; return travelEndDate; };",
@@ -351,6 +390,10 @@ export const CORRECT_CODE = {
     code: `export const Save = ({ busy, save }) => <button className={busy ? "cursor-not-allowed" : ""} disabled={busy} onClick={() => save()} type="button">Save</button>;`,
     path: "src/components/portal/OffByAttribute.tsx",
   },
+  "a button that is off for two reasons its press knows": {
+    code: `export const Save = ({ busy, rows, save }) => { const off = busy || rows.length === 0; const press = () => { if (busy || rows.length === 0) { return; } save(); }; return <button aria-disabled={off || undefined} onClick={press} type="button">Save</button>; };`,
+    path: "src/components/portal/OffTwice.tsx",
+  },
   "a button whose press checks first": {
     code: `export const Save = ({ busy, save }) => { const press = () => { if (busy) { return; } save(); }; return <button aria-disabled={busy || undefined} onClick={press} type="button">Save</button>; };`,
     path: "src/components/portal/ChecksFirst.tsx",
@@ -367,9 +410,25 @@ export const CORRECT_CODE = {
     code: `export const Plain = ({ pick }) => <button className="disabled:cursor-not-allowed disabled:opacity-50" onClick={() => pick()} type="button">Go</button>;`,
     path: "src/components/portal/PlainOff.tsx",
   },
+  "a calendar asked for the month it shows": {
+    code: "export const shown = (calendar) => calendar.getMonth(); export const named = (api, id) => api.getDay(id);",
+    path: "src/lib/portal/calendarShown.ts",
+  },
   "a calendar moved by a month": {
     code: `export const Next = ({ calendar, month }) => <button onClick={() => calendar.setMonth(month + 1)} type="button">Next</button>;`,
     path: "src/lib/portal/calendarMonth.tsx",
+  },
+  "a checked day after an early return, by its field": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (job: { travelStartDate?: string }) => { if (!job.travelStartDate || !isCalendarDate(job.travelStartDate)) { return null; } return Date.parse(\`${D}{job.travelStartDate}T00:00:00+05:30\`); };`,
+  },
+  "a checked day joined on with a plus": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string) => isCalendarDate(day) ? Date.parse(day + "T00:00:00+05:30") : null;`,
+  },
+  "a checked day that may be missing": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (row: { date?: string }) => isCalendarDate(row.date ?? "") ? Date.parse(\`${D}{row.date}T00:00:00+05:30\`) : null;`,
+  },
+  "a checked day with its own time": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string, time: string) => isCalendarDate(day) && /^\\d\\d:\\d\\d$/.test(time) ? Date.parse(\`${D}{day}T${D}{time}:00+05:30\`) : null;`,
   },
   "a date picker told its day": {
     code: "export const pick = (picker, day) => { picker.setDate(day); };",
@@ -381,8 +440,17 @@ export const CORRECT_CODE = {
   "a day cut out after moving to India's clock": {
     code: "export const day = (now: number) => new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10);",
   },
+  "a day that proves itself by being written back": {
+    code: `export const isReal = (day: string) => new Date(\`${D}{day}T00:00:00Z\`).toISOString().slice(0, 10) === day;`,
+  },
   "a day the India helper made, read back": {
     code: `import { indiaCalendarDate } from "./referenceTimePolicy"; export const start = (now: number) => Date.parse(indiaCalendarDate(now));`,
+  },
+  "a day the server has refused to take unchecked": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (args: { today: string }) => { const today = assertReferenceDate(args.today); return Date.parse(\`${D}{today}T00:00:00+05:30\`); };`,
+  },
+  "a day whose check has a name": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string) => { const isReal = isCalendarDate(day); if (!isReal) { return null; } return new Date(\`${D}{day}T23:59:59+05:30\`).getTime(); };`,
   },
   "a day worked out with Date.UTC": {
     code: "export const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);",
@@ -422,6 +490,10 @@ export const CORRECT_CODE = {
   "a fixed time written out": {
     code: `export const LAUNCH = Date.parse("2026-12-01T06:00:00Z");`,
   },
+  "a form field called startDate": {
+    code: "export const pick = (form, day) => { form.startDate.setDate(day); };",
+    path: "src/lib/portal/formField.ts",
+  },
   "a helper lookup called for each id": {
     code: `const profileOf = (ctx, authUserId) => ctx.db.query("userProfiles").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const all = async (ctx, identityIds) => await Promise.all(identityIds.map((id) => profileOf(ctx, id)));`,
@@ -437,11 +509,20 @@ export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "A
     code: "export const bytesOf = (text: string) => Buffer.from(text);",
     path: "convex/crm/nodeOnlyHelper.ts",
   },
+  "a looked-up name taken out of the arguments": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Set(["a"]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, { templateName }) => KNOWN.has(templateName) });`,
+  },
   "a lookup by a fixed test id": {
     code: `export const seed = (ctx) => ctx.db.query("userProfiles").withIndex("by_authUserId", (q) => q.eq("authUserId", "seed-user")).first();`,
   },
   "a loop over every id": {
     code: `export const erase = async (ctx, ids) => { for (const id of ids) { await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", id)).first(); } };`,
+  },
+  "a Map called database": {
+    code: "export const forget = (database: Map<string, number>, id: string) => { database.delete(id); };",
+  },
+  "a name asked of an object": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = { a: 1 }; export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => Object.hasOwn(KNOWN, args.templateName) });`,
   },
   "a name in a function only the server calls": {
     code: `import { internalMutation } from "../_generated/server"; import { v } from "convex/values";
@@ -475,6 +556,15 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; const LONGEST = 80;
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (LONGEST < args.name.length) { return null; } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
+  "a name read out of a table of words": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const WORDS: Record<string, string> = { a: "A" }; export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => WORDS[args.templateName] ?? null });`,
+  },
+  "a name that chooses a case": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => { switch (args.templateName) { case "a": return 1; default: return 0; } } });`,
+  },
+  "a name that finds a row by its index": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const pick = mutation({ args: { clientName: v.string() }, handler: async (ctx, { clientName }) => await ctx.db.query("clients").withIndex("by_name", (q) => q.eq("name", clientName)).first() });`,
+  },
   "a name that is only looked up": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => { const found = KNOWN.get(args.templateName); if (!found) { throw new Error("Unknown"); } return found; } });`,
   },
@@ -482,11 +572,26 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; import { boundedText } from "../lib/boundedText";
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: boundedText(args.name, "The office name") }) });`,
   },
+  "a name trimmed and then looked up": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => { const wanted = args.templateName.trim().toLowerCase(); return KNOWN.get(wanted) ?? null; } });`,
+  },
   "a new ticket without a seat": {
     code: `import { insertWithE2eOwnership } from "./lib/e2eOwnership"; export const add = async (ctx) => await insertWithE2eOwnership(ctx, "tickets", { seatNumber: "", ticketStatus: "Issued" });`,
   },
+  "a page left by its router": {
+    code: `export async function leave(router) { try { await router.replace("/portal"); } catch { return null; } }`,
+    path: "src/lib/portal/leavePage.ts",
+  },
   "a picked parameter without the fields": {
     code: `export const keep = async (ctx, id, patch: Pick<Doc<"travellers">, "hasPassportScan">) => { await ctx.db.patch("travellers", id, { ...patch, updatedAt: 1 }); };`,
+  },
+  "a picker handed in as today": {
+    code: "export const reset = (today) => { today.setMonth(4); };",
+    path: "src/lib/portal/pickerToday.ts",
+  },
+  "a picture that cannot be read": {
+    code: "export async function sizeOf(file) { try { const picture = await createImageBitmap(file); return picture.width; } catch { return null; } }",
+    path: "src/lib/portal/pictureSize.ts",
   },
   "a rename that only shares a word": {
     code: "export const patchNotes = (row) => ({ ...row, contactNo: row.contactNo });",
@@ -500,9 +605,20 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
     code: `import { endInviteOnEmailChange } from "../customerTripInvites"; export const edit = async (ctx, id, email) => { await ctx.db.patch("travellers", id, { email }); await endInviteOnEmailChange(); };`,
     path: "convex/crm/travellers.ts",
   },
+  "a rupee sign where the row is in rupees": {
+    code: `export const words = (row) => (row.currency === "INR" ? "₹" + row.amount : row.currency + " " + row.amount);`,
+    path: "src/lib/portal/rupeeRow.ts",
+  },
+  "a setting put on a request that only reads": {
+    code: `export async function read(headers, url) { try { return await ask(url, headers.set("accept", "application/json")); } catch { return null; } }`,
+    path: "src/lib/portal/readHeaders.ts",
+  },
   "a size and a number are not names": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pdf") }, handler: async () => null });`,
+  },
+  "a slow read written to the log": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); const took = Date.now() - began; if (took > 500) { console.warn(\`slow ${D}{took}\`); } return rows; } });`,
   },
   "a spread from a helper elsewhere that names none of the fields": {
     beside: {
@@ -523,6 +639,12 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
   },
   "a ticket group changed in everything but its seats": {
     code: `export const keep = async (ctx, id, pnr: { airline: string; seats: number }) => { const { seats, ...details } = pnr; await ctx.db.patch("pnrs", id, details); };`,
+  },
+  "a time that is logged as a field": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); console.log("list", { rows: rows.length, took: Math.round(Date.now() - began) }); return rows; } });`,
+  },
+  "a time that is logged as JSON": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); console.info(JSON.stringify({ tookMs: Date.now() - began })); return rows; } });`,
   },
   "a traveller written through the wrappers that mark changes": {
     code: `import { withChangeMarks } from "./lib/changeMarks"; import { withoutIdleTime } from "./lib/unchangedRow";
@@ -563,12 +685,30 @@ export const repair = async (ctx, id, row) => { const copies = row ? await passp
   "an amount that is a count": {
     code: `export const words = (row) => \`INR price list, ${D}{row.amount} rows\`;`,
   },
+  "an instant without its last letter": {
+    code: "export const stamp = (at: number) => new Date(at).toISOString().slice(0, -1);",
+  },
   "an invoice total beside its invoices": {
     code: `import { formatMoney } from "@convex/lib/money"; export const Overdue = ({ data }) => <ul title={formatMoney(data.amount)}>{data.rows.slice(0, 5).map((invoice) => <li key={invoice.id}>{formatMoney(invoice.balanceAmount)}</li>)}</ul>;`,
     path: "src/components/portal/Overdue.tsx",
   },
+  "an unknown name said back in the refusal": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => { const found = KNOWN.get(args.templateName); if (!found) { throw new Error(\`No template ${D}{args.templateName}\`); } return found; } });`,
+  },
   "money in the currency of the row, by Intl": {
     code: `export const words = (row) => new Intl.NumberFormat("en-IN", { currency: row.currency, style: "currency" }).format(row.amount);`,
+  },
+  "rupees after a row in another currency has left": {
+    code: `import { formatMoney } from "@convex/lib/money"; export const words = (booking) => { if (booking.currency !== "INR") { return ""; } return formatMoney(booking.totalAmount); };`,
+    path: "src/lib/portal/rupeesAfter.ts",
+  },
+  "rupees for a row that has no other currency": {
+    code: `export const words = (row) => { const currency = row.currency ?? "INR"; return currency === "INR" ? \`₹${D}{row.amount}\` : \`${D}{currency} ${D}{row.amount}\`; };`,
+    path: "src/lib/portal/rupeesDefault.ts",
+  },
+  "rupees in their own case": {
+    code: `import { formatMoney } from "@convex/lib/money"; export const words = (row) => { switch (row.currency) { case "INR": return formatMoney(row.amount); default: return formatMoney(row.amount, row.currency); } };`,
+    path: "src/lib/portal/rupeesCase.ts",
   },
   "the clock in a helper only a mutation runs": {
     code: `import { mutation } from "../_generated/server";
@@ -606,12 +746,26 @@ export const link = query({ args: { referenceNow: v.number() }, handler: async (
   "the start of a checked day in India": {
     code: `import { isCalendarDate } from "./referenceTimePolicy"; export const start = (day: string) => isCalendarDate(day) ? Date.parse(\`${D}{day}T00:00:00+05:30\`) : null; export const from = (day: string) => { if (!isCalendarDate(day)) { return null; } return new Date(\`${D}{day}T00:00:00+05:30\`); };`,
   },
+  "the start of a trip's checked day in India": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (trip: { startDate: string }) => isCalendarDate(trip.startDate) ? Date.parse(\`${D}{trip.startDate}T00:00:00+05:30\`) : null;`,
+  },
   "the time given to a query": {
     code: `import { query } from "../_generated/server"; import { v } from "convex/values";
 export const open = query({ args: { now: v.number() }, handler: async (ctx, args) => new Date(args.now).toISOString() });`,
   },
   "the time now": {
     code: "export const age = (at: number) => Date.now() - at;",
+  },
+  "the time of day cut from a stored instant": {
+    code: `export const clock = (at: number) => new Date(at).toISOString().slice(11); export const time = (at: number) => new Date(at).toISOString().split("T")[1];`,
+  },
+  "today in India by options made on the spot": {
+    code: `const ZONE = { timeZone: "Asia/Kolkata" }; export const today = (options) => [new Date().toLocaleDateString("en-CA", { ...ZONE }), new Date().toLocaleDateString("en-CA", options)];`,
+    path: "src/lib/portal/indiaSpread.ts",
+  },
+  "today in India with the time zone in a constant": {
+    code: `const INDIA = { timeZone: "Asia/Kolkata" }; export const today = () => new Date().toLocaleDateString("en-CA", INDIA);`,
+    path: "src/lib/portal/indiaConstant.ts",
   },
   "two names limited in one loop": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const keep = mutation({ args: { name: v.string(), title: v.string() }, handler: async (ctx, args) => { for (const text of [args.name, args.title]) { if (text.length > 80) { throw new Error("Too long"); } } return await ctx.db.insert("offices", { name: args.name }); } });`,
@@ -626,9 +780,19 @@ export const KNOWN_ESCAPES = {
   "a date read by a package": {
     code: `import { parse } from "date-kit"; export const when = (text: string) => parse(text);`,
   },
+  // Without a type it may as well be a date picker, which has a setDate of its own.
+  "a date without a type moved on the local clock": {
+    code: "export const later = (day) => { day.setDate(5); };",
+    path: "src/lib/portal/untypedDate.ts",
+  },
   // Without types it looks like `new Date(row.at)` of a stored number, which is right and common.
   "a day field read by new Date": {
     code: "export const late = (job, now) => new Date(job.travelStartDate).getTime() < now;",
+  },
+  // `set` is mostly a Map, a header or a picture's source, and none of those can fail.
+  "a failed save by a method that is only called set": {
+    code: "export async function keep(cache, row) { try { await cache.set(row.id, row); } catch { return null; } }",
+    path: "src/lib/portal/cacheSet.ts",
   },
   "a failure kept in a variable nobody reads": {
     code: "export async function save(row) { let failed; try { await saveRow(row); } catch (error) { failed = error; } }",
@@ -667,3 +831,53 @@ export const save = mutation({ args: { bio: v.string(), homeCity: v.string() }, 
     code: `import { query } from "../_generated/server"; import { isPast } from "../lib/isPast"; export const late = query({ args: {}, handler: async (_ctx) => isPast(5) });`,
   },
 } satisfies Record<string, Sample>;
+
+/**
+ * Code that can be right and is refused all the same, because one file does not show that it is.
+ * `instead` is the short way round. None of these is a reason to switch a guard off.
+ */
+export const REFUSED_THOUGH_CORRECT = {
+  "a greeting by the reader's own clock": {
+    code: `export const greeting = () => (new Date().getHours() < 12 ? "Good morning" : "Good evening");`,
+    guard: "local-clock",
+    instead: "Right when meant so. Ask the owner to list the file with that reason.",
+    path: "src/lib/portal/greeting.ts",
+  },
+  "a month drawn on the reader's own clock": {
+    code: "export const first = (year: number, month: number) => new Date(year, month, 1);",
+    guard: "local-clock",
+    instead: "Work it out with Date.UTC and read it with the getUTC methods.",
+    path: "src/lib/portal/monthGrid.ts",
+  },
+  "a name limited by a helper whose name does not say so": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; import { tidy } from "./tidy"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { const name = tidy(args); return await ctx.db.insert("offices", { name }); } });`,
+    guard: "bounded-text",
+    instead: "Read it with boundedText(args.name, ...).",
+  },
+  "a query that only asks the clock whether a switch is on": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const page = query({ args: {}, handler: async (ctx) => (await controlOf(ctx, { at: Date.now() })).enabled });`,
+    guard: "query-clock",
+    instead: "Take referenceNow from the screen and check it with assertReferenceNow.",
+  },
+  "a record of any table deleted by its id": {
+    code: "export const drop = async (ctx, row) => { await ctx.db.delete(row._id); };",
+    guard: "unnamed-table",
+    instead: 'Name the table: ctx.db.delete("offices", row._id).',
+  },
+  "a staff member looked up by the id they signed in with": {
+    code: `export const me = async (ctx, access) => await ctx.db.query("staffUsers").withIndex("by_authUserId", (q) => q.eq("authUserId", access.authUserId)).first();`,
+    guard: "linked-identities",
+    instead:
+      "Use the staff record that requireStaff has read already, or linkedIdentities(ctx, id).",
+  },
+  "a stored instant read and then checked": {
+    code: "export const at = (text: string) => { const ms = Date.parse(text); return Number.isNaN(ms) ? null : ms; };",
+    guard: "raw-date-parse",
+    instead: "instantMs(text) does both.",
+  },
+  "days checked in one callback and read in the next": {
+    code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const all = (days: string[]) => days.filter((day) => isCalendarDate(day)).map((day) => Date.parse(\`${D}{day}T00:00:00+05:30\`));`,
+    guard: "raw-date-parse",
+    instead: "Check and read in one callback, with flatMap.",
+  },
+} satisfies Record<string, Sample & { instead: string }>;
