@@ -1,0 +1,12 @@
+#!/bin/sh
+
+# `git commit -- old new` commits from an index of its own. The reviewed list that the first hook
+# moved is then in the commit and in the folder, and the old one is still staged here. Only that
+# old one is replaced: a list staged for a later commit stays.
+LIST=tools/oxlint/citius/allowances.json
+staged=$(git rev-parse --quiet --verify ":$LIST") || exit 0
+before=$(git rev-parse --quiet --verify "HEAD~1:$LIST") || exit 0
+now=$(git rev-parse --quiet --verify "HEAD:$LIST") || exit 0
+if [ "$staged" = "$before" ] && [ "$staged" != "$now" ]; then
+  git update-index --cacheinfo "100644,$now,$LIST"
+fi

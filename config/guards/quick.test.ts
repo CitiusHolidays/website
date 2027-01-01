@@ -1,5 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
@@ -84,6 +93,50 @@ test(
     expect(JSON.parse(await git("show", `:${LIST}`))).toEqual(entry);
     expect(JSON.parse(readFileSync(join(root, LIST), "utf8"))).toEqual(entry);
     expect(moveListedRenames(root)).toBe(false);
+  },
+  CHILD_TEST_TIMEOUT_MS
+);
+
+/** The hook that moves the entry, and the one that runs after the commit, in a project of its own. */
+async function projectWithHooks() {
+  const { git, root, write } = await project();
+  const quick = JSON.stringify(resolve(ROOT, "config/guards/quick.ts"));
+  const move = `import { moveListedRenames } from ${quick}; moveListedRenames(process.cwd());`;
+  write(".git/hooks/pre-commit", `#!/bin/sh\n"${process.execPath}" -e '${move}'\n`);
+  chmodSync(join(root, ".git/hooks/pre-commit"), 0o755);
+  const after = resolve(ROOT, ".husky/post-commit");
+  if (existsSync(after)) {
+    copyFileSync(after, join(root, ".git/hooks/post-commit"));
+    chmodSync(join(root, ".git/hooks/post-commit"), 0o755);
+  }
+  return { git, root, write };
+}
+const RENAMED = `${JSON.stringify({ "utc-day": { "convex/renamed.ts": { count: 2, reason: "Old" } } }, null, 2)}\n`;
+
+test(
+  "A rename committed by its two names leaves nothing of the old list staged",
+  async () => {
+    const { git } = await projectWithHooks();
+    await git("mv", "convex/old.ts", "convex/renamed.ts");
+    await git("commit", "-q", "-m", "rename", "--", "convex/old.ts", "convex/renamed.ts");
+    expect(await git("show", `HEAD:${LIST}`)).toBe(RENAMED);
+    expect(await git("show", `:${LIST}`)).toBe(RENAMED);
+    expect(await git("status", "--porcelain")).toBe("");
+  },
+  CHILD_TEST_TIMEOUT_MS
+);
+
+test(
+  "A change to the list that was staged for a later commit stays staged",
+  async () => {
+    const { git, write } = await projectWithHooks();
+    const later = '{ "utc-day": {} }\n';
+    write(LIST, later);
+    await git("add", LIST);
+    write("convex/other.ts", "export const other = 1;\n");
+    await git("add", "convex/other.ts");
+    await git("commit", "-q", "-m", "other", "--", "convex/other.ts");
+    expect(await git("show", `:${LIST}`)).toBe(later);
   },
   CHILD_TEST_TIMEOUT_MS
 );
