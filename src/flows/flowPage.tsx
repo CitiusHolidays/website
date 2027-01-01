@@ -17,6 +17,28 @@ import { type FlowFrame, getFlowRuntime, hashFlowContent } from "./flowRuntime";
 const DEADLINE_MS = 5000;
 /** A process that uses less of a moment than this is waiting. One that is starved uses all it gets. */
 const STANDSTILL = 0.02;
+
+/** The time and the work that `settled` goes by. A test hands in its own, which no slow machine can move. */
+export interface FlowClock {
+  /** Milliseconds that have passed. */
+  now: () => number;
+  /** Calls `done` after so many milliseconds, unless the function it gives back is called first. */
+  wait: (ms: number, done: () => void) => () => void;
+  /** Milliseconds this process has worked. */
+  worked: () => number;
+}
+
+const MACHINE_CLOCK: FlowClock = {
+  now: () => performance.now(),
+  wait: (ms, done) => {
+    const timer = setTimeout(done, ms);
+    return () => clearTimeout(timer);
+  },
+  worked: () => {
+    const { system, user } = process.cpuUsage();
+    return (system + user) / 1000;
+  },
+};
 const SCREEN_LETTERS = 600;
 const signedIn = {
   fetchAccessToken: async () => "flow",
@@ -84,6 +106,7 @@ export interface OpenFlowPageOptions {
   access: PortalShellAccess;
   address: string;
   backend: ReturnType<typeof connectFlowBackend>;
+  clock?: FlowClock;
   deadlineMs?: number;
   view: string;
 }
@@ -111,6 +134,7 @@ export async function openPage({
   access,
   address,
   backend,
+  clock = MACHINE_CLOCK,
   deadlineMs = DEADLINE_MS,
   view,
 }: OpenFlowPageOptions): Promise<FlowPage> {
@@ -175,19 +199,18 @@ export async function openPage({
       if (left <= 0) {
         throw diagnostic("The screen did not settle");
       }
-      const from = performance.now();
-      const before = process.cpuUsage();
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const from = clock.now();
+      const before = clock.worked();
+      let stopWaiting: (() => void) | undefined;
       const moment = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, deadlineMs / 5);
+        stopWaiting = clock.wait(deadlineMs / 5, resolve);
       });
       // biome-ignore lint/performance/noAwaitInLoops: waits for the page's own next step.
       await Promise.race([backend.whenIdle(), moment]);
-      clearTimeout(timer);
+      stopWaiting?.();
       await tick();
-      const { system, user } = process.cpuUsage(before);
-      const worked = (system + user) / 1000;
-      const passed = performance.now() - from;
+      const worked = clock.worked() - before;
+      const passed = clock.now() - from;
       left -= worked < passed * STANDSTILL ? passed : worked;
     }
     await tick();
