@@ -60,7 +60,7 @@ test.describe("@critical Sales decision under discussion", () => {
     );
     await modalField(page, /^Destination$/).fill("Tbilisi");
     await saveEntityModal(page);
-    await expect(row.getByRole("img", { name: /negotiation stage/i })).toBeVisible({
+    await expect(row.getByRole("img", { name: /^Negotiation: Sales and the client/ })).toBeVisible({
       timeout: 15_000,
     });
 
