@@ -10,6 +10,7 @@ import { HeaderGlassFallback } from "./HeaderGlassFallback";
 // Without it the header wears the pane that touch devices have.
 const LiquidGlass = dynamic(
   loadOrElse<{ default: ComponentType<{ visible: boolean }> }>(
+    "the header's glass",
     () => import("./HeaderLiquidGlass"),
     { default: HeaderGlassFallback }
   ),

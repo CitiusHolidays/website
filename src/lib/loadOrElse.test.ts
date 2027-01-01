@@ -1,8 +1,19 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { loadOrElse } from "./loadOrElse";
 
-test("A part that does not come is replaced, and one that comes is used", async () => {
-  const lost = () => Promise.reject(new Error("Failed to load chunk"));
-  expect(await loadOrElse(lost, "instead")()).toBe("instead");
-  expect(await loadOrElse(() => Promise.resolve("the part"), "instead")()).toBe("the part");
+const printed = spyOn(console, "error").mockImplementation(() => undefined);
+afterEach(() => printed.mockClear());
+
+test("A part that does not come is replaced, and the console says which one and why", async () => {
+  const reason = new Error("Failed to load chunk");
+  const lost = () => Promise.reject(reason);
+  expect(await loadOrElse("the clock", lost, "instead")()).toBe("instead");
+  expect(printed.mock.calls).toEqual([["Did not load: the clock.", reason]]);
+});
+
+test("A part that comes is used, and nothing is said", async () => {
+  expect(await loadOrElse("the clock", () => Promise.resolve("the part"), "instead")()).toBe(
+    "the part"
+  );
+  expect(printed).not.toHaveBeenCalled();
 });

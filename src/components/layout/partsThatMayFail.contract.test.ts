@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const DOWNLOADS = /\(\) =>\s*import\(/gu;
-const GUARDED = /loadOrElse(?:<[^(]+>)?\(\s*\(\) =>\s*import\(/gu;
+const GUARDED = /loadOrElse(?:<[^(]+>)?\(\s*"[^"]+",\s*\(\) =>\s*import\(/gu;
 
 // A `dynamic` import that fails replaces the whole page with the failure page. Every public page has
 // these parts, and nobody came for them.

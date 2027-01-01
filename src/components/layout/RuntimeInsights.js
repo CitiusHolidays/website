@@ -8,12 +8,17 @@ import { loadOrElse } from "@/lib/loadOrElse";
 const Nothing = () => null;
 
 const Analytics = dynamic(
-  loadOrElse(() => import("@vercel/analytics/next").then((module) => module.Analytics), Nothing),
+  loadOrElse(
+    "Analytics",
+    () => import("@vercel/analytics/next").then((module) => module.Analytics),
+    Nothing
+  ),
   { ssr: false }
 );
 
 const SpeedInsights = dynamic(
   loadOrElse(
+    "Speed Insights",
     () => import("@vercel/speed-insights/next").then((module) => module.SpeedInsights),
     Nothing
   ),
