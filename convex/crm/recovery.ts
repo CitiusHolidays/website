@@ -75,6 +75,26 @@ async function requireKind(ctx: QueryCtx, kind: RecoveryKind) {
 const jobHref = (jobCardId: string) => `/portal/job-cards/${encodeURIComponent(jobCardId)}`;
 const startedBy = (access: PortalAccess) => access.authUserId ?? access.email;
 
+const IMPORTS_LOOKED_AT = 200;
+
+/** Every row was handled, by this import or by another of the same sheet on the same trip. */
+async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperations">) {
+  if (operation.remaining === 0 && operation.failed === 0) {
+    return true;
+  }
+  const ofTrip = await ctx.db
+    .query("passengerImportOperations")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", operation.jobCardId))
+    .order("desc")
+    .take(IMPORTS_LOOKED_AT);
+  return ofTrip.some(
+    (other) =>
+      other._id !== operation._id &&
+      other.sourceDigest === operation.sourceDigest &&
+      other.remaining === 0
+  );
+}
+
 async function stuckImport(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -91,7 +111,7 @@ async function stuckImport(
     return null;
   }
   const job = await getVisibleJob(ctx, access, operation.jobCardId);
-  return job
+  return job && !(await isSheetIn(ctx, operation))
     ? {
         count: operation.remaining,
         href: jobHref(operation.jobCardId),
