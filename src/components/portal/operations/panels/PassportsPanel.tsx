@@ -17,6 +17,7 @@ import {
   type TripNeed,
   tripSteps,
   tripThing,
+  whoAddsPassports,
 } from "@/lib/portal/tripNeeds";
 import { PICTURE_TYPES } from "../../workspace/operations/sendPassportPicture";
 import { useOperations } from "../operationsContext";
@@ -422,6 +423,11 @@ function FailedFiles({ files: failed, trip }: { files: readonly TripFile[]; trip
 /** Nothing has come in yet and nothing went wrong: the panel is the place to drop the passports. */
 const isWaitingForAll = (step: TripNeed | undefined) =>
   step?.mark !== "move" && step?.text !== "" && !step?.text.includes("did not get");
+
+/** An old link to the passports of a trip, opened by somebody who works on its people only. */
+export function PassportsElsewhere({ trip }: TripPanelProps) {
+  return <PanelBody title="Passports" why={whoAddsPassports(trip)} />;
+}
 
 export function PassportsPanel({ trip }: TripPanelProps) {
   const { drops, open, reader } = useOperations();

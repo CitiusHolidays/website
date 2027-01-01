@@ -13,6 +13,7 @@ import {
   dayRange,
   fullDay,
   groupName,
+  mayReadPassports,
   plural,
   tripKey,
   tripThing,
@@ -194,7 +195,7 @@ export function DetailsPanel({ trip }: TripPanelProps) {
         ) : null}
         <PeopleFacts people={people} />
         {reader.seesHotels ? <RoomsFact trip={trip} /> : null}
-        {reader.readsPassports ? <FolderFact trip={trip} /> : null}
+        {mayReadPassports(trip, reader) ? <FolderFact trip={trip} /> : null}
       </dl>
       <h4 className="ops-sub">Groups</h4>
       <Groups groups={groups} trip={trip} />

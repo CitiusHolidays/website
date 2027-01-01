@@ -42,6 +42,7 @@ import {
 } from "./tourManagerGroupScope";
 import { isBeingCounted, loadCompleteCounts } from "./tripCounts";
 import { passportFileFacts } from "./tripPassportFacts";
+import { mayAddPassports } from "./tripPassportState";
 
 /** Open trips one answer covers. Above it the answer says `more`. */
 export const OPEN_TRIPS_LIMIT = 500;
@@ -75,6 +76,10 @@ const departureFields = {
   batchReference: v.string(),
   /** People agreed on the Job Card, for the whole trip. `confirmedPax` is this group's part. */
   bookedPax: v.number(),
+  /** The server takes passports for this trip from the reader: the same rule as the save, `mayAddPassports`. */
+  canAddPassports: v.boolean(),
+  /** The server shows this reader the passports of this trip, and how far their reading is. */
+  canReadPassports: v.boolean(),
   /** The reader may set the trip's dates here: the Operations Head, an Admin, or the trip's own Operations person. */
   canSetDates: v.boolean(),
   /** Children without a guardian on the trip or without the parent's consent. */
@@ -392,6 +397,7 @@ async function departuresOf(
   const isPostponed =
     isUndated && batches.some((batch) => validDate(tripDates(job, batch).travelStartDate));
   const seesTrip = reader.scope.kind === "jobCard";
+  const canAddPassports = mayAddPassports(access, reader.grant);
   const mayIssueTickets = reader.access.permissions.includes(PERMISSIONS.MANAGE_TICKETING);
   const mayPressFill = start === "waits" && mayStartFill(reader);
   const travellers = (counts ?? []).reduce((sum, { active }) => sum + active, 0);
@@ -475,6 +481,8 @@ async function departuresOf(
     };
     return {
       ...labelsOf(access, job, batch),
+      canAddPassports,
+      canReadPassports: steps.has("passports"),
       canSetDates: maySetDates(reader, job),
       childrenToSettle: steps.has("passports") ? saved.childrenToSettle : 0,
       confirmedPax,

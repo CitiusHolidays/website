@@ -70,6 +70,8 @@ function departure(changes: Partial<TripFacts>, more: Partial<Departure> = {}): 
     batchCode: "",
     batchReference: "",
     bookedPax: facts.confirmedPax,
+    canAddPassports: true,
+    canReadPassports: true,
     canSetDates: true,
     childrenToSettle: 0,
     clientName: "Tarang Textiles",
