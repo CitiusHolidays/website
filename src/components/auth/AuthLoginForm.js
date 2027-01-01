@@ -3,8 +3,10 @@
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
+import { useRef } from "react";
 import { authRecoveryHref } from "@/lib/auth-sign-in-targets";
 import { PRIVATE_FORM } from "@/lib/privateForm";
+import { useEarlyInput } from "@/lib/useEarlyInput";
 
 const AUTH_INPUT_CLASS =
   "w-full rounded-xl border border-[#e2e8f0] bg-white px-4 py-3 pl-11 text-[#0f172a] outline-none transition-[border-color,box-shadow] duration-200 placeholder:font-normal placeholder:text-[#94a3b8] focus:border-auth-accent-ink focus:ring-2 focus:ring-auth-accent-ink";
@@ -237,10 +239,18 @@ export function AuthLoginForm({
   onToggleMode,
 }) {
   const submitLabel = authSubmitLabel(copy, isLoading, mode);
+  const formRef = useRef(null);
+  useEarlyInput(formRef, onInputChange);
 
   return (
     <>
-      <form {...PRIVATE_FORM} aria-busy={isLoading} className="space-y-4" onSubmit={onSubmit}>
+      <form
+        {...PRIVATE_FORM}
+        aria-busy={isLoading}
+        className="space-y-4"
+        onSubmit={onSubmit}
+        ref={formRef}
+      >
         <AnimatePresence mode="wait">
           {mode === "signup" && variant.allowSignup && (
             <m.div

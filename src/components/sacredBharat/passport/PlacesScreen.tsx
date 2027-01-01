@@ -17,6 +17,7 @@ import { SITE_DESCRIPTIONS } from "@/data/sacredBharat/siteDescriptions";
 import { type SacredSite, SITES } from "@/data/sacredBharat/sites";
 import { getSite, sitePoints } from "@/lib/sacredBharat/catalogue";
 import { scorePassport } from "@/lib/sacredBharat/scoring";
+import { useEarlyInput } from "@/lib/useEarlyInput";
 import SacredMap from "../map/SacredMap";
 import type { LampMapHandle } from "../map/types";
 import { changeFilter, readFilter, useFilter } from "./filter";
@@ -58,10 +59,20 @@ function FilterFromAddress() {
 
 function Filters({ found }: { found: number }) {
   const filter = useFilter();
-  const pickCollection = (picked: string) =>
-    changeFilter({ collection: COLLECTIONS.find(({ id }) => id === picked)?.id ?? "" });
+  const rootRef = useRef<HTMLElement>(null);
+  const change = ({
+    target,
+  }: {
+    target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  }) =>
+    changeFilter(
+      target.name === "collection"
+        ? { collection: COLLECTIONS.find(({ id }) => id === target.value)?.id ?? "" }
+        : { [target.name]: target.value }
+    );
+  useEarlyInput(rootRef, change);
   return (
-    <search>
+    <search ref={rootRef}>
       <div className={styles.filters}>
         <label className={styles.search}>
           <Icon name="search" />
@@ -69,7 +80,8 @@ function Filters({ found }: { found: number }) {
             aria-label="Search places"
             autoComplete="off"
             enterKeyHint="search"
-            onChange={(event) => changeFilter({ search: event.target.value })}
+            name="search"
+            onChange={change}
             placeholder="Search a place"
             type="search"
             value={filter.search}
@@ -78,7 +90,8 @@ function Filters({ found }: { found: number }) {
         <select
           aria-label="Collection"
           className={styles.collectionPicker}
-          onChange={(event) => pickCollection(event.target.value)}
+          name="collection"
+          onChange={change}
           value={filter.collection}
         >
           <option value="">All collections</option>
@@ -88,11 +101,7 @@ function Filters({ found }: { found: number }) {
             </option>
           ))}
         </select>
-        <select
-          aria-label="State"
-          onChange={(event) => changeFilter({ state: event.target.value })}
-          value={filter.state}
-        >
+        <select aria-label="State" name="state" onChange={change} value={filter.state}>
           <option value="">All states</option>
           {STATES.map((state) => (
             <option key={state}>{state}</option>
