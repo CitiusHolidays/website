@@ -10,6 +10,8 @@ crm/leave:getListRow for Admin
   canApproveFinal: false
   canApproveHead: true
   canApproveHr: false
+  canDelete: true
+  canEdit: true
   canReject: true
   createdAt: "now"
   days: 2
@@ -39,7 +41,7 @@ crm/leave:getListRow for Admin
   status: "Pending"
   updatedAt: "now"
 crm/leave:list for Admin
-  - {"canApproveFinal":false,"canApproveHead":true,"canApproveHr":false,"canReject":true,"createdAt":"now","days":2,"decisionNote":"","department":"General","endDate":"2026-11-26","finalAuthorityName":"","finalDecisionNote":"","finalReviewStatus":"Approved","finalReviewedByName":"","fiscalYear":"2026-2027","headApproverName":"","headDecisionNote":"","headReviewStatus":"Pending","headReviewedByName":"","headReviewerRole":"Sales Head","hrCopyName":"","hrReviewStatus":"Pending","hrReviewedByName":"","id":"<staffLeaveRecords #1>","leaveType":"Casual","reason":"Family","staffEmail":"sales@citius.test","staffId":"<staffUsers Sales>","staffName":"Sales","startDate":"2026-11-25","status":"Pending","updatedAt":"now"}
+  - {"canApproveFinal":false,"canApproveHead":true,"canApproveHr":false,"canDelete":true,"canEdit":true,"canReject":true,"createdAt":"now","days":2,"decisionNote":"","department":"General","endDate":"2026-11-26","finalAuthorityName":"","finalDecisionNote":"","finalReviewStatus":"Approved","finalReviewedByName":"","fiscalYear":"2026-2027","headApproverName":"","headDecisionNote":"","headReviewStatus":"Pending","headReviewedByName":"","headReviewerRole":"Sales Head","hrCopyName":"","hrReviewStatus":"Pending","hrReviewedByName":"","id":"<staffLeaveRecords #1>","leaveType":"Casual","reason":"Family","staffEmail":"sales@citius.test","staffId":"<staffUsers Sales>","staffName":"Sales","startDate":"2026-11-25","status":"Pending","updatedAt":"now"}
   isDone: true
   pageStatus: null
   splitCursor: null

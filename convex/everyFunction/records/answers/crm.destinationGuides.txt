@@ -21,3 +21,5 @@ crm/destinationGuides:list for Admin
 crm/destinationGuides:tripsWithoutPage for Admin
   more: false
   trips: [{"clientName":"Journey Textiles","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","travelStartDate":"2026-12-10"},{"clientName":"Spare Spices","destination":"Baku","jobCardId":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","travelStartDate":"2026-12-10"}]
+crm/destinationGuides:visaForTrip for Admin
+  null

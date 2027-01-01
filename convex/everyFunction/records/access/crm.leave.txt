@@ -29,13 +29,17 @@ crm/leave:decide (mutation)
   no  Department head approval is required before HR review: Sales Head, Contracting Head, Operations Head, Head of Ticketing, HR
 crm/leave:getListRow (query)
   yes answered (a): Admin, Directors, Director Cement
-  yes answered (b): Sales, Sales Head, HR
+  yes answered (b): Sales
+  yes answered (c): Sales Head
   yes nothing: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (d): HR
   no  FORBIDDEN: everyone else
 crm/leave:list (query)
   yes 1 rows (a): Admin, Directors, Director Cement
-  yes 1 rows (b): Sales, Sales Head, HR
+  yes 1 rows (b): Sales
+  yes 1 rows (c): Sales Head
   yes 0 rows: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes 1 rows (d): HR
   no  FORBIDDEN: everyone else
 crm/leave:remove (mutation)
   yes done: Admin, Directors, HR, Director Cement

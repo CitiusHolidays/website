@@ -26,3 +26,7 @@ crm/destinationGuides:tripsWithoutPage (query)
   no  FORBIDDEN: everyone else
   yes answered (b): Operations, Second Group Guide
   yes answered (c): Operations Cement
+crm/destinationGuides:visaForTrip (query)
+  yes nothing: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide

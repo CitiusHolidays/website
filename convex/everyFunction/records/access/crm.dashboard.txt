@@ -12,8 +12,10 @@ crm/dashboard:getHomeDepartures (query)
   no  FORBIDDEN: everyone else
 crm/dashboard:getHomeLeave (query)
   yes answered (a): Admin, Directors, Director Cement
-  yes answered (b): Sales, Sales Head, HR
-  yes answered (c): Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (b): Sales
+  yes answered (c): Sales Head
+  yes answered (d): Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (e): HR
   no  FORBIDDEN: everyone else
 crm/dashboard:getHomeOverdue (query)
   yes answered (a): Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement

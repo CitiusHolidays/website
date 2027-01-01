@@ -158,7 +158,7 @@ crm/finance:updateExpense when an approved one changes currency by Finance
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
   then crm/metricAggregates:processDirtyUnit {}
   + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Hotel>","entityType":"expense","message":"Hotel expense updated","metadata":null}
-  ~ <approvalRequests #2> decisionNote: none -> "Invalidated by a material expense or proof change"; status: "Pending" -> "Needs Info"
+  ~ <approvalRequests #2> decisionNote: none -> "This expense or its proof changed, so it has to be submitted again."; status: "Pending" -> "Needs Info"
   * crmMetricBuckets follows
   * crmMetricProjections follows
   ~ <expenseEntries Hotel> approvalVersion: 1 -> 2; currency: "INR" -> "USD"; managerApprovedProofDigest: "" -> none; managerApprovedVersion: 1 -> none; managerReviewStatus: "Approved" -> "Pending"; managerReviewedAt: "now" -> none; managerReviewedBy: "https://auth.citius.test|Admin" -> none; managerReviewedByName: "Admin" -> none; reimbursementStatus: "Pending" -> "Not Submitted"; submittedForApprovalAt: "now" -> none

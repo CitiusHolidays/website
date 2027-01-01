@@ -33,7 +33,7 @@ crm/visa:removeMany by Operations
   * crmMetricProjections follows
   - <visaRecords #1>
 crm/visa:setMany by Operations
-  answers {"changed":1,"changedIds":["<travellers Asha Rao>"]}
+  answers {"changed":1,"changedIds":["<travellers Asha Rao>"],"left":[]}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
   then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}

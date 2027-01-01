@@ -158,6 +158,7 @@ convex/crm/rooms.ts: run.changes.length
 convex/crm/seenValues.ts: inOneList(labels)
 convex/crm/seenValues.ts: moved
 convex/crm/seenValues.ts: name
+convex/crm/seenValues.ts: refusal
 convex/crm/settings.ts: [ "Nothing was changed.", ...(surprises.length > 0 ? [`These switches have no row and were not named: ${surprises.join(", ")}.`] : []), ...(present.length > 0 ? [`These have a row already: ${present.join(", ")}.`] : []), ].join(" ")
 convex/crm/settings.ts: problem
 convex/crm/settings.ts: wrong.join(", ")
