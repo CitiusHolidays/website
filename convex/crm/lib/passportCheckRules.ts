@@ -4,6 +4,7 @@ import { normalizeIsoDate } from "../travellerGuardianPolicy";
 import {
   canBePassportNumber,
   knownPassportFields,
+  normalizePassportNumber,
   type PassportDetailField,
   type PassportFields,
   passportFieldNames,
@@ -100,6 +101,19 @@ export function pendingPassportCheck(record: RevisedRecord | null, now: number) 
   };
 }
 
+/** The note that the visa desk checked a passport, while it is about the passport as it is now. */
+export function currentVisaDeskNote<Note extends { revision: number }>(
+  record: (RevisedRecord & { visaDesk?: Note }) | null
+) {
+  return record?.visaDesk?.revision === passportCheckRevision(record) ? record.visaDesk : undefined;
+}
+
+/** Whether both are one passport for the visa desk: the same number, issue date and expiry date. */
+export const isSamePassport = (left: PassportFields, right: PassportFields) =>
+  normalizePassportNumber(left.number ?? "") === normalizePassportNumber(right.number ?? "") &&
+  left.issueDate === right.issueDate &&
+  left.expiryDate === right.expiryDate;
+
 /** The whole set of fields as a check reads and decides them; one nobody knows is absent. */
 export const passportFieldsValidator = v.object({
   dateOfBirth: v.optional(v.string()),
@@ -118,6 +132,10 @@ export const shownTravellerNameValidator = v.object({
   givenNames: v.string(),
   surname: v.string(),
 });
+
+/** Said where the saved details cannot be opened, so that nothing can be changed beside them. */
+export const NOT_ONLY_DATES =
+  "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";
 
 const MAX_FIELD_LENGTH = 80;
 const PASSPORT_NUMBER = /^[A-Z0-9]{5,20}$/;

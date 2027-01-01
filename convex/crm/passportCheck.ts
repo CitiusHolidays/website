@@ -1,12 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { internalMutation, internalQuery, mutation } from "../_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
+import { literalUnion } from "../lib/literalValidators";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
 import { currentNumberHash } from "./earlierImportValues";
 import { createActivity, PERMISSIONS } from "./lib";
 import {
   assertPassportDatesExist,
+  currentVisaDeskNote,
+  NOT_ONLY_DATES,
   nextPassportCheckRevision,
   type PassportCheckStatus,
   passportCheckDecisionValidator,
@@ -20,22 +23,28 @@ import {
 import {
   canBePassportNumber,
   PASSPORT_DETAIL_FIELDS,
+  type PassportFields,
   passportFieldWords,
   passportLastFour,
   storedLastFours,
 } from "./lib/passportFields";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
+import { isTravelling } from "./lib/travellerCounting";
 import { sameTravellerName } from "./lib/travellerNames";
 import { requirePassportTraveller } from "./passport";
 import {
   passportDetailsOf,
   readPassportPayload,
   savePassportDetails,
+  setVisaDeskNote,
   storedDetailsOf,
 } from "./passportDetailsWrite";
+import { PASSPORT_DATE_STATES, passportDateState } from "./passportExpiry";
 import { passportDetailWarningValidator } from "./passportNameScanValidators";
 import { canScanPassportNamesInStaffWorkspace } from "./passportPolicy";
 import { consumePortalFileDownloadWindow } from "./rateLimitMaintenance";
+import { assertReferenceDate, indiaCalendarDate } from "./referenceTimePolicy";
+import { groupDays } from "./tripSteps";
 
 /**
  * The staff check of a traveller's passport details (ADR 0022). Opening it decrypts the details
@@ -49,6 +58,8 @@ const STALE_CHECK =
   "This passport changed while you were checking it. Open it again and check the new details.";
 const STALE_NAME =
   "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
+const CHANGED_MEANWHILE =
+  "This passport changed meanwhile. Look at its dates again before you note the visa desk's check.";
 const NOTHING_TO_CHECK = "This traveller has no passport scan or details to check yet.";
 
 /** How many records with one last four are looked at before the Job Card's own guests are. */
@@ -253,9 +264,6 @@ export const openPassportCheck = mutation({
   }),
 });
 
-const NOT_ONLY_DATES =
-  "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";
-
 /** Whoever may decide a check may correct its two dates, and nobody else. */
 async function requireDatesEditor(ctx: QueryCtx | MutationCtx, travellerId: string) {
   const caller = await requirePassportTraveller(ctx, travellerId, PERMISSIONS.MANAGE_VISA);
@@ -333,6 +341,151 @@ export const recordPassportDates = internalMutation({
     return pending.checkRevision;
   },
   returns: v.number(),
+});
+
+/** How a passport stands to the trip of its holder, as To do has it. Null where To do is silent. */
+async function stateOnTrip(
+  ctx: QueryCtx,
+  traveller: Doc<"travellers">,
+  { issueDate }: PassportFields,
+  today: string
+) {
+  const [job, batch] = await Promise.all([
+    ctx.db.get("jobCards", traveller.jobCardId),
+    traveller.travelBatchId ? ctx.db.get("travelBatches", traveller.travelBatchId) : null,
+  ]);
+  const { endDate, startDate } = job ? groupDays(job, batch) : {};
+  const lastDay = startDate && (endDate ?? startDate);
+  return lastDay && isTravelling(traveller)
+    ? passportDateState({
+        expiryDate: traveller.passportExpiryDate,
+        issueDate,
+        lastDay,
+        today,
+      })
+    : null;
+}
+type StateOnTrip = Awaited<ReturnType<typeof stateOnTrip>>;
+
+/** The rule the server keeps and the screen is told (`getPassportChoices`). */
+const isForVisaDesk = (state: StateOnTrip) => state === "endingSoon";
+const NOT_FOR_VISA_DESK =
+  "This can be noted only for a passport that lasts until the trip is over and ends less than six months after it. Look at the dates again.";
+
+/**
+ * Notes that the visa desk checked a passport that ends soon after the trip, for the very passport the
+ * person had on screen. It changes no visa and no check. `at` is the moment of the note that stands, also
+ * when a colleague was first.
+ */
+export const noteVisaDeskCheck = mutation({
+  args: {
+    /** The revision `getPassportChoices` gave with the passport on screen. */
+    revision: v.number(),
+    travellerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const { access, details, traveller } = await requireDatesEditor(ctx, args.travellerId);
+    if (!(details && access.staffId) || args.revision !== passportCheckRevision(details)) {
+      throw new ConvexError(CHANGED_MEANWHILE);
+    }
+    const fields = await readPassportPayload(details.encryptedPayload);
+    if (!fields) {
+      throw new ConvexError(NOT_ONLY_DATES);
+    }
+    const today = indiaCalendarDate(Date.now());
+    if (!isForVisaDesk(await stateOnTrip(ctx, traveller, fields, today))) {
+      throw new ConvexError(NOT_FOR_VISA_DESK);
+    }
+    const noted = currentVisaDeskNote(details);
+    if (noted) {
+      return { at: noted.at, changed: false };
+    }
+    const at = Date.now();
+    await setVisaDeskNote(ctx, details, {
+      at,
+      by: access.staffId,
+      byName: access.name,
+      revision: args.revision,
+    });
+    await createActivity(ctx, access, {
+      action: "visa_desk_checked",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: "Visa desk checked the passport",
+    });
+    return { at, changed: true };
+  },
+  returns: v.object({ at: v.number(), changed: v.boolean() }),
+});
+
+/** Takes one such note off again: the one of that moment, and none a colleague made since. */
+export const removeVisaDeskCheck = mutation({
+  args: { at: v.number(), travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const { access, details, traveller } = await requireDatesEditor(ctx, args.travellerId);
+    if (details?.visaDesk?.at !== args.at) {
+      return { changed: false };
+    }
+    await setVisaDeskNote(ctx, details, undefined);
+    await createActivity(ctx, access, {
+      action: "visa_desk_check_removed",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: "Visa desk check taken off",
+    });
+    return { changed: true };
+  },
+  returns: v.object({ changed: v.boolean() }),
+});
+
+/**
+ * What To do says of this passport and what the reader may do about it, by the very rules of the saves, so
+ * that no screen offers what the server refuses. Null for whoever reads no passports, and where none is
+ * saved. `today` is the office date.
+ */
+export const getPassportChoices = query({
+  args: { today: v.string(), travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const today = assertReferenceDate(args.today);
+    let caller: Awaited<ReturnType<typeof requirePassportTraveller>>;
+    try {
+      caller = await requirePassportTraveller(ctx, args.travellerId, PERMISSIONS.VIEW_VISA);
+    } catch (error) {
+      if (error instanceof ConvexError && error.data === "FORBIDDEN") {
+        return null;
+      }
+      throw error;
+    }
+    const { access, details, traveller } = caller;
+    if (!details) {
+      return null;
+    }
+    const fields = await readPassportPayload(details.encryptedPayload);
+    const state = await stateOnTrip(ctx, traveller, fields ?? {}, today);
+    const mayChange = Boolean(access.staffId) && mayDecide(caller);
+    const noted = currentVisaDeskNote(details);
+    const by = noted && (await ctx.db.get("staffUsers", noted.by));
+    return {
+      canNote: mayChange && fields !== null && !noted && isForVisaDesk(state),
+      canTakeOff: mayChange && noted !== undefined,
+      noted: noted
+        ? { at: noted.at, byName: by?.name ?? noted.byName, day: indiaCalendarDate(noted.at) }
+        : null,
+      revision: passportCheckRevision(details),
+      // What the visa desk checked needs nobody any more.
+      state: state === "fine" || (noted && isForVisaDesk(state)) ? null : state,
+    };
+  },
+  returns: v.union(
+    v.object({
+      canNote: v.boolean(),
+      canTakeOff: v.boolean(),
+      noted: v.union(v.object({ at: v.number(), byName: v.string(), day: v.string() }), v.null()),
+      revision: v.number(),
+      state: v.union(literalUnion(PASSPORT_DATE_STATES), v.null()),
+    }),
+    v.null()
+  ),
 });
 
 /** Records a decision `passportCheckActions.decidePassportCheck` validated and encrypted. */

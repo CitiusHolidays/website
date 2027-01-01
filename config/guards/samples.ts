@@ -79,6 +79,16 @@ export const save = async (ctx, id, row) => { const patch = fromRow(row); await 
     guard: "traveller-contact",
     names: "convex/crm/travellers.ts",
   },
+  "a passport's dates saved past the visa desk's note": {
+    code: `export const correct = async (ctx, details, sealed, day) => { await ctx.db.patch("passportDetails", details._id, { encryptedPayload: sealed, expiryDate: day }); };`,
+    guard: "passport-details",
+    names: "savePassportDetails",
+  },
+  "a passport's end moved on the traveller alone": {
+    code: `export const end = async (ctx, id, day) => { await patchWithE2eOwnership(ctx, "travellers", id, { passportExpiryDate: day }); };`,
+    guard: "passport-details",
+    names: "passportDetailsWrite.ts",
+  },
   "a payment failure nobody saw": {
     code: "export async function pay(link) { try { await recordPayment(link); await submitPayment(link); } catch { return null; } }",
     guard: "silent-failure",
@@ -146,6 +156,10 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
     code: `export const setStatus = async (ctx, id, status) => { await ctx.db.patch("queries", id, { contractingStatus: status }); };`,
     guard: "order-status",
     names: "queryCommands.ts",
+  },
+  "the visa desk's note set from another file": {
+    code: `export const tick = async (ctx, id, staffId) => { await ctx.db.patch("passportDetails", id, { visaDesk: { at: 1, by: staffId, byName: "", revision: 1 } }); };`,
+    guard: "passport-details",
   },
 } satisfies Record<string, Sample>;
 
@@ -740,6 +754,9 @@ export const due = internalQuery({ args: {}, handler: async (ctx) => await ctx.d
   },
   "the clock that times a log line in a query": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); console.log("took", Date.now() - began); return rows; } });`,
+  },
+  "the Drive file of a passport": {
+    code: `export const inDrive = async (ctx, id, driveFileId) => { await ctx.db.patch("passportDetails", id, { driveFileId }); };`,
   },
   "the day after a checked day": {
     code: `import { calendarDayMs } from "./referenceTimePolicy"; export const next = (day: string) => { const ms = calendarDayMs(day); return ms === null ? null : new Date(ms + 86_400_000).toISOString().slice(0, 10); };`,

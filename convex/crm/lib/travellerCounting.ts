@@ -141,6 +141,13 @@ export function nearExpiryOf(traveller: Doc<"travellers">) {
     : undefined;
 }
 
+/** The visa desk checked the passport this person has now. */
+export const isVisaDeskChecked = ({
+  passportExpiryDate,
+  visaDeskExpiryDate,
+}: Pick<Doc<"travellers">, "passportExpiryDate" | "visaDeskExpiryDate">) =>
+  Boolean(passportExpiryDate) && visaDeskExpiryDate === passportExpiryDate;
+
 /** A child needs a guardian on the trip and the parent's consent before it leaves. */
 function childKeys(traveller: Doc<"travellers">): TripCountKey[] {
   const hasGuardian = traveller.firstGuardianTravellerId ?? traveller.secondGuardianTravellerId;

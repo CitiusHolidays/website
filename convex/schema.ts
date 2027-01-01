@@ -2564,6 +2564,19 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     travellerId: v.id("travellers"),
     updatedAt: v.number(),
+    /**
+     * Somebody noted that the visa desk checked this passport, which ends soon after the trip. It counts
+     * only for the `revision` it names: a write that leaves number and dates alone takes it along, and
+     * every other one ends it. It says nothing of the staff check above.
+     */
+    visaDesk: v.optional(
+      v.object({
+        at: v.number(),
+        by: v.id("staffUsers"),
+        byName: v.string(),
+        revision: v.number(),
+      })
+    ),
   })
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
@@ -3941,6 +3954,8 @@ export default defineSchema({
     travelDate: v.optional(v.string()),
     travelHub: v.optional(v.string()),
     updatedAt: v.number(),
+    /** The end of the passport the visa desk checked. It counts while `passportExpiryDate` is that day. */
+    visaDeskExpiryDate: v.optional(v.string()),
     visaRequired: v.boolean(),
     visaStatus,
   })
@@ -4057,6 +4072,8 @@ export default defineSchema({
     nearExpiries: v.optional(v.array(v.string())),
     travelBatchId: v.optional(v.id("travelBatches")),
     updatedAt: v.number(),
+    /** Those of `nearExpiries` that the visa desk checked. */
+    visaDeskExpiries: v.optional(v.array(v.string())),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"]),
@@ -4073,6 +4090,8 @@ export default defineSchema({
     textBeforeRoom: v.optional(v.string()),
     travelBatchId: v.optional(v.id("travelBatches")),
     travellerId: v.id("travellers"),
+    /** Their `nearExpiry`, when the visa desk checked that passport. */
+    visaDeskExpiry: v.optional(v.string()),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId", ["travellerId"]),

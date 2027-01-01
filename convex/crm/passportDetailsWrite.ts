@@ -14,7 +14,11 @@ import {
   insertWithE2eOwnership,
   patchWithE2eOwnership,
 } from "./lib/e2eOwnership";
-import { pendingPassportCheck } from "./lib/passportCheckRules";
+import {
+  currentVisaDeskNote,
+  isSamePassport,
+  pendingPassportCheck,
+} from "./lib/passportCheckRules";
 import {
   type ArrivingPassportDetails,
   arrivingPassportDetails,
@@ -30,7 +34,9 @@ import {
   passportNumberWithDashes,
 } from "./lib/passportFields";
 import { holdsPassport, passportCopies } from "./lib/passportThere";
+import type { PortalAccess } from "./lib/staffAccess";
 import { sameTravellerName } from "./lib/travellerNames";
+import { withoutIdleTime } from "./lib/unchangedRow";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { keepOldValue, oldValue } from "./personalHashKept";
@@ -104,7 +110,7 @@ export async function payloadNumberHash(ciphertext: string) {
 }
 
 /** Patches the traveller's copies of the passport state and keeps the list search in step. */
-export async function patchPassportTraveller(
+async function patchPassportTraveller(
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
   patch: Partial<Doc<"travellers">>
@@ -300,18 +306,44 @@ export async function endPassportCheckOnRename(
   }
   const details = await passportDetailsOf(ctx, travellerId);
   if (details) {
+    const pending = pendingPassportCheck(details, Date.now());
+    const note = currentVisaDeskNote(details);
     await patchWithE2eOwnership(
       ctx,
       "passportDetails",
       details._id,
       {
-        ...pendingPassportCheck(details, Date.now()),
+        ...pending,
         checkWarnings: details.checkWarnings,
+        // The visa desk looked at the number and the dates, which stay.
+        visaDesk: note && { ...note, revision: pending.checkRevision },
       },
       actor
     );
   }
   return { passportCheckStatus: details ? ("pending" as const) : undefined };
+}
+
+/**
+ * What a write of these details leaves of the visa desk's note, on the record and on the traveller. Every
+ * write of a number or a date asks here: the note goes along to the new revision while those stay the
+ * same, and ends with any change of them, or when either set cannot be opened.
+ */
+async function visaDeskAfter(
+  existing: Doc<"passportDetails"> | null,
+  details: Pick<StoredPassportDetails, "encryptedPayload" | "expiryDate">,
+  revision: number
+) {
+  const note = currentVisaDeskNote(existing);
+  const [before, after] =
+    existing && note
+      ? await Promise.all(
+          [existing, details].map(({ encryptedPayload }) => readPassportPayload(encryptedPayload))
+        )
+      : [];
+  return note && before && after && isSamePassport(before, after)
+    ? { visaDesk: { ...note, revision }, visaDeskExpiryDate: details.expiryDate }
+    : { visaDesk: undefined, visaDeskExpiryDate: undefined };
 }
 
 const FILES_OF_ONE = 50;
@@ -332,6 +364,124 @@ async function filesChanged(ctx: MutationCtx, travellerId: Id<"travellers">) {
   );
 }
 
+/** What is known about a passport on its holder's own row, all of it gone. */
+const NO_PASSPORT = {
+  hasPassportScan: false,
+  passportCheckStatus: undefined,
+  passportDetailsOnly: undefined,
+  passportExpiryDate: undefined,
+  passportPictureMissing: undefined,
+  visaDeskExpiryDate: undefined,
+} satisfies Partial<Doc<"travellers">>;
+
+/** Takes the copies of a deleted passport off the traveller, and nothing else. The caller counts again. */
+export const forgetPassportCopies = (ctx: MutationCtx, travellerId: Id<"travellers">) =>
+  ctx.db.patch("travellers", travellerId, NO_PASSPORT);
+
+/** The same with the word staff read, the list's search and the counts. */
+export const travellerWithoutPassport = (
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  passportStatus = "Pending"
+) =>
+  patchPassportTraveller(ctx, travellerId, {
+    ...NO_PASSPORT,
+    passportStatus,
+    updatedAt: Date.now(),
+  });
+
+/** For the backfill: the day read from details that were saved without one. */
+export async function saveReadExpiryDate(
+  ctx: MutationCtx,
+  { _id, travellerId }: Doc<"passportDetails">,
+  expiryDate: string | undefined
+) {
+  await ctx.db.patch("passportDetails", _id, {
+    expiryDate,
+    updatedAt: Date.now(),
+    visaDesk: undefined,
+  });
+  await ctx.db.patch("travellers", travellerId, {
+    passportExpiryDate: expiryDate,
+    visaDeskExpiryDate: undefined,
+  });
+}
+
+/**
+ * Notes that the visa desk checked this passport, or takes the note off. The caller checked who may and
+ * which passport it is. Neither row gets a new `updatedAt`: the person and the passport are as they were.
+ */
+export async function setVisaDeskNote(
+  ctx: MutationCtx,
+  { _id, expiryDate, travellerId }: Doc<"passportDetails">,
+  visaDesk: Doc<"passportDetails">["visaDesk"]
+) {
+  await ctx.db.patch("passportDetails", _id, { visaDesk });
+  await patchWithE2eOwnership(ctx, "travellers", travellerId, {
+    visaDeskExpiryDate: visaDesk && expiryDate,
+  });
+}
+
+/**
+ * The one write of a passport's number and dates. Every save ends here, so none of them can forget that
+ * a change ends the visa desk's note. Answers what the traveller's row says of the note then.
+ */
+async function writeDetails(
+  ctx: MutationCtx,
+  {
+    actor,
+    check,
+    createdBy,
+    details,
+    existing,
+    more,
+    now,
+    travellerId,
+  }: {
+    actor?: E2eOwnershipActor;
+    check: PassportCheck;
+    createdBy: string;
+    details: StoredPassportDetails;
+    existing: Doc<"passportDetails"> | null;
+    more?: Partial<
+      Pick<Doc<"passportDetails">, "fileName" | "importedAt" | "mimeType" | "storageId">
+    >;
+    now: number;
+    travellerId: Id<"travellers">;
+  }
+) {
+  const { visaDesk, visaDeskExpiryDate } = await visaDeskAfter(
+    existing,
+    details,
+    check.checkRevision
+  );
+  const row = {
+    driveFileId: details.driveFileId,
+    encryptedPayload: details.encryptedPayload,
+    expiryDate: details.expiryDate,
+    lastFour: details.lastFour,
+    passportNumberHash: details.passportNumberHash,
+    ...more,
+    ...check,
+    status: "Received",
+    updatedAt: now,
+    visaDesk,
+  };
+  if (existing) {
+    await patchWithE2eOwnership(ctx, "passportDetails", existing._id, row, actor);
+  }
+  const passportId =
+    existing?._id ??
+    (await insertWithE2eOwnership(
+      ctx,
+      "passportDetails",
+      { ...row, createdAt: now, createdBy, travellerId },
+      actor
+    ));
+  await keepNumberBefore(ctx, passportId, existing, details);
+  return { visaDeskExpiryDate };
+}
+
 /** Writes one traveller's details (and scan file, when given) and resets or records the check. */
 export async function savePassportDetails(
   ctx: MutationCtx,
@@ -349,35 +499,12 @@ export async function savePassportDetails(
 ) {
   const { createdBy, details, existing, file, now, travellerId, warnings } = input;
   const check = input.check ?? { ...pendingPassportCheck(existing, now), checkWarnings: warnings };
-  const row = {
-    driveFileId: details.driveFileId,
-    encryptedPayload: details.encryptedPayload,
-    expiryDate: details.expiryDate,
-    lastFour: details.lastFour,
-    passportNumberHash: details.passportNumberHash,
-    ...file,
-    ...check,
-    status: "Received",
-    updatedAt: now,
-  };
-  if (existing) {
-    await patchWithE2eOwnership(ctx, "passportDetails", existing._id, row);
-  }
-  const passportId =
-    existing?._id ??
-    (await insertWithE2eOwnership(ctx, "passportDetails", {
-      ...row,
-      createdAt: now,
-      createdBy,
-      travellerId,
-    }));
-  await keepNumberBefore(ctx, passportId, existing, details);
-  const { isThere, marks } = await passportCopies({
-    ...details,
-    storageId: file?.storageId ?? existing?.storageId,
-  });
   // Without one the word stays as somebody set it, unless the passport it spoke of is gone now.
-  const wasThere = existing !== null && (await holdsPassport(existing));
+  const [{ isThere, marks }, wasThere, { visaDeskExpiryDate }] = await Promise.all([
+    passportCopies({ ...details, storageId: file?.storageId ?? existing?.storageId }),
+    existing !== null && holdsPassport(existing),
+    writeDetails(ctx, { check, createdBy, details, existing, more: file, now, travellerId }),
+  ]);
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),
     passportCheckStatus: check.checkStatus ?? "pending",
@@ -387,6 +514,91 @@ export async function savePassportDetails(
       passportStatus: isThere ? "Received" : "Pending",
     })),
     updatedAt: now,
+    visaDeskExpiryDate,
   });
   await filesChanged(ctx, travellerId);
+}
+
+/** What one row of a sheet does to its guest's passport, planned before anything is written. */
+export interface ImportedPassport {
+  existing: Doc<"passportDetails"> | null;
+  plan: PassportWritePlan;
+}
+
+/** Saves the passport of one row of a sheet, as it was planned. */
+export async function saveImportedPassport(
+  ctx: MutationCtx,
+  {
+    access,
+    now,
+    passport: { existing, plan },
+    travellerId,
+  }: {
+    access: PortalAccess;
+    now: number;
+    passport: ImportedPassport;
+    travellerId: Id<"travellers">;
+  }
+) {
+  const actor = { authUserId: access.authUserId };
+  const saved = plan.kind === "save" ? plan.details : null;
+  let visaDeskExpiryDate: string | undefined;
+  // Details the sheet says again are the last upload's own, unless a person settled them.
+  const importedAt =
+    existing && !existing.checkStatus && plan.kind === "keep" && !plan.differs
+      ? existing.updatedAt
+      : existing?.importedAt;
+  if (plan.kind === "save") {
+    ({ visaDeskExpiryDate } = await writeDetails(ctx, {
+      actor,
+      check: { ...pendingPassportCheck(existing, now), checkWarnings: plan.warnings },
+      createdBy: access.authUserId ?? "unknown",
+      details: plan.details,
+      existing,
+      more: { importedAt: now },
+      now,
+      travellerId,
+    }));
+  } else if (
+    existing &&
+    plan.kind === "keep" &&
+    (plan.details.passportNumberHash !== existing.passportNumberHash ||
+      plan.details.lastFour !== existing.lastFour ||
+      importedAt !== existing.importedAt)
+  ) {
+    const { lastFour, passportNumberHash } = plan.details;
+    await patchWithE2eOwnership(
+      ctx,
+      "passportDetails",
+      existing._id,
+      { importedAt, lastFour, passportNumberHash },
+      actor
+    );
+    await keepNumberBefore(ctx, existing._id, existing, plan.details);
+  }
+  // What the saved details say. Details that stay as they are keep their picture and its scan.
+  const copies =
+    "details" in plan
+      ? await passportCopies({ ...plan.details, storageId: existing?.storageId })
+      : null;
+  const guest = await ctx.db.get("travellers", travellerId);
+  await patchWithE2eOwnership(
+    ctx,
+    "travellers",
+    travellerId,
+    withoutIdleTime(guest ?? {}, {
+      ...propertiesWhen(saved, () => ({
+        passportCheckStatus: "pending",
+        ...copies?.marks,
+        passportExpiryDate: saved?.expiryDate,
+        visaDeskExpiryDate,
+      })),
+      // Details without a number are no passport yet, so the status stays.
+      ...propertiesWhen(copies?.isThere ?? true, () => ({
+        passportStatus: "Received",
+      })),
+      updatedAt: now,
+    }),
+    actor
+  );
 }

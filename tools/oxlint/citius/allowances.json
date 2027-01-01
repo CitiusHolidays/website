@@ -498,10 +498,6 @@
       "count": 2,
       "reason": "Second path: the passenger import writes a guest's phone. The message branch ends old invites here."
     },
-    "convex/crm/passportDetailsWrite.ts": {
-      "count": 1,
-      "reason": "Takes any traveller field, and both callers send passport fields only."
-    },
     "convex/crm/retention/travellers.ts": {
       "count": 1,
       "reason": "Erases the phone and email when the keeping time is over."
@@ -599,6 +595,24 @@
     "convex/sacredBharatEditionEvents.ts": {
       "count": 1,
       "reason": "Old: deletes an event it has just read. Name the table when next edited."
+    }
+  },
+  "passport-details": {
+    "convex/crm/importProcessor.ts": {
+      "count": 1,
+      "reason": "The fields of a guest from a sheet are gathered by name; the passport ones are saved by saveImportedPassport."
+    },
+    "convex/crm/retention/travellers.ts": {
+      "count": 1,
+      "reason": "Erases the person when the keeping time is over. The passport's fields go by forgetPassportCopies just before."
+    },
+    "convex/crm/travellers.ts": {
+      "count": 1,
+      "reason": "The traveller edit takes its own form's fields, and none of them is of the passport's dates."
+    },
+    "convex/crm/tripCounts.ts": {
+      "count": 1,
+      "reason": "The recount sets the copy on the traveller by the note on the passport itself, and never the note."
     }
   }
 }

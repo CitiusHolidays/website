@@ -106,6 +106,17 @@ export const WRITE_GUARDS: readonly WriteGuard[] = [
     what: "a payment that no booking has",
   },
   {
+    id: "passport-details",
+    instead:
+      "savePassportDetails or saveImportedDetails, which end the staff check and the visa desk's note when the number or a date changes, and forgetPassportCopies where a passport goes",
+    owner: "convex/crm/passportDetailsWrite.ts",
+    tables: {
+      passportDetails: ["encryptedPayload", "expiryDate", "visaDesk"],
+      travellers: ["passportExpiryDate", "visaDeskExpiryDate"],
+    },
+    what: "a passport's number and dates, or the note that the visa desk checked them",
+  },
+  {
     id: "staff-sign-in",
     instead: "linkAuthUserId or upsertStaffUser, which check who else holds the sign-in",
     owner: "convex/crm/staff.ts",
