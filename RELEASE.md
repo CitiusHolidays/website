@@ -457,7 +457,7 @@ After each step, what can come back:
 
 | After step | The version before | The way back branch |
 | --- | --- | --- |
-| 2, deploy | Yes, while nobody has used the new one | Yes |
+| 2, deploy | Only until somebody opens Operations or saves a guest | Yes |
 | 3, recount, and everything later | No, Convex refuses it | Yes |
 
 1. Take a Convex backup. The step for the switches `main` added before (its own
@@ -491,10 +491,16 @@ After each step, what can come back:
    Good: `VERCEL_ENV`, `OPERATIONAL_CONTROL_TARGET_ID` and `OPERATIONAL_CONTROL_SOURCE_REVISION` are there, and
    `CONVEX_SITE_URL` is not. Without one of the three, live deletes nothing in Drive that has no mark, and
    Disconnect is refused. With `CONVEX_SITE_URL` set by hand, live would not know its own passports: stop.
-   (`env get CONVEX_SITE_URL` is no test, it always prints the built-in address.) Then merge. That changes no
-   row.
+   (`env get CONVEX_SITE_URL` is no test, it always prints the built-in address.) Then merge.
+
+   The deploy itself changes no row, but the next person can. The first one who opens Operations, and the
+   first guest saved on a trip, start the count of that trip. It marks guests whose passport was typed
+   without a picture (`passportPictureMissing`) and turns a blank `passportCheckStatus` into "pending". From
+   then on Convex refuses the version before, and only the way back branch is left. So decide before the
+   merge, not after it.
 3. Right away, recount. It reads every trip, writes the numbers To do needs, and marks travellers whose
-   passport was typed without a picture. It changes nothing else about them and tells nobody.
+   passport was typed without a picture. A blank `passportCheckStatus` becomes "pending". It changes nothing
+   else about them and tells nobody.
 
    ```bash
    bunx convex run --prod crm/tripCounts:rebuildAll '{}'
