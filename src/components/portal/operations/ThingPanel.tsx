@@ -23,8 +23,9 @@ import {
 import { hasOwnKey } from "@/lib/runtimeValues";
 import { lookUp } from "./lookUp";
 import { OfflineNotice } from "./OfflineNotice";
-import { canGoBack, openerOfPanel, type Thing, tripHref } from "./operationsAddress";
+import { canGoBack, type Thing, tripHref } from "./operationsAddress";
 import { useOperations } from "./operationsContext";
+import { focusAfterPanel, rememberOpener } from "./panelOpener";
 import { AddPersonPanel } from "./panels/AddPersonPanel";
 import { BringInPanel } from "./panels/BringInPanel";
 import { ChildrenPanel } from "./panels/ChildrenPanel";
@@ -214,23 +215,6 @@ function useFocusOnNext(box: RefObject<HTMLElement | null>, key: string) {
   }, [box, key]);
 }
 
-/**
- * Where the focus goes when the button that opened the panel is gone: on To do to the first step that is
- * left of the trip, and elsewhere to the page.
- */
-function pageItself() {
-  // A phone hides the steps while it shows the trips, and a hidden button takes no focus.
-  const step = [...document.querySelectorAll<HTMLElement>(".ops-todo-steps button")].find(
-    (button) => button.checkVisibility?.() ?? true
-  );
-  if (step) {
-    return step;
-  }
-  const page = document.querySelector<HTMLElement>("main");
-  page?.setAttribute("tabindex", "-1");
-  return page;
-}
-
 const noPanelOnServer = () => false;
 
 /** The thing in the side panel, or as a sheet on a phone. */
@@ -241,10 +225,15 @@ export function ThingPanel() {
   const open = thing !== null;
   const underPanel = useSyncExternalStore(subscribePanelLayers, panelIsOpen, noPanelOnServer);
   useFocusOnNext(popupRef, open ? thing.key : "");
+  useEffect(() => {
+    if (open) {
+      rememberOpener();
+    }
+  }, [open]);
   return (
     <RecordDrawer
       covered={underPanel}
-      finalFocus={() => openerOfPanel() ?? pageItself()}
+      finalFocus={focusAfterPanel}
       onRequestClose={(byKey) => (byKey && canGoBack() ? back() : close())}
       open={open}
       popupRef={popupRef}
