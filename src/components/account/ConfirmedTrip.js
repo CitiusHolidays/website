@@ -4,12 +4,7 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { accountPaymentsHref } from "@/lib/account/accountAddress";
-import {
-  dateRange,
-  isTripOver,
-  packForConfirmedTrip,
-  planOfConfirmedTrip,
-} from "@/lib/account/arrivalPack";
+import { dateRange, packForConfirmedTrip, planOfConfirmedTrip } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import { DayPlan, PLAN_LINK, planTitleClass } from "./DayPlan";
@@ -122,7 +117,7 @@ function TripPlan({ isLead, recordId, referenceNow, trip }) {
 /** One trip the office confirmed. The lead trip's plan is open; the plan of any other opens by a press. */
 export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
   const recordId = useId();
-  const { confirmedPax, destination, itinerary, travelEndDate, travelStartDate, visa } = trip;
+  const { confirmedPax, destination, itinerary, travelEndDate, travelStartDate } = trip;
   const title = itinerary?.title || destination;
   const facts = [
     destination === title ? "" : destination,
@@ -151,9 +146,6 @@ export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
     </>
   );
   const tripRecord = <TripRecord {...record} id={recordId} trip={trip} />;
-  // Once the trip is over nobody needs its papers.
-  const isNeeded = visa && !(lastDay(trip) && isTripOver(trip, record.referenceNow));
-  const tripVisa = isNeeded ? <TripVisa visa={visa} /> : null;
   return (
     <article className="border-[var(--account-border)] border-t pt-10 pb-12 first:border-t-0 first:pt-0 last:pb-0 sm:pb-16">
       {isLead ? heading : null}
@@ -161,7 +153,7 @@ export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
         {isLead ? (
           <div className="min-w-0">
             <TripPlan isLead recordId={recordId} referenceNow={record.referenceNow} trip={trip} />
-            {tripVisa}
+            <TripVisa referenceNow={record.referenceNow} trip={trip} />
           </div>
         ) : (
           <div className="min-w-0">
@@ -181,7 +173,7 @@ export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
                 <TripPlan isLead={false} referenceNow={record.referenceNow} trip={trip} />
               </details>
             ) : null}
-            {tripVisa}
+            <TripVisa referenceNow={record.referenceNow} trip={trip} />
           </div>
         )}
         {tripRecord}

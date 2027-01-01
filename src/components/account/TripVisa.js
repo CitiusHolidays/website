@@ -1,5 +1,6 @@
 import { linkPieces, visaSource } from "@convex/lib/visaGuidance";
 import { useId } from "react";
+import { isTripOver } from "@/lib/account/arrivalPack";
 
 /** The office's words, with its https addresses as links. */
 function Words({ text }) {
@@ -32,7 +33,7 @@ function Row({ children, label }) {
 }
 
 /** What the visa desk wrote for the trip's destination, the day it was checked, and who decides. */
-export function TripVisa({ visa }) {
+function VisaPart({ visa }) {
   const headingId = useId();
   const { checkedOn, documents, forTravellersWith, howLong, notice, place, whereToApply } = visa;
   return (
@@ -76,4 +77,11 @@ export function TripVisa({ visa }) {
       </p>
     </section>
   );
+}
+
+/** The trip's visa part, if its destination page has one. Once the trip is over nobody needs its papers. */
+export function TripVisa({ referenceNow, trip }) {
+  const { travelEndDate, travelStartDate, visa } = trip;
+  const isOver = visa && (travelEndDate || travelStartDate) && isTripOver(trip, referenceNow);
+  return visa && !isOver ? <VisaPart visa={visa} /> : null;
 }
