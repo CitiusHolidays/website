@@ -95,6 +95,7 @@ beforeAll(async () => {
     import("react-dom/client"),
     import("@/components/portal/PortalToast"),
     import("./RecoveryWorkspace"),
+    import("./recoveryWords"),
   ]);
   parts = Object.assign({}, ...loaded, { Page: loaded[2].default });
 });
@@ -384,4 +385,35 @@ test("an import that stopped says where the sheet goes in now", async () => {
     "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers."
   );
   expect(text()).not.toContain("on the Job Card");
+});
+
+test("a failed export names the way to its sheet, by the name it has there", async () => {
+  const exported = (exportKind) => ({
+    count: 0,
+    href: "/portal/job-cards/1",
+    id: exportKind,
+    retry: { commandId: "c", exportKind, jobCardId: "jobCards_1", kind: "export" },
+    state: "failed",
+    subject: `JC-1 ${exportKind}`,
+    total: null,
+    updatedAt: 1000,
+  });
+  const adviceFor = (exportKind) => parts.stuckRow("exports", exported(exportKind)).advice;
+  const NAMES = {
+    exceptions: "Passports to put right",
+    insurance: "Insurance sheet",
+    passport: "Passport sheet",
+    rooming: "Rooming list",
+    traveller: "Traveller list",
+    visa: "Visa sheet",
+  };
+  for (const [exportKind, name] of Object.entries(NAMES)) {
+    expect(adviceFor(exportKind)).toBe(
+      `Download it in Operations, under Sheets on the trip's page, beside “${name}”. It is made afresh there. Try again clears this line and downloads nothing.`
+    );
+  }
+  expect(adviceFor("passenger")).toBe(
+    "Try again makes the same sheet. Download it under Ticketing, with Export Passengers, or in Operations, under Sheets on the trip's page, beside “Passenger list”."
+  );
+  await open({ results: [exported("rooming")], status: "Exhausted" }, { kind: "exports" });
 });

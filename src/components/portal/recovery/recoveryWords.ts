@@ -1,6 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import type { RecoveryKind } from "@convex/crm/recoveryKinds";
 import type { FunctionReturnType } from "convex/server";
+import { SHEETS } from "@/components/portal/operations/sheetNames";
 
 export type StuckWork = FunctionReturnType<typeof api.crm.recovery.list>["page"][number];
 export type FailedEmail = FunctionReturnType<typeof api.crm.emailRetry.listFailed>["page"][number];
@@ -118,6 +119,14 @@ const IMPORT_AGAIN =
  */
 const PUT_RIGHT =
   "If a row is not saved again, the reason is beside it, in the check before the upload or in the report after it. Put that right, then import once more.";
+/** Only the passenger list has a window that shows a sheet made here. The trip makes every kind afresh. */
+function exportAdvice(exportKind: string) {
+  const name = SHEETS.find(({ kind }) => kind === exportKind)?.name;
+  const onTheTrip = `in Operations, under Sheets on the trip's page${name ? `, beside “${name}”` : ""}`;
+  return exportKind === "passenger"
+    ? `Try again makes the same sheet. Download it under Ticketing, with Export Passengers, or ${onTheTrip}.`
+    : `Download it ${onTheTrip}. It is made afresh there. Try again clears this line and downloads nothing.`;
+}
 const NOT_TWICE = "Saved rows are not saved twice.";
 
 function stuckWords(kind: RecoveryKind, item: StuckWork) {
@@ -133,7 +142,7 @@ function stuckWords(kind: RecoveryKind, item: StuckWork) {
       };
     case "exports":
       return {
-        advice: "Try again makes the same sheet. Download it from the export window.",
+        advice: exportAdvice(item.retry?.kind === "export" ? item.retry.exportKind : ""),
         linkLabel: "Open the Job Card",
         title: exportTitle(subject),
         words: `${stopped || "It failed. "}${counted(count, "row was", "rows were")} ready.`,
