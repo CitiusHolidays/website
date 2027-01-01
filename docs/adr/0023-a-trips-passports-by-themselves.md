@@ -126,7 +126,11 @@ passport of somebody who was changed or checked in that time, and the folder sta
 
 When a traveller is deleted, a waiting file goes along only when it is surely theirs: the same number, the
 same whole name, and nothing that speaks against it. The reason it waits for, a birth date or any other detail
-that differs, or another gender does (`isSurelyTheirs`). Otherwise it stays, for staff to settle.
+that differs, or another gender does (`isSurelyTheirs`). That a scan is poor speaks for nobody, so it stays as
+well when somebody else on the trip has a name that comes close or the same number (`isNobodyElses`), also
+somebody who does not travel: a father and his son can have one name, and the number may have been typed on the
+wrong one. A trip too large to read whole counts as in doubt. What stays waits for staff, and goes with the trip
+90 days after it.
 
 ### One Google account, several servers
 

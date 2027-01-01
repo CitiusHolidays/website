@@ -39,16 +39,13 @@ import {
   deleteTravellerRecord,
   fillTravellerFromPassport,
 } from "./travellers";
-import { isCleared, moveFile, NO_READING } from "./tripPassportState";
+import { isCleared, MATCH_LIMIT, moveFile, NO_READING } from "./tripPassportState";
 
 /**
  * What a passport file does to a traveller, and how that is taken back (ADR 0023). Every write goes
  * through the same functions as a scan or an upload by staff, so details stay encrypted, start as
  * "Not checked", and a name or a value a person entered is never replaced without them.
  */
-
-/** More travellers than this on one Job Card: a passport waits for a person. */
-export const MATCH_LIMIT = 1500;
 const GENDER = new Map([
   ["F", "Female"],
   ["M", "Male"],
