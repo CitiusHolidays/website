@@ -137,7 +137,7 @@ export default async function Footer() {
 
         <div>
           <h3 className="mb-2 font-semibold text-lg">Follow Us</h3>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap gap-4">
             <div className="transition-transform duration-200 fine-hover:hover:-translate-y-0.5">
               <Link
                 aria-label="Instagram"
@@ -181,7 +181,7 @@ export default async function Footer() {
       <div className="bg-brand-dark/20 py-4">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-brand-muted-on-dark text-sm sm:flex-row">
           <p>© {currentYear} Citius. All Rights Reserved.</p>
-          <div className="mt-2 flex gap-4 sm:mt-0 sm:gap-6">
+          <div className="mt-2 flex flex-wrap justify-center gap-4 sm:mt-0 sm:gap-6">
             <Link
               className="transition-colors hover:text-citius-orange"
               href="/policies?view=terms"

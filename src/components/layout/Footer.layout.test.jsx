@@ -37,3 +37,13 @@ test("The chat button and the Enquire bar leave the footer's legal links free", 
   );
   expect(coveredLegalLinks(faults)).toEqual([]);
 }, 60_000);
+
+test("The footer keeps all its links in the window at twice the text size", async () => {
+  const about = await drawnOn("/about", <p>A page</p>);
+  const faults = await unreachableOn(
+    [320, 390].map((width) => ({ markup: about, name: "about", width })),
+    "html{font-size:200%}"
+  );
+  // That link waits above the window until somebody tabs to it.
+  expect(faults.filter((fault) => !fault.includes("Skip to main content"))).toEqual([]);
+}, 60_000);

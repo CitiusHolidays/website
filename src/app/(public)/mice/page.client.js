@@ -27,9 +27,9 @@ import {
  */
 function ProcessStep({ index, isLast, step }) {
   return (
-    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
+    <li className="grid grid-cols-[min(2.75rem,11.3vw)_minmax(0,1fr)] gap-x-[min(1.25rem,5.2vw)] sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
       <div aria-hidden="true" className="flex flex-col items-center xl:mb-8 xl:flex-row">
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
+        <span className="grid size-[min(2.75rem,11.3vw)] shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
           {index + 1}
         </span>
         {isLast ? null : (

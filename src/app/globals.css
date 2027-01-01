@@ -1393,7 +1393,8 @@ tr:has([data-record-opener][aria-current="true"]) > td {
   );
 }
 
-@media (max-width: 767px) {
+/* In the text's size, as the bar it stands above: enlarged text shows that bar on a wider screen too. */
+@media (width < 48rem) {
   .safe-area-fixed-corner.mobile-bottom-bar-offset,
   .safe-area-fixed-panel.mobile-bottom-bar-offset {
     bottom: calc(max(0.75rem, var(--safe-area-inset-bottom)) + 4.75rem);
@@ -1421,7 +1422,7 @@ body[data-passport-notice] footer {
 }
 
 /* On a phone the Spiritual Trails page has a bar at its foot, and the chat button stands above it. */
-@media (max-width: 767px) {
+@media (width < 48rem) {
   body:has([data-phone-bar]) footer {
     padding-bottom: calc(max(0.75rem, var(--safe-area-inset-bottom)) + 7.75rem);
   }
