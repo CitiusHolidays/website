@@ -274,7 +274,7 @@ function useModernContactForm(initialValues, intent) {
   const clearFocusedField = () => dispatch({ field: null, type: "SET_FOCUSED" });
   const focusField = (event) => dispatch({ field: event.currentTarget.name, type: "SET_FOCUSED" });
 
-  useEarlyInput(formRef, (event) => {
+  useEarlyInput("contact", formRef, (event) => {
     // The server refuses a form that was filled faster than anybody types, and this one was open before.
     formLoadedAtRef.current = Math.round(performance.timeOrigin);
     updateFormValue(event);
@@ -459,6 +459,7 @@ function ContactEnquiryForm({ form }) {
       {...PRIVATE_FORM}
       aria-busy={buttonState === "processing"}
       className="space-y-7"
+      data-early-input="contact"
       hidden={submitted}
       method="dialog"
       noValidate

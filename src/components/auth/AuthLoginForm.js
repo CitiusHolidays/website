@@ -240,7 +240,7 @@ export function AuthLoginForm({
 }) {
   const submitLabel = authSubmitLabel(copy, isLoading, mode);
   const formRef = useRef(null);
-  useEarlyInput(formRef, onInputChange);
+  useEarlyInput("sign-in", formRef, onInputChange);
 
   return (
     <>
@@ -248,6 +248,7 @@ export function AuthLoginForm({
         {...PRIVATE_FORM}
         aria-busy={isLoading}
         className="space-y-4"
+        data-early-input="sign-in"
         onSubmit={onSubmit}
         ref={formRef}
       >

@@ -70,9 +70,9 @@ function Filters({ found }: { found: number }) {
         ? { collection: COLLECTIONS.find(({ id }) => id === target.value)?.id ?? "" }
         : { [target.name]: target.value }
     );
-  useEarlyInput(rootRef, change);
+  useEarlyInput("places", rootRef, change);
   return (
-    <search ref={rootRef}>
+    <search data-early-input="places" ref={rootRef}>
       <div className={styles.filters}>
         <label className={styles.search}>
           <Icon name="search" />

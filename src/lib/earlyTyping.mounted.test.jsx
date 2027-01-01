@@ -80,6 +80,7 @@ beforeAll(async () => {
     addressOf: filter.addressOf,
     ContactForm: contact.default,
     ContactPrefill: contact.ContactPrefill,
+    createRoot: client.createRoot,
     hydrateRoot: client.hydrateRoot,
     Places: places.default,
     renderToString: server.renderToString,
@@ -153,6 +154,35 @@ test("Contact sends what was typed and ticked before the scripts, and raises its
   });
   // The server refuses what was filled faster than three seconds after this.
   expect(sent[0].body.formLoadedAt).toBe(Math.round(performance.timeOrigin));
+});
+
+test("When React draws the form again, the words and the cursor are in the new one", async () => {
+  const page = <parts.ContactForm initialValues={{ message: "", subject: "" }} />;
+  draw(page);
+  const drawn = field("message");
+  field("name").value = TYPED.name;
+  drawn.value = TYPED.message;
+  field("consent").checked = true;
+  drawn.focus();
+  drawn.setSelectionRange(7, 7);
+  // As React does it when something else on the page changes while it starts.
+  await act(async () => {
+    root = parts.createRoot(document.querySelector("form").parentElement.parentElement);
+    root.render(page);
+    await Promise.resolve();
+  });
+  expect(drawn.isConnected).toBe(false);
+  expect(field("message").value).toBe(TYPED.message);
+  expect(document.activeElement).toBe(field("message"));
+  expect(field("message").selectionStart).toBe(7);
+  await typeNow("subject", "A trip");
+  await typeNow("email", TYPED.email);
+  await send();
+  expect(sent[0]?.body).toMatchObject({
+    clientName: TYPED.name,
+    consent: true,
+    notes: `Subject: A trip\n\n${TYPED.message}`,
+  });
 });
 
 test("Leaving Contact lets the browser keep its fields for Back", async () => {
