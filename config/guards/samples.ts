@@ -154,6 +154,24 @@ export const WORKAROUNDS = {
     code: `import { formatMoney as money } from "../lib/money"; export const words = (row) => { const { amount } = row; return money(amount, "INR"); };`,
     guard: "row-currency",
   },
+  "a helper of this file handed whatever the caller got": {
+    code: `async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
+export const save = async (ctx, id, given) => { await step(ctx, id, given); };`,
+    guard: "traveller-contact",
+    names: "hides its fields",
+  },
+  "a helper other files can call too": {
+    code: `export async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
+export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "Approved" }); };`,
+    guard: "traveller-contact",
+    names: "hides its fields",
+  },
+  "a helper passed on by its name": {
+    code: `async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
+export const steps = { step }; export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "Approved" }); };`,
+    guard: "traveller-contact",
+    names: "hides its fields",
+  },
   "a helper that takes any fields": {
     code: `export const patchAny = async (ctx, id, patch: Partial<Doc<"invoices">>) => { await ctx.db.patch("invoices", id, patch); };`,
     guard: "invoice-money",
@@ -181,6 +199,17 @@ export const WORKAROUNDS = {
     code: `export const note = async (ctx, paymentId) => { await ctx.db.insert("unbookedPayments", { amountMinor: 500, paymentId }); };`,
     guard: "unbooked-payment",
     names: "unbookedPayments.ts",
+  },
+  "a phone handed to a helper of this file": {
+    code: `async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
+export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "Approved" }); };
+export const call = async (ctx, id, contactNo) => { await step(ctx, id, { contactNo }); };`,
+    guard: "traveller-contact",
+    names: "second way to write",
+  },
+  "a phone in a wrapper that marks changes": {
+    code: `import { withChangeMarks } from "./lib/changeMarks"; export const call = async (ctx, id, guest, contactNo) => { await ctx.db.patch("travellers", id, withChangeMarks(ctx, guest, { contactNo })); };`,
+    guard: "traveller-contact",
   },
   "a refund written past the ledger": {
     code: `export const refund = async (ctx, id) => { await ctx.db.patch("paymentLinks", id, { refundedMinor: 500 }); };`,
@@ -329,6 +358,10 @@ export const CORRECT_CODE = {
     code: `const profileOf = (ctx, authUserId) => ctx.db.query("userProfiles").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const all = async (ctx, identityIds) => await Promise.all(identityIds.map((id) => profileOf(ctx, id)));`,
   },
+  "a helper of this file whose callers say what they write": {
+    code: `async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
+export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "Approved" }); };`,
+  },
   "a helper only Node actions use": {
     beside: {
       "convex/crm/nodeOnlyAction.ts": `"use node";\nimport { bytesOf } from "./nodeOnlyHelper";\nexport const run = bytesOf;\n`,
@@ -419,6 +452,19 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
   },
   "a ticket group changed in everything but its seats": {
     code: `export const keep = async (ctx, id, pnr: { airline: string; seats: number }) => { const { seats, ...details } = pnr; await ctx.db.patch("pnrs", id, details); };`,
+  },
+  "a traveller written through the wrappers that mark changes": {
+    code: `import { withChangeMarks } from "./lib/changeMarks"; import { withoutIdleTime } from "./lib/unchangedRow";
+export const room = async (ctx, id, guest) => { const patch = { roomType: "Twin" }; await ctx.db.patch("travellers", id, withChangeMarks(ctx, guest, patch)); await ctx.db.patch("travellers", id, withoutIdleTime(guest, { ...patch, updatedAt: 1 })); };`,
+  },
+  "a traveller written with one part of what a helper elsewhere answers": {
+    beside: {
+      "convex/crm/passportCopiesOf.ts":
+        "export async function passportCopiesOf(row) {\n  return { isThere: Boolean(row), marks: { passportDetailsOnly: true } };\n}\n",
+    },
+    code: `import { passportCopiesOf } from "./passportCopiesOf";
+async function marksOf(row) { const { marks } = await passportCopiesOf(row); return { passportCheckStatus: "pending", ...marks }; }
+export const repair = async (ctx, id, row) => { const copies = row ? await passportCopiesOf(row) : null; await ctx.db.patch("travellers", id, { ...(await marksOf(row)), ...copies?.marks }); };`,
   },
   "a trip's dates shown on a screen": {
     code: "export const Dates = ({ job }) => <p>{job.travelStartDate} {job.travelEndDate}</p>;",

@@ -2,6 +2,7 @@ import type { SourceCode, Variable } from "@oxlint/plugins";
 import {
   type AstNode,
   calleeName,
+  initializerOf,
   isFunction,
   localFunction,
   memberName,
@@ -12,6 +13,11 @@ import {
 } from "./ast.ts";
 
 const MAX_DEPTH = 8;
+/** Helpers that hand back the fields they are given, and which argument holds those. */
+const HANDS_BACK = new Map([
+  ["withChangeMarks", 2],
+  ["withoutIdleTime", 1],
+]);
 
 /** The fields a database write sets, and the parts of it this file does not spell out. */
 export interface WrittenFields {
@@ -98,6 +104,68 @@ export function writtenFields(sourceCode: SourceCode, value: AstNode): WrittenFi
     }
   }
 
+  /**
+   * A parameter of a helper only this file can call holds what its callers hand over. Read all of
+   * them, or answer false when something else may call it too.
+   */
+  function readCallers(variable: Variable, depth: number) {
+    const fn = variable.defs[0]?.type === "Parameter" ? variable.defs[0].node : null;
+    if (!isFunction(fn) || fn.type !== "FunctionDeclaration" || !fn.id) {
+      return false;
+    }
+    const position = fn.params.findIndex((parameter) => parameter === variable.identifiers[0]);
+    const helper = resolveVariable(sourceCode, fn.id);
+    if (position < 0 || !helper || fn.parent.type !== "Program") {
+      return false;
+    }
+    if (seen.has(variable)) {
+      return true;
+    }
+    const given = helper.references.map(({ identifier }) => {
+      const { parent } = identifier;
+      const isCall = parent?.type === "CallExpression" && parent.callee === identifier;
+      return isCall ? parent.arguments[position] : null;
+    });
+    if (given.length === 0 || !given.every((argument) => argument)) {
+      return false;
+    }
+    for (const argument of given) {
+      if (argument) {
+        read(argument, depth + 1);
+      }
+    }
+    readChanges(variable, depth);
+    return true;
+  }
+
+  /** The calls a value comes from, such as `row ? await copiesOf(row) : null`. Null when unsure. */
+  function callsBehind(target: AstNode, depth = 0): AstNode[] | null {
+    const node = unwrap(target);
+    if (depth > MAX_DEPTH) {
+      return null;
+    }
+    if (node.type === "CallExpression") {
+      return [node];
+    }
+    if (node.type === "Literal") {
+      return [];
+    }
+    if (node.type === "ConditionalExpression") {
+      const [first, second] = [node.consequent, node.alternate].map((side) =>
+        callsBehind(side, depth + 1)
+      );
+      return first && second ? [...first, ...second] : null;
+    }
+    const made =
+      node.type === "Identifier" ? initializerOf(resolveVariable(sourceCode, node)) : null;
+    return made ? callsBehind(made, depth + 1) : null;
+  }
+
+  /** One part of an answer, `copies.marks` or `const { marks } = ...`, is judged by who answers. */
+  function readPart(part: AstNode, whole: AstNode | null | undefined) {
+    hidden.push(...((whole && callsBehind(whole)) ?? [part]));
+  }
+
   function readCall(node: AstNode, depth: number) {
     if (node.type !== "CallExpression") {
       return;
@@ -127,6 +195,11 @@ export function writtenFields(sourceCode: SourceCode, value: AstNode): WrittenFi
       for (const made of isFunction(make) ? returnedValues(sourceCode, make) : [node]) {
         read(made, depth + 1);
       }
+      return;
+    }
+    const given = node.arguments[HANDS_BACK.get(name ?? "") ?? -1];
+    if (given) {
+      read(given, depth + 1);
       return;
     }
     const callee = unwrap(node.callee);
@@ -201,14 +274,20 @@ export function writtenFields(sourceCode: SourceCode, value: AstNode): WrittenFi
             read(initializer, depth + 1);
             readChanges(variable, depth);
           }
-        } else if (node.name !== "undefined") {
-          hidden.push(node);
+        } else if (node.name !== "undefined" && !(variable && readCallers(variable, depth))) {
+          const isPart =
+            definition?.node.type === "VariableDeclarator" &&
+            definition.node.id.type === "ObjectPattern";
+          readPart(node, isPart ? definition.node.init : null);
           if (variable) {
             readChanges(variable, depth);
           }
         }
         return;
       }
+      case "MemberExpression":
+        readPart(node, node.object);
+        return;
       default:
         hidden.push(node);
     }
