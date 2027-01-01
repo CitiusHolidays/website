@@ -1116,6 +1116,20 @@ export const migrateOperationalControlCatalog = internalMutation({
   }),
 });
 
+/**
+ * Automatic rooms go on by the switch itself, by Undo, or when a timed switch runs out. Each time every
+ * trip is looked at once: who came while it was off gets a room, and a trip with people from before is
+ * marked to wait for its button.
+ */
+async function lookAtTripsWhenRoomsAreOn(
+  ctx: MutationCtx,
+  now: readonly { key: string; state: string }[]
+) {
+  if (now.some(({ key, state }) => key === AUTOMATIC_ROOMS_CONTROL && state === "enabled")) {
+    await ctx.scheduler.runAfter(0, internal.crm.roomFill.fillOpenTrips, {});
+  }
+}
+
 export const applyOperationalChangeSet = mutation({
   args: {
     changes: v.array(operationalChangeValidator),
@@ -1217,14 +1231,10 @@ export const applyOperationalChangeSet = mutation({
         });
       })
     );
-    if (
-      currentRows.some(
-        ({ change }) => change.key === AUTOMATIC_ROOMS_CONTROL && change.state === "enabled"
-      )
-    ) {
-      // Trips that have people already are marked to wait for their button.
-      await ctx.scheduler.runAfter(0, internal.crm.roomFill.fillOpenTrips, {});
-    }
+    await lookAtTripsWhenRoomsAreOn(
+      ctx,
+      currentRows.map(({ change }) => change)
+    );
     if (restorationAt !== null) {
       const scheduledRestorationId = await ctx.scheduler.runAt(
         restorationAt,
@@ -1337,6 +1347,7 @@ export const restoreOperationalChangeSet = internalMutation({
         });
       })
     );
+    await lookAtTripsWhenRoomsAreOn(ctx, statesBefore(changeSet));
     const auditEventId = await ctx.db.insert("operationalControlAuditEvents", {
       action: "change_set_restored",
       actorId: "system",
@@ -1451,6 +1462,7 @@ export const undoOperationalChangeSet = mutation({
         });
       })
     );
+    await lookAtTripsWhenRoomsAreOn(ctx, statesBefore(changeSet));
     if (changeSet.scheduledRestorationId) {
       await ctx.scheduler.cancel(changeSet.scheduledRestorationId);
     }

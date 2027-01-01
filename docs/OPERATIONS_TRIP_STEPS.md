@@ -33,8 +33,8 @@ the rooms all count people in one way.
 
 | Action | Undo | Not possible when |
 | --- | --- | --- |
-| A passport read by itself, or settled by a person | `crm/tripPassports:undo` | Somebody changed or checked the details since. Who has other work on them stays on the trip, without the passport |
-| Not a passport | `crm/tripPassports:undo` | The passport then waits again |
+| A passport read by itself, or settled by a person | `crm/tripPassports:undo` | Somebody changed or checked the details since, or the person is on another trip. Who has other work on them stays on the trip, without the passport |
+| Not a passport | `crm/tripPassports:undo`, which then waits again | Ten minutes are over: the picture is deleted. Or a colleague settled it since |
 | Move somebody to a room, or out of the rooms | `crm/rooms:undoMove` with the answer of `moveToRoom` | They moved on, or the old room is full |
 | The kind of a room | `crm/rooms:undoRoomKind` with the answer of `setRoomKind` | The kind or the people changed since |
 | One automatic change of rooms | `crm/rooms:undoRun`, when the run has `canUndo` | It moved more than 300 people and is not the first filling. Who moved since stays, and so does who cannot go back |
@@ -161,7 +161,8 @@ Controls. **A trip that already had people when it was switched on is not filled
 person: `fillOffered` of the rooms page is true and To do says `rooms_to_fill`, once it has a hotel. The one
 button is `fillNow`. Before it is pressed no change of people, hotel or limit puts anybody in a room; after it
 the trip works like any other. Undoing that first filling takes everybody the CRM has placed out again, guests who came later too; whom staff
-placed stays, and the button is there again. New trips
+placed stays, and the button is there again. However it goes back on, by the switch, by Undo in Settings or when a timed switch
+runs out, every trip is looked at once, so who came meanwhile gets a room. New trips
 fill by themselves. Which trips wait is stored in `roomFillStarts` (`crm/roomFillStart.ts`). Switched off and on
 again, a trip the CRM filled before goes on, and one that got its people meanwhile waits. While it is off, rooms already set stay, and
 staff can still move people and undo a change.
