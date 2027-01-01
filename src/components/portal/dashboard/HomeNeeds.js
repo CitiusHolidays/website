@@ -17,7 +17,7 @@ const REASON_TEXT = {
   decision: "Proposal sent: Sales Decision needed",
   destination: "Destination needs confirmation",
   handoff: "Contracting handoff pending",
-  revision: "Sales revision required",
+  revision: "Dates or destination changed: check for the new Proposal, then decide",
   send: "Costed: proposal not sent yet",
 };
 

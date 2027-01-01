@@ -242,7 +242,8 @@ describe("a row decision that is being saved", () => {
 
     await doublePress(buttonsIn(container, "APR-A", "Approve")[0]);
     expect(calls).toHaveLength(1);
-    const reason = "The Finance approval request is stale; resubmit the expense";
+    const reason =
+      "This expense changed after it was sent to Finance. It has to be submitted again.";
     await act(async () => calls[0].reject(refusal(reason)));
     await untilShown(reason);
     expect(document.body.textContent).toContain(reason);

@@ -69,16 +69,16 @@ const MARKDOWN_SEPARATOR_ROW_PATTERN = /^\s*\|?\s*:?-+/;
 function errorMessage(error: Error | null) {
   if (error) {
     if (ENCRYPTED_ERROR_PATTERN.test(error.message)) {
-      return "This file is encrypted. Preview is unavailable; use Download to open it securely in its original application.";
+      return "This file has a password, so it cannot be shown here. Download it and open it with the password.";
     }
     if (RESOURCE_ERROR_PATTERN.test(error.message)) {
-      return "This file exceeds the safe preview processing limits. Download remains available.";
+      return "This file is too big or damaged, so it cannot be shown here. Download it to open it.";
     }
     if (CORRUPT_ERROR_PATTERN.test(error.message)) {
-      return "This file appears corrupt or uses an unsupported document variant. Download remains available.";
+      return "This file is damaged or of a kind that cannot be shown here. Download it to open it.";
     }
   }
-  return "Preview could not be prepared for this file. Download remains available.";
+  return "This file cannot be shown here. Download it to open it.";
 }
 
 function withPreviewTimeout<Result>(
@@ -207,8 +207,8 @@ function accessibleSpreadsheetSheets(markdown: string) {
 
 function formulaStatusText(status: SpreadsheetFormulaStatus["status"]) {
   return status === "unsupported"
-    ? "Formula not recalculated in preview; the stored workbook result is shown."
-    : "Formula recalculated in preview.";
+    ? "Shows the last result saved in the file."
+    : "Worked out again for this preview.";
 }
 
 function AccessibleSpreadsheetDocument({
@@ -591,7 +591,7 @@ function usePdfRenderer({
       // screen and tells the reader, instead of leaving the buttons silently unresponsive.
       const reportPageFailure = () => {
         if (!disposed) {
-          emitWarning("That page could not be shown. Download remains available.");
+          emitWarning("That page cannot be shown here. Download the file to read it.");
         }
       };
       goPreviousRef.current = () => goToPage(currentPage - 1).catch(reportPageFailure);
@@ -759,7 +759,7 @@ function PdfRenderer(
         />
       </div>
       <article aria-label={`Accessible text for ${pageLabel}`} className="sr-only">
-        <p>{accessiblePageText || "No extractable text on this page."}</p>
+        <p>{accessiblePageText || "No text was found on this page. It may be a picture."}</p>
       </article>
     </div>
   );
@@ -771,7 +771,7 @@ async function loadDocxViewer(
   onPosition: (label: string) => void,
   onWarning: (message: string) => void
 ): Promise<OoxmlViewerLoadResult> {
-  onWarning("Interactive, embedded, and external content is not activated in preview.");
+  onWarning("Links and moving parts only work in the downloaded file.");
   const { DocxDocument, DocxScrollViewer } = await import("@silurus/ooxml/docx");
   const document = await DocxDocument.load(bytes.slice(0), {
     mode: "worker",
@@ -809,7 +809,7 @@ async function loadPptxViewer(
   onPosition: (label: string) => void,
   onWarning: (message: string) => void
 ): Promise<OoxmlViewerLoadResult> {
-  onWarning("Interactive, embedded, and external content is not activated in preview.");
+  onWarning("Links and moving parts only work in the downloaded file.");
   const { PptxPresentation, PptxScrollViewer } = await import("@silurus/ooxml/pptx");
   const presentation = await PptxPresentation.load(bytes.slice(0), {
     mode: "worker",
@@ -847,14 +847,10 @@ async function loadXlsxViewer(
   const formulaStatuses = new Map(
     prepared.formulaStatuses.map((entry) => [`${entry.sheetName}!${entry.cell}`, entry.status])
   );
-  onWarning("Macros, external data, and remote links are not activated in preview.");
+  onWarning("Links and macros only work in the downloaded file.");
   if (prepared.unsupportedFormulaCount > 0) {
     onWarning(
-      `${prepared.unsupportedFormulaCount} formula${prepared.unsupportedFormulaCount === 1 ? " was" : "s were"} not recalculated in preview; stored workbook results are shown.`
-    );
-  } else if (prepared.recalculatedFormulaCount > 0) {
-    onWarning(
-      `${prepared.recalculatedFormulaCount} safe formula${prepared.recalculatedFormulaCount === 1 ? " was" : "s were"} recalculated for preview.`
+      `${prepared.unsupportedFormulaCount} ${prepared.unsupportedFormulaCount === 1 ? "formula shows" : "formulas show"} the last result saved in the file.`
     );
   }
   const { XlsxViewer, XlsxWorkbook } = await import("@silurus/ooxml/xlsx");
@@ -887,12 +883,12 @@ async function loadXlsxViewer(
         const formulaStatus = formulaStatuses.get(`${context.sheetName}!${reference}`);
         if (formulaStatus === "unsupported") {
           onDetail(
-            `Selected ${reference}. Formula: ${formula}. Not recalculated in preview. ${cell.displayText ? `Stored result: ${cell.displayText}.` : "Stored result unavailable."}`
+            `Selected ${reference}. Formula: ${formula}. ${cell.displayText ? `Last result saved in the file: ${cell.displayText}.` : "The file holds no result for it."}`
           );
           return;
         }
         onDetail(
-          `Selected ${reference}. Formula: ${formula}. Recalculated in preview. Displayed result: ${cell.displayText || "Unknown"}.`
+          `Selected ${reference}. Formula: ${formula}. Result: ${cell.displayText || "Unknown"}.`
         );
         return;
       }
@@ -1080,9 +1076,7 @@ function ImageRenderer({
         alt={`Preview of ${fileName}`}
         className="max-h-[calc(100dvh-10rem)] max-w-full object-contain transition-transform motion-reduce:transition-none"
         height={1200}
-        onError={() =>
-          onError("This image could not be decoded safely. Download remains available.")
-        }
+        onError={() => onError("This picture cannot be shown here. Download it to open it.")}
         src={objectUrl}
         style={{ transform: `scale(${scale}) rotate(${rotation}deg)` }}
         unoptimized

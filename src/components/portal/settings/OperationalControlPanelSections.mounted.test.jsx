@@ -76,6 +76,90 @@ const controlLabels = new Map([
 ]);
 
 describe("Mounted live feature control sections", () => {
+  // The server's own fallback is off, but for CRM intake and the pending invoices it is on.
+  const fallbacks = [
+    { effectiveEnabled: false, now: "Off", standardEnabled: true },
+    { effectiveEnabled: false, now: "Off", standardEnabled: false },
+    { effectiveEnabled: true, now: "On", standardEnabled: true },
+  ];
+  const developer = {
+    group: "1 needs a developer",
+    label: "needs a developer",
+    step: "Ask a developer to repair it.",
+  };
+  const admin = { group: "1 to set again", label: "set it again", step: "Set it again." };
+  const uselessSettings = [
+    {
+      name: "missing",
+      row: { configuredState: "normal", revision: 0, source: "missing_safe_default" },
+      who: developer,
+    },
+    {
+      name: "stored twice",
+      row: { configuredState: "unavailable", revision: 0, source: "corrupt_safe_default" },
+      who: developer,
+    },
+    {
+      name: "safe default",
+      row: { configuredState: "unavailable", revision: 3, source: "missing_safe_default" },
+      who: admin,
+    },
+    {
+      name: "expired",
+      row: {
+        configuredState: "unavailable",
+        expiresAt: 1_700_000_000_000,
+        revision: 3,
+        source: "expired_safe_default",
+      },
+      who: admin,
+    },
+  ];
+  test.each(
+    uselessSettings.flatMap((setting) => fallbacks.map((fallback) => ({ ...setting, fallback })))
+  )(
+    "says the same everywhere when the setting is $name and the feature is $fallback.now (default on: $fallback.standardEnabled)",
+    async ({ fallback: { now, ...fallback }, row, who }) => {
+      const healthy = {
+        ...control,
+        blockedBy: [],
+        category: "AI",
+        configuredState: "normal",
+        dependencies: [],
+        effectiveEnabled: true,
+        source: "configured_default",
+      };
+      const view = await mount(
+        <OperationalControlCatalog
+          controlLabels={controlLabels}
+          controls={[
+            { ...healthy, ...row, ...fallback, category: "Contact" },
+            { ...healthy, key: "ai.concierge", label: "Citius Concierge" },
+          ]}
+          filter="all"
+          onFilterChange={noop}
+          onSearchChange={noop}
+          onStage={noop}
+          search=""
+          staged={new Map()}
+        />
+      );
+      const groups = [...view.container.querySelectorAll("button[aria-expanded]")];
+      // Two groups and no search: only one that needs attention opens without a press.
+      expect(groups.map((group) => group.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
+      expect(groups[0].textContent).toBe(`Contact1 control · ${who.group}`);
+      const badges = [...view.container.querySelectorAll('[data-slot="portal-badge"]')];
+      expect(badges.map((badge) => badge.textContent)).toEqual([`${now}: ${who.label}`]);
+      expect(badges[0].className).toContain("portal-attention");
+      const toggle = view.container.querySelector('[role="switch"]');
+      expect(toggle.getAttribute("aria-checked")).toBe(String(fallback.effectiveEnabled));
+      expect(view.container.querySelector("details").textContent).toContain(
+        `Now ${now.toLowerCase()}: the saved setting cannot be used. ${who.step}`
+      );
+      await view.unmount();
+    }
+  );
+
   test("shows the exact target instead of assuming every deployment is Production", async () => {
     const view = await mount(
       <OperationalTargetBanner
@@ -107,12 +191,60 @@ describe("Mounted live feature control sections", () => {
     );
     const toggle = view.container.querySelector('[role="switch"]');
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(view.container.textContent).toContain("Configured as Available");
+    expect(view.container.textContent).toContain("is available, even when you switch it on.");
     expect(view.container.textContent).toContain("CRM bell notifications");
     expect(view.container.textContent).not.toContain("notifications.crm_bell");
     await act(async () => toggle.click());
     expect(stagedControls).toEqual([["inbound.sales_bell", "disabled"]]);
     await view.unmount();
+  });
+
+  test("says whether a feature is on or off, why, and what the default setting does", async () => {
+    const textOf = async (change) => {
+      const view = await mount(
+        <OperationalControlCatalog
+          controlLabels={controlLabels}
+          controls={[{ ...control, blockedBy: [], dependencies: [], ...change }]}
+          filter="all"
+          onFilterChange={noop}
+          onSearchChange={noop}
+          onStage={noop}
+          search=""
+          staged={new Map()}
+        />
+      );
+      const text = view.container.textContent;
+      await view.unmount();
+      return text;
+    };
+    const paused = await textOf({ configuredState: "paused", source: "explicit_disabled" });
+    expect(paused).toContain("Now off: paused by an Admin.");
+    expect(paused).toContain("Use the default, which is on");
+    const standard = { configuredState: "normal", source: "configured_default" };
+    expect(await textOf({ ...standard, effectiveEnabled: true })).toContain(
+      "Now on: the default setting."
+    );
+    expect(await textOf({ ...standard, standardEnabled: false })).toContain(
+      "Use the default, which is off"
+    );
+    expect(
+      await textOf({ configuredState: "unavailable", source: "expired_safe_default" })
+    ).toContain("Now off: the saved setting cannot be used. Set it again.");
+    const askDeveloper = "the saved setting cannot be used. Ask a developer to repair it.";
+    expect(
+      await textOf({ configuredState: "unavailable", revision: 0, source: "missing_safe_default" })
+    ).toContain(askDeveloper);
+    expect(
+      await textOf({ configuredState: "unavailable", source: "corrupt_safe_default" })
+    ).toContain(askDeveloper);
+    expect(
+      await textOf({
+        availability: "unavailable",
+        configuredState: "unavailable",
+        effectiveEnabled: null,
+        source: "unavailable",
+      })
+    ).toContain("Now: unavailable.");
   });
 
   test("shows a control that is off by default as off, and one press switches it on", async () => {
@@ -198,7 +330,7 @@ describe("Mounted live feature control sections", () => {
     expect(expanded("Payments")).toBe("true");
     expect(groupButton("Infrastructure")?.textContent).toContain("2 controls · all available");
     expect(groupButton("AI")?.textContent).toContain("1 control · 1 paused");
-    expect(groupButton("Payments")?.textContent).toContain("1 staged");
+    expect(groupButton("Payments")?.textContent).toContain("1 not applied yet");
     expect(view.container.textContent).not.toContain("Cleanup AI runtime");
     expect(view.container.textContent).toContain("Citius Concierge");
 
@@ -274,7 +406,10 @@ describe("Mounted live feature control sections", () => {
     expect(reason.hasAttribute("maxlength")).toBe(false);
     expect(restoration.value).toBe("2h");
     expect(view.container.textContent).toContain("Available → Paused");
-    expect(view.container.textContent).toContain("exact state");
+    expect(view.container.textContent).toContain(
+      "If somebody changed this feature in the meantime, nothing is applied."
+    );
+    expect(view.container.textContent).toContain("every feature above goes back to what it was");
     expect(view.container.textContent).toContain("preview-control-check");
     expect(view.container.textContent).toContain("Inbound Sales email unavailable");
     // In the page's flow, so an open review never covers a control or a field.
@@ -286,6 +421,65 @@ describe("Mounted live feature control sections", () => {
       )
     ).toBe(true);
     await view.unmount();
+  });
+
+  test("names where a feature with a useless setting is now and where it goes", async () => {
+    const expired = {
+      ...control,
+      blockedBy: [],
+      configuredState: "unavailable",
+      source: "expired_safe_default",
+    };
+    const view = await mount(
+      <ChangeSetReviewPanel
+        allControls={[expired]}
+        changes={[{ control: expired, state: "enabled" }]}
+        controlLabels={controlLabels}
+        identity={{
+          targetDeployment: "preview-control-check",
+          targetEnvironment: "preview",
+          targetRevision: "abc1234",
+        }}
+        onApply={noop}
+        onCancel={noop}
+        onReasonChange={noop}
+        onRestorationChange={noop}
+        pending={false}
+        reason=""
+        restoration="none"
+      />
+    );
+    expect(view.container.textContent).toContain("Now off → Available");
+    await view.unmount();
+  });
+
+  test("names a time for going back only when one was chosen", async () => {
+    const review = (restoration) => (
+      <ChangeSetReviewPanel
+        allControls={[control]}
+        changes={[{ control, state: "disabled" }]}
+        controlLabels={controlLabels}
+        identity={{
+          targetDeployment: "preview-control-check",
+          targetEnvironment: "preview",
+          targetRevision: "abc1234",
+        }}
+        onApply={noop}
+        onCancel={noop}
+        onReasonChange={noop}
+        onRestorationChange={noop}
+        pending={false}
+        reason=""
+        restoration={restoration}
+      />
+    );
+    const untimed = await mount(review("none"));
+    expect(untimed.container.textContent).not.toContain("At that time");
+    expect(untimed.container.textContent).toContain("Nothing goes back automatically.");
+    await untimed.unmount();
+    const timed = await mount(review("30m"));
+    expect(timed.container.textContent).toContain("At that time every feature above goes back");
+    await timed.unmount();
   });
 
   test("offers multiple major-feature recipes without side-effect toggles", async () => {
@@ -465,9 +659,7 @@ describe("Mounted live feature control sections", () => {
         selected={new Set()}
       />
     );
-    expect(empty.container.textContent).toContain(
-      "No Production Test Lab checks are available for this source revision"
-    );
+    expect(empty.container.textContent).toContain("This version of the CRM has no checks to run.");
     expect(empty.container.textContent).toContain("No Test Lab runs yet");
     await empty.unmount();
   });
@@ -612,11 +804,17 @@ describe("Mounted live feature control sections", () => {
         receipts={[]}
       />
     );
-    expect(view.container.textContent).toContain("Production Change Set applied");
-    expect(view.container.textContent).toContain("Automatic restoration completed");
+    expect(view.container.textContent).toContain("Changes applied");
+    expect(view.container.textContent).toContain("Went back automatically, as planned");
     expect(view.container.textContent).toContain("Latest change undone");
     expect(view.container.textContent).toContain("preview-control-check");
     expect(view.container.querySelectorAll("article")).toHaveLength(3);
+    // An undo and an automatic return show where the feature went, not the change they took back.
+    expect([...view.container.querySelectorAll("article li")].map((li) => li.textContent)).toEqual([
+      "Inbound Sales bell: Default setting → Paused",
+      "Inbound Sales bell: Paused → Default setting",
+      "Inbound Sales bell: Paused → Default setting",
+    ]);
     expect(view.container.textContent).not.toContain("Roll back");
     await view.unmount();
   });
@@ -659,9 +857,9 @@ describe("Mounted live feature control sections", () => {
     expect(failedCard?.className).not.toContain("emerald");
     expect(failed.container.querySelector(".lucide-check")).toBeNull();
     expect(failedCard?.getAttribute("data-result-tone")).toBe("failed");
-    expect(failed.container.textContent).toContain("Automatic restoration needs attention");
+    expect(failed.container.textContent).toContain("Could not go back automatically");
     // The failed restoration did not run, so the controls are still in their applied state.
-    expect(failed.container.textContent).toContain("Inbound Sales bell: Normal behavior → Paused");
+    expect(failed.container.textContent).toContain("Inbound Sales bell: Default setting → Paused");
     expect(failed.container.textContent).toContain("nothing was restored");
     // A restoration that already failed is not still scheduled.
     expect(failed.container.textContent).not.toContain("Restores");
@@ -713,9 +911,11 @@ describe("Mounted live feature control sections", () => {
       button.textContent?.includes("Undo this change now")
     );
     expect(undoButton?.disabled).toBe(true);
-    expect(view.container.textContent).toContain("Normal behavior");
+    expect(view.container.textContent).toContain("Default setting");
     expect(view.container.textContent).toContain("preview-control-check");
-    expect(view.container.textContent).toContain("one-shot");
+    expect(view.container.textContent).toContain(
+      "Only the latest change can be undone, and only once."
+    );
     await view.unmount();
   });
   test("searches only completed Test Lab runs and labels the run button by state", async () => {
@@ -769,13 +969,13 @@ describe("Mounted live feature control sections", () => {
         search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
       });
     };
-    expect(runs()).toEqual(["1 checks by Admin User", "1 checks by Ops Lead"]);
+    expect(runs()).toEqual(["1 check by Admin User", "1 check by Ops Lead"]);
     await type("  KOCHI ");
-    expect(runs()).toEqual(["1 checks by Admin User"]);
+    expect(runs()).toEqual(["1 check by Admin User"]);
     await type("scheduled_job:digest");
-    expect(runs()).toEqual(["1 checks by Ops Lead"]);
+    expect(runs()).toEqual(["1 check by Ops Lead"]);
     await type("nothing matches");
-    expect(view.container.textContent).toContain("No Test Lab runs yet.");
+    expect(view.container.textContent).toContain("No tests match this search.");
     expect(
       [...view.container.querySelectorAll("button")].some(
         (button) => button.textContent === "Run 2 selected checks"

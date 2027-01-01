@@ -50,7 +50,7 @@ A queue that reached its limit shows a plus sign, such as "100+". "Team workload
 
 `DashboardCoverageNotice` remains visible whenever aggregate coverage is incomplete or stale. It states that values may be partial and shows the last successful completion when available. "Data as of" and "Period" are written only while they matter: the data is stale, a total is cut, or a total does not follow the period. The line under the greeting keeps its height when it is empty. The shared period controls retain the portal's DD/MM/YYYY display rules, and the action/period row uses a stable grid layout so changing the range does not reposition quick actions at desktop widths.
 
-The period is All time, 30d, MTD or Custom. The From and To boxes show only for Custom, and are there from the start when the page opens with dates that are no preset. A preset closes them, and **Clear dates** goes back to All time. The phone's period window works the same way. While a period is on, the heading of the totals names it ("Totals, last 30 days").
+The period is All time, 30d, This month or Custom. The From and To boxes show only for Custom, and are there from the start when the page opens with dates that are no preset. A preset closes them, and **Clear dates** goes back to All time. The phone's period window works the same way. While a period is on, the heading of the totals names it ("Totals, last 30 days").
 
 ## Verification
 

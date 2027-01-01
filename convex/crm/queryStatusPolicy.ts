@@ -104,10 +104,14 @@ function assertConfirmedDecisionFields(args: SalesDecisionCommand) {
     throw new ConvexError("Command ID is required to confirm an order");
   }
   if (!args.proposalId?.trim()) {
-    throw new ConvexError("Select the handed-off proposal before confirming the order.");
+    throw new ConvexError(
+      "Choose the Proposal the client accepted, then confirm the order. Only the newest version sent to Sales can be chosen, and its price is used."
+    );
   }
   if (!(Number.isSafeInteger(args.proposalRevision) && Number(args.proposalRevision) > 0)) {
-    throw new ConvexError("Select an exact handed-off proposal revision before confirming.");
+    throw new ConvexError(
+      "Choose the Proposal the client accepted, then confirm the order. Only the newest version sent to Sales can be chosen, and its price is used."
+    );
   }
 }
 
@@ -304,7 +308,7 @@ export function assertConfirmedQueryIsTerminal(
   );
   if (terminalStatus) {
     throw new ConvexError(
-      `${terminalStatus} is final. Use the linked workflow rather than changing the Sales Decision.`
+      `This Query is already ${terminalStatus}. That is final, so its status cannot be changed any more.`
     );
   }
 }
@@ -322,7 +326,7 @@ export function buildQueryStatusPatch({
   }
   if (args.contractingStatus && !args.salesStatus && !args.leadStage) {
     if (["Order Confirmed", "Order Lost"].includes(args.contractingStatus)) {
-      throw new ConvexError("Contracting Progress cannot set a terminal Sales Decision.");
+      throw new ConvexError("Only Sales can confirm or lose an order, with Sales Decision.");
     }
     // SAFETY: the branch requires only contractingStatus and excludes every conflicting command field.
     return buildContractingProgressPatch({ args: args as ContractingProgressCommand, now });

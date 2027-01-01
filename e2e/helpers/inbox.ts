@@ -34,7 +34,8 @@ export async function openRuns(page: Page) {
 export async function openInbox(page: Page) {
   await page.goto("/portal/activity");
   await expectInboxLoaded(page);
-  await expect(page.getByText(/^0 shown\. That is all of them\./)).toHaveCount(0);
+  // The inbox pages by itself: the activity log behind it must not offer its own records here.
+  await expect(page.getByRole("button", { name: "Load more records" })).toHaveCount(0);
 }
 
 /**

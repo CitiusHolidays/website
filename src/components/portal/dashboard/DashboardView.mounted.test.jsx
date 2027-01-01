@@ -402,7 +402,7 @@ describe("Staff home order and reads", () => {
     const container = await mountHome("Ticketing", {
       summary: { ...SUMMARY, ticketingStats: { cancelReq: 49, onHold: 343, reissue: 15 } },
     });
-    expect(headings(container)).toEqual(["Leaving in the next 30 days", "Follow-up queues"]);
+    expect(headings(container)).toEqual(["Leaving in the next 30 days", "To follow up"]);
     for (const count of ["343", "49", "15"]) {
       expect(container.textContent.split(count)).toHaveLength(2);
     }
@@ -712,7 +712,7 @@ describe("One number on one page", () => {
           partialTotals,
         },
       });
-    const clear = "Your follow-up queues are clear.";
+    const clear = "Nothing to follow up.";
     expect((await waiting({ jobCardsPending: 0 })).textContent).toContain(clear);
     const three = await waiting({ jobCardsPending: 3 });
     expect(three.textContent).not.toContain(clear);

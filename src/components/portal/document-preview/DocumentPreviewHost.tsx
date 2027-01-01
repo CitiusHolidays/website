@@ -105,13 +105,13 @@ interface PreviewErrorPayload {
 function previewWarningMessage(code: string) {
   switch (code) {
     case "embedded_content_omitted":
-      return "Embedded interactive content was omitted from this preview.";
+      return "Moving parts of this file are not shown here.";
     case "external_content_omitted":
-      return "External content and remote links were not loaded.";
+      return "Content from outside this file is not shown here.";
     case "formula_not_recalculated":
-      return "Some workbook formulas use their stored results.";
+      return "Some formulas show the last result saved in the file.";
     case "unsupported_content_omitted":
-      return "Some unsupported content was omitted from this preview.";
+      return "Some parts of this file cannot be shown here.";
     default:
       return "";
   }
@@ -134,12 +134,12 @@ function previewError(status: number, payload?: { error?: string; errorCode?: st
     return "You no longer have access to preview this file. Close the viewer and refresh your workspace.";
   }
   if (payload?.errorCode === "encrypted") {
-    return "This file is encrypted. Preview is unavailable; use Download to open it securely in its original application.";
+    return "This file has a password, so it cannot be shown here. Download it and open it with the password.";
   }
   if (payload?.errorCode === "corrupt") {
-    return "This file appears corrupt, so it cannot be previewed. Download remains available.";
+    return "This file is damaged, so it cannot be shown here. Download it to open it.";
   }
-  return payload?.error || "Preview is unavailable for this file. Download remains available.";
+  return payload?.error || "This file cannot be shown here. Download it to open it.";
 }
 
 function closeDocumentPreview(

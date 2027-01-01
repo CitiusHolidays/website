@@ -634,7 +634,7 @@ describe("Protected inbound intent Convex boundaries", () => {
         queryType: "FIT",
         travelType: "International Travel",
       })
-    ).rejects.toThrow("already been triaged");
+    ).rejects.toThrow("already dealt with this lead");
   });
 
   test("Bounds list reads at the server and starts from the pending-status index", async () => {
@@ -689,7 +689,7 @@ describe("Protected inbound intent Convex boundaries", () => {
         dismissalReason: "duplicate_enquiry",
         intentId: "inboundQueryIntents_1",
       })
-    ).rejects.toThrow("already been triaged");
+    ).rejects.toThrow("already dealt with this lead");
   });
 
   test("Unauthenticated and non-Sales staff cannot read the index", async () => {

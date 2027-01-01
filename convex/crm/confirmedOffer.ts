@@ -68,7 +68,7 @@ export async function assertEligibleProposalForConfirmation(
   const currentRevision = proposal.proposalRevision ?? 1;
   if (currentRevision !== proposalRevision || link.handedOffRevision !== proposalRevision) {
     throw new ConvexError(
-      "The selected Proposal revision is not the current revision handed to Sales. Refresh and try again."
+      "This Proposal has changed since it was sent to Sales. Choose it again under Accepted Proposal. If it is not there, ask Contracting to send it again."
     );
   }
   const handoff = await ctx.db
@@ -78,7 +78,9 @@ export async function assertEligibleProposalForConfirmation(
     )
     .unique();
   if (!handoff) {
-    throw new ConvexError("The exact Proposal revision has no immutable Sales handoff.");
+    throw new ConvexError(
+      "This Proposal was never sent to Sales. Ask Contracting to press Send to Sales first."
+    );
   }
   return { handoff, link, proposal };
 }
@@ -94,7 +96,7 @@ export async function createConfirmedOfferSnapshot(
   }
   const existing = await loadConfirmedOfferForQuery(ctx, queryId);
   if (existing) {
-    throw new ConvexError("This query already has a confirmed offer snapshot.");
+    throw new ConvexError("This Query already has a Confirmed Offer.");
   }
   if (input.confirmedPax < 1) {
     throw new ConvexError("Passenger count must be greater than zero.");
@@ -177,10 +179,14 @@ export async function snapshotNewlyConfirmedOffer(
     return;
   }
   if (!args.proposalId?.trim()) {
-    throw new ConvexError("Select the accepted proposal before confirming the order.");
+    throw new ConvexError(
+      "Choose the Proposal the client accepted, then confirm the order. Only the newest version sent to Sales can be chosen, and its price is used."
+    );
   }
   if (!(Number.isSafeInteger(args.proposalRevision) && Number(args.proposalRevision) > 0)) {
-    throw new ConvexError("Select the exact handed-off proposal revision before confirming.");
+    throw new ConvexError(
+      "Choose the Proposal the client accepted, then confirm the order. Only the newest version sent to Sales can be chosen, and its price is used."
+    );
   }
   const { offerId } = await createConfirmedOfferSnapshot(ctx, access, {
     approxMargin: args.approxMargin,

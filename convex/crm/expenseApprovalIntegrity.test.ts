@@ -373,7 +373,7 @@ describe("Expense approval integrity", () => {
         expenseId: "expense_owner",
         status: "Approved",
       })
-    ).rejects.toThrow("changed after manager approval");
+    ).rejects.toThrow("changed after the manager approved it");
 
     tables.expenseEntries[0] = { ...tables.expenseEntries[0], proofDigest: "digest-a" };
     // SAFETY: This test controls the asserted value at the framework boundary below.
@@ -772,12 +772,12 @@ describe("Expense approval integrity", () => {
         await expect(
           // SAFETY: This test controls the asserted value at the framework boundary below.
           fromAny<any, unknown>(removeExpense)._handler(ctx, { expenseId: "expense_owner" })
-        ).rejects.toThrow("Expenses that entered approval cannot be deleted");
+        ).rejects.toThrow("kept as a record and cannot be deleted");
         setIdentity("auth_finance");
         await expect(
           // SAFETY: This test controls the asserted value at the framework boundary below.
           fromAny<any, unknown>(removeExpense)._handler(ctx, { expenseId: "expense_owner" })
-        ).rejects.toThrow("Expenses that entered approval cannot be deleted");
+        ).rejects.toThrow("kept as a record and cannot be deleted");
         expect(tables.expenseEntries).toHaveLength(1);
         expect(tables.approvalRequests.map((row) => row._id)).toContain(approvalId);
       })

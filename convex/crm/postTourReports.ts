@@ -171,7 +171,7 @@ async function editable(ctx: MutationCtx, id: Id<"postTourReports">) {
 function revisionMatches(actual: number, expected: number) {
   if (actual !== expected) {
     throw new ConvexError(
-      "This report changed in another session. Reload it before saving; your local draft is retained."
+      "Somebody else changed this report while you had it open. Copy what you wrote, reload the page to see their version, then add yours and save."
     );
   }
 }
@@ -198,7 +198,7 @@ export const saveDraft = mutation({
     }
     if (current?._id !== args.reportId) {
       throw new ConvexError(
-        "This report changed in another session. Your local draft is retained; reload the saved report before retrying."
+        "Somebody else changed this report while you had it open. Copy what you wrote, reload the page to see their version, then add yours and save."
       );
     }
     revisionMatches(current?.revision ?? 0, args.expectedRevision);

@@ -154,7 +154,7 @@ const PLACES = {
 };
 
 describe("The two dates", () => {
-  // On the last day of a 31-day month MTD and 30d are the same dates, so use another day.
+  // On the last day of a 31-day month, This month and 30d are the same dates, so use another day.
   beforeEach(() => {
     setSystemTime(new Date("2026-08-12T12:00:00+05:30"));
   });
@@ -171,9 +171,9 @@ describe("The two dates", () => {
       expect(custom.getAttribute("aria-expanded")).toBe("true");
       expect(custom.getAttribute("aria-pressed")).toBe("true");
       expect(partButton(part, "All time").getAttribute("aria-pressed")).toBe("false");
-      await act(async () => partButton(part, "MTD").click());
+      await act(async () => partButton(part, "This month").click());
       expect(dateBoxes(part)).toBe(0);
-      expect(partButton(part, "MTD").getAttribute("aria-pressed")).toBe("true");
+      expect(partButton(part, "This month").getAttribute("aria-pressed")).toBe("true");
       await act(async () => root.unmount());
       container.remove();
     });
@@ -261,7 +261,7 @@ describe("Period presets on the day in India", () => {
         setSystemTime(new Date(`${day}T${time}+05:30`));
         const month = { from: monthStart, to: day };
         expect(await pressPreset("30d")).toEqual({ from: monthAgo, to: day });
-        expect(await pressPreset("MTD")).toEqual(month);
+        expect(await pressPreset("This month")).toEqual(month);
         expect(dateRangeQueryArg(month)).toEqual(month);
         // In a month of 31 days both presets mean the same on its last day.
         expect(getDashboardPeriodPresetId(month)).toBe(monthAgo === monthStart ? "30d" : "mtd");

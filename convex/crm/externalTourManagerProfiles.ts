@@ -218,14 +218,14 @@ async function assertUniqueIdentity(
     : null;
   if (staffByEmail && !ownLogin(staffByEmail)) {
     throw new ConvexError(
-      "This contact belongs to an existing staff member. Use their staff tour-manager identity."
+      "This contact belongs to an existing staff member, who needs no profile here. Choose them under Tour Managers instead."
     );
   }
   if (identity.phoneNormalized) {
     const staff = await ctx.db.query("staffUsers").withIndex("by_active").take(501);
     if (staff.length > 500) {
       throw new ConvexError(
-        "Staff phone identity verification exceeded its bound. Use an email or ask an administrator to resolve the identity."
+        "This phone number could not be compared with the staff list. Add their email instead, or ask an Admin."
       );
     }
     if (
@@ -235,7 +235,7 @@ async function assertUniqueIdentity(
       )
     ) {
       throw new ConvexError(
-        "This phone belongs to an existing staff member. Use their staff tour-manager identity."
+        "This phone belongs to an existing staff member, who needs no profile here. Choose them under Tour Managers instead."
       );
     }
   }
@@ -494,7 +494,7 @@ async function enableLogin(
       .first();
     if (sameEmail) {
       throw new ConvexError(
-        "This email belongs to an existing staff member. Use their staff tour-manager identity."
+        "This email belongs to an existing staff member, who needs no profile here. Choose them under Tour Managers instead."
       );
     }
     const staffId = await ctx.db.insert("staffUsers", {

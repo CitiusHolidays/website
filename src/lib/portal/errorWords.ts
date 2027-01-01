@@ -35,13 +35,40 @@ export function errorAsSent<Cause>(error: Cause): string | undefined {
     : undefined;
 }
 
+/** A code for programs, such as "FORBIDDEN": never words for a person. */
+const CODE = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
+/** What a person reads for the codes that say more than "it did not work". */
+const NEEDS_A_DEVELOPER =
+  "Nothing was changed, because the saved setting of one of these features cannot be used. Ask a developer to repair it.";
+const CODE_WORDS = new Map([
+  ["CORRUPT_OPERATIONAL_CONTROL", NEEDS_A_DEVELOPER],
+  ["FORBIDDEN", "You do not have access to change this. Ask Operations or an Admin."],
+  [
+    "OPERATIONAL_CHANGE_SET_UNDO_UNAVAILABLE",
+    "This change cannot be undone any more, because it was already undone or there is a newer change.",
+  ],
+  ["OPERATIONAL_CONTROL_RELEASE_SETUP_REQUIRED", NEEDS_A_DEVELOPER],
+  [
+    "OPERATIONAL_CONTROL_TEMPORARY_CHANGE_ACTIVE",
+    "One of these features is on a timed change, so nothing was applied. Wait until it ends. You can undo only the latest change.",
+  ],
+  [
+    "PRODUCTION_TEST_RUN_ALREADY_ACTIVE",
+    "An earlier test is not finished, so you cannot start a new one. Resume it first.",
+  ],
+  [
+    "STALE_OPERATIONAL_CHANGE_SET",
+    "Somebody changed one of these features in the meantime, so nothing was applied. Check your changes, then apply them again.",
+  ],
+]);
+
 /**
  * The words of an error that were written for a person. Undefined for a browser's or JavaScript's own
- * text, such as "Failed to fetch", so that whoever shows it uses their own plain line.
+ * text, such as "Failed to fetch", and for a code without words here, so that whoever shows it uses
+ * their own plain line.
  */
 export function errorWords<Cause>(error: Cause): string | undefined {
   const words = errorAsSent(error);
-  return words?.trim() === "FORBIDDEN"
-    ? "You do not have access to change this. Ask Operations or an Admin."
-    : words;
+  const code = words?.trim() ?? "";
+  return CODE.test(code) ? CODE_WORDS.get(code) : words;
 }

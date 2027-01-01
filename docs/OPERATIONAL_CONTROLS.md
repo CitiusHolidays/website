@@ -47,15 +47,19 @@ state is missing, expired or corrupt: CRM intake, and the Pending booking invoic
 issues invoices the Billing policy already promises and does nothing until the company's invoice
 details are configured.
 
-The catalog shows **Configured State** separately from **Blocked Capability**. A control can be
-configured as Available while a paused dependency prevents the capability from running. The
-switch always represents the configured state; the blocking feature is named separately. **Use
-normal behavior** removes the explicit override and returns to the catalog behavior. A control
-whose normal behavior is off shows its switch as off, marked **Off by default**.
+The switch always shows what an Admin set. A feature can be switched on while another feature it
+needs is paused. It then stays off: its label says **Off: needs another feature**, and a line below
+names the feature it waits for. **Use the default, which is on** (or **off**) removes the Admin's own
+setting and returns to the catalog behavior. A control whose default is off shows its switch as off,
+marked **Off by default**.
 
-The catalog is grouped by product area and supports search plus Paused, Temporary, Blocked, and
-Staged filters. Technical keys, revisions, dependencies, and enforcement seams stay in expandable
-details.
+When the stored state is missing, stored twice or expired, the switch shows what the feature really
+does. The label says **Off** or **On** and who has to act: **needs a developer** when the server
+refuses a change, **set it again** when an Admin can. The line of a closed group counts both.
+
+The catalog is grouped by product area. It has a search and the filters **Paused**, **Blocked**,
+**Temporary** and **Changes not applied yet**. Where a control is enforced, its revision and who last
+changed it are under **Technical details**.
 
 ### The switches of the old payment provider
 

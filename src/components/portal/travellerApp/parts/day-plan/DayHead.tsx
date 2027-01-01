@@ -37,7 +37,10 @@ export function DayHead({
       (await confirm({
         confirmLabel: "Remove the day",
         losesWork: true,
-        message: `${plural(day.stops.length, "stop")} go with it. One step back brings them all back.`,
+        message:
+          day.stops.length === 1
+            ? "1 stop goes with it. Undo brings it back."
+            : `${plural(day.stops.length, "stop")} go with it. Undo brings them all back.`,
         title: `Remove day ${day.day}${day.title ? `, ${day.title}` : ""}?`,
       }));
     if (agreed) {

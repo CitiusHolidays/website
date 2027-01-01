@@ -47,7 +47,9 @@ function HeadcountStopRow({ stop }: { stop: HeadcountStop }) {
 
 function HeadcountDaysList({ days }: { days: HeadcountDays }) {
   if (days.length === 0) {
-    return <p className="mt-2 text-brand-muted text-sm">No headcounts synced yet.</p>;
+    return (
+      <p className="mt-2 text-brand-muted text-sm">No headcounts from the tour manager yet.</p>
+    );
   }
   return (
     <div className="mt-2 space-y-3">
@@ -82,7 +84,9 @@ function AnnouncementsList({ jobCardId }: { jobCardId: string }) {
     return <div className="mt-2 h-12 rounded bg-brand-light motion-safe:animate-pulse" />;
   }
   if (results.length === 0) {
-    return <p className="mt-2 text-brand-muted text-sm">No announcements synced yet.</p>;
+    return (
+      <p className="mt-2 text-brand-muted text-sm">No announcements from the tour manager yet.</p>
+    );
   }
   return (
     <>

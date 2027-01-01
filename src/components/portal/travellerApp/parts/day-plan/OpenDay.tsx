@@ -146,7 +146,7 @@ export function OpenDay({
       />
       {late.size > 0 ? (
         <p className="flex flex-wrap items-center gap-x-3 pb-1.5 text-brand-muted text-sm">
-          Some times here are out of order. Travellers read them as they stand.
+          Some times here are out of order. Travellers see them in this order.
           <button
             className="portal-quiet-btn -ml-[0.6rem] text-sm!"
             onClick={() => hands.sortDay(day.key)}

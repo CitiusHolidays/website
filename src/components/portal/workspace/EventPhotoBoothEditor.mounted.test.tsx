@@ -847,6 +847,20 @@ describe("Event Photo Booth staff editor", () => {
       await view.unmount();
     }
   });
+  test("says in words that saving failed when the server sends a code without a sentence", async () => {
+    const view = await mount({
+      saveDraftScenes: () => Promise.reject(new ConvexError("SOME_NEW_CODE")),
+    });
+    try {
+      await enterEnglishName(view.container, "My draft");
+      await act(async () => view.button("Save draft").click());
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe(
+        "The change could not be saved. Your edits are still on this page. Keep it open and try again."
+      );
+    } finally {
+      await view.unmount();
+    }
+  });
   test("explains why the booth cannot open without losing the current draft", async () => {
     const view = await mount({
       setAvailability: () => Promise.reject(new ConvexError("NO_VISIBLE_SCENES")),

@@ -61,6 +61,6 @@ export function recordedOutcomeCopy({
   const reason = dismissalReason ? ` Reason: ${label ?? dismissalReason}.` : "";
   const date = triagedAt
     ? ` Outcome recorded: ${formatReceived(triagedAt)}.`
-    : " Outcome date unavailable for this legacy record.";
-  return `This lead is already ${status}. It cannot be triaged again.${reason}${date}`;
+    : " The date was not recorded.";
+  return `This lead is already ${status}. It cannot be changed any more.${reason}${date}`;
 }

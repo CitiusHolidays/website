@@ -2,14 +2,23 @@
 
 import { FormNote, Input, Select } from "@/components/portal/PortalModalForm";
 import { linkedRecordName, withLinkedRecord } from "@/lib/portal/entityModalLinks";
+import { OFFER_BLOCKERS } from "@/lib/portal/modalLifecycle";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
 
 const OFFER_NOTICES = {
   loading: {
-    text: "Loading the immutable Confirmed Offer…",
+    text: "Loading the Confirmed Offer…",
   },
   missing: {
-    text: "This Query has no Confirmed Offer. Sales must confirm an exact handed-off Proposal revision before Accounts can open a Job Card.",
+    text: OFFER_BLOCKERS.missing,
+    tone: "danger",
+  },
+  unconfirmed: {
+    text: OFFER_BLOCKERS.unconfirmed,
+    tone: "danger",
+  },
+  unreadable: {
+    text: OFFER_BLOCKERS.unreadable,
     tone: "danger",
   },
 };
@@ -130,6 +139,8 @@ export function EntityModalJobCardFields({
         />
         <ConfirmedOfferNotice form={form} state="loading" />
         <ConfirmedOfferNotice form={form} state="missing" />
+        <ConfirmedOfferNotice form={form} state="unconfirmed" />
+        <ConfirmedOfferNotice form={form} state="unreadable" />
       </EntityModalFieldSection>
       <EntityModalFieldSection title="Trip">
         <Input

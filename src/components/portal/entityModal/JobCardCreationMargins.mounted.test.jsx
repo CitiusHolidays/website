@@ -140,7 +140,12 @@ async function mount(form) {
   };
 }
 test("Creation shows both distinct snapshot margins read-only before a Job Card number exists", async () => {
-  const query = { approxMargin: 99_999, confirmedOffer: offer, id: "q1" };
+  const query = {
+    approxMargin: 99_999,
+    confirmedOffer: offer,
+    id: "q1",
+    salesStatus: "Order Confirmed",
+  };
   const form = jobCardProposalLinkPatch({
     form: { queryId: "q1" },
     modal: "jobCard",
@@ -174,7 +179,7 @@ test("Zero, missing snapshot and changing selections do not invent or retain a m
   );
   await view.render({ ...missing, _confirmedOfferState: "ready" });
   expect(marginInput(view.container, "Approx. Margin (INR)")?.value).toBe("");
-  for (const state of ["loading", "missing"]) {
+  for (const state of ["loading", "missing", "unconfirmed", "unreadable"]) {
     // biome-ignore lint/performance/noAwaitInLoops: state transitions on the same mounted form are intentionally sequential.
     await view.render({
       _confirmedOfferState: state,
@@ -297,7 +302,7 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     await selectConfirmedQuery("Q-q2");
     expectMargins("", "");
     expectPrice("", "");
-    expect(document.body.textContent).toContain("Loading the immutable Confirmed Offer");
+    expect(document.body.textContent).toContain("Loading the Confirmed Offer");
     await releaseDetail("q1", { ...offer, approxMargin: 88_888 });
     expectMargins("", "");
     await releaseDetail("q2", { ...offer, approxMargin: 0, profitPerPax: -1250.5 });
@@ -327,7 +332,38 @@ test("Accounts trip edits survive query selection, unavailable details and fresh
     details.set("q2", null);
     await render();
     expectMargins("", "");
-    expect(document.body.textContent).toContain("This Query has no Confirmed Offer");
+    expect(document.body.textContent).toContain(
+      "This Query was deleted or is not open to you, so you cannot open a Job Card for it. Ask Sales."
+    );
+    expect(document.body.textContent).not.toContain("no Confirmed Offer saved");
+
+    const notConfirmed =
+      "This order is not confirmed by Sales yet, so you cannot open a Job Card for it. Ask Sales.";
+    const noOffer =
+      "This order has no Confirmed Offer saved, so no Job Card can be opened for it. Tell an Admin, so a developer can repair it.";
+    const timesShown = (text) => document.body.textContent.split(text).length - 1;
+    const pressSave = async () => {
+      await act(async () =>
+        document
+          .querySelector("form")
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+      );
+    };
+    for (const [salesStatus, contractingStatus, said, unsaid] of [
+      ["Order Confirmed", "Proposal in progress", noOffer, notConfirmed],
+      ["Proposal Sent", "Proposal in progress", notConfirmed, noOffer],
+      ["Proposal Sent", "Order Confirmed", noOffer, notConfirmed],
+    ]) {
+      details.set("q2", { ...listed[1], confirmedOffer: null, contractingStatus, salesStatus });
+      // biome-ignore lint/performance/noAwaitInLoops: one open form goes through the states in order.
+      await render();
+      expectMargins("", "");
+      expect(timesShown(said)).toBe(1);
+      await pressSave();
+      // Once beside the Query, and once as the reason why Save did nothing.
+      await until(() => timesShown(said) === 2);
+      expect(timesShown(unsaid)).toBe(0);
+    }
     await releaseDetail("q2", { ...offer, approxMargin: 0, profitPerPax: -1250.5 });
     expectMargins("0", "-1250.5");
     expectEditedTrip();

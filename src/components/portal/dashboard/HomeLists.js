@@ -42,10 +42,10 @@ export function HomeAttention({ complete, items, today }) {
 
 /** Each queue this person can open, with how much is in it. An empty queue is left out. */
 export function HomeQueues({
-  empty = "Your follow-up queues are clear.",
+  empty = "Nothing to follow up.",
   note,
   rows,
-  title = "Follow-up queues",
+  title = "To follow up",
 }) {
   const filled = rows.filter((row) => row.value > 0 || row.partial);
   if (!rows.length) {

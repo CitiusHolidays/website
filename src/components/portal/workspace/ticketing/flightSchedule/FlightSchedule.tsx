@@ -96,7 +96,10 @@ function ScheduleDays({
   return (
     <div>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-6 gap-y-1 pb-3">
-        <p className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
+        <p
+          className="text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums"
+          role="status"
+        >
           {summary}
         </p>
         <div className="flex flex-wrap items-center gap-x-4">
@@ -172,10 +175,14 @@ export function FlightSchedule({
   if (lines.length === 0) {
     return (
       <ListEmptyState
-        label={filterEmptyMessage({
-          defaultMessage: "No flight itinerary imported yet.",
-          filtersActive,
-        })}
+        label={
+          filtersActive && moreToLoad
+            ? "Nothing in the flights loaded so far matches. Load more records to keep looking, or clear the filters."
+            : filterEmptyMessage({
+                defaultMessage: "No flight itinerary imported yet.",
+                filtersActive,
+              })
+        }
         onClear={filtersActive ? clearAllFilters : undefined}
       />
     );

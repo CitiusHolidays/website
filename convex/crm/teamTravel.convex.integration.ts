@@ -657,7 +657,7 @@ describe("reusable external tour-manager profiles", () => {
     });
     await expect(
       fixture.actor("head").mutation(api.crm.externalTourManagerProfiles.create, profileInput)
-    ).rejects.toThrow("verification exceeded its bound");
+    ).rejects.toThrow("could not be compared with the staff list");
     const { id } = await fixture
       .actor("head")
       .mutation(api.crm.externalTourManagerProfiles.create, { ...profileInput, phone: "" });

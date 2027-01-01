@@ -87,7 +87,7 @@ export function TourDetailsSection({
     change({ ...draft, tour: { ...draft.tour, [key]: value } });
   return (
     <Section
-      help="Details start from this Job Card. Check them before submitting; the report keeps its own snapshot."
+      help="Details start from this Job Card. Check them before you submit: later changes to the Job Card do not change the report."
       number={1}
     >
       <div className="grid gap-5 sm:grid-cols-2">

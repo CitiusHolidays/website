@@ -76,7 +76,7 @@ describe("Portal file preview route policy", () => {
     );
     expect(internalFailure.status).toBe(500);
     expect(await internalFailure.json()).toEqual({
-      error: "Preview is unavailable. Download remains available.",
+      error: "This file cannot be shown here. You can still download it.",
       status: "unavailable",
     });
   });

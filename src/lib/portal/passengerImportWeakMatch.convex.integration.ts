@@ -36,10 +36,12 @@ import { parsePassengerWorkbook, parsePassportWorkbook } from "./spreadsheetImpo
 
 installImportEncryptionKey();
 
+/** What receipts of 2026 hold, word for word. Typed out, so that nobody can change it along with the code. */
+const CLASH_SAVED_UNTIL_2027 =
+  "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.";
+
 const FINALIZE_BATCH_MUTATION = "crm/imports:finalizePassengerImportBatch";
 const RECORD_OPERATION_BATCH_MUTATION = "crm/imports:recordPassengerImportOperationBatch";
-const CONFLICT_OR_RETRY_MESSAGE = /conflict|retry/i;
-const EARLIER_IMPORT_MESSAGE = /earlier import/i;
 
 /** Runs the first batch through the real action with one finalization mutation failing before it runs. */
 async function commitFirstBatchWithFailure(f: Harness, rows: SheetRow[], failingMutation: string) {
@@ -1330,7 +1332,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
     expect(result).toMatchObject({ created: 0, failed: 1, total: 1, updated: 0 });
     expect(result.batches[0]).toMatchObject({ status: "retryable" });
     expect(result.batches[0]?.errors).toEqual([expect.objectContaining({ kind: "retryable" })]);
-    expect(result.batches[0]?.errors[0]?.message).toMatch(CONFLICT_OR_RETRY_MESSAGE);
+    expect(result.batches[0]?.errors[0]?.message).toBe(IMPORT_CONFLICT_MESSAGE);
     const guests = await travellersOf(f);
     expect(guests).toHaveLength(1);
     const [bob] = guests;
@@ -1523,7 +1525,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       const annaPreview = reopened.find((row) => row.id === annaId);
       expect(annaPreview).toMatchObject({
         action: "refuse",
-        message: expect.stringMatching(EARLIER_IMPORT_MESSAGE),
+        message: IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
       });
       expect(annaPreview?.travellerId).not.toBe(bob._id);
 
@@ -1531,7 +1533,7 @@ describe("two rows of one sheet that share a passport number, one with a space",
       expect(retried.batches[1]).toMatchObject({ created: 0, failed: 1, total: 1, updated: 0 });
       expect(retried.batches[1]?.rowResults?.find((row) => row.id === annaId)).toMatchObject({
         disposition: "failed",
-        message: expect.stringMatching(EARLIER_IMPORT_MESSAGE),
+        message: IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
       });
       expect(await f.t.run((ctx) => ctx.db.get("travellers", bob._id))).toMatchObject({
         _id: bobBefore?._id,
@@ -1663,6 +1665,43 @@ describe("two rows of one sheet that share a passport number, one with a space",
     expect(await uiPreview(f, rows)).toMatchObject([
       { action: "update", id: annaRow.id, travellerId: anna._id },
     ]);
+  });
+
+  test("a receipt that saved the clash in the words of before still leaves the other guest as they are", async () => {
+    const f = await setup();
+    const { request } = await annaConflictFixture(f);
+    const { result } = await commitWithInjectedRow(f, request, preparedBobRow(BOB_WITH_EXPIRY));
+    expect(result.rowResults).toMatchObject([{ disposition: "failed" }]);
+    await f.t.run(async (ctx) => {
+      const [receipts, batches] = await Promise.all([
+        ctx.db.query("crmImportBatches").collect(),
+        ctx.db.query("passengerImportOperationBatches").collect(),
+      ]);
+      await Promise.all([
+        ...receipts.map(({ _id, errors }) =>
+          ctx.db.patch("crmImportBatches", _id, {
+            errors: errors.map((error) => ({ ...error, message: CLASH_SAVED_UNTIL_2027 })),
+          })
+        ),
+        ...batches.map(({ _id }) =>
+          ctx.db.patch("passengerImportOperationBatches", _id, { conflictedRowIds: undefined })
+        ),
+      ]);
+    });
+    const bob = await bobOf(f);
+    if (!bob) {
+      throw new Error("expected Bob to exist");
+    }
+    const detailsBefore = await detailsOf(f, bob._id);
+    expect(detailsBefore).toMatchObject([{ lastFour: "0001", travellerId: bob._id }]);
+
+    const again = await f.ops.action(api.crm.importActions.commitPassengerImport, request);
+
+    expect(again).toMatchObject({ created: 0, failed: 1, updated: 0 });
+    expect(again.rowResults).toMatchObject([{ message: IMPORT_CONFLICT_MESSAGE }]);
+    expect(await f.t.run((ctx) => ctx.db.get("travellers", bob._id))).toEqual(bob);
+    expect(await detailsOf(f, bob._id)).toEqual(detailsBefore);
+    expect(await travellersOf(f)).toHaveLength(1);
   });
 
   test("a create conflict by import key keeps refusing on preview and retries until resolved", async () => {

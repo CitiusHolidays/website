@@ -7,6 +7,7 @@ import {
   IMPORT_CONFLICT_MESSAGE,
   IMPORT_PROVENANCE_INCOMPLETE_MESSAGE,
   IMPORT_WORKER_CONCURRENCY,
+  isImportConflict,
   LONGER_NAME_MESSAGE,
   mapWithConcurrency,
   publicImportErrorMessage,
@@ -249,11 +250,11 @@ describe("Bounded import worker policy", () => {
       "retryable"
     );
     expect(IMPORT_CONFLICT_MESSAGE).toContain("passport number");
-    expect(IMPORT_CONFLICT_MESSAGE).toContain("import identity");
+    expect(IMPORT_CONFLICT_MESSAGE).toContain("the same details");
     expect(IMPORT_CONFLICT_MESSAGE).toContain("Job Card");
     expect(IMPORT_CONFLICT_MESSAGE).not.toContain("Re-preview");
     expect(IMPORT_CONFLICT_MESSAGE).not.toContain("retry the import");
-    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("earlier import");
+    expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("earlier upload of this sheet");
     expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).toContain("Job Card");
     expect(IMPORT_PROVENANCE_INCOMPLETE_MESSAGE).not.toContain("start a fresh import");
   });
@@ -278,4 +279,15 @@ test("The id of a batch from before numbers were hashed is still known, and no i
   expect(id).toMatch(BATCH_ID);
   const carrying = { ...keyed, earlier: { importKey: row.importKey } };
   expect(stableImportBatchId("jobCards_1", 0, [carrying])).toBe(id);
+});
+
+test("Knows a clash by the words of today and by those a saved receipt can hold", () => {
+  expect(isImportConflict({ message: IMPORT_CONFLICT_MESSAGE })).toBe(true);
+  expect(
+    isImportConflict({
+      message:
+        "Another guest on this Job Card now matches this row by passport number or import identity. Resolve the conflict on the Job Card before retrying, or update the guest directly.",
+    })
+  ).toBe(true);
+  expect(isImportConflict({ message: "Something else" })).toBe(false);
 });

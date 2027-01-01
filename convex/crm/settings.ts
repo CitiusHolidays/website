@@ -1302,8 +1302,8 @@ export const restoreOperationalChangeSet = internalMutation({
     );
     if (conflict || problem) {
       const reason = conflict
-        ? "Automatic restoration could not run because a newer or corrupt control state was found. No controls were changed."
-        : `Automatic restoration did not run. ${problem} No controls were changed.`;
+        ? "The features were not set back, because somebody changed one of them in the meantime or its setting could not be read. Nothing was changed."
+        : `The features were not set back. ${problem} Nothing was changed.`;
       const auditEventId = await ctx.db.insert("operationalControlAuditEvents", {
         action: "change_set_restoration_failed",
         actorId: "system",

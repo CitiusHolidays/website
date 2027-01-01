@@ -258,6 +258,9 @@ function validateAssignJobCardOwner(form, problems) {
   requireText(problems, form, "staffId", "Select a team member.");
 }
 
+const CHOOSE_PROPOSAL =
+  "Choose the Proposal the client accepted. Only the newest version sent to Sales can be chosen.";
+
 function validateSalesDecision(form, problems) {
   const decision = form.salesDecision || form.salesStatus || "Proposal in discussion";
   if (decision === "Order Lost") {
@@ -267,10 +270,10 @@ function validateSalesDecision(form, problems) {
     }
   }
   if (decision === "Order Confirmed") {
-    requireText(problems, form, "proposalId", "Choose the Proposal the client accepted.");
+    requireText(problems, form, "proposalId", CHOOSE_PROPOSAL);
     const revision = Number(form.proposalRevision);
     if (!(Number.isSafeInteger(revision) && revision > 0)) {
-      problems.field("proposalId", "Choose the Proposal the client accepted.");
+      problems.field("proposalId", CHOOSE_PROPOSAL);
     }
   }
   const confirmed = [decision, form.salesStatus, form.contractingStatus].includes(

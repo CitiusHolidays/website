@@ -496,7 +496,7 @@ test("the sacred places of a trip are found, chosen and saved over what the page
   await open();
   const places = () => host.querySelector('[aria-label="Sacred places"]').textContent;
   expect(places()).toContain("Kedarnath");
-  expect(places()).toContain("the day after the trip ends");
+  expect(places()).toContain("The day after the trip ends");
   await press("Change the sacred places");
   await until(dialogIsIn);
   expect(named("Save the places").disabled).toBe(true);

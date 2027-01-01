@@ -16,7 +16,7 @@ function ticketRowAttention(row: PortalTicketListRow): PortalGridAttention | und
   }
   // "Cancelled" does not say what is left to do, so its reason stands without the word.
   return row.ticketStatus === "Cancelled"
-    ? { ...attention, label: "Review refund requirements" }
+    ? { ...attention, label: "Check whether a refund is due" }
     : { ...attention, repeats: ["status"] };
 }
 

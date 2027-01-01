@@ -203,7 +203,7 @@ describe("OperationalControlsPanel authentication boundary", () => {
       controlSwitch.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }))
     );
     const reviewButton = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.startsWith("Review 1 staged")
+      button.textContent?.startsWith("Review 1 change")
     );
     await act(async () =>
       reviewButton.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }))
@@ -305,9 +305,7 @@ describe("OperationalControlsPanel authentication boundary", () => {
     );
     await act(async () => runButton.click());
 
-    expect(toastCalls).toEqual([
-      ["error", expect.stringContaining("OPERATIONAL_CONTROL_TARGET_MISMATCH")],
-    ]);
+    expect(toastCalls).toEqual([["error", "Could not run the selected Test Lab checks."]]);
     expect(runButton.disabled).toBe(false);
 
     await act(async () => root.unmount());
@@ -348,7 +346,7 @@ describe("OperationalControlsPanel authentication boundary", () => {
 
     await act(async () => container.querySelector('[role="switch"]').click());
     const review = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.startsWith("Review 1 staged")
+      button.textContent?.startsWith("Review 1 change")
     );
     await act(async () => review.click());
     const reason = container.querySelector("textarea");
@@ -367,7 +365,7 @@ describe("OperationalControlsPanel authentication boundary", () => {
 
     expect(toastCalls.at(-1)).toEqual([
       "error",
-      expect.stringContaining("STALE_OPERATIONAL_CHANGE_SET"),
+      "Somebody changed one of these features in the meantime, so nothing was applied. Check your changes, then apply them again.",
     ]);
     expect(container.querySelector("textarea")?.value).toBe(
       "Pause Concierge after reviewing provider health."
@@ -468,7 +466,10 @@ describe("OperationalControlsPanel authentication boundary", () => {
       },
       reference: "undoOperationalChangeSet",
     });
-    expect(toastCalls.at(-1)).toEqual(["error", expect.stringContaining("UNDO_NOT_LATEST")]);
+    expect(toastCalls.at(-1)).toEqual([
+      "error",
+      "The change was not undone. Refresh and try again.",
+    ]);
     expect(container.textContent).toContain("Undo this change now");
 
     queryResults.set("undoOperationalChangeSet:result", {

@@ -124,7 +124,7 @@ convex/crm/pnrSeatRules.ts: seatNumber
 convex/crm/postTourFeedbackActions.ts: limit.retryAfterSeconds
 convex/crm/postTourFeedbackActions.ts: rateLimit.retryAfterSeconds
 convex/crm/postTourReports.ts: error
-convex/crm/productionTestLab.ts: missing.join(", ")
+convex/crm/productionTestLab.ts: labelsOf(missing)
 convex/crm/productionTestLab.ts: recipe.id
 convex/crm/proposalHandoffCommands.ts: handoff.proposal.proposalCode
 convex/crm/proposalHandoffCommands.ts: handoff.query.queryCode

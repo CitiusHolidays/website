@@ -44,7 +44,7 @@ export function portalPreviewResultResponse(result) {
   }
   if (result?.status !== "ready") {
     return jsonResponse(
-      { error: "Preview is unavailable", status: "unavailable" },
+      { error: "This file cannot be shown here.", status: "unavailable" },
       { status: 404 }
     );
   }
@@ -77,7 +77,7 @@ export function portalPreviewErrorResponse(error) {
   if (mapped.status === 429) {
     return mapped;
   }
-  let message = "Preview is unavailable. Download remains available.";
+  let message = "This file cannot be shown here. You can still download it.";
   if (mapped.status === 403) {
     message = "You do not have access to preview this file.";
   } else if (mapped.status === 404) {

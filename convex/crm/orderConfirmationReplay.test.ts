@@ -217,7 +217,9 @@ describe("Order Confirmed replay", () => {
         ...CONFIRM_ARGS,
         proposalRevision: 2,
       })
-    ).rejects.toThrow("not the current revision handed to Sales");
+    ).rejects.toThrow(
+      "This Proposal has changed since it was sent to Sales. Choose it again under Accepted Proposal. If it is not there, ask Contracting to send it again."
+    );
     expect(tables.confirmedOffers).toHaveLength(0);
     expect(tables.commandReceipts).toHaveLength(0);
   });

@@ -123,7 +123,7 @@ export function JobCardNeeds({
   return (
     <JobCardSection id="needs" title="What needs doing">
       <div className="grid @2xl:grid-cols-2 gap-x-10 gap-y-6">
-        <NeedsList title="Blockers">
+        <NeedsList title="Still missing">
           {blockers.length > 0 && job.travelStartDate ? (
             <p className={`mt-0.5 text-brand-muted ${META}`}>
               Before departure on{" "}
@@ -147,7 +147,7 @@ export function JobCardNeeds({
               })}
             </ul>
           ) : (
-            <p className="mt-1.5 text-brand-muted text-sm">No readiness blockers.</p>
+            <p className="mt-1.5 text-brand-muted text-sm">Nothing is missing.</p>
           )}
         </NeedsList>
         <NeedsList title="Next actions">

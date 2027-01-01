@@ -190,6 +190,7 @@ describe("JobCardProposalLinkPatch", () => {
               visaCostPerPax: 3000,
             },
             id: "query_1",
+            salesStatus: "Order Confirmed",
           },
         ],
       })
@@ -219,6 +220,55 @@ describe("JobCardProposalLinkPatch", () => {
     ).toEqual({ _confirmedOfferState: "loading" });
   });
 
+  describe("Each reason a Job Card cannot be opened has its own state", () => {
+    const offer = {
+      approxMargin: 5,
+      confirmedPax: 18,
+      profitPerPax: 7,
+      proposalId: "proposal_old",
+    };
+    const cleared = { approxMargin: "", profitPerPax: "", proposalId: "" };
+    const patchFor = (row, form = {}) =>
+      jobCardProposalLinkPatch({
+        focusedQueryDetail: { id: "query_1", row },
+        form: { queryId: "query_1", ...form },
+        modal: "jobCard",
+      });
+    const query = (fields) => ({ confirmedOffer: null, id: "query_1", ...fields });
+    const open = { contractingStatus: "Proposal in progress", salesStatus: "Proposal Sent" };
+
+    test("Loading", () => {
+      expect(patchFor(undefined)).toEqual({ _confirmedOfferState: "loading" });
+    });
+
+    for (const [state, name, row] of [
+      ["unreadable", "a Query that is gone or not theirs", null],
+      ["unconfirmed", "a Query nobody confirmed", query(open)],
+      ["unconfirmed", "a lost one that kept its offer", query({ ...open, confirmedOffer: offer })],
+      ["missing", "confirmed by Sales", query({ ...open, salesStatus: "Order Confirmed" })],
+      [
+        "missing",
+        "confirmed in Contracting",
+        query({ ...open, contractingStatus: "Order Confirmed" }),
+      ],
+    ]) {
+      test(`${state}: ${name}`, () => {
+        expect(patchFor(row)).toEqual({ _confirmedOfferState: state, ...cleared });
+        expect(patchFor(row, { _confirmedOfferState: state })).toBeNull();
+      });
+    }
+
+    for (const field of ["salesStatus", "contractingStatus"]) {
+      test(`Ready: confirmed by ${field}, with its offer`, () => {
+        const row = query({ ...open, confirmedOffer: offer, [field]: "Order Confirmed" });
+        expect(patchFor(row)).toMatchObject({
+          _confirmedOfferState: "ready",
+          proposalId: "proposal_old",
+        });
+      });
+    }
+  });
+
   test("Hydrates once per selected Query so later edits are preserved", () => {
     expect(
       jobCardProposalLinkPatch({
@@ -233,6 +283,7 @@ describe("JobCardProposalLinkPatch", () => {
           {
             confirmedOffer: { confirmedPax: 18, proposalId: "proposal_old" },
             id: "query_1",
+            salesStatus: "Order Confirmed",
           },
         ],
       })
@@ -338,7 +389,10 @@ test("A hydrated creation query recovers its margins after a pending read withou
   form = {
     ...form,
     ...jobCardProposalLinkPatch({
-      focusedQueryDetail: { id: "q1", row: { confirmedOffer: offer, id: "q1" } },
+      focusedQueryDetail: {
+        id: "q1",
+        row: { confirmedOffer: offer, id: "q1", salesStatus: "Order Confirmed" },
+      },
       form,
       modal: "jobCard",
     }),

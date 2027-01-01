@@ -33,56 +33,56 @@ export interface ProductionTestRecipe {
 const CORE_PRODUCTION_TEST_RECIPES = [
   {
     controls: ["inbound.crm_intake"],
-    description: "Validate the inbound-lead contract without creating a CRM lead or notifications.",
+    description: "Checks that a new enquiry can be taken in. No lead or notification is created.",
     id: "inbound_leads",
     kind: "inbound_leads",
     label: "Inbound leads",
   },
   {
     controls: ["email.auth.verification", "email.auth.password_reset", "email.auth.staff_setup"],
-    description: "Validate authentication-email templates and routing without sending email.",
+    description: "Checks the emails about accounts and passwords. No email is sent.",
     id: "auth_email",
     kind: "auth_email",
     label: "Authentication email",
   },
   {
     controls: ["notifications.crm_bell", "email.crm_workflow"],
-    description: "Validate CRM notification routing without creating bell or email deliveries.",
+    description: "Checks who would be told about CRM updates. Nobody is notified.",
     id: "crm_notifications",
     kind: "crm_notifications",
     label: "CRM notifications",
   },
   {
     controls: ["ai.concierge"],
-    description: "Validate the Concierge request seam without calling an AI provider.",
+    description: "Checks that the Concierge can take a question. No AI is called.",
     id: "concierge",
     kind: "concierge",
     label: "Citius Concierge",
   },
   {
     controls: ["ai.journey_planner"],
-    description: "Validate the Journey Planner seam without calling an AI provider.",
+    description: "Checks that the Journey Planner can take a request. No AI is called.",
     id: "journey_planner",
     kind: "journey_planner",
     label: "Journey Planner",
   },
   {
     controls: ["payments.cashfree_new_order"],
-    description: "Validate new-order preparation without creating a Cashfree order or booking.",
+    description: "Checks that a new payment can be prepared. No order or booking is created.",
     id: "cashfree_new_order",
     kind: "cashfree_new_order",
     label: "New Cashfree order",
   },
   {
     controls: ["files.document_preview_preparation"],
-    description: "Validate document-preview preparation without uploading or converting a file.",
+    description: "Checks that a file can be prepared. Nothing is uploaded or converted.",
     id: "document_preview",
     kind: "document_preview",
     label: "Document preview",
   },
   {
     controls: ["public.sacred_bharat_001"],
-    description: "Validate the Sacred Bharat publication gate without recording player activity.",
+    description: "Checks whether it is shown or hidden. No player activity is recorded.",
     id: "sacred_bharat_publication",
     kind: "sacred_bharat_publication",
     label: "Sacred Bharat / 001",
@@ -101,7 +101,7 @@ export const PRODUCTION_TEST_RECIPES: readonly ProductionTestRecipe[] = [
   ...SCHEDULED_JOBS.map(
     (scheduledJob): ProductionTestRecipe => ({
       controls: [scheduledJobControlKey(scheduledJob)],
-      description: `Validate ${scheduledJobLabel(scheduledJob)} through its real dispatch boundary without executing writes.`,
+      description: "Checks that this job can start. It changes nothing.",
       id: `scheduled_job:${scheduledJob}`,
       kind: "scheduled_job",
       label: `Scheduled job — ${scheduledJobLabel(scheduledJob)}`,
@@ -160,7 +160,7 @@ export interface ProductionTestRecipeResult {
 }
 
 function failureDetail(exit: Exit.Exit<unknown, unknown>) {
-  return Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "Unknown recipe failure";
+  return Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "It failed without saying why.";
 }
 
 interface ProbeOutcome {
@@ -175,7 +175,7 @@ function unregisteredRecipeResult(
 ): ProductionTestRecipeResult {
   return {
     cleanup: "passed",
-    detail: "Recipe is not registered.",
+    detail: "This version of the CRM no longer has this check.",
     durationMs,
     label: recipeId,
     recipeId,
@@ -183,9 +183,9 @@ function unregisteredRecipeResult(
     status: "failed",
     steps: [
       {
-        detail: "Recipe is not registered.",
+        detail: "This version of the CRM no longer has this check.",
         id: "recipe-registration",
-        label: "Recipe registration",
+        label: "Find the check",
         status: "failed",
       },
     ],
@@ -211,27 +211,27 @@ function failedRecipeResult(
     status: "failed",
     steps: [
       {
-        detail: "Recipe registration and immutable input validation passed.",
+        detail: "The check is known and its test data is valid.",
         id: "validate-input",
-        label: "Validate the recipe input",
+        label: "Prepare the check",
         status: "passed",
       },
       {
         detail,
         id: "safe-boundary",
-        label: "Reach the controlled effect boundary",
+        label: "Try the feature without sending or saving",
         status: "failed",
       },
       {
-        detail: "Dependent recording boundaries were not reached.",
+        detail: "Not reached, because the step before it failed.",
         id: "record-effects",
-        label: "Record suppressed effects",
+        label: "Note what would have happened",
         status: "skipped",
       },
       {
-        detail: cleanupStatus === "passed" ? "Cleanup completed." : failureDetail(cleanup),
+        detail: cleanupStatus === "passed" ? "Done." : failureDetail(cleanup),
         id: "cleanup",
-        label: "Clean up test state",
+        label: "Clear the test data",
         status: cleanupStatus,
       },
     ],
@@ -256,30 +256,30 @@ function completedRecipeResult(
     status: cleanupStatus === "failed" ? "failed" : outcome.status,
     steps: [
       {
-        detail: "Recipe registration and immutable input validation passed.",
+        detail: "The check is known and its test data is valid.",
         id: "validate-input",
-        label: "Validate the recipe input",
+        label: "Prepare the check",
         status: "passed",
       },
       {
         detail: outcome.detail,
         id: "safe-boundary",
-        label: "Reach the controlled effect boundary",
+        label: "Try the feature without sending or saving",
         status: outcome.status,
       },
       {
         detail:
           outcome.status === "passed"
-            ? `${outcome.recordedEffects.length} redacted effect boundaries recorded without execution.`
-            : "Dependent recording boundaries were skipped because the live capability is paused or blocked.",
+            ? `${outcome.recordedEffects.length} ${outcome.recordedEffects.length === 1 ? "action" : "actions"} noted, none carried out.`
+            : "Left out, because the feature is off.",
         id: "record-effects",
-        label: "Record suppressed effects",
+        label: "Note what would have happened",
         status: outcome.status,
       },
       {
-        detail: cleanupStatus === "passed" ? "Cleanup completed." : failureDetail(cleanup),
+        detail: cleanupStatus === "passed" ? "Done." : failureDetail(cleanup),
         id: "cleanup",
-        label: "Clean up test state",
+        label: "Clear the test data",
         status: cleanupStatus,
       },
     ],

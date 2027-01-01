@@ -7,7 +7,11 @@ export const PERIOD_PRESETS = [
     label: "30d",
     range: (today) => ({ from: shiftCalendarDate(today, -30), to: today }),
   },
-  { id: "mtd", label: "MTD", range: (today) => ({ from: `${today.slice(0, 7)}-01`, to: today }) },
+  {
+    id: "mtd",
+    label: "This month",
+    range: (today) => ({ from: `${today.slice(0, 7)}-01`, to: today }),
+  },
 ];
 
 export const presetRange = (preset) => preset.range(indiaCalendarDate(Date.now()));

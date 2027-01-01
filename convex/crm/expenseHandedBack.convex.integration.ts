@@ -172,7 +172,9 @@ describe("An expense that comes back to the claimant can be submitted again", ()
         await ctx.db.patch("approvalRequests", request._id, { status: "Needs Info" });
       }
     });
-    await expect(lab.finance("Approved")).rejects.toThrow("stale");
+    await expect(lab.finance("Approved")).rejects.toThrow(
+      "what was sent to Finance is out of date"
+    );
     await lab.edit({ notes: "Synthetic answer" });
     const freed = await lab.row("claimant");
     expect(freed?.submittedForApprovalAt).toBeFalsy();

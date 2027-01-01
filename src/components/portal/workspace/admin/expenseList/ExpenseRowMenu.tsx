@@ -155,9 +155,9 @@ function deleteOrReason(row: PortalExpenseListRow, menu: ExpenseRowMenuProps): O
       type="button"
     >
       <span className="block font-normal text-brand-muted">
-        <span className="block">Retained for audit</span>
+        <span className="block">Cannot be deleted</span>
         <span className="block max-w-56 whitespace-normal text-[length:var(--portal-meta-size)] leading-snug">
-          Expenses that entered approval are retained as audit records.
+          Once an expense is submitted, it is kept as a record.
         </span>
       </span>
     </button>

@@ -181,7 +181,7 @@ describe("Expenses list", () => {
       "Edit",
       "Remove expense proof",
       "Finance reject",
-      "Retained for auditExpenses that entered approval are retained as audit records.",
+      "Cannot be deletedOnce an expense is submitted, it is kept as a record.",
     ]);
     expect(items.at(-1).dataset.apart).toBe("true");
   });

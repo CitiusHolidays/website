@@ -47,7 +47,7 @@ export function useTurnFeedback(jobCardId: string) {
       confirmLabel: open ? "Close feedback" : "Keep it closed",
       message: open
         ? "Travellers can no longer send feedback or add photos in the app, also someone who is writing now. What was sent stays, and feedback links still work. You can open it again."
-        : "It will not open by itself: travellers cannot send feedback in the app until you let it open. Feedback links still work.",
+        : "It will not open automatically: travellers cannot send feedback in the app until you let it open. Feedback links still work.",
       onConfirm: async () => {
         await turn(false);
         toast.success(open ? "Feedback is closed." : "Feedback stays closed.");

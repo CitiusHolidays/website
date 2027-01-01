@@ -356,7 +356,7 @@ export async function handleRemoveExpense(ctx: MutationCtx, args: { expenseId: s
   await assertExpenseAccess(ctx, access, expense, "mutate");
   if (!(await isUnsentExpenseDraft(ctx, expense))) {
     throw new ConvexError(
-      "Expenses that entered approval cannot be deleted; retain them for audit"
+      "This expense was submitted, so it is kept as a record and cannot be deleted."
     );
   }
   await createActivity(ctx, access, {

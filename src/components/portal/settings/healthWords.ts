@@ -33,7 +33,7 @@ const ASK_AGAIN = {
 const REASONS = {
   network_error: { what: "The email service could not be reached." },
   never_finished: {
-    what: "Sending began and no end was written down, so the email may or may not have arrived.",
+    what: "We do not know if it was sent. It may have arrived.",
   },
   operator_suppressed: {
     first: "Switch this email on under Live controls first.",
@@ -94,6 +94,6 @@ export function answerFigures(answers: AnswerCounts): Figure[] {
     { label: "Failed", value: orUnknown(failed) },
     { label: "Stopped early", value: orUnknown(stopped) },
     { label: "Usual time", value: typicalMs === null ? UNKNOWN : seconds(typicalMs) },
-    { label: "9 in 10 within", value: slowMs === null ? UNKNOWN : seconds(slowMs) },
+    { label: "9 of 10 took under", value: slowMs === null ? UNKNOWN : seconds(slowMs) },
   ];
 }

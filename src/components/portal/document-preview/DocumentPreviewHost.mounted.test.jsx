@@ -198,7 +198,7 @@ describe("DocumentPreviewHost", () => {
     expect(dialog?.textContent).toContain("Sacred Bharat notes.txt");
     expect(dialog?.textContent).toContain("Day 1: Delhi");
     expect(dialog?.textContent).toContain("Document ready");
-    expect(dialog?.textContent).toContain("Some unsupported content was omitted");
+    expect(dialog?.textContent).toContain("Some parts of this file cannot be shown here.");
     const searchInput = dialog?.querySelector("#document-preview-search");
     expect(searchInput?.className).toContain("bg-white");
     expect(searchInput?.className).toContain("text-slate-950");

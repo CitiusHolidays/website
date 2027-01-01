@@ -21,10 +21,12 @@ import type {
   StoredControlState,
 } from "./operationalControlViewModel";
 import {
-  controlSwitchedOn,
   isControlStatusFilter,
   isRestorationChoice,
+  isTemporary,
   persistedStateForConfiguredState,
+  savedSettingNeeds,
+  switchStandsOn,
 } from "./operationalControlViewModel";
 
 const INDIA_DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-IN", {
@@ -52,9 +54,12 @@ function targetSummary(identity: OperationalTargetIdentity) {
   ].join(" · ");
 }
 
-function stateLabel(state: StoredControlState) {
+const onOrOff = (enabled: boolean) => (enabled ? "on" : "off");
+
+/** `control`: where it is known, the default also says whether that is on or off. A past change did not record it. */
+function stateLabel(state: StoredControlState, control?: OperationalControlRow) {
   if (state === "default" || state === "safe_default") {
-    return "Normal behavior";
+    return control ? `Default, which is ${onOrOff(control.standardEnabled)}` : "Default setting";
   }
   return state === "disabled" ? "Paused" : "Available";
 }
@@ -63,22 +68,34 @@ function controlSourceLabel(source: string) {
   switch (source) {
     case "configured_default":
     case "pre_activation_standard":
-      return "normal catalog behavior";
+      return "the default setting";
     case "explicit_disabled":
       return "paused by an Admin";
     case "explicit_enabled":
-      return "made available by an Admin";
+      return "switched on by an Admin";
     case "prerequisite_disabled":
       return "blocked by another feature";
     case "no_recipients":
-      return "no matching recipients";
+      return "nobody to send it to";
     case "corrupt_safe_default":
     case "expired_safe_default":
     case "missing_safe_default":
-      return "unavailable because the saved state needs attention";
+      return "the saved setting cannot be used";
     default:
       return "unavailable";
   }
+}
+
+/** "Now off: paused by an Admin.", and the step when the stored setting is of no use. */
+function currentResult(control: OperationalControlRow) {
+  const source = controlSourceLabel(control.source);
+  if (control.effectiveEnabled === null) {
+    return `Now: ${source}.`;
+  }
+  const step = { admin: " Set it again.", developer: " Ask a developer to repair it.", none: "" }[
+    savedSettingNeeds(control) ?? "none"
+  ];
+  return `Now ${onOrOff(control.effectiveEnabled)}: ${source}.${step}`;
 }
 
 function effectDispositionLabel(disposition: string) {
@@ -86,7 +103,7 @@ function effectDispositionLabel(disposition: string) {
     case "created":
       return "Created";
     case "duplicate":
-      return "Duplicate prevented";
+      return "Already done, so not done twice";
     case "failed":
       return "Failed";
     case "not_applicable":
@@ -94,43 +111,53 @@ function effectDispositionLabel(disposition: string) {
     case "queued":
       return "Started";
     case "suppressed":
-      return "Prevented by a feature control";
+      return "Not done: a feature is switched off";
     case "throttled":
-      return "Rate limited";
+      return "Not done: too many requests at once";
     default:
       return "Recorded";
   }
 }
 
+/** Where something was done on the default setting, that default was on. */
+function receiptReasonLabel({ disposition, reason }: OperationalReceipt) {
+  const happened = ["created", "duplicate", "not_applicable", "queued", "throttled"].includes(
+    disposition
+  );
+  return happened && (reason === "configured_default" || reason === "pre_activation_standard")
+    ? "on by default"
+    : controlSourceLabel(reason);
+}
+
 function changeSetActivityLabel(status: OperationalChangeSet["status"]) {
   if (status === "restored") {
-    return "Automatic restoration completed";
+    return "Went back automatically, as planned";
   }
   if (status === "restoration_failed") {
-    return "Automatic restoration needs attention";
+    return "Could not go back automatically";
   }
   if (status === "undone") {
     return "Undo completed";
   }
-  return "Production Change Set applied";
+  return "Changes applied";
 }
 
 function auditActivityLabel(action: OperationalAuditEvent["action"]) {
   switch (action) {
     case "change_set_applied":
-      return "Production Change Set applied";
+      return "Changes applied";
     case "change_set_restoration_failed":
-      return "Automatic restoration needs attention";
+      return "Could not go back automatically";
     case "change_set_restored":
-      return "Automatic restoration completed";
+      return "Went back automatically, as planned";
     case "change_set_undone":
       return "Latest change undone";
     case "catalog_migrated":
-      return "Feature catalog prepared for this release";
+      return "Feature list updated with a new version of the CRM";
     case "plane_activated":
-      return "Live feature controls enabled for this target";
+      return "Live controls switched on for this site";
     default:
-      return "Operational activity recorded";
+      return "Other activity";
   }
 }
 
@@ -142,7 +169,7 @@ export function OperationalTargetBanner({
   if (!identity) {
     return (
       <div className="border-brand-border border-y py-3 text-brand-muted text-sm">
-        Confirming the deployment target…
+        Checking which site this changes…
       </div>
     );
   }
@@ -217,17 +244,27 @@ function ControlSwitch({
 }
 
 function offByDefault(control: OperationalControlRow) {
-  return control.configuredState === "normal" && !control.standardEnabled;
+  return (
+    control.configuredState === "normal" && !control.standardEnabled && !savedSettingNeeds(control)
+  );
 }
 
 function statusChip(control: OperationalControlRow, staged?: PersistedControlState) {
   if (staged) {
-    return { label: `Staged: ${stateLabel(staged)}`, tone: "blue" };
+    return { label: `Not applied yet: ${stateLabel(staged, control)}`, tone: "blue" };
   }
   if (control.blockedBy.length > 0) {
-    return { label: "Blocked by another control", tone: "amber" };
+    return { label: "Off: needs another feature", tone: "amber" };
   }
-  if (control.expiresAt !== undefined) {
+  const needs = savedSettingNeeds(control);
+  if (needs) {
+    const now = control.effectiveEnabled ? "On" : "Off";
+    return {
+      label: `${now}: ${needs === "developer" ? "needs a developer" : "set it again"}`,
+      tone: "amber",
+    };
+  }
+  if (isTemporary(control)) {
     return { label: "Temporary", tone: "blue" };
   }
   if (control.configuredState === "paused") {
@@ -251,7 +288,7 @@ function OperationalControlRowItem({
   staged?: PersistedControlState;
 }) {
   const configured = staged ?? persistedStateForConfiguredState(control.configuredState);
-  const checked = controlSwitchedOn(control, configured);
+  const checked = switchStandsOn(control, staged);
   const chip = statusChip(control, staged);
   const toggle = () => onStage(control, checked ? "disabled" : "enabled");
   const normal = () => onStage(control, "default");
@@ -265,8 +302,9 @@ function OperationalControlRowItem({
         <p className="mt-1 text-brand-muted text-sm">{control.description}</p>
         {control.blockedBy.length > 0 ? (
           <p className="mt-1 text-[length:var(--portal-meta-size)] text-portal-attention">
-            Configured as {stateLabel(configured)}, but unavailable until{" "}
-            {control.blockedBy.map((key) => labelsByKey.get(key) ?? key).join(", ")} is available.
+            It stays off until{" "}
+            {control.blockedBy.map((key) => labelsByKey.get(key) ?? key).join(", ")}{" "}
+            {control.blockedBy.length === 1 ? "is" : "are"} available, even when you switch it on.
           </p>
         ) : null}
         <details className="text-[length:var(--portal-meta-size)]">
@@ -274,8 +312,8 @@ function OperationalControlRowItem({
             Technical details
           </summary>
           <p className="mt-1 text-brand-muted">
-            Where it is enforced: {control.enforcement}. Saved revision {control.revision}. Current
-            result: {controlSourceLabel(control.source)}.
+            {currentResult(control)} For a developer: {control.enforcement}, revision{" "}
+            {control.revision}.
             {control.updatedByName
               ? " Last changed by " +
                 control.updatedByName +
@@ -294,7 +332,7 @@ function OperationalControlRowItem({
           type="button"
         >
           <RotateCcw aria-hidden="true" className="size-3.5" />
-          Use normal behavior
+          Use the default, which is {onOrOff(control.standardEnabled)}
         </button>
         <ControlSwitch
           checked={checked}
@@ -312,7 +350,8 @@ function controlNeedsAttention(control: OperationalControlRow, staged?: Persiste
   return (
     staged !== undefined ||
     control.blockedBy.length > 0 ||
-    control.expiresAt !== undefined ||
+    savedSettingNeeds(control) !== null ||
+    isTemporary(control) ||
     control.configuredState === "paused"
   );
 }
@@ -322,12 +361,16 @@ function controlGroupSummary(
   staged: ReadonlyMap<OperationalControlKey, PersistedControlState>
 ) {
   const total = `${rows.length} ${rows.length === 1 ? "control" : "controls"}`;
+  const needs = rows.map(savedSettingNeeds);
+  const forDeveloper = needs.filter((who) => who === "developer").length;
   const counts = [
+    [forDeveloper === 1 ? "needs a developer" : "need a developer", forDeveloper],
+    ["to set again", needs.filter((who) => who === "admin").length],
     ["paused", rows.filter((row) => row.configuredState === "paused").length],
     ["off by default", rows.filter(offByDefault).length],
     ["blocked", rows.filter((row) => row.blockedBy.length > 0).length],
-    ["temporary", rows.filter((row) => row.expiresAt !== undefined).length],
-    ["staged", rows.filter((row) => staged.has(row.key)).length],
+    ["temporary", rows.filter(isTemporary).length],
+    ["not applied yet", rows.filter((row) => staged.has(row.key)).length],
   ] as const;
   const details = counts.flatMap(([label, count]) => (count > 0 ? [`${count} ${label}`] : []));
   return details.length > 0 ? `${total} · ${details.join(" · ")}` : `${total} · all available`;
@@ -464,7 +507,7 @@ export function OperationalControlCatalog({
             <option value="paused">Paused</option>
             <option value="blocked">Blocked</option>
             <option value="temporary">Temporary</option>
-            <option value="changed">Staged changes</option>
+            <option value="changed">Changes not applied yet</option>
           </select>
         </label>
       </div>
@@ -529,8 +572,9 @@ export function ChangeSetReviewPanel({
     <section aria-busy={pending} className={REVIEW_CLASS} ref={showOnOpen}>
       <h3 className="font-heading font-semibold text-base text-brand-dark">Review and apply</h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        These {changes.length} changes are applied together. If any revision is stale, nothing
-        changes.
+        {changes.length === 1
+          ? "If somebody changed this feature in the meantime, nothing is applied."
+          : `These ${changes.length} changes are applied together. If somebody changed one of these features in the meantime, none of them is applied.`}
       </p>
       <div className="mt-3 divide-y divide-brand-border border-brand-border border-y">
         {changes.map(({ control, state }) => {
@@ -543,8 +587,13 @@ export function ChangeSetReviewPanel({
               <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <span className="font-medium text-brand-dark">{control.label}</span>
                 <span className="text-brand-muted">
-                  {stateLabel(persistedStateForConfiguredState(control.configuredState))} →{" "}
-                  {stateLabel(state)}
+                  {savedSettingNeeds(control)
+                    ? `Now ${onOrOff(control.effectiveEnabled === true)}`
+                    : stateLabel(
+                        persistedStateForConfiguredState(control.configuredState),
+                        control
+                      )}{" "}
+                  → {stateLabel(state, control)}
                 </span>
               </div>
               {control.dependencies.length > 0 ? (
@@ -563,7 +612,7 @@ export function ChangeSetReviewPanel({
         })}
       </div>
       <div className="mt-4 text-sm">
-        <p className="font-medium text-brand-dark">Apply to this exact target</p>
+        <p className="font-medium text-brand-dark">Where this changes</p>
         <p className="mt-1 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
           {identity.targetEnvironment} · {identity.targetDeployment} · {identity.targetRevision}
         </p>
@@ -574,7 +623,7 @@ export function ChangeSetReviewPanel({
           <textarea
             className="portal-input portal-field mt-1.5 min-h-28! resize-y py-2.5!"
             onChange={(event) => onReasonChange(event.target.value)}
-            placeholder="Required. Add the operational context someone will need later."
+            placeholder="Required. Say why, for whoever reads this later."
             value={reason}
           />
         </label>
@@ -595,8 +644,9 @@ export function ChangeSetReviewPanel({
             <option value="24h">After 24 hours</option>
           </select>
           <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
-            Automatic restoration returns every changed control to the exact state shown on the
-            left.
+            {restoration === "none"
+              ? "Nothing goes back automatically."
+              : "At that time every feature above goes back to what it was."}
           </p>
         </label>
       </div>
@@ -673,8 +723,9 @@ export function LatestChangeReceipt({
           </p>
           {tone === "failed" ? (
             <p className="mt-2 text-portal-danger text-sm">
-              Automatic restoration changed nothing. Check these controls and apply a new change if
-              they still need restoring.
+              {changeSet.changes.length === 1
+                ? "This feature did not go back. If it should, change it here by hand."
+                : "These features did not go back. If they should, change them here by hand."}
             </p>
           ) : null}
         </div>
@@ -805,11 +856,10 @@ function ActiveRunRecovery({
           aria-hidden="true"
           className="size-2 shrink-0 rounded-full bg-portal-attention-mark"
         />
-        Recover an active test run
+        Finish a test that stopped
       </h3>
       <p className="mt-1 text-brand-muted text-sm">
-        Recipe choices are locked because an immutable server-side run is still active. Resume it to
-        finish cleanup and evidence recording.
+        An earlier test is not finished, so you cannot start a new one. Resume it first.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {activeRuns.map((run) => (
@@ -879,9 +929,7 @@ function RecipeCatalog({
         </p>
       ) : null}
       {recipes?.length === 0 ? (
-        <p className="text-brand-muted text-sm">
-          No Production Test Lab checks are available for this source revision.
-        </p>
+        <p className="text-brand-muted text-sm">This version of the CRM has no checks to run.</p>
       ) : null}
       {majorRecipes.length > 0 ? (
         <section aria-labelledby="major-feature-checks-heading">
@@ -903,7 +951,7 @@ function RecipeCatalog({
             Scheduled job checks ({scheduledRecipes.length})
           </summary>
           <p className="mb-3 text-[length:var(--portal-meta-size)] text-brand-muted">
-            Open this list when you need to validate a specific background job boundary.
+            Choose the scheduled jobs you want to check.
           </p>
           <RecipeChoiceGrid
             className="grid gap-x-8 gap-y-1 md:grid-cols-2"
@@ -975,7 +1023,7 @@ function TestHistoryRun({ run }: { run: ProductionTestRun }) {
     <details className="py-3">
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
         <span className="font-medium text-brand-dark text-sm">
-          {results.length} checks by {run.actorName}
+          {results.length} {results.length === 1 ? "check" : "checks"} by {run.actorName}
         </span>
         <span className="flex items-center gap-2 text-[length:var(--portal-meta-size)] text-brand-muted">
           {formatTimestamp(run.completedAt)} <ChevronDown aria-hidden="true" className="size-4" />
@@ -1026,7 +1074,9 @@ function TestHistory({
         {completedHistory.length > 0 ? (
           completedHistory.map((run) => <TestHistoryRun key={run._id} run={run} />)
         ) : (
-          <p className="py-4 text-brand-muted text-sm">No Test Lab runs yet.</p>
+          <p className="py-4 text-brand-muted text-sm">
+            {testSearch.trim() ? "No tests match this search." : "No Test Lab runs yet."}
+          </p>
         )}
       </div>
       {canLoadMore ? (
@@ -1077,8 +1127,8 @@ export function ProductionTestLab({
           Production Test Lab
         </h3>
         <p className="mt-0.5 max-w-3xl text-[length:var(--portal-meta-size)] text-brand-muted">
-          Check major feature contracts without sending email, creating leads or bookings, calling
-          providers, uploading files, or running scheduled jobs.
+          Check that the main features are ready, without sending email, creating leads or bookings,
+          calling outside services, uploading files or running scheduled jobs.
         </p>
         <RecipeCatalog
           disabled={controlsLocked}
@@ -1160,65 +1210,67 @@ function OperationalAuditEvents({
     <section>
       <h3 className="font-heading font-semibold text-base text-brand-dark">Activity events</h3>
       <p className="mt-1 text-brand-muted text-sm">
-        Each Apply, automatic restoration, failed restoration, Undo, and release setup action is
-        preserved as a separate event.
+        Lists every change, undo and automatic return.
       </p>
       <PortalSearchField
         label="Search activity events"
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Search activity, target, reason, or feature"
+        placeholder="Search activity events"
         value={search}
         wrapperClassName="mt-3"
       />
       <div className="mt-2 divide-y divide-brand-border border-brand-border border-y">
         {visibleAudits.length > 0 ? (
-          visibleAudits.map((event) => (
-            <article className="py-3" key={event._id}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-semibold text-brand-dark text-sm">
-                    {auditActivityLabel(event.action)}
-                  </p>
-                  <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-                    {event.actorName} · {formatTimestamp(event.createdAt)}
-                  </p>
+          visibleAudits.map((event) => {
+            // The server lists the change as it was first made, also for its undo or return.
+            const wentBack =
+              event.action === "change_set_undone" || event.action === "change_set_restored";
+            return (
+              <article className="py-3" key={event._id}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-brand-dark text-sm">
+                      {auditActivityLabel(event.action)}
+                    </p>
+                    <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
+                      {event.actorName} · {formatTimestamp(event.createdAt)}
+                    </p>
+                  </div>
                 </div>
-                <span className="text-[length:var(--portal-meta-size)] text-brand-muted">
-                  Immutable event
-                </span>
-              </div>
-              <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">{event.reason}</p>
-              {event.changes.length > 0 ? (
-                <ul className="mt-2 space-y-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-                  {event.changes.map((change) => (
-                    <li key={change.key}>
-                      {controlLabels.get(change.key)}: {stateLabel(change.before.state)} →{" "}
-                      {stateLabel(change.after.state)}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {event.initializedControlKeys && event.initializedControlKeys.length > 0 ? (
-                <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
-                  Prepared:{" "}
-                  {event.initializedControlKeys.map((key) => controlLabels.get(key)).join(", ")}.
+                <p className="mt-2 whitespace-pre-wrap text-brand-muted text-sm">{event.reason}</p>
+                {event.changes.length > 0 ? (
+                  <ul className="mt-2 space-y-1 text-[length:var(--portal-meta-size)] text-brand-muted">
+                    {event.changes.map((change) => (
+                      <li key={change.key}>
+                        {controlLabels.get(change.key)}:{" "}
+                        {stateLabel(wentBack ? change.after.state : change.before.state)} →{" "}
+                        {stateLabel(wentBack ? change.before.state : change.after.state)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {event.initializedControlKeys && event.initializedControlKeys.length > 0 ? (
+                  <p className="mt-2 text-[length:var(--portal-meta-size)] text-brand-muted">
+                    Prepared:{" "}
+                    {event.initializedControlKeys.map((key) => controlLabels.get(key)).join(", ")}.
+                  </p>
+                ) : null}
+                <p className="mt-2 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
+                  {targetSummary(event)}
                 </p>
-              ) : null}
-              <p className="mt-2 break-all text-[length:var(--portal-meta-size)] text-brand-muted">
-                {targetSummary(event)}
-              </p>
-              <details className="text-[length:var(--portal-meta-size)]">
-                <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
-                  Record IDs
-                </summary>
-                <p className="break-all text-brand-muted">
-                  Full revision {event.targetRevision} · Event {event._id} · Command{" "}
-                  {event.commandId}
-                  {event.changeSetId ? ` · Change set ${event.changeSetId}` : ""}
-                </p>
-              </details>
-            </article>
-          ))
+                <details className="text-[length:var(--portal-meta-size)]">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-brand-muted">
+                    Record IDs
+                  </summary>
+                  <p className="break-all text-brand-muted">
+                    Full revision {event.targetRevision} · Event {event._id} · Command{" "}
+                    {event.commandId}
+                    {event.changeSetId ? ` · Change set ${event.changeSetId}` : ""}
+                  </p>
+                </details>
+              </article>
+            );
+          })
         ) : (
           <p className="py-4 text-brand-muted text-sm">No activity events match this search.</p>
         )}
@@ -1351,7 +1403,11 @@ function OperationalChangeHistory({
             </div>
           ))
         ) : (
-          <p className="py-4 text-brand-muted text-sm">No live changes yet.</p>
+          <p className="py-4 text-brand-muted text-sm">
+            {normalizedSearch || status !== "all"
+              ? "No changes match this view."
+              : "No live changes yet."}
+          </p>
         )}
       </div>
       {canLoadMore ? (
@@ -1410,17 +1466,19 @@ function OperationalEffectHistory({
                 </span>
               </div>
               <p className="mt-1 text-brand-muted">
-                {effectDispositionLabel(receipt.disposition)} · {controlSourceLabel(receipt.reason)}
+                {effectDispositionLabel(receipt.disposition)} · {receiptReasonLabel(receipt)}
               </p>
             </div>
           ))
         ) : (
-          <p className="py-4 text-brand-muted text-sm">No effect receipts yet.</p>
+          <p className="py-4 text-brand-muted text-sm">
+            {normalizedSearch ? "Nothing matches this search." : "Nothing recorded yet."}
+          </p>
         )}
       </div>
       {canLoadMore ? (
         <button className="portal-small-btn mt-3 min-h-11" onClick={onLoadMore} type="button">
-          Load older effects
+          Load older entries
         </button>
       ) : null}
     </section>
@@ -1500,8 +1558,10 @@ export function UndoReviewPanel({
     <section aria-busy={pending} className={REVIEW_CLASS} ref={showOnOpen}>
       <h3 className="font-heading font-semibold text-base text-brand-dark">Review undo</h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        This restores the controls below to their state immediately before this change. Undo is
-        one-shot and is unavailable after a newer change touches the same controls.
+        {changeSet.changes.length === 1
+          ? "The feature below goes back to what it was before this change."
+          : "The features below go back to what they were before this change."}{" "}
+        Only the latest change can be undone, and only once.
       </p>
       <ul className="mt-3 space-y-1 border-brand-border border-y py-2.5 text-sm">
         {changeSet.changes.map((change) => (

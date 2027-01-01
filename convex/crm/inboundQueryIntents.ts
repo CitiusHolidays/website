@@ -658,7 +658,7 @@ export const convertToQuery = mutation({
       }
     }
     if (intent.status !== "pending") {
-      throw new ConvexError("Inbound intent has already been triaged");
+      throw new ConvexError("Somebody has already dealt with this lead. Refresh the page.");
     }
 
     const created = await handleQueryCreate(ctx, {
@@ -719,7 +719,7 @@ export const dismiss = mutation({
       return { intentId: intent._id, replayed: true, status: "dismissed" as const };
     }
     if (intent.status !== "pending") {
-      throw new ConvexError("Inbound intent has already been triaged");
+      throw new ConvexError("Somebody has already dealt with this lead. Refresh the page.");
     }
     const triagedAt = Date.now();
     await ctx.db.patch("inboundQueryIntents", args.intentId, {

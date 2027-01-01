@@ -277,7 +277,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "CRM",
     dependencies: ["email.crm_workflow"],
     description:
-      "Let heads send a failed CRM email once more from Recovery. Off until an Admin switches it on. Nothing is sent again by itself.",
+      "Let heads send a failed CRM email once more from Recovery. Off until an Admin switches it on. An email goes out again only when somebody presses Send again.",
     enforcement: "Email retry command and outbox claim",
     key: "email.crm_retry",
     label: "Send failed CRM email again",
@@ -423,7 +423,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Send customers their booking confirmation, tax-invoice-ready and refund emails through Resend. Invoices are still issued and downloadable from the Customer Account while paused; a delivery claimed while paused is skipped, not resent later.",
+      "Send customers their booking confirmation, tax-invoice-ready and refund emails through Resend. Invoices are still issued and downloadable from the Customer Account while paused. An email whose turn comes while this is paused is never sent.",
     enforcement: "Booking email outbox claim",
     key: "email.customer_booking",
     label: "Customer booking emails",
@@ -434,7 +434,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "CRM",
     dependencies: [],
     description:
-      "Email travellers their invite to the Citius Holidays app from the Job Card through Resend. Invite links staff copy by hand still work while paused; an email claimed while paused is skipped, not resent later.",
+      "Email travellers their invite to the Citius Holidays app from the Job Card through Resend. Invite links staff copy by hand still work while paused. An email whose turn comes while this is paused is never sent.",
     enforcement: "Send command and trip invite email outbox claim",
     key: "email.customer_trip_invite",
     label: "Customer app invite emails",
@@ -456,7 +456,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "CRM",
     dependencies: [],
     description:
-      "Send app invites to travellers' phones through Sent.dm: WhatsApp or RCS by country, only to people who agreed. Off until an Admin switches it on; while off, or without the Sent settings, invites go by email. A message claimed while off is skipped, not sent later.",
+      "Send app invites to travellers' phones through Sent.dm: WhatsApp or RCS by country, only to people who agreed. Off until an Admin switches it on; while off, or without the Sent settings, invites go by email. A message whose turn comes while this is off is never sent.",
     enforcement: "Invite send command and phone outbox claim",
     key: "messages.customer_phone",
     label: "Customer phone messages",
@@ -467,7 +467,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "CRM",
     dependencies: ["messages.customer_phone"],
     description:
-      "Let customers ask, trip by trip in their Account, for a phone message when a day plan is published or changed, and send the code that proves their number. Off until an Admin switches it on. While off, nobody can switch a reminder on, everyone can still switch theirs off, and a message claimed while off is skipped, not sent later.",
+      "Let customers ask, trip by trip in their Account, for a phone message when a day plan is published or changed, and send the code that proves their number. Off until an Admin switches it on. While off, nobody can switch a reminder on, and everyone can still switch theirs off. A message whose turn comes while this is off is never sent.",
     enforcement: "Travel Account reminder commands and phone outbox claim",
     key: "messages.trip_reminders",
     label: "Trip reminders by phone",

@@ -30,8 +30,8 @@ import type { RowChoice } from "./importSavedValues";
 import {
   classifyImportError,
   earlierImportBatchId,
-  IMPORT_CONFLICT_MESSAGE,
   type ImportBatchResult,
+  isImportConflict,
   isLeftOut,
   publicImportErrorMessage,
   reopenFailedRows,
@@ -451,7 +451,7 @@ async function recordBatchResult(
   // SAFETY: the preceding guard restricts result.status to completed or retryable.
   const status = result.status as "completed" | "retryable";
   const conflictedRowIds = result.errors.flatMap(({ id, message }) => {
-    if (message !== IMPORT_CONFLICT_MESSAGE) {
+    if (!isImportConflict({ message })) {
       return [];
     }
     const row = batch[rowIndexOf(result.batchId, id)];
@@ -549,7 +549,7 @@ async function processClaimedBatch(
       return row ? [failedRowResult(row, message)] : [];
     });
   const receiptConflictedRowIds = (earlier?.errors ?? []).flatMap(({ id, message }) => {
-    if (message !== IMPORT_CONFLICT_MESSAGE) {
+    if (!isImportConflict({ message })) {
       return [];
     }
     const row = batch[rowIndexOf(batchId, id)];
