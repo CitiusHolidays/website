@@ -336,6 +336,7 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
         decision: decision ? null : "Choose whether this check-in counts.",
         reason: reasonProblem(reason),
       })}
+      saving={busy}
     >
       <PanelHead title={context.heading.title} />
       <DialogBody>
@@ -488,6 +489,7 @@ function TimesMode({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={submit}
       problems={() => validateTimes(draft, workDate, row.timeZone).problems}
+      saving={busy}
     >
       <PanelHead title={context.heading.title} />
       <DialogBody>

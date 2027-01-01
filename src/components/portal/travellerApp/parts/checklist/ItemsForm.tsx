@@ -106,6 +106,7 @@ export function ItemsForm({
       onSubmit={onSubmit}
       problems={() => (open ? itemProblems(open) : {})}
       ref={formRef}
+      saving="heldInside"
     >
       <UnsavedChangesProvider report={report}>
         <fieldset className="min-w-0" disabled={saving}>

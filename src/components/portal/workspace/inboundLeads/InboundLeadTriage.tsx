@@ -166,7 +166,7 @@ function ConvertSection({
   };
   return (
     <RecordSection title="Convert to Sales Query">
-      <PortalForm className="grid grid-cols-2 gap-x-3 gap-y-4" onSubmit={convertLead}>
+      <PortalForm className="grid grid-cols-2 gap-x-3 gap-y-4" onSubmit={convertLead} saving={busy}>
         <Field label="Client name" wide>
           {(control) => (
             <Input
@@ -291,6 +291,7 @@ function DismissSection({
               <Select
                 {...control}
                 className={SELECT_CLASS}
+                disabled={busy}
                 onValueChange={choose}
                 options={DISMISSAL_OPTIONS}
                 value={reason}

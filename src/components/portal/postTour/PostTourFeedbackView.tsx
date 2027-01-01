@@ -209,7 +209,7 @@ function FeedbackForm({
   const setRating = (value: string) =>
     setDraft((current) => ({ ...current, vendorRating: value ? Number(value) : null }));
   return (
-    <PortalForm onSubmit={save}>
+    <PortalForm onSubmit={save} saving="heldInside">
       <fieldset className="grid min-w-0 gap-5 sm:grid-cols-2" disabled={saving}>
         <div className="sm:col-span-2 sm:max-w-sm">
           <Select

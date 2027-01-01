@@ -285,6 +285,7 @@ export function EntityModalShell({
           data-testid="portal-entity-modal"
           onSubmit={handleSubmit}
           problems={fieldProblems}
+          saving="heldInside"
           tabIndex={-1}
         />
       }

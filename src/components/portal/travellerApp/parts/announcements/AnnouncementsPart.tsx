@@ -236,6 +236,7 @@ export default function AnnouncementsPart() {
           sending.ask();
         }}
         problems={() => ({ message: messageProblem(text) })}
+        saving={sending.busy}
       >
         <div className="grid gap-4">
           <Textarea

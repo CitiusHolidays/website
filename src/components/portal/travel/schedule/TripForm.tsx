@@ -175,7 +175,7 @@ export function TripForm({
     setBusy(false);
   };
   return (
-    <PortalForm className="@container" onSubmit={save}>
+    <PortalForm className="@container" onSubmit={save} saving="heldInside">
       <fieldset className="mt-5 grid min-w-0 gap-5" disabled={busy}>
         {canManageOthers && !trip ? <PersonField onChange={change} value={draft.staffId} /> : null}
         <Input

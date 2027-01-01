@@ -158,7 +158,7 @@ export function ProfileForm({
     setBusy(false);
   };
   return (
-    <PortalForm className="@container mt-5 space-y-5" onSubmit={save}>
+    <PortalForm className="@container mt-5 space-y-5" onSubmit={save} saving="heldInside">
       <div className="grid @md:grid-cols-2 gap-5">
         <div className="@md:col-span-2">
           <Input

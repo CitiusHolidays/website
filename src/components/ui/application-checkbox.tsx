@@ -5,12 +5,14 @@ import {
   type ComponentProps,
   type ReactNode,
   type Ref,
+  use,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
 } from "react";
 import { cn } from "@/lib/utils";
 import { Checkbox as BaseCheckbox } from "./foundation/base";
+import { SavingContext } from "./savingContext";
 
 export interface CheckboxProps
   extends Omit<
@@ -30,12 +32,14 @@ export function Checkbox({
   children,
   className,
   controlClassName,
+  disabled,
   indeterminate,
   indicatorClassName,
   inputRef,
   onCheckedChange,
   ...props
 }: CheckboxProps) {
+  const saving = use(SavingContext);
   const nativeInputRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(inputRef, () => {
     const input = nativeInputRef.current;
@@ -57,6 +61,7 @@ export function Checkbox({
         className
       )}
       data-slot="checkbox"
+      disabled={disabled || saving}
       indeterminate={indeterminate}
       inputRef={nativeInputRef}
       onCheckedChange={onCheckedChange}

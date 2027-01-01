@@ -8,6 +8,7 @@ import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain
 import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
 import { useAnswerInView } from "@/components/portal/useAnswerInView";
 import { useClashMutation } from "@/components/portal/useClashMutation";
@@ -268,22 +269,24 @@ function StaffChecklist({
         {visible.length === 0 ? (
           <p className="mt-3 text-brand-muted text-sm">No one matches “{query.trim()}”.</p>
         ) : (
-          <ul
-            aria-label="Active staff"
-            className="mt-2 divide-y divide-brand-border border-brand-border border-y"
-          >
-            {visible.map((member) => (
-              <StaffRow
-                checked={ticked.has(member.id)}
-                key={member.id}
-                member={member}
-                officeNames={officeNames}
-                onToggle={toggle}
-                result={results.get(member.id)}
-                thisOfficeId={office.id}
-              />
-            ))}
-          </ul>
+          <SavingFields saving={saving}>
+            <ul
+              aria-label="Active staff"
+              className="mt-2 divide-y divide-brand-border border-brand-border border-y"
+            >
+              {visible.map((member) => (
+                <StaffRow
+                  checked={ticked.has(member.id)}
+                  key={member.id}
+                  member={member}
+                  officeNames={officeNames}
+                  onToggle={toggle}
+                  result={results.get(member.id)}
+                  thisOfficeId={office.id}
+                />
+              ))}
+            </ul>
+          </SavingFields>
         )}
       </DialogBody>
       <div className="border-brand-border border-t px-4 pt-3 sm:px-6" role="status">

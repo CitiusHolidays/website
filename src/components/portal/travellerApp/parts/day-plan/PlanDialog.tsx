@@ -69,7 +69,7 @@ export function PlanDialog({
       onClose={onClose}
       open={open}
       popupRef={popupRef}
-      popupRender={<PortalForm aria-busy={busy || undefined} onSubmit={submit} />}
+      popupRender={<PortalForm aria-busy={busy || undefined} onSubmit={submit} saving={busy} />}
       wide={wide}
     >
       <PortalDialogContents open={open}>

@@ -94,6 +94,7 @@ export function DeleteSessionForm({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={submit}
       problems={() => ({ reason: deleteReasonProblem(reason, deletion) })}
+      saving={busy}
     >
       <PanelHead title="Delete session?" />
       <DialogBody>

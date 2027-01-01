@@ -80,6 +80,7 @@ export function PaymentLinkForm({
       onSubmit={edit.submit}
       problems={edit.problems}
       ref={formRef}
+      saving="heldInside"
     >
       {edit.error ? (
         <p

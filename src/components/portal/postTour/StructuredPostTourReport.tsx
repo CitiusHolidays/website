@@ -110,6 +110,7 @@ export function PostTourReportForm({
       onSubmit={submitForm}
       problems={() => reportFieldProblems(draft)}
       ref={formRef}
+      saving="heldInside"
     >
       <fieldset className="min-w-0" disabled={pending}>
         <TourDetailsSection {...section} idPrefix={id} />

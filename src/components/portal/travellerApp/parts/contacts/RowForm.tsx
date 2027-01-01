@@ -131,6 +131,7 @@ export function RowForm({
       onSubmit={edit.submit}
       problems={() => problems(edit.draft)}
       ref={formRef}
+      saving="heldInside"
     >
       {clashes.length > 0 && !goneTitle ? (
         <ClashNotice clashes={clashes} edit={edit} fields={fields} noticeRef={noticeRef} />

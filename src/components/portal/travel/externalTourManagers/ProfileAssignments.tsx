@@ -148,7 +148,11 @@ function AssignmentForm({ profile }: { profile: Profile }) {
     setBusy(false);
   };
   return (
-    <PortalForm className="mt-4 space-y-3 border-brand-border border-t pt-5" onSubmit={save}>
+    <PortalForm
+      className="mt-4 space-y-3 border-brand-border border-t pt-5"
+      onSubmit={save}
+      saving="heldInside"
+    >
       <RequiredSelect busy={busy} label="Assign to a Job Card" onChange={choose} value={jobCardId}>
         <option value="">Choose a Job Card</option>
         {jobs.results.map((job) => (
@@ -228,7 +232,7 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-citius-blue text-sm focus-visible:outline-2 focus-visible:outline-citius-blue">
         Link an existing assignment
       </summary>
-      <PortalForm className="space-y-3 pt-3" onSubmit={save}>
+      <PortalForm className="space-y-3 pt-3" onSubmit={save} saving="heldInside">
         <p className="text-brand-muted text-sm">
           Choose a previous external assignment for this person. Its contact details will use this
           profile.

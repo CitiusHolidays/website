@@ -143,7 +143,7 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         Create a link for this tour. Anyone with it can submit feedback until it expires, it is
         full, or you revoke it.
       </p>
-      <PortalForm className="mt-4" onSubmit={make}>
+      <PortalForm className="mt-4" onSubmit={make} saving="heldInside">
         <fieldset
           className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-end"
           disabled={busy}

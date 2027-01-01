@@ -1308,6 +1308,7 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
             }
             event.preventDefault();
           }}
+          saving="heldInside"
         >
           <fieldset className="min-w-0 space-y-5" disabled={busy}>
             <legend className="sr-only">Edit destination scene</legend>
