@@ -34,7 +34,7 @@ export function jobCardRecordActions(
   { askToClose, copyCode, move, remove }: JobCardCommands
 ) {
   const visibility = jobCardActionVisibility(access);
-  const { canManage, canManageTravelBatches } = visibility;
+  const { canManage } = visibility;
   const may = jobCardHolderActions(job, visibility);
   const { id: jobCardId } = job;
 
@@ -80,7 +80,7 @@ export function jobCardRecordActions(
       (kind) =>
         visibility[JOB_CARD_ASSIGN[kind].allowed] && kind !== assignNow && assignAction(kind)
     ),
-    canManage && {
+    may.share && {
       id: "share",
       label: "Share",
       onSelect: () => openForm("addJobCardCollaborator", { jobCardId }),
@@ -91,7 +91,7 @@ export function jobCardRecordActions(
         label: "Unshare",
         onSelect: () => openForm("removeJobCardCollaborator", { jobCardId }),
       },
-    canManageTravelBatches && {
+    may.addTravelBatch && {
       id: "travel-batch",
       label: "Add Travel Batch",
       onSelect: () => openForm(TRAVEL_BATCH_MODAL, buildTravelBatchModalInitial({ job })),

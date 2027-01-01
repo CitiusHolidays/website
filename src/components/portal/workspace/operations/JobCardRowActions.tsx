@@ -123,7 +123,7 @@ export function JobCardRowActions({
   const { confirm } = usePortalConfirm();
   const convex = useConvex();
   const jobCardId = String(job.id);
-  const { canManage, canManageTravelBatches } = visibility;
+  const { canManage } = visibility;
   const may = jobCardHolderActions(job, visibility);
   const assignNow = jobCardOwnerToAssign(job, visibility);
 
@@ -181,7 +181,7 @@ export function JobCardRowActions({
           kind !== assignNow &&
           menuButton(ASSIGN_ICON[kind], `Assign ${JOB_CARD_ASSIGN[kind].team}`, () => assign(kind))
       ),
-      canManage &&
+      may.share &&
         menuButton(Share2, "Share", () => openModal("addJobCardCollaborator", { jobCardId })),
       canManage &&
         job.hasCollaborators &&
@@ -190,7 +190,7 @@ export function JobCardRowActions({
         ),
     ],
     [
-      canManageTravelBatches &&
+      may.addTravelBatch &&
         menuButton(Layers, "Add Travel Batch", () =>
           openModal(
             TRAVEL_BATCH_MODAL,

@@ -5,7 +5,25 @@ import {
   type JobCardOwnerKind,
   missingJobCardOwners,
 } from "./jobCardListPresentation";
-import { canAssignContracting, canAssignOperations, canAssignTicketing } from "./permissions";
+import {
+  canAssignContracting,
+  canAssignOperations,
+  canAssignTicketing,
+  getPermissionsForRoles,
+} from "./permissions";
+
+const ACCOUNTS_ROLES = new Set(["Accounts", "Accounts Head"]);
+
+/** Accounts manages Job Cards to open them, and nothing else this person is lets them manage one. */
+function managesAsAccountsOnly(
+  access: { permissions?: readonly string[]; roles?: readonly string[] } | null | undefined
+) {
+  const roles = access?.roles ?? [];
+  const others = roles.filter((role) => !ACCOUNTS_ROLES.has(role));
+  return (
+    others.length < roles.length && !getPermissionsForRoles(others).includes(P.MANAGE_JOB_CARDS)
+  );
+}
 
 /** What a person may do to a Job Card, from its row and from its page. */
 export interface JobCardActionVisibility {
@@ -14,6 +32,8 @@ export interface JobCardActionVisibility {
   assignTicketing: boolean;
   canManage: boolean;
   canManageTravelBatches: boolean;
+  /** Shown Share and Add Travel Batch only on a Job Card they hold, such as one shared with them. */
+  sharesOnlyHeld: boolean;
 }
 
 /** The one rule for both places: the list's rows and the Job Card's page. */
@@ -29,18 +49,31 @@ export function jobCardActionVisibility(
     assignTicketing: Boolean(canAssignTicketing(access)),
     canManage,
     canManageTravelBatches: canManage || has(P.MANAGE_OPERATIONS),
+    sharesOnlyHeld: canManage && !has(P.MANAGE_OPERATIONS) && managesAsAccountsOnly(access),
   };
 }
 
 /**
  * Edit and the next step follow the server's answer for this Job Card: its Operations SPOC holds it
  * without managing Job Cards. A server older than the page sends no answer; then the role decides.
+ * Share and Add Travel Batch follow the role, but for Accounts (owner, 1 January 2027): the server takes
+ * them from who may edit this Job Card.
  */
 export function jobCardHolderActions(
   job: { canEdit?: boolean; canMoveOn?: boolean },
-  { canManage }: Pick<JobCardActionVisibility, "canManage">
+  {
+    canManage,
+    canManageTravelBatches,
+    sharesOnlyHeld,
+  }: Pick<JobCardActionVisibility, "canManage" | "canManageTravelBatches" | "sharesOnlyHeld">
 ) {
-  return { edit: job.canEdit ?? canManage, moveOn: job.canMoveOn ?? canManage };
+  const refused = sharesOnlyHeld && job.canEdit === false;
+  return {
+    addTravelBatch: canManageTravelBatches && !refused,
+    edit: job.canEdit ?? canManage,
+    moveOn: job.canMoveOn ?? canManage,
+    share: canManage && !refused,
+  };
 }
 
 export const JOB_CARD_OWNER_KINDS = ["Contracting", "Operations", "Ticketing"] as const;

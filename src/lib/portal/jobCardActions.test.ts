@@ -5,6 +5,7 @@ import {
   type JobCardActionVisibility,
   jobCardActionVisibility,
   jobCardDeleteMessage,
+  jobCardHolderActions,
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "./jobCardActions";
@@ -16,6 +17,7 @@ const NOTHING: JobCardActionVisibility = {
   assignTicketing: false,
   canManage: false,
   canManageTravelBatches: false,
+  sharesOnlyHeld: false,
 };
 const EVERYTHING: JobCardActionVisibility = {
   assignContracting: true,
@@ -23,14 +25,20 @@ const EVERYTHING: JobCardActionVisibility = {
   assignTicketing: true,
   canManage: true,
   canManageTravelBatches: true,
+  sharesOnlyHeld: false,
 };
-const MANAGES = { ...NOTHING, canManage: true, canManageTravelBatches: true };
+const ACCOUNTS = {
+  ...NOTHING,
+  canManage: true,
+  canManageTravelBatches: true,
+  sharesOnlyHeld: true,
+};
 const BATCHES = { ...NOTHING, canManageTravelBatches: true };
 
 /** Written out, not computed, so a changed rule or role shows here. */
 const BY_ROLE = {
-  Accounts: MANAGES,
-  "Accounts Head": MANAGES,
+  Accounts: ACCOUNTS,
+  "Accounts Head": ACCOUNTS,
   Admin: EVERYTHING,
   Contracting: NOTHING,
   "Contracting Cement": NOTHING,
@@ -124,6 +132,38 @@ describe("What each role may do to a Job Card", () => {
     });
     for (const access of [undefined, null, {}]) {
       expect(jobCardActionVisibility(access)).toEqual(NOTHING);
+    }
+  });
+});
+
+describe("Share and Add Travel Batch", () => {
+  const shown = (job: { canEdit?: boolean }, ...roles: string[]) => {
+    const { addTravelBatch, share } = jobCardHolderActions(job, visibilityOf(...roles));
+    return { addTravelBatch, share };
+  };
+  const both = { addTravelBatch: true, share: true };
+
+  test("Accounts sees them only on a Job Card the server takes them on", () => {
+    for (const roles of [
+      ["Accounts"],
+      ["Accounts Head"],
+      ["Accounts", "Accounts Head", "Finance"],
+    ]) {
+      expect(shown({ canEdit: false }, ...roles)).toEqual({ addTravelBatch: false, share: false });
+      expect(shown({ canEdit: true }, ...roles)).toEqual(both);
+      // A server older than the page does not say.
+      expect(shown({}, ...roles)).toEqual(both);
+    }
+  });
+
+  test("Everybody else sees what they saw, also with Accounts as a second role", () => {
+    for (const role of ["Admin", "Directors", "Director Cement", "Operations Head"]) {
+      expect(shown({ canEdit: false }, role)).toEqual(both);
+      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(both);
+    }
+    for (const role of ["Operations", "Operations Cement"]) {
+      expect(shown({ canEdit: false }, role)).toEqual({ addTravelBatch: true, share: false });
+      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(both);
     }
   });
 });

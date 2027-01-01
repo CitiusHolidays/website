@@ -27,16 +27,11 @@ export const KNOWN_GAPS: KnownGap[] = [
     gap: "query.delete: offered, but refused",
     why: "Its proposals (3) or Job Card (3) are deleted or unlinked first.",
   },
-  // Offered by the role, and refused to who does not hold the Job Card. Questions for the owner.
+  // Offered by the role, and refused to who does not hold the Job Card. A question for the owner.
   {
-    count: 10,
-    gap: "jobCard.share: offered, but refused",
-    why: "Accounts (7) and Accounts Head (3) are shown Share on every Job Card, and the server takes it from its SPOCs, collaborators and heads.",
-  },
-  {
-    count: 13,
+    count: 3,
     gap: "jobCard.travel-batch: offered, but refused",
-    why: "The same for Accounts (7), Accounts Head (3) and Operations staff who do not hold the Job Card (3).",
+    why: "Operations staff are shown Add Travel Batch on every Job Card, and the server takes it from its SPOCs, collaborators and heads.",
   },
   // Accepted, and not shown to the role. Questions for the owner.
   {

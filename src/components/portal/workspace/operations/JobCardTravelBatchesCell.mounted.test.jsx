@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 afterAll(() => dom.window.close());
 
-async function mount({ canManage = true, travelBatchCount = 2 } = {}) {
+async function mount({ canManage = true, canAdd = canManage, travelBatchCount = 2 } = {}) {
   queryArgs = [];
   const opened = [];
   const container = document.createElement("div");
@@ -44,6 +44,7 @@ async function mount({ canManage = true, travelBatchCount = 2 } = {}) {
   await act(async () =>
     root.render(
       <JobCardTravelBatchesCell
+        canAdd={canAdd}
         canManage={canManage}
         job={{ id: "job-1", travelBatchCount }}
         openModal={(...args) => opened.push(args)}
@@ -136,5 +137,11 @@ describe("Job Card travel series cell", () => {
       ["travelBatch", expect.objectContaining({ jobCardId: "job-1" })],
     ]);
     await manager.unmount();
+
+    const accounts = await mount({ canAdd: false });
+    await expand(accounts.container);
+    expect(findButton(accounts.container, "+ Series")).toBeUndefined();
+    expect(findButton(accounts.container, "Edit")).toBeDefined();
+    await accounts.unmount();
   });
 });
