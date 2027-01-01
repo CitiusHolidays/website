@@ -810,7 +810,7 @@ function firstFillWords({ isHalfUndone, people }: NonNullable<Rooms["firstFillin
     return `Not all rooms are taken back yet. ${plural(people, "person has", "people have")} one still.`;
   }
   return people > 0
-    ? `${plural(people, "person was", "people were")} given a room by the CRM since the rooms were filled.`
+    ? `The CRM gave ${plural(people, "person their room", "people their rooms")}.`
     : "The CRM fills the rooms of this trip. Nobody has got one yet.";
 }
 
@@ -824,7 +824,7 @@ function FirstFillGiven({ first }: { first: NonNullable<Rooms["firstFilling"]> }
     const agreed = await confirm({
       confirmLabel: "Take the rooms back",
       message: `${people} will be without a room again, and nothing fills itself until somebody presses "Fill the rooms". Who was given a room by hand stays.`,
-      title: first.people > 0 ? `Take the rooms of ${people} back?` : "Take it all back?",
+      title: first.people > 0 ? `Take the rooms of ${people} back?` : "Take all rooms back?",
     });
     if (agreed) {
       await save.run(() => undoRun({ runId: first.id }));
@@ -834,7 +834,7 @@ function FirstFillGiven({ first }: { first: NonNullable<Rooms["firstFilling"]> }
     <div className="ops-notice" data-quiet="true">
       <span>{firstFillWords(first)}</span>
       <Button className="ops-link" disabled={save.busy} onClick={takeBack} type="button">
-        {first.isHalfUndone ? "Take the rest back" : "Take it all back"}
+        {first.isHalfUndone ? "Take the rest back" : "Take all rooms back"}
       </Button>
       <Problem>{save.problem}</Problem>
     </div>
