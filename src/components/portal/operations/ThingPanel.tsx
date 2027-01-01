@@ -135,7 +135,7 @@ function LooseThing({ thing, titleId, withClose }: ShownThingProps) {
       {loose ? (
         <loose.Panel id={id} key={thing.key} />
       ) : (
-        <PanelMessage>This is not here any more, or the link is old.</PanelMessage>
+        <PanelMessage>This link does not lead anywhere any more. Go back to the trip.</PanelMessage>
       )}
     </>
   );
@@ -205,7 +205,7 @@ export function ThingBeside({ pressed, thing }: { pressed: boolean; thing: Thing
         <div className="ops-calm">
           <TripMark mark="done" />
           <h2>Nothing needs you</h2>
-          <p>New work shows up here by itself.</p>
+          <p>New work shows up here automatically.</p>
         </div>
       )}
     </section>

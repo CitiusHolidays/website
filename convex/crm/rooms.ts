@@ -78,7 +78,7 @@ import {
   travellerInGroupScope,
 } from "./tourManagerGroupScope";
 
-const TOO_MANY_TO_FILL = `This trip has more than ${ROOM_TRIP_LIMIT} people, so the CRM does not fill its rooms by itself. People can still be moved by hand.`;
+const TOO_MANY_TO_FILL = `This trip has more than ${ROOM_TRIP_LIMIT} people, so the CRM does not fill its rooms automatically. People can still be moved by hand.`;
 const TOO_MANY_TO_SHOW = `This trip has more than ${ROOM_LOAD_LIMIT} people, so its rooms are not shown here. Keep them in the rooming sheet.`;
 
 const MAX_BATCHES = 200;

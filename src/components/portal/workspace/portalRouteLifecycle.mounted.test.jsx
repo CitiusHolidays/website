@@ -291,7 +291,7 @@ describe("Mounted portal route lifecycle", () => {
     expect(mounted.container.querySelector('[data-testid="dependencies"]')?.textContent).toBe(
       "approvals,expenses,jobCards,pnrs,queries,tickets,travellers"
     );
-    expect(mounted.container.textContent).toContain("50 authorized records loaded");
+    expect(mounted.container.textContent).toContain("50 shown.");
     expect(mounted.container.textContent).toContain("Load more records");
     await mounted.unmount();
   });
@@ -301,7 +301,7 @@ describe("Mounted portal route lifecycle", () => {
       <RouteLifecycleHarness gate="ready" pagination={PAGINATION} view="activity" />
     );
     expect(mounted.container.textContent).toContain("Ready route: activity");
-    expect(mounted.container.textContent).not.toContain("0 authorized records loaded");
+    expect(mounted.container.textContent).not.toContain("0 shown.");
     await mounted.unmount();
   });
 
@@ -309,7 +309,7 @@ describe("Mounted portal route lifecycle", () => {
     const mounted = await mount(
       <WorkspacePagination pagination={{ canLoadMore: true, loadedCount: 0 }} />
     );
-    expect(mounted.container.textContent).toContain("more are available");
+    expect(mounted.container.textContent).toContain("There are more.");
     expect(mounted.container.textContent).toContain("Load more records");
     await mounted.unmount();
   });

@@ -39,7 +39,7 @@ const CALLBACK_FAILURES = new Map([
   ["not_configured", "Google Drive is not set up for this CRM yet."],
   [
     "superseded",
-    "The Google Drive connection changed while you were signing in, so that sign-in was not kept and Google is asked to remove its access. Start again once the page shows nothing pending.",
+    "The Google Drive connection changed while you were signing in, so that sign-in was not used. Wait until nothing below is waiting for Google, then start again.",
   ],
 ]);
 
@@ -87,17 +87,16 @@ function ConnectionNotices({ status }: { status: ConnectionStatus }) {
   if (state === "not_configured") {
     return (
       <p className="text-brand-muted">
-        Google Drive is not set up for this CRM yet. A developer adds the Google client ID, client
-        secret and the backend encryption key (ENCRYPTION_KEY) first (see the Google Drive runbook).
+        Google Drive is not set up for this CRM yet. Ask a developer to set it up.
       </p>
     );
   }
   if (state === "revoke_pending") {
     return (
       <p className="rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
-        Still finishing the disconnect from Google. Passport name scans are paused, and connecting
-        waits until Google confirms the CRM&apos;s access was removed. Retry removing access below,
-        or revoke the CRM&apos;s access at {GOOGLE_PERMISSIONS_PAGE}.
+        Google has not confirmed yet that the CRM lost its access. Until then you cannot connect
+        again, and passport name scans are paused. Retry removing access below, or revoke the
+        CRM&apos;s access at {GOOGLE_PERMISSIONS_PAGE}.
       </p>
     );
   }
@@ -168,9 +167,10 @@ type LeftoverTempDocRow = ConnectionStatus["leftoverTempDocs"][number];
 function leftoverDescription(row: LeftoverTempDocRow) {
   const count = `${row.count}${row.more ? " or more" : ""}`;
   const copies = row.count === 1 && !row.more ? "copy" : "copies";
+  const them = copies === "copy" ? "it" : "them";
   return row.connected
-    ? `${count} temporary ${copies} in ${row.accountEmail} that Drive would not delete after repeated tries — delete them in Drive by hand`
-    : `${count} temporary ${copies} left in ${row.accountEmail} — delete them in Drive`;
+    ? `${count} temporary ${copies} in ${row.accountEmail} could not be deleted. Delete ${them} in Google Drive (named citius-passport-name-scan-temp), then press the button below.`
+    : `${count} temporary ${copies} left in ${row.accountEmail}. Delete ${them} in Google Drive (named citius-passport-name-scan-temp), then press the button below.`;
 }
 
 /**
@@ -201,10 +201,7 @@ function LeftoverTempDocs({ status }: { status: ConnectionStatus }) {
     <ul className="space-y-2 rounded-md border border-orange-100 bg-orange-50 p-3 text-orange-700">
       {status.leftoverTempDocs.map((row) => (
         <li className="space-y-1" key={row.accountEmail}>
-          <p>
-            {leftoverDescription(row)} (they are named citius-passport-name-scan-temp), then say so
-            here.
-          </p>
+          <p>{leftoverDescription(row)}</p>
           <Button
             className="portal-small-btn border-brand-border bg-white text-brand-dark hover:bg-brand-light/70"
             onClick={() => handleCleared(row)}

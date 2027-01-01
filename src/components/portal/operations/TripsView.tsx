@@ -126,7 +126,9 @@ export function TripsView() {
         </div>
       </header>
       {first.length > 0 ? <TripLines trips={first} /> : null}
-      {first.length > 0 && fine.length > 0 ? <h2 className="ops-sub">Fine without you</h2> : null}
+      {first.length > 0 && fine.length > 0 ? (
+        <h2 className="ops-sub">Nothing urgent for you</h2>
+      ) : null}
       {fine.length > 0 ? <TripLines trips={fine} /> : null}
       {showsEnded ? (
         <EndedTrips />

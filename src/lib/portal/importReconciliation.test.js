@@ -121,13 +121,13 @@ describe("BuildPassengerImportReportRows", () => {
     expect(rows).toEqual([
       {
         disposition: "replayed",
-        message: "Completed before this resume",
+        message: "Already saved by an earlier upload",
         rowNumber: 1,
         travellerName: "Ada",
       },
       {
         disposition: "replayed",
-        message: "Completed before this resume",
+        message: "Already saved by an earlier upload",
         rowNumber: 2,
         travellerName: "Bob",
       },

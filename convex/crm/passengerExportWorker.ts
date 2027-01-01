@@ -268,7 +268,9 @@ type RowOrder = ReturnType<typeof passengerExportOrder>;
 export function serializePassengerExportChunk(rows: PassengerExportSortableRow[]) {
   const lines = rows.map((row) => JSON.stringify(row));
   if (lines.some((line) => Buffer.byteLength(line) > PASSENGER_EXPORT_MAX_ROW_BYTES)) {
-    throw new ConvexError("Passenger export contains a row above the safe worker byte budget");
+    throw new ConvexError(
+      "The details of one traveller are too long for the sheet. Tell an Admin."
+    );
   }
   const payload = `${lines.join("\n")}${lines.length > 0 ? "\n" : ""}`;
   if (Buffer.byteLength(payload) > PASSENGER_EXPORT_MAX_CHUNK_BYTES) {

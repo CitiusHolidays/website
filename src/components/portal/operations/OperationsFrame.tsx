@@ -135,8 +135,7 @@ export function useNothingToShow() {
       <CalmMessage title="No trips yet">
         <Luggage aria-hidden="true" className="-order-1 text-brand-muted" size={32} />
         <p>
-          A trip appears here by itself when its Job Card is made, with its folder for the
-          passports.
+          A trip appears here as soon as its Job Card is made, with its folder for the passports.
         </p>
       </CalmMessage>
     );

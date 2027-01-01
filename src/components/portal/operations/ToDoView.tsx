@@ -12,8 +12,8 @@ import { TripMark } from "./TripMark";
 const GROUPS = [
   { mark: "act", title: "Needs you" },
   { mark: "todo", title: "When there is time" },
-  { mark: "move", title: "Under way by itself" },
-  { mark: "other", title: "With somebody else" },
+  { mark: "move", title: "Happening automatically" },
+  { mark: "other", title: "Waiting for somebody else" },
 ] as const satisfies readonly { mark: Mark; title: string }[];
 
 /** Panels that carry on with a thing of the list, so its line stays marked. */

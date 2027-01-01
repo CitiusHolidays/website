@@ -664,7 +664,7 @@ function RecentImportOperation({
       </div>
       {operation.stalled ? (
         <div className="mt-0.5 text-portal-attention">
-          Progress paused. Re-select the same file to resume safely.
+          The upload stopped. Choose the same file again to go on. Nobody is added twice.
         </div>
       ) : null}
     </div>

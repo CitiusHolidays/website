@@ -75,12 +75,12 @@ describe("Portal workflow presentation policy", () => {
     expect(CANONICAL_TICKET_STATUSES.map((status) => [status, getTicketAttention(status)])).toEqual(
       [
         ["Pending Issue", { label: "Pending issue: ticket not issued", tone: "warning" }],
-        ["Issued", { label: "Issued: no open exception" }],
+        ["Issued", { label: "Issued: the ticket is done" }],
         ["Name Change Required", { label: "Blocked: name change required", tone: "danger" }],
         ["Reissue Required", { label: "Blocked: reissue required", tone: "danger" }],
-        ["Cancelled", { label: "Cancelled: review refund requirements", tone: "info" }],
+        ["Cancelled", { label: "Cancelled: check whether a refund is due", tone: "info" }],
         ["Refund Pending", { label: "Refund pending", tone: "warning" }],
-        ["Refunded", { label: "Refunded: no open exception" }],
+        ["Refunded", { label: "Refunded: the money went back" }],
       ]
     );
   });

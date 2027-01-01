@@ -149,7 +149,7 @@ function ConfirmKinds({
   const howMany = plural(guessed.length, "person", "people");
   const send = async () => {
     const agreed = await ask(guessed.length, {
-      confirmLabel: "That is right",
+      confirmLabel: "Confirm",
       message: `${howMany} are then recorded as ${kinds}. You can take it back above the people of the trip.`,
       title: `Right for ${howMany}?`,
     });
@@ -191,12 +191,11 @@ function ConfirmKinds({
   return (
     <div className="ops-notice" data-quiet="true">
       <span>
-        Nobody has said which room {howMany} {guessed.length === 1 ? "wants" : "want"}. They count
-        as {kinds}.
+        The kind of room is not confirmed for {howMany}. The CRM assumes {kinds}.
       </span>
       {reader.canEdit ? (
         <Button className="ops-link" disabled={save.busy} onClick={send} type="button">
-          That is right for everybody
+          Confirm for everybody
         </Button>
       ) : null}
       <Problem>{save.problem}</Problem>
@@ -472,7 +471,7 @@ function RoomEachGiven({ given }: { given: NonNullable<RoomGroup["roomEach"]> })
   const press = async () => {
     const agreed = await confirm({
       confirmLabel: "Take the rooms back",
-      message: `${people} will be without a room again. Who was moved since stays.`,
+      message: `${people} will be without a room again. Anybody moved since then keeps their room.`,
       title: `Take the rooms of ${people} back?`,
     });
     if (agreed) {
@@ -782,7 +781,7 @@ function LastRun({ rooms }: { rooms: Rooms }) {
     // One press here moves a whole group, unlike the Undo of one move, so it is asked first.
     const agreed = await confirm({
       confirmLabel: "Take the rooms back",
-      message: `${people} go back to the rooms they had before, or to none. Who was moved since stays.`,
+      message: `${people} go back to the rooms they had before, or to none. Anybody moved since then keeps their room.`,
       title: `Take the rooms of ${people} back?`,
     });
     if (agreed) {
@@ -823,7 +822,7 @@ function FirstFillGiven({ first }: { first: NonNullable<Rooms["firstFilling"]> }
     const people = plural(first.people, "person", "people");
     const agreed = await confirm({
       confirmLabel: "Take the rooms back",
-      message: `${people} will be without a room again, and nothing fills itself until somebody presses "Fill the rooms". Who was given a room by hand stays.`,
+      message: `${people} will be without a room again, and the CRM gives out no rooms until somebody presses "Fill the rooms". Anybody given a room by hand keeps it.`,
       title: first.people > 0 ? `Take the rooms of ${people} back?` : "Take all rooms back?",
     });
     if (agreed) {

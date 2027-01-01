@@ -141,7 +141,7 @@ export function ImportReconciliationModal({
             <header className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
               <div className="min-w-0 pt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
                 <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-                  Import reconciliation
+                  What the upload did
                 </ControlledDialogTitle>
                 <p className="mt-1">
                   {jobCode ? `${jobCode} · ` : ""}
@@ -167,7 +167,7 @@ export function ImportReconciliationModal({
                   <tr className="h-10">
                     <th className="pr-3 font-medium">Row</th>
                     <th className="pr-3 font-medium">Traveller</th>
-                    <th className="pr-3 font-medium">Disposition</th>
+                    <th className="pr-3 font-medium">Result</th>
                     <th className="font-medium">Message</th>
                   </tr>
                 </thead>

@@ -23,7 +23,7 @@ const REASON_WORDS = {
   already_verified:
     "This passport was already checked by hand. Confirm to add the picture; it then needs checking again.",
   birth_date_differs: "Somebody on the list has this name but another date of birth.",
-  birth_year_unclear: "The year of birth could be in two centuries.",
+  birth_year_unclear: "The year of birth is not clear. Check which year is right.",
   check_digits_wrong: "Part of the passport was hard to read, so its numbers do not add up.",
   details_differ: "The details do not agree.",
   details_unreadable: "The details saved for this traveller cannot be opened.",
@@ -42,7 +42,8 @@ const REASON_WORDS = {
     "There is more than one passport in this file. Upload each one as its own file, then mark this one as not needed.",
   several_same_name: "Several people on the list have this name.",
   similar_name: "Somebody on the list has a similar name.",
-  trip_too_large: "This trip has too many travellers to match by itself.",
+  trip_too_large:
+    "This trip has too many travellers to match automatically. Choose the person yourself.",
   undone: "Somebody took this passport back from the traveller.",
   which_group: "This trip has several travel batches. Choose the one this traveller is in.",
 } as const satisfies Record<TripPassportReason, string>;

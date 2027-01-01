@@ -363,7 +363,7 @@ describe("parental consent column on import", () => {
     for (const rowFields of [adultRow, unknownAgeRow]) {
       const result = await importAs(f, "ops", rowFields);
       expect(result.rowResults[0]?.message).toBe(
-        "Parental consent ignored: the traveller is not recorded as a minor."
+        "Parental consent was not saved, because this traveller is not recorded as a minor."
       );
       expect(await row(f, result.travellerId)).toMatchObject({ parentalConsent: null });
       expect(await consentMessages(f, result.travellerId)).toEqual([]);
@@ -390,7 +390,7 @@ describe("parental consent on a passenger import by staff who cannot edit travel
       parentalConsentReceived: false,
     });
     expect(clearing.rowResults[0]?.message).toBe(
-      "Parental consent ignored: only staff who can edit travellers can record or clear it."
+      "Parental consent was not saved. Only staff who can edit travellers can change it."
     );
     expect((await row(f, travellerId))?.parentalConsent).toEqual(recorded);
 

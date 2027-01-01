@@ -20,7 +20,7 @@ export function TicketsPanel({ trip }: TripPanelProps) {
       why={
         step?.mark === "done"
           ? ""
-          : "Ticketing issues them. Ask there for the people in this list, it empties by itself."
+          : "Ticketing issues the tickets. Ask them about the people below. Each name goes once the ticket is issued."
       }
     >
       <ul className="ops-names">

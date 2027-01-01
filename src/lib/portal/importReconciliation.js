@@ -61,7 +61,7 @@ function buildCommittedReportRows(previewRows, batches, rowResults) {
       }
       return {
         disposition: "replayed",
-        message: "Completed before this resume",
+        message: "Already saved by an earlier upload",
         rowNumber: row.sourceRowNumber ?? index + 1,
         travellerName: row.travellerName ?? "",
       };

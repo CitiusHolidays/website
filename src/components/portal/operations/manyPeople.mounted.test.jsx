@@ -589,7 +589,7 @@ test("It says whom it put back and names who was changed meanwhile, and another 
   await answer("Take it back");
   await settle();
   expect(document.body.textContent).toContain(
-    "Taken back for 11 people. Guest 04 was changed since and stays."
+    "Taken back for 11 people. Guest 04 was changed since then, so the newer value stays."
   );
   expect(server.people.filter(({ travelHub }) => travelHub).map(({ id }) => id)).toEqual(["t-4"]);
   const [left] = JSON.parse(window.localStorage.getItem(KEY));
@@ -669,10 +669,10 @@ test("All applied for asks with the number, and each visa goes back to what it w
 test("The kind of room said to be right for many asks first, and can be a guess again", async () => {
   server.people = server.people.map((person) => ({ ...person, notRecordedFields: ["roomType"] }));
   await openPage("rooms");
-  await press("That is right for everybody");
+  await press("Confirm for everybody");
   await until(question);
   expect(question().textContent).toContain("Right for 12 people?");
-  await answer("That is right");
+  await answer("Confirm");
   await settle("rooms");
   await close();
   await openPage();

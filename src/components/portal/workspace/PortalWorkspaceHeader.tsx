@@ -463,8 +463,8 @@ export function WorkspacePagination({
         className={countInTitle ? "sr-only" : "text-brand-muted text-xs"}
         role="status"
       >
-        {pagination.loadedCount ?? 0} authorized records loaded
-        {pagination.canLoadMore ? "; more are available." : "; all available records are loaded."}
+        {pagination.loadedCount ?? 0} shown.{" "}
+        {pagination.canLoadMore ? "There are more." : "That is all of them."}
       </span>
       {pagination.canLoadMore || pagination.isLoadingMore ? (
         <Button

@@ -123,7 +123,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     expect(view.container.textContent).toContain("Not set up");
     expect(view.container.textContent).toContain("not set up for this CRM yet");
-    expect(view.container.textContent).toContain("ENCRYPTION_KEY");
+    expect(view.container.textContent).toContain("Ask a developer to set it up.");
     expect(findButton(view.container, "Connect")).toBeUndefined();
     await view.unmount();
   });
@@ -185,7 +185,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     const text = view.container.textContent;
     expect(text).toContain("Disconnecting");
-    expect(text).toContain("Still finishing the disconnect from Google");
+    expect(text).toContain("Google has not confirmed yet that the CRM lost its access");
     expect(text).toContain("myaccount.google.com/permissions");
     expect(text).toContain("1 Google sign-in is waiting");
     expect(findButton(view.container, "Connect")).toBeUndefined();
@@ -204,7 +204,9 @@ describe("GoogleDriveConnectionPanel", () => {
     expect(document.body.textContent).toContain(
       "This server has let go of Google Drive. Other servers keep their access."
     );
-    expect(document.body.textContent).not.toContain("has not confirmed yet");
+    expect(document.body.textContent).not.toContain(
+      "Google has not confirmed yet. The CRM keeps trying."
+    );
     await view.unmount();
   });
 
@@ -237,7 +239,7 @@ describe("GoogleDriveConnectionPanel", () => {
     };
     const view = await mountPanel();
     expect(view.container.textContent).toContain(
-      "3 temporary copies left in old-drive@citius.example — delete them in Drive"
+      "3 temporary copies left in old-drive@citius.example. Delete them in Google Drive (named citius-passport-name-scan-temp), then press the button below."
     );
     await view.unmount();
   });
@@ -258,7 +260,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     const text = view.container.textContent;
     expect(text).toContain(
-      "200 or more temporary copies in crm-drive@citius.example that Drive would not delete after repeated tries"
+      "200 or more temporary copies in crm-drive@citius.example could not be deleted. Delete them in Google Drive"
     );
     expect(text).toContain("1 temporary copy left in old-drive@citius.example");
     const buttons = [...view.container.querySelectorAll("button")].filter((item) =>

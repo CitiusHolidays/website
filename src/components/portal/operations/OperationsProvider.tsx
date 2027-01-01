@@ -43,7 +43,7 @@ const DAYS_BACK = 45;
 const NOT_CONNECTED =
   "Google Drive is not connected. Passports cannot be added until an Admin connects it in Settings. Everything else works.";
 const SWITCHED_OFF =
-  "Reading passports by themselves is switched off. An Admin can switch it on in Settings. You can still type a passport's details on the person.";
+  "Automatic reading of passports is switched off. An Admin can switch it on in Settings. You can still type a passport's details on the person.";
 
 function useReader() {
   const access = usePortalServerAccess();

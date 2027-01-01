@@ -216,7 +216,7 @@ describe("One paging control", () => {
   test("a page without a main table keeps the page's own control", async () => {
     const list = await mountList({ chunks: [50, 50], table: false });
     expect(list.named("Load more records")).toBeDefined();
-    expect(list.status()).toContain("50 authorized records loaded");
+    expect(list.status()).toContain("50 shown. There are more.");
   });
 
   test("a short complete list has no control and no count", async () => {

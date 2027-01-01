@@ -80,10 +80,10 @@ import { minorReferenceDate, resolveMinorStatus } from "./travellerGuardianPolic
 
 /** Shown on the import row when the sheet says consent was received for a non-minor. */
 const CONSENT_IGNORED_MESSAGE =
-  "Parental consent ignored: the traveller is not recorded as a minor.";
+  "Parental consent was not saved, because this traveller is not recorded as a minor.";
 /** Shown when the importer may not edit travellers, so the consent column cannot apply. */
 const CONSENT_NOT_PERMITTED_MESSAGE =
-  "Parental consent ignored: only staff who can edit travellers can record or clear it.";
+  "Parental consent was not saved. Only staff who can edit travellers can change it.";
 
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";

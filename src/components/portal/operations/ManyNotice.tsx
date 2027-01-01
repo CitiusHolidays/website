@@ -80,7 +80,7 @@ function keptWords(kept: readonly Person[]) {
   const names = kept.slice(0, NAMED).map(({ fullName }) => personName(fullName));
   const more = kept.length - names.length;
   const who = `${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return ` ${who} ${kept.length === 1 ? "was changed since and stays" : "were changed since and stay"}.`;
+  return ` ${who} ${kept.length === 1 ? "was changed since then, so the newer value stays" : "were changed since then, so the newer values stay"}.`;
 }
 
 /** Somebody can still take it back, or it stopped on the way. */
@@ -131,7 +131,7 @@ export function ManyNotice({ isWhole, people }: { isWhole: boolean; people: read
       confirmLabel: isBack ? "Travelling again" : "Take it back",
       message: isBack
         ? "They count again in every sheet, count and room. Who had a room may get another one."
-        : "Each of them gets back what they had before. Who was changed since stays.",
+        : "Each of them gets back what they had before. Anybody changed since then keeps the newer value.",
       title: isBack ? `${words} travelling again?` : `Take it back for ${words}?`,
     });
     let back: ReadonlySet<string> = new Set();

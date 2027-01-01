@@ -86,7 +86,7 @@ describe("ImportReconciliationModal", () => {
     expect(dialog?.className).toContain("max-w-3xl");
     expect(dialog?.className).toContain("max-sm:h-[100dvh]");
     expect(dialog?.parentElement.className).toContain("z-[100]");
-    expect(dialog?.textContent).toContain("Import reconciliation");
+    expect(dialog?.textContent).toContain("What the upload did");
     expect(dialog?.textContent).toContain("JC-0001-NS");
     expect(dialog?.textContent).toContain("Download CSV");
     expect(dialog?.textContent).toContain("Done");
