@@ -38,7 +38,7 @@ const itemValidator = v.object({
   count: v.number(),
   href: v.union(v.string(), v.null()),
   id: v.string(),
-  /** Of an import: the rows it refused. The same sheet is refused again until that is put right. */
+  /** Of an import: the rows that were tried and not saved, for whatever reason. */
   refused: v.optional(v.number()),
   retry: v.union(
     v.null(),

@@ -1,10 +1,15 @@
+import { getFunctionAddress } from "convex/server";
 import { expect, test } from "vitest";
 import { stuckRow } from "@/components/portal/recovery/recoveryWords";
 import { api } from "../../../convex/_generated/api";
+import type { ActionCtx } from "../../../convex/_generated/server";
+import { FAULT_MESSAGE, OTHER_NUMBER_MESSAGE } from "../../../convex/crm/importWorkerPolicy";
+import { commitPassengerImportAction } from "../../../convex/crm/passengerImportCommit";
 import {
   type Harness,
   installImportEncryptionKey,
   KNOWN_NUMBER,
+  previewRows,
   setup,
 } from "../../../test-helpers/passengerImportHarness";
 import { rowsOfSheet } from "../../../test-helpers/passengerImportSheets";
@@ -36,6 +41,17 @@ async function upload(f: Harness, rows = SHEET) {
   );
 }
 
+const ADVICE =
+  "Import the same sheet again on the Job Card. If a row is not saved again, the reason is beside it, in the check before the upload or in the report after it. Put that right, then import once more. Saved rows are not saved twice.";
+/** The reasons in the report after the upload. */
+const reasonsOf = (results: Pick<Awaited<ReturnType<typeof upload>>[number], "rowResults">[]) =>
+  results.flatMap(({ rowResults = [] }) =>
+    rowResults.flatMap(({ disposition, message }) => (disposition === "failed" ? [message] : []))
+  );
+/** The reasons in the check before it. */
+const checkBefore = async (f: Harness, rows = SHEET) =>
+  (await previewRows(f, rows)).flatMap(({ message }) => message ?? []);
+
 /** What this person reads of their imports on the Recovery page. */
 async function recovery(f: Harness) {
   const { page } = await f.ops.query(api.crm.recovery.list, {
@@ -55,12 +71,12 @@ test("a row refused for another passport number says what helps, and doing that 
   });
   await upload(f);
   const [row] = await recovery(f);
-  expect(row.words).toBe("1 of 2 rows not saved yet. 1 row was refused.");
-  expect(row.advice).toContain("Put that right first, or it is refused again.");
-  expect(row.advice).toContain("another passport number there, change it on the guest");
+  expect(row.words).toBe("1 of 2 rows not saved yet. 1 row was tried and could not be saved.");
+  expect(row.advice).toBe(ADVICE);
 
-  // The advice of before: the same sheet again. It is refused again.
-  await upload(f);
+  // Followed word for word: again, then the reason beside the row, here in both places.
+  expect(reasonsOf(await upload(f))).toEqual([OTHER_NUMBER_MESSAGE]);
+  expect(await checkBefore(f)).toEqual([OTHER_NUMBER_MESSAGE]);
   expect(await recovery(f)).toHaveLength(1);
 
   // As staff do it: the new passport goes on the guest.
@@ -73,6 +89,70 @@ test("a row refused for another passport number says what helps, and doing that 
     tempStorageId: await f.t.run((ctx) => ctx.storage.store(scan)),
     travellerId: f.ids[0],
   });
+  await upload(f);
+  expect(await recovery(f)).toEqual([]);
+});
+
+test("a row for a Travel Batch the Job Card lacks has its reason in the report, as the words say", async () => {
+  const f = await setup();
+  const sheet = rowsOfSheet(
+    "visa",
+    ["SURNAME", "GIVEN NAME", "Travel Batch"],
+    ["RAO", "MEERA", "North"],
+    ["SHAH", "KIRAN", ""]
+  );
+  await upload(f, sheet);
+  const [row] = await recovery(f);
+  expect(row.words).toBe("1 of 2 rows not saved yet. 1 row was tried and could not be saved.");
+  expect(row.advice).toBe(ADVICE);
+  expect(await checkBefore(f, sheet)).toEqual([]);
+  expect(reasonsOf(await upload(f, sheet))).toEqual([
+    "Travel Batch not found for North. Add it to the Job Card or correct the sheet, then import again.",
+  ]);
+  await f.t.run((ctx) =>
+    ctx.db.insert("travelBatches", {
+      batchCode: "NORTH",
+      batchReference: "North",
+      confirmedPax: 1,
+      createdAt: 1,
+      createdBy: "synthetic-ops",
+      jobCardId: f.jobCardId,
+      status: "Open",
+      updatedAt: 1,
+    })
+  );
+  await upload(f, sheet);
+  expect(await recovery(f)).toEqual([]);
+});
+
+test("a row that failed for a passing fault is simply imported again, which the words say first", async () => {
+  const f = await setup();
+  const [access, [request]] = await Promise.all([
+    f.ops.query(api.crm.staff.getMyPortalAccess, {}),
+    passengerImportCommitRequests(f.jobCardId, SHEET),
+  ]);
+  if (!(access && request)) {
+    throw new Error("expected access and a request");
+  }
+  const result = await f.ops.action((ctx) => {
+    let isFirst = true;
+    const lossy: ActionCtx = {
+      ...ctx,
+      runMutation: (reference, ...rest) => {
+        const isSave =
+          getFunctionAddress(reference).name === "crm/imports:commitPassengerImportRow";
+        if (isSave && isFirst) {
+          isFirst = false;
+          return Promise.reject(new Error("fetch failed"));
+        }
+        return ctx.runMutation(reference, ...rest);
+      },
+    };
+    return commitPassengerImportAction(lossy, access, request);
+  });
+  expect(reasonsOf([result])).toEqual([FAULT_MESSAGE]);
+  const [row] = await recovery(f);
+  expect(row.advice).toBe(ADVICE);
   await upload(f);
   expect(await recovery(f)).toEqual([]);
 });
