@@ -5,6 +5,7 @@ import { useConvex, useMutation } from "convex/react";
 import { Loader2 } from "lucide-react";
 import { useReducer } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { parseStaffWorkbookFile, STAFF_WORKBOOK_ACCEPT } from "@/lib/portal/staffWorkbookImport";
@@ -536,15 +537,17 @@ function WorkbookImportReview({
           </Checkbox>
         ) : null}
       </div>
-      <div className="max-h-[32rem] divide-y divide-brand-border overflow-y-auto border-brand-border border-y pr-1">
-        {previewRows.map((row) => (
-          <PreviewRowCard
-            accepted={acceptedEmails.has(row.emailNormalized)}
-            key={row.emailNormalized || `${row.sourceSheet}:${row.sourceRowNumber}`}
-            onToggle={toggleAccepted}
-            row={row}
-          />
-        ))}
+      <div className="max-h-[32rem] overflow-y-auto border-brand-border border-y pr-1">
+        <SavingFields className="min-w-0 divide-y divide-brand-border" saving={busy}>
+          {previewRows.map((row) => (
+            <PreviewRowCard
+              accepted={acceptedEmails.has(row.emailNormalized)}
+              key={row.emailNormalized || `${row.sourceSheet}:${row.sourceRowNumber}`}
+              onToggle={toggleAccepted}
+              row={row}
+            />
+          ))}
+        </SavingFields>
       </div>
     </div>
   );

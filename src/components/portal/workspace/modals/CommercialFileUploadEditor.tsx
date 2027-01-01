@@ -19,6 +19,7 @@ import {
 } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
 import { mapMutationError } from "@/lib/portal/runMutation";
@@ -247,52 +248,52 @@ export function CommercialFileUploadEditor({
 
   return (
     <>
-      {[sourceChoice, teamChoice, categoryChoice].map((choice) => (
-        <Select
-          disabled={busy}
-          key={choice.label}
-          label={choice.label}
-          onChange={(value: string) => changeChoice(choice, value)}
-          options={choice.options}
-          value={choice.value}
+      <SavingFields saving={busy}>
+        {[sourceChoice, teamChoice, categoryChoice].map((choice) => (
+          <Select
+            key={choice.label}
+            label={choice.label}
+            onChange={(value: string) => changeChoice(choice, value)}
+            options={choice.options}
+            value={choice.value}
+          />
+        ))}
+        <Input
+          id={noteInputId}
+          label="Upload note (optional)"
+          onChange={setNote}
+          placeholder="Optional note or description"
+          value={note}
         />
-      ))}
-      <Input
-        id={noteInputId}
-        label="Upload note (optional)"
-        onChange={setNote}
-        placeholder="Optional note or description"
-        value={note}
-      />
-      <div className="col-span-full min-w-0">
-        <FileField
-          accept={uploadCategory === "proposalDoc" ? ".pdf,application/pdf" : FILE_ACCEPT}
-          // The input is emptied after each choice; its own "No file chosen" would contradict the list.
-          className={`portal-file-input mt-2 ${pendingFiles.length > 0 ? "text-transparent!" : ""}`}
-          disabled={busy}
-          help="Working Files accept PDF, Office documents, images, and text up to 15 MB each. Proposal Docs are PDF-only."
-          inputId={fileInputId}
-          label={uploadCategory === "workingFile" ? "Files" : "File"}
-          multiple={uploadCategory === "workingFile"}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            handleFilesSelected(Array.from(event.target.files || []));
-            event.target.value = "";
-          }}
-        />
-        {pendingFiles.length > 0 ? (
-          <ul className="mt-2">
-            {pendingFiles.map((file) => (
-              <FileRow
-                key={`${file.name}-${file.lastModified}`}
-                meta={formatFileSize(file.size)}
-                name={file.name}
-              >
-                {null}
-              </FileRow>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+        <div className="col-span-full min-w-0">
+          <FileField
+            accept={uploadCategory === "proposalDoc" ? ".pdf,application/pdf" : FILE_ACCEPT}
+            // The input is emptied after each choice; its own "No file chosen" would contradict the list.
+            className={`portal-file-input mt-2 ${pendingFiles.length > 0 ? "text-transparent!" : ""}`}
+            help="Working Files accept PDF, Office documents, images, and text up to 15 MB each. Proposal Docs are PDF-only."
+            inputId={fileInputId}
+            label={uploadCategory === "workingFile" ? "Files" : "File"}
+            multiple={uploadCategory === "workingFile"}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => {
+              handleFilesSelected(Array.from(event.target.files || []));
+              event.target.value = "";
+            }}
+          />
+          {pendingFiles.length > 0 ? (
+            <ul className="mt-2">
+              {pendingFiles.map((file) => (
+                <FileRow
+                  key={`${file.name}-${file.lastModified}`}
+                  meta={formatFileSize(file.size)}
+                  name={file.name}
+                >
+                  {null}
+                </FileRow>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </SavingFields>
       {error ? (
         <div className="portal-form-alert col-span-full" role="alert">
           {error}

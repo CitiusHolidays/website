@@ -150,6 +150,34 @@ test("a retry after a partial batch failure uploads only the files that were not
   expect(container.textContent).not.toContain("ready");
 });
 
+test("takes no words while the files go up, and keeps the note when that fails", async () => {
+  let answer;
+  globalThis.fetch = Object.assign(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    { preconnect: originalFetch.preconnect }
+  );
+  const container = await mountEditor();
+  const note = container.querySelector('[placeholder="Optional note or description"]');
+  const open = () =>
+    [...container.querySelectorAll('input:not([aria-hidden="true"]), [role="combobox"]')].filter(
+      (field) => !field.matches(":disabled")
+    ).length;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(note, "Draft 2");
+    note.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await chooseFiles(container, ["itinerary.pdf"]);
+  const before = open();
+  await upload(container);
+  expect(open()).toBe(0);
+  await act(async () => answer(new Response("", { status: 500 })));
+  expect(open()).toBe(before);
+  expect(note.value).toBe("Draft 2");
+});
+
 test("refuses an SVG or HTML file before anything is uploaded", async () => {
   stubStorage();
   const container = await mountEditor();

@@ -84,8 +84,6 @@ beforeAll(async () => {
     import("./workspace/officeCheckIn/TeamRecordDialogs"),
     import("./travellerApp/parts/destination/ChooseDialog"),
     import("./workspace/operations/PassportCheckForm"),
-    import("./workspace/operations/PassportNameScanModal"),
-    import("./workspace/operations/PassportUploadModal"),
   ]);
   parts = Object.assign({}, ...loaded);
   parts.OurSelect = loaded[3].Select;
@@ -258,6 +256,7 @@ const FORMS = {
         details={PASSPORT}
         onDecided={nothing}
         onOpenAgain={nothing}
+        reading={null}
         savingRef={{ current: false }}
         scanPane={null}
       />
@@ -356,23 +355,6 @@ describe("While it saves, a form takes nothing and keeps what is typed", () => {
     expect(open()).toEqual([]);
     expect(fieldNamed("View name").value).toBe("My open queries");
   });
-
-  test("a passport upload, whose Close button goes on working", async () => {
-    await show(
-      <parts.PassportUploadModal
-        isUploading
-        onClose={nothing}
-        onSubmit={nothing}
-        passportForm={{ dateOfBirth: "", expiryDate: "", nationality: "", number: "Z1234567" }}
-        setPassportForm={nothing}
-        uploadError=""
-        uploadTraveller={{ fullName: "Asha Rao", id: "t-1" }}
-      />
-    );
-    expect(open()).toEqual([]);
-    expect(notGrey()).toEqual([]);
-    expect(theForm().querySelector('[aria-label="Close"]').matches(":disabled")).toBe(false);
-  });
 });
 
 describe("Fields that wait are shown grey", () => {
@@ -388,23 +370,6 @@ describe("Fields that wait are shown grey", () => {
       />
     );
     expect(theForm().querySelectorAll('[role="radio"]')).toHaveLength(2);
-    expect(open()).toEqual([]);
-    expect(notGrey()).toEqual([]);
-  });
-
-  test("the folder of a passport name scan, and not before it starts", async () => {
-    await show(
-      <parts.PassportNameScanModal
-        jobCards={[{ id: "job-a", label: "JC-SCAN-A" }]}
-        onClose={nothing}
-        open
-      />
-    );
-    const folder = () => document.querySelector("#passport-name-scan-folder");
-    await type(folder(), "folderAAAAAAAAAAAAAA");
-    expect(notGrey()).toEqual(["passport-name-scan-folder"]);
-    await submit();
-    await until(() => saves.length > 0);
     expect(open()).toEqual([]);
     expect(notGrey()).toEqual([]);
   });
@@ -555,7 +520,7 @@ const NOT_SAVED = new Set([
 function elementsOf(file) {
   const source = ts.createSourceFile(
     file,
-    readFileSync(path.join(PORTAL, file), "utf8"),
+    readFileSync(path.resolve(PORTAL, file), "utf8"),
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX
@@ -589,7 +554,10 @@ function takesTypingWhileSaving(file) {
       name === "form" || [undefined, '"heldInside"'].includes(attributes.get("saving"))
   );
   const isPlain = named("fieldset").some(({ attributes }) => attributes.has("disabled"));
-  return isPlain || groups.length < heldInside.length;
+  const neverHolds = named("PortalForm", "SavingFields").some(
+    ({ attributes }) => attributes.get("saving") === "{false}"
+  );
+  return isPlain || neverHolds || groups.length < heldInside.length;
 }
 
 test("every form of the portal holds its fields with the shared part while it saves", () => {
@@ -597,4 +565,89 @@ test("every form of the portal holds its fields with the shared part while it sa
     (file) => SOURCE.test(file) && !file.includes(".test.") && !NOT_SAVED.has(file)
   );
   expect(files.filter(takesTypingWhileSaving)).toEqual([]);
+});
+
+const WORD_FIELDS = ["input", "textarea", "Input", "Textarea", "StaffInput", "PortalDateInput"];
+/** Each of these holds the fields drawn inside it while it saves. */
+const HOLDERS = ["PortalForm", "SavingFields", "PanelForm", "PlanDialog", "SidePanelForm"];
+/** Fields that no save holds, with the reason. A new one belongs here only when one of these is true of it. */
+const NOT_HELD = {
+  "drawn by the forms that hold them": [
+    "PortalDateInput.js",
+    "PortalModalForm.js",
+    "workspace/officeCheckIn/OfficeCheckInParts.tsx",
+    "workspace/operations/PassportCheckFields.tsx",
+  ],
+  "only finds or filters": [
+    "PortalCommandPalette.js",
+    "PortalDateRangeFilter.js",
+    "PortalSearchField.tsx",
+    "dashboard/HomeTrendChart.js",
+    "document-preview/DocumentPreviewHost.tsx",
+    "workspace/officeCheckIn/TeamDayPanel.tsx",
+  ],
+  "saves by itself as a draft, and saves again what was typed meanwhile": [
+    "destinations/GuideFields.tsx",
+    "destinations/GuideSections.tsx",
+    "destinations/SectionLines.tsx",
+    "travellerApp/parts/day-plan/DayHead.tsx",
+    "travellerApp/parts/day-plan/StopFields.tsx",
+  ],
+  "takes a file and no words": [
+    "destinations/GuidePhotoField.tsx",
+    "operations/panels/PassportsPanel.tsx",
+    "travellerApp/parts/photo/PhotoPart.tsx",
+  ],
+};
+const SRC = path.join(PORTAL, "../..");
+const ENDINGS = ["", ".tsx", ".ts", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js"];
+
+/** The staff workspace, file by file: what each draws, and which files draw it. */
+function staffWorkspace() {
+  const files = ["components/portal", "app/portal"].flatMap((folder) =>
+    readdirSync(path.join(SRC, folder), { encoding: "utf8", recursive: true })
+      .filter((file) => SOURCE.test(file) && !(file.includes(".test.") || NOT_THE_APP.test(file)))
+      .map((file) => path.join(SRC, folder, file))
+  );
+  const known = new Set(files);
+  const usedBy = new Map(files.map((file) => [file, []]));
+  const draws = new Map();
+  for (const file of files) {
+    draws.set(file, new Set(elementsOf(file).map(({ name }) => name)));
+    for (const [, from] of readFileSync(file, "utf8").matchAll(IMPORTED)) {
+      const base = from.startsWith("@/")
+        ? path.join(SRC, from.slice(2))
+        : path.join(path.dirname(file), from);
+      const used = ENDINGS.map((ending) => base + ending).find((one) => known.has(one));
+      usedBy.get(used)?.push(file);
+    }
+  }
+  return { draws, files, usedBy };
+}
+const NOT_THE_APP = /TestHarness|TestPage|TestWaits|Cases\./;
+const IMPORTED = /(?:from|import\()\s*["']((?:@\/|\.)[^"']+)["']/g;
+
+test("every field for words in the staff workspace stands in something that holds it while it saves", () => {
+  const { draws, files, usedBy } = staffWorkspace();
+  const drawsAny = (file, names) => names.some((name) => draws.get(file).has(name));
+  /** Whether a page can show this file without a holder around it or in it. */
+  const isLoose = (field) => {
+    const seen = new Set([field]);
+    for (const file of seen) {
+      if (!drawsAny(file, HOLDERS)) {
+        const users = usedBy.get(file);
+        if (users.length === 0) {
+          return true;
+        }
+        for (const user of users) {
+          seen.add(user);
+        }
+      }
+    }
+    return false;
+  };
+  const loose = files.filter((file) => drawsAny(file, WORD_FIELDS) && isLoose(file));
+  expect(loose.map((file) => path.relative(PORTAL, file)).sort()).toEqual(
+    Object.values(NOT_HELD).flat().sort()
+  );
 });

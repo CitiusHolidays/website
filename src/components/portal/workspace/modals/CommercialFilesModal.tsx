@@ -19,6 +19,7 @@ import {
   useReportUnsavedChanges,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useClashMutation } from "@/components/portal/useClashMutation";
 import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
@@ -224,6 +225,7 @@ function CommercialFileNoteEditor({
   const [note, setNote] = useState(row.note || "");
   const [opened, setOpened] = useState(note);
   const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
   const isEditorOpen = useFormStillOpen(row.id);
   useReportUnsavedChanges(note !== opened);
 
@@ -233,6 +235,7 @@ function CommercialFileNoteEditor({
       return;
     }
     setProblem("");
+    setSaving(true);
     try {
       await updateNote({ fileId: row.id, note, seen: { note: opened } });
       toast.success("File note updated.");
@@ -248,22 +251,25 @@ function CommercialFileNoteEditor({
         toast.error(message);
       }
     }
+    setSaving(false);
   };
 
   return (
     <div className="mt-2 flex flex-wrap gap-2">
-      <StaffInput
-        aria-label={`Edit note for ${row.fileName}`}
-        className="portal-field min-w-56 flex-1"
-        onChange={(event) => setNote(event.target.value)}
-        value={note}
-      />
-      <Button className="portal-small-btn" onClick={handleSave} type="button">
-        Save note
-      </Button>
-      <Button className="portal-outline-btn" onClick={onClose} type="button">
-        Cancel
-      </Button>
+      <SavingFields saving={saving}>
+        <StaffInput
+          aria-label={`Edit note for ${row.fileName}`}
+          className="portal-field min-w-56 flex-1"
+          onChange={(event) => setNote(event.target.value)}
+          value={note}
+        />
+        <Button className="portal-small-btn" onClick={handleSave} type="button">
+          {saving ? "Saving…" : "Save note"}
+        </Button>
+        <Button className="portal-outline-btn" onClick={onClose} type="button">
+          Cancel
+        </Button>
+      </SavingFields>
       {problem ? (
         <p className="basis-full text-portal-danger text-sm" role="alert">
           {problem}
