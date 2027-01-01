@@ -423,6 +423,8 @@ test("Nothing left to ask, or all of it asked already: no new link", async () =>
 
 test("Every state is said in plain words, with only the actions it allows", async () => {
   const state = (id, status, rest = {}) => ({ ...LINK, canCancel: false, id, status, ...rest });
+  // Exactly what the first two links brought in rupees.
+  server.reads["crm/finance:getInvoiceListRow"] = () => ({ ...INVOICE, receivedAmount: 25_000 });
   list([
     state("a", "paid", { receivedMinor: 1_500_000 }),
     state("b", "part_refunded", { receivedMinor: 1_000_000, refundedMinor: 500_000 }),
@@ -519,10 +521,16 @@ test("The value of the dollars may be in Received already: the row says so, and 
   const added = await open();
   expect(words(added)).toContain("USD 99 received, not added automatically");
   expect(words(added)).toContain(
-    "Received already shows INR 23,000. If that includes this payment, there is nothing more to do."
+    "Received already shows INR 23,000. If that includes this payment, there is nothing more to do here."
   );
   expect(words(added)).not.toContain("not counted");
   expect(words(added)).not.toContain("Refund it");
+  await endPage();
+  // They lowered the rupees of the link and may have typed the dollars' value.
+  received(14_000);
+  const lowered = await open();
+  expect(words(lowered)).toContain("Received already shows INR 14,000. If that includes");
+  expect(words(lowered)).not.toContain("not counted");
 });
 
 test("Dollars beside rupees on one link are still to be settled, and the step says which", async () => {

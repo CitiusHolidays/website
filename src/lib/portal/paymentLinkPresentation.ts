@@ -87,10 +87,11 @@ export interface InvoiceSums {
   /** A new link could still ask for something. */
   owes: boolean;
   /**
-   * Received, when it is more than the rupees of the invoice's links. Staff added the rest, and
-   * nobody can know for which payment, so it may hold this one already. Null when it cannot.
+   * Received, when it is not exactly the rupees of the invoice's links. Staff changed it, and nobody
+   * can know for which payment, so it may hold this one already, also when it is less than the links
+   * brought. Null when it cannot.
    */
-  staffAddedTo: string | null;
+  receivedByStaff: string | null;
 }
 
 export function invoiceSums(
@@ -101,30 +102,32 @@ export function invoiceSums(
   const byLinks = links.reduce((sum, { receivedMinor }) => sum + receivedMinor, 0);
   return {
     owes: Math.round((balanceAmount ?? 0) * 100) >= SMALLEST_LINK_MINOR,
-    staffAddedTo: received > byLinks ? paiseText(received) : null,
+    receivedByStaff: received > 0 && received !== byLinks ? paiseText(received) : null,
   };
 }
 
 /** What staff do about money on a link that is not in rupees. "" once all of it was refunded. */
-export function otherCurrencyStep(link: PaymentLinkFacts, { owes, staffAddedTo }: InvoiceSums) {
+export function otherCurrencyStep(link: PaymentLinkFacts, { owes, receivedByStaff }: InvoiceSums) {
   const { paidInOtherCurrency: other } = link;
   if (!other || other.leftMinor <= 0) {
     return "";
   }
   const left = otherText(other.leftMinor, other.currency);
   const back = other.amountMinor - other.leftMinor;
-  if (staffAddedTo && back > 0) {
-    return `Received already shows ${staffAddedTo}. It should include the ${left} left, at its value in rupees, but not the ${otherText(back, other.currency)} refunded. Or refund the rest in Cashfree.`;
-  }
   // "It" is the whole payment, and the only one on the link.
   const whole = back === 0 && !rupeeText(link);
   const refund = `efund ${whole ? "it" : `the ${left}`} in Cashfree`;
   const ways = owes
     ? `${refund} and send a new link, or add its value in rupees to Received.`
     : `${refund}.`;
-  return staffAddedTo
-    ? `Received already shows ${staffAddedTo}. If that includes ${whole ? "this payment" : `the ${left}`}, there is nothing more to do. If not, r${ways}`
-    : `R${ways}`;
+  if (!receivedByStaff) {
+    return `R${ways}`;
+  }
+  const included =
+    back > 0
+      ? `it includes this payment, make sure it counts only the ${left} left`
+      : `that includes ${whole ? "this payment" : `the ${left}`}, there is nothing more to do here`;
+  return `Received already shows ${receivedByStaff}. If ${included}. If not, r${ways}`;
 }
 
 type LinkTiming = Pick<
@@ -186,7 +189,7 @@ export function moneyText(link: PaymentLinkFacts, sums: InvoiceSums) {
 
 function otherCurrencyText(
   { amountMinor, currency, leftMinor }: OtherCurrency,
-  { staffAddedTo }: InvoiceSums
+  { receivedByStaff }: InvoiceSums
 ) {
   const received = `${otherText(amountMinor, currency)} received`;
   if (leftMinor <= 0) {
@@ -194,7 +197,7 @@ function otherCurrencyText(
   }
   const back = amountMinor - leftMinor;
   const refunded = back > 0 ? `, ${otherText(back, currency)} refunded` : "";
-  const counted = staffAddedTo ? "not added automatically" : "not counted on this invoice";
+  const counted = receivedByStaff ? "not added automatically" : "not counted on this invoice";
   return `${received}${refunded}, ${counted}`;
 }
 

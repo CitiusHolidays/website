@@ -37,7 +37,7 @@ The list under **Payment links** shows whether it was paid:
 | Expired, not closed | Click **Cancel link**. It was checked after its end, and Cashfree had not closed it. Until it is closed, its amount cannot be asked for again |
 | Paid, not added yet | Nothing. A check found it paid, and the money is added when Cashfree's payment notice arrives |
 | Not known to Cashfree | Do not send it again. Click **Check status** once more after it expires, and it is closed here |
-| Paid in USD, or whichever currency it was | The link did not add it to the invoice. Refund it in Cashfree and send a new link, or add its value in rupees to Received. When Received is more than the links brought in rupees, staff may have added it already, and the row says to look at that first |
+| Paid in USD, or whichever currency it was | The link did not add it to the invoice. Refund it in Cashfree and send a new link, or add its value in rupees to Received. When Received is above 0 and not exactly what the links brought in rupees, staff may have added it already, and the row says to look at that first |
 | Paid, Part refunded, Refunded | Nothing. The invoice is already changed |
 | Expired, Cancelled | Make a new link if the customer still has to pay |
 | Not created | The customer got nothing. Make a new link |
