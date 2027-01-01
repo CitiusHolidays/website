@@ -267,10 +267,10 @@ function validateSalesDecision(form, problems) {
     }
   }
   if (decision === "Order Confirmed") {
-    requireText(problems, form, "proposalId", "Choose the Proposal that was sent to Sales.");
+    requireText(problems, form, "proposalId", "Choose the Proposal the client accepted.");
     const revision = Number(form.proposalRevision);
     if (!(Number.isSafeInteger(revision) && revision > 0)) {
-      problems.field("proposalId", "Choose the Proposal that was sent to Sales.");
+      problems.field("proposalId", "Choose the Proposal the client accepted.");
     }
   }
   const confirmed = [decision, form.salesStatus, form.contractingStatus].includes(

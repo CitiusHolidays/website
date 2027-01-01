@@ -206,13 +206,19 @@ const DOMAIN_STATUS_MAP = {
   proposal: {
     Accepted: presentation("positive", "Accepted: the proposal was agreed"),
     Draft: presentation("progress", "Draft: proposal not sent"),
-    Rejected: presentation("danger", "Rejected: the proposal was turned down"),
+    Rejected: presentation(
+      "danger",
+      "Rejected: this proposal is closed and cannot be sent to Sales"
+    ),
     Sent: WITH_SALES_PRESENTATION,
     "Sent to Client": presentation("positive", "Sent to client: delivery recorded"),
     "With Sales": WITH_SALES_PRESENTATION,
   },
   queryContracting: {
-    "Change in destination": presentation("danger", "Waiting for a new destination"),
+    "Change in destination": presentation(
+      "danger",
+      "Change in destination: the trip needs a different destination"
+    ),
     "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
     "Order Confirmed": presentation("positive", "Order confirmed: operations handoff"),
     "Order Lost": presentation("danger", "Order lost: no further work"),
@@ -232,7 +238,10 @@ const DOMAIN_STATUS_MAP = {
     Proposal: presentation("progress", "Proposal stage: commercial work underway"),
   },
   querySales: {
-    "Change in destination": presentation("danger", "Waiting for a new destination"),
+    "Change in destination": presentation(
+      "danger",
+      "Change in destination: the trip needs a different destination"
+    ),
     "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
     "Order Confirmed": presentation("positive", "Order confirmed"),
     "Order Lost": presentation("danger", "Order lost: sales closed"),

@@ -26,7 +26,6 @@ import {
   savePassportDetails,
 } from "./passportDetailsWrite";
 import { passportDetailWarningValidator } from "./passportNameScanValidators";
-import { holdsNumber, recordsWithLastFour } from "./passportNumberHolders";
 import { canScanPassportNamesInStaffWorkspace } from "./passportPolicy";
 import { consumePortalFileDownloadWindow } from "./rateLimitMaintenance";
 
@@ -44,10 +43,37 @@ const STALE_NAME =
   "The traveller's name changed while you were checking this passport. Open it again and check the name and the details.";
 const NOTHING_TO_CHECK = "This traveller has no passport scan or details to check yet.";
 
+/** How many records with one last four are looked at before the Job Card's own guests are. */
+const SAME_LAST_FOUR_LIMIT = 100;
 /** The guests of one Job Card that a search for a number looks through. */
 const JOB_CARD_GUEST_LIMIT = 1500;
 
 type NumberFacts = Pick<Doc<"passportDetails">, "lastFour" | "passportNumberHash">;
+
+/** Whether a record holds the number with this hash, however and whenever it was stored. */
+async function holdsNumber(details: Doc<"passportDetails">, passportNumberHash: string) {
+  if ((await currentNumberHash(details.passportNumberHash)) === passportNumberHash) {
+    return true;
+  }
+  const number = (await readPassportPayload(details.encryptedPayload))?.number;
+  return number !== undefined && (await hashPassportNumber(number)) === passportNumberHash;
+}
+
+/**
+ * The records with this last four, in every form older versions stored it, or null when a value is
+ * shared by so many that they are not worth reading.
+ */
+async function recordsWithLastFour(ctx: MutationCtx, lastFour: string) {
+  const found = await Promise.all(
+    storedLastFours(lastFour).map((stored) =>
+      ctx.db
+        .query("passportDetails")
+        .withIndex("by_lastFour", (q) => q.eq("lastFour", stored))
+        .take(SAME_LAST_FOUR_LIMIT)
+    )
+  );
+  return found.some((records) => records.length === SAME_LAST_FOUR_LIMIT) ? null : found.flat();
+}
 
 /** The records of the Job Card's own guests with this last four. */
 async function guestRecordsWithLastFour(
