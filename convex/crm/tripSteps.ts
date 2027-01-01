@@ -4,6 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { mutation, query } from "../_generated/server";
 import { literalUnion } from "../lib/literalValidators";
+import { decryptPassportPayloadJson } from "../lib/passportPayloadCrypto";
 import { CLOSED_JOB_CARD_STATUS } from "./figureLists";
 import { withoutHotelTexts } from "./hotelTexts";
 import { loadDecidingQuery } from "./jobCardVisibility";
@@ -31,7 +32,7 @@ import {
 } from "./lib/tripSteps";
 import { type OpenSheet, openSheetsByTrip, openSheetsOf } from "./openImports";
 import { mapInBoundedBatches } from "./paginationPolicy";
-import { blocksDeparture } from "./passportExpiry";
+import { blocksDeparture, PASSPORT_DATE_STATES, passportDateState } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { assertReferenceDate, isCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
 import { resolveRoomsSwitch, roomFillStart } from "./roomFillStart";
@@ -105,8 +106,19 @@ const departureFields = {
   jobCardId: v.id("jobCards"),
   jobCode: v.string(),
   operationsOwnerName: v.string(),
-  /** People whose passport ends within six months of the way home. */
-  passportsRunningOut: v.array(v.object({ fullName: v.string(), id: v.id("travellers") })),
+  /**
+   * People whose passport ends within six months of the way home, or whose dates cannot be right. At
+   * most fifty for one trip. The dates themselves are not said.
+   */
+  passportsRunningOut: v.array(
+    v.object({
+      fullName: v.string(),
+      id: v.id("travellers"),
+      state: literalUnion(PASSPORT_DATE_STATES),
+    })
+  ),
+  /** All of them, also when there are more than the names above. */
+  passportsRunningOutTotal: v.number(),
   startDate: v.union(v.string(), v.null()),
   status: v.string(),
   /** Blank without one, and for a reader who may not see who leads. */
@@ -211,9 +223,18 @@ const RUNNING_OUT_LIMIT = 50;
 /** No passport that ends later than this after the start can be too short for a trip. */
 const LONGEST_TRIP_AND_SIX_MONTHS_DAYS = 550;
 
+/** The issue date, opened from the saved details. It stays on the server. */
+async function issueDateOf(ctx: QueryCtx, travellerId: Id<"travellers">) {
+  const details = await ctx.db
+    .query("passportDetails")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .first();
+  return details ? (await decryptPassportPayloadJson(details.encryptedPayload))?.issueDate : "";
+}
+
 /** The travellers of a trip whose passport ends soonest, read from the index and never the whole trip. */
 async function passportsEndingSoon(ctx: QueryCtx, job: Doc<"jobCards">, latestStart: string) {
-  return latestStart
+  const travellers = latestStart
     ? await ctx.db
         .query("travellers")
         .withIndex("by_jobCardId_and_passportExpiryDate", (q) =>
@@ -227,7 +248,14 @@ async function passportsEndingSoon(ctx: QueryCtx, job: Doc<"jobCards">, latestSt
         )
         .take(RUNNING_OUT_LIMIT)
     : [];
+  return await Promise.all(
+    travellers.filter(isTravelling).map(async (traveller) => ({
+      issueDate: await issueDateOf(ctx, traveller._id),
+      traveller,
+    }))
+  );
 }
+type EndingSoon = Awaited<ReturnType<typeof passportsEndingSoon>>;
 
 /** One or two people are named; for more, the number says enough. */
 const NAMED_LIMIT = 2;
@@ -271,27 +299,25 @@ function namesMissing(
   return isNameable(count) && names.length === count ? names : [];
 }
 
-/** People of one group whose passport ends within six months of the way home. */
+/** People of one group whose passport ends within six months of the way home, or has wrong dates. */
 const runningOut = (
-  endingSoon: readonly Doc<"travellers">[],
+  endingSoon: EndingSoon,
   batchId: Id<"travelBatches"> | undefined,
-  { endDate, startDate }: { endDate: string | null; startDate: string | null },
+  lastDay: string | null,
   today: string
 ) =>
-  startDate
-    ? endingSoon
-        .filter(
-          (traveller) =>
-            isTravelling(traveller) &&
-            traveller.travelBatchId === batchId &&
-            blocksDeparture({
-              expiryDate: traveller.passportExpiryDate,
-              referenceDate: today,
-              travelDate: endDate ?? startDate,
-            })
-        )
-        .map(({ _id, fullName }) => ({ fullName, id: _id }))
-    : [];
+  endingSoon.flatMap(({ issueDate, traveller }) => {
+    if (!lastDay || traveller.travelBatchId !== batchId) {
+      return [];
+    }
+    const state = passportDateState({
+      expiryDate: traveller.passportExpiryDate,
+      issueDate,
+      lastDay,
+      today,
+    });
+    return state === "fine" ? [] : [{ fullName: traveller.fullName, id: traveller._id, state }];
+  });
 
 const isOwnedBy = (access: PortalAccess, ownerId: string | undefined) =>
   Boolean(ownerId) && (ownerId === access.staffId || ownerId === access.authUserId);
@@ -438,6 +464,7 @@ async function departuresOf(
   });
   return departures.map((departure) => {
     const { batch, startDate } = departure;
+    const lastDay = startDate && (departure.endDate ?? startDate);
     const saved = countsOf(batch?._id);
     const own =
       departure === withFiles
@@ -479,6 +506,7 @@ async function departuresOf(
       withoutTicket: saved.withoutTicket,
       withRoom: saved.withRoom,
     };
+    const passportsRunningOut = runningOut(endingSoon, batch?._id, lastDay, today);
     return {
       ...labelsOf(access, job, batch),
       canAddPassports,
@@ -492,7 +520,16 @@ async function departuresOf(
       endDate: departure.endDate,
       extraBeds: saved.extraBeds,
       isPostponed,
-      passportsRunningOut: runningOut(endingSoon, batch?._id, departure, today),
+      passportsRunningOut,
+      passportsRunningOutTotal: steps.has("passports")
+        ? Math.max(
+            passportsRunningOut.length,
+            // The saved numbers know of more than the names that one answer reads.
+            (saved.nearExpiries ?? []).filter((expiryDate) =>
+              blocksDeparture({ expiryDate, referenceDate: today, travelDate: lastDay })
+            ).length
+          )
+        : 0,
       startDate,
       status: departure.status,
       steps: isCounting ? [] : tripSteps(facts, today).filter(({ step }) => steps.has(step)),

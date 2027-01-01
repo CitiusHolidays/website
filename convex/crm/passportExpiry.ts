@@ -1,4 +1,5 @@
 import { decryptPassportPayloadJson } from "../lib/passportPayloadCrypto";
+import { looksWrong } from "./lib/passportDates";
 import {
   parseIsoCalendarDate,
   parseNamedCalendarDate,
@@ -49,6 +50,34 @@ export function classifyPassportExpiryUrgency({
 /** Expired, or not valid long enough after departure: what the reminder and To do are about. */
 export const blocksDeparture = (dates: Parameters<typeof classifyPassportExpiryUrgency>[0]) =>
   ["critical", "expired"].includes(classifyPassportExpiryUrgency(dates));
+
+/** What To do says of a passport that needs somebody. */
+export const PASSPORT_DATE_STATES = ["ended", "endingSoon", "looksWrong"] as const;
+
+/** `lastDay` is the day the trip comes home. */
+export function passportDateState({
+  lastDay,
+  today,
+  ...dates
+}: {
+  expiryDate?: string | null;
+  issueDate?: string | null;
+  lastDay: string;
+  today: string;
+}): (typeof PASSPORT_DATE_STATES)[number] | "fine" {
+  if (looksWrong(dates, today)) {
+    return "looksWrong";
+  }
+  const urgency = classifyPassportExpiryUrgency({
+    expiryDate: dates.expiryDate,
+    referenceDate: today,
+    travelDate: lastDay,
+  });
+  if (urgency === "expired") {
+    return "ended";
+  }
+  return urgency === "critical" ? "endingSoon" : "fine";
+}
 
 /** Strip encrypted passport sentinel values for display/export. */
 export function cleanPassportField(value?: string | null) {

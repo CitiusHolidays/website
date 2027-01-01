@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { encryptPassportFields } from "../lib/encryption";
 import { answerDatabaseCallsTogether } from "../testSupport/databaseCallsTogether.fixture";
 import { ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import {
@@ -91,9 +92,45 @@ describe("What the three views say beside the steps", () => {
       await ctx.db.patch("travellers", longId, { passportExpiryDate: "2034-04-01" });
     });
     expect((await groupOf(head, jobCardId))?.passportsRunningOut).toEqual([
-      { fullName: "Naveen Short", id: shortId },
+      { fullName: "Naveen Short", id: shortId, state: "endingSoon" },
     ]);
     expect((await groupOf(ticketing, jobCardId))?.passportsRunningOut).toEqual([]);
+    expect((await groupOf(ticketing, jobCardId))?.passportsRunningOutTotal).toBe(0);
+  });
+
+  test("A passport that ends before its issue date looks wrong, one that simply ended has ended", async () => {
+    const t = testDb();
+    const head = await staff(t, "Head", ["Operations Head"]);
+    const jobCardId = await trip(t, "JC-1");
+    const add = async (name: string, expiryDate: string, issueDate: string) => {
+      const travellerId = await addPerson(head, jobCardId, name);
+      await t.run(async (ctx) => {
+        await ctx.db.patch("travellers", travellerId, { passportExpiryDate: expiryDate });
+        await ctx.db.insert("passportDetails", {
+          createdAt: 1,
+          createdBy: "sheet",
+          encryptedPayload: encryptPassportFields({ expiryDate, issueDate, number: "Z1234567" }),
+          expiryDate,
+          travellerId,
+          updatedAt: 1,
+        });
+      });
+    };
+    await add("Asha Century", "1936-04-18", "2026-04-19");
+    await add("Dev Ended", "2026-11-30", "2016-12-01");
+    await add("Kabir Turned", "2027-03-01", "2027-06-01");
+    await add("Lata Far", "2028-05-01", "2029-05-02");
+    await add("Mira Fine", "2028-05-01", "2018-05-02");
+    const group = await groupOf(head, jobCardId);
+    expect(group?.passportsRunningOut.map(({ fullName, state }) => [fullName, state])).toEqual([
+      ["Asha Century", "looksWrong"],
+      ["Dev Ended", "ended"],
+      ["Kabir Turned", "looksWrong"],
+      ["Lata Far", "looksWrong"],
+    ]);
+    expect(group?.passportsRunningOutTotal).toBe(4);
+    // The dates themselves stay with the passport.
+    expect(JSON.stringify(group)).not.toContain("2029-05-02");
   });
 
   test("One or two people without a passport or a room are named, more are only counted", async () => {
