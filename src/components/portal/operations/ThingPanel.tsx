@@ -206,8 +206,15 @@ function useFocusOnNext(box: RefObject<HTMLElement | null>, key: string) {
   }, [box, key]);
 }
 
-/** The page takes the focus when the button that opened the panel is gone. */
+/**
+ * Where the focus goes when the button that opened the panel is gone: on To do to the first step that is
+ * left of the trip, and elsewhere to the page.
+ */
 function pageItself() {
+  const step = document.querySelector<HTMLElement>(".ops-todo-steps button");
+  if (step) {
+    return step;
+  }
   const page = document.querySelector<HTMLElement>("main");
   page?.setAttribute("tabindex", "-1");
   return page;

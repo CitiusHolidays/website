@@ -569,7 +569,6 @@ function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
     return null;
   }
   const day = fullDay(person.passportExpiryDate);
-  const isWrong = found.state === "looksWrong";
   const say = {
     ended: `This passport has ended, on ${day}. Ask for the new one.`,
     endingSoon: `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`,
@@ -578,14 +577,19 @@ function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
   } satisfies Record<typeof found.state, string>;
   return (
     <p className="ops-doubt">
-      {say[found.state]}{" "}
-      <Button
-        className="ops-link"
-        onClick={() => open(datesThing(trip, isWrong ? "wrong" : "ending", person.id))}
-        type="button"
-      >
-        {isWrong ? "Correct the dates" : "Type the new dates"}
-      </Button>
+      {say[found.state]}
+      {found.state === "looksWrong" ? (
+        <>
+          {" "}
+          <Button
+            className="ops-link"
+            onClick={() => open(datesThing(trip, person.id))}
+            type="button"
+          >
+            Correct the dates
+          </Button>
+        </>
+      ) : null}
     </p>
   );
 }

@@ -9,15 +9,16 @@ import {
 import { isCalendarDate } from "@convex/crm/referenceTimePolicy";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { type KeyboardEvent, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import {
-  type DatesList,
   type Departure,
   datesThing,
+  endingWhy,
   fullDay,
   passportDatePeople,
   personName,
@@ -53,7 +54,7 @@ const openedOf = ({
   revision,
 });
 
-/** Opens the passport once, which is recorded, and again only when a colleague changed it. */
+/** Opens the passport once, which is recorded, and again when it changed or a save gave no answer. */
 function useOpenedDates(travellerId: string) {
   const openCheck = useMutation(api.crm.passportCheck.openPassportCheck);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -72,20 +73,20 @@ function useOpenedDates(travellerId: string) {
   const open = async () => {
     setProblem("");
     try {
-      setOpened(openedOf(await openCheck({ travellerId })));
-      return true;
+      const next = openedOf(await openCheck({ travellerId }));
+      setOpened(next);
+      return next;
     } catch (error) {
       setProblem(openProblem(error));
-      return false;
+      return null;
     }
   };
   return { open, opened, problem };
 }
 
 /** Who comes after this person in the list as it stood when they were opened, and how many are left. */
-function useNextPerson(trip: Departure, list: DatesList, personId: string) {
-  const { ending, wrong } = passportDatePeople(trip);
-  const people = list === "wrong" ? wrong : ending;
+function useNextPerson(trip: Departure, personId: string) {
+  const { wrong: people } = passportDatePeople(trip);
   const [order] = useState(() => people.map(({ id }) => String(id)));
   const others = people.filter(({ id }) => id !== personId);
   const after = new Set(order.slice(order.indexOf(personId) + 1));
@@ -97,16 +98,35 @@ const savedWords = ({ expiryDate, issueDate }: PassportDatePair) =>
   `issued ${inWords(issueDate)}, ends ${inWords(expiryDate)}`;
 
 const NEWER_NOT_READ =
-  "A colleague changed this passport meanwhile, and the new dates could not be read. Nothing was saved. Wait a moment, then save again.";
+  "This passport changed meanwhile, and the new dates could not be read. Wait a moment, then save again.";
+const NOT_SAVED_YET = "No clear answer came back. These dates are not saved yet. Save them again.";
+const NOBODY_KNOWS =
+  "No clear answer came back. Nobody can say yet whether these dates were saved. Wait a moment, then save again.";
 
-/** What the server answers against a save, or an empty text when it is saved. */
-async function refusalOf(save: () => Promise<object>) {
+/** What came of a save. `unknown`: the line dropped or the server broke off, so it may be saved. */
+type Outcome = { kind: "refused"; words: string } | { kind: "saved" | "stale" | "unknown" };
+async function outcomeOf(save: () => Promise<object>): Promise<Outcome> {
   try {
     await save();
-    return "";
+    return { kind: "saved" };
   } catch (error) {
-    return mapMutationError(error, "The dates were not saved. Try again.");
+    if (!(error instanceof ConvexError)) {
+      return { kind: "unknown" };
+    }
+    const words = mapMutationError(error, "The dates were not saved. Try again.");
+    return changedWhileOpen(words) ? { kind: "stale" } : { kind: "refused", words };
   }
+}
+
+/** Why the dates stand here still. `isRead`: what is saved now was read again after the save. */
+function wordsFor(outcome: Outcome, isRead: boolean) {
+  if (outcome.kind === "refused") {
+    return outcome.words;
+  }
+  if (outcome.kind === "stale") {
+    return NEWER_NOT_READ;
+  }
+  return isRead ? NOT_SAVED_YET : NOBODY_KNOWS;
 }
 
 /** A field in focus would open the keyboard of a phone over what the panel says. */
@@ -130,9 +150,9 @@ function DatesForm({
   personId,
   trip,
 }: {
-  onDone: (words: string) => void;
-  /** Answers whether the newer dates are here. */
-  open: () => Promise<boolean>;
+  onDone: (done: Done) => void;
+  /** Answers what is saved now, or null when it could not be read. */
+  open: () => Promise<Opened | null>;
   opened: Opened;
   personId: string;
   trip: Departure;
@@ -162,7 +182,7 @@ function DatesForm({
     const found = passportDatesProblems(draft, dates, today);
     const isSame = draft.expiryDate === dates.expiryDate && draft.issueDate === dates.issueDate;
     return isSame && !found.expiryDate && !found.issueDate
-      ? { expiryDate: "This is saved already. Type the date on the new passport." }
+      ? { expiryDate: "These dates are saved already. Type the ones on the passport." }
       : { ...found };
   };
   const send = async () => {
@@ -170,17 +190,21 @@ function DatesForm({
       return;
     }
     setSave({ isSaving: true, refusal: "" });
-    const problem = await refusalOf(() => saveDates({ ...draft, revision, travellerId: personId }));
-    const isStale = changedWhileOpen(problem);
-    const isNewer = isStale && (await open());
-    if (isStale) {
-      setHasClash(isNewer);
-    }
-    const stale = isNewer ? "" : NEWER_NOT_READ;
-    setSave({ isSaving: false, refusal: isStale ? stale : problem });
-    if (!problem) {
+    const outcome = await outcomeOf(() => saveDates({ ...draft, revision, travellerId: personId }));
+    const isOpen = outcome.kind === "stale" || outcome.kind === "unknown";
+    const now = isOpen ? await open() : null;
+    const isSaved =
+      outcome.kind === "saved" ||
+      (now?.dates.expiryDate === draft.expiryDate && now.dates.issueDate === draft.issueDate);
+    const hasNewer = !isSaved && now !== null && now.revision !== revision;
+    setHasClash(hasNewer);
+    setSave({
+      isSaving: false,
+      refusal: isSaved || hasNewer ? "" : wordsFor(outcome, now !== null),
+    });
+    if (isSaved) {
       setSeen(draft);
-      onDone(`${name} is saved.`);
+      onDone({ expiryDate: draft.expiryDate, words: `${name} is saved.` });
     }
   };
   const lines = (day: string) => (isCalendarDate(day) ? `${fullDay(day)}.` : "");
@@ -216,7 +240,10 @@ function DatesForm({
               onClick={() => {
                 setDraft(dates);
                 setSeen(dates);
-                onDone(`The dates of ${name} stay as your colleague saved them.`);
+                onDone({
+                  expiryDate: dates.expiryDate,
+                  words: `The dates of ${name} stay as your colleague saved them.`,
+                });
               }}
               type="button"
             >
@@ -255,33 +282,40 @@ function DatesForm({
   );
 }
 
-const NONE_LEFT = {
-  ending: "Nobody else has a passport that ends too early.",
-  wrong: "No passport dates look wrong any more.",
-} satisfies Record<DatesList, string>;
+interface Done {
+  /** The day the passport ends now. */
+  expiryDate: string;
+  words: string;
+}
 
-/** After a save: the next person is one press away, and the keyboard is on that button. */
+/**
+ * After a save: the day it ends now, so that a slip is seen, and the next person one press away with
+ * the keyboard on that button. Who has to ask for a new passport all the same is told so.
+ */
 function DatesDone({
-  list,
+  done: { expiryDate, words },
   personId,
   trip,
-  words,
 }: {
-  list: DatesList;
+  done: Done;
   personId: string;
   trip: Departure;
-  words: string;
 }) {
-  const { finish } = useOperations();
-  const { left, next } = useNextPerson(trip, list, personId);
+  const { finish, today } = useOperations();
+  const { left, next } = useNextPerson(trip, personId);
+  const still = passportDatePeople(trip).ending.filter(({ id }) => id === personId);
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => boxRef.current?.querySelector("button")?.focus(), []);
   return (
-    <PanelBody title={words} why={next ? `${left} left.` : NONE_LEFT[list]}>
+    <PanelBody
+      title={words}
+      why={`The passport ${expiryDate < today ? "ended" : "ends"} on ${fullDay(expiryDate)}.${still.length > 0 ? ` ${endingWhy(still, 1)}` : ""}`}
+    >
+      <p className="ops-why">{next ? `${left} left.` : "No passport dates look wrong any more."}</p>
       <div className="ops-do" ref={boxRef}>
         {next ? (
           <Button
-            onClick={() => finish({ next: datesThing(trip, list, next.id) })}
+            onClick={() => finish({ next: datesThing(trip, next.id) })}
             type="button"
             variant="outline"
           >
@@ -298,20 +332,12 @@ function DatesDone({
 }
 
 /** The issue date and the expiry date of one person, and nothing else of their passport. */
-export function PassportDates({
-  list,
-  personId,
-  trip,
-}: {
-  list: DatesList;
-  personId: string;
-  trip: Departure;
-}) {
+export function PassportDates({ personId, trip }: { personId: string; trip: Departure }) {
   const { open: openThing } = useOperations();
   const { open, opened, problem } = useOpenedDates(personId);
-  const [done, setDone] = useState("");
+  const [done, setDone] = useState<Done | null>(null);
   if (done) {
-    return <DatesDone list={list} personId={personId} trip={trip} words={done} />;
+    return <DatesDone done={done} personId={personId} trip={trip} />;
   }
   if (!opened) {
     return problem ? (

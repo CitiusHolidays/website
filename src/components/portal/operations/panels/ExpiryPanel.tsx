@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/application-button";
 import {
-  type DatesList,
   type Departure,
   datesThing,
   endingWhy,
@@ -17,22 +16,23 @@ import { useOperations } from "../operationsContext";
 import { PassportDates } from "./PassportDatesPanel";
 import { PanelBody, type TripPanelProps } from "./panelParts";
 
-/** The list of people, or behind its name (`wrong.<person>`) the two dates of one of them. */
+/**
+ * The list of people, or behind a name (`wrong.<person>`) the two dates of one of them. A passport that
+ * ends is another matter: the new one has a new number too, so its list leads to the person.
+ */
 export function ExpiryPanel({ id, trip }: TripPanelProps) {
-  const [name = "", personId = ""] = id.split(".");
-  const list = name === "wrong" ? "wrong" : "ending";
-  return personId ? (
-    <PassportDates list={list} personId={personId} trip={trip} />
+  const [name, personId] = id.split(".");
+  return name === "wrong" && personId ? (
+    <PassportDates personId={personId} trip={trip} />
   ) : (
-    <PeopleOfList list={list} trip={trip} />
+    <PeopleOfList isWrong={name === "wrong"} trip={trip} />
   );
 }
 
 /** The people of one line of To do: whose passport dates look wrong, or whose passport ends. */
-function PeopleOfList({ list, trip }: { list: DatesList; trip: Departure }) {
+function PeopleOfList({ isWrong, trip }: { isWrong: boolean; trip: Departure }) {
   const { open } = useOperations();
   const { ending, endingCount, wrong } = passportDatePeople(trip);
-  const isWrong = list === "wrong";
   const people = isWrong ? wrong : ending;
   const hidden = isWrong ? 0 : endingCount - ending.length;
   if (people.length === 0) {
@@ -62,27 +62,13 @@ function PeopleOfList({ list, trip }: { list: DatesList; trip: Departure }) {
             <Button
               className="ops-name"
               onClick={() =>
-                open(
-                  isWrong ? datesThing(trip, list, person.id) : tripThing("person", trip, person.id)
-                )
+                open(isWrong ? datesThing(trip, person.id) : tripThing("person", trip, person.id))
               }
               type="button"
             >
               {personName(person.fullName)}
             </Button>
-            {isWrong ? null : (
-              <span className="flex items-center gap-3">
-                <span className="ops-small">{passportEndWord(person.state)}</span>
-                <Button
-                  aria-label={`New dates for ${personName(person.fullName)}`}
-                  onClick={() => open(datesThing(trip, list, person.id))}
-                  type="button"
-                  variant="small"
-                >
-                  New dates
-                </Button>
-              </span>
-            )}
+            {isWrong ? null : <span className="ops-small">{passportEndWord(person.state)}</span>}
           </li>
         ))}
       </ul>

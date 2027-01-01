@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act, useSyncExternalStore } from "react";
 
@@ -109,6 +110,8 @@ let people = [];
 /** The passports the server has: their two dates and revision, and what was sent to save them. */
 let passports = {};
 const sent = [];
+const DOUBT = /colleague|not saved/;
+const LOST = "[CONVEX A(crm/x:y)] Connection lost while action was in flight";
 const STALE =
   "This passport changed while you were checking it. Open it again and check the new details.";
 function openPassport({ travellerId }) {
@@ -124,17 +127,28 @@ function openPassport({ travellerId }) {
   const name = travellerId.replace("wrong", "GUEST ");
   return Promise.resolve({ canDecide, detailsUnreadable, fields, fullName: name, revision });
 }
+/** How the line drops: before the save arrives, or after it, with the answer lost. */
+let dropsLine = "";
 function saveDates(args) {
   sent.push(args);
+  if (dropsLine === "before") {
+    return Promise.reject(new Error(LOST));
+  }
   const saved = passports[args.travellerId];
   if (args.revision !== (saved?.revision ?? 1)) {
-    return Promise.reject(new Error(STALE));
+    return Promise.reject(new ConvexError(STALE));
   }
   const { expiryDate, issueDate, revision, travellerId } = args;
   passports[travellerId] = { expiryDate, issueDate, revision: revision + 1 };
   // The list follows, as it does on the live connection.
   const [trip] = TRIPS;
   trip.passportsRunningOut = trip.passportsRunningOut.filter(({ id }) => id !== travellerId);
+  if (expiryDate < "2027-01-04") {
+    trip.passportsRunningOut.push({ fullName: "GUEST 1", id: travellerId, state: "ended" });
+  }
+  if (dropsLine === "after") {
+    return Promise.reject(new Error(LOST));
+  }
   return Promise.resolve({ revision: revision + 1 });
 }
 
@@ -240,6 +254,7 @@ afterEach(async () => {
   people = [];
   passports = {};
   sent.length = 0;
+  dropsLine = "";
   TRIPS[0].passportsRunningOut = PEOPLE;
 });
 afterAll(() => dom.window.close());
@@ -344,7 +359,9 @@ test("two dates and one button: Enter saves, and the next person is one press aw
   expect(sent).toEqual([
     { expiryDate: "2033-04-18", issueDate: "2023-04-19", revision: 1, travellerId: "wrong1" },
   ]);
-  expect(dialog().textContent).toContain("Guest 1 is saved.6 left.");
+  expect(dialog().textContent).toContain(
+    "Guest 1 is saved.The passport ends on 18 April 2033.6 left."
+  );
   expect(all('[role="dialog"] .portal-primary-btn')).toEqual([]);
   expect(document.activeElement.textContent).toBe("Next: Guest 2");
   await act(async () => document.activeElement.click());
@@ -361,6 +378,75 @@ test("after the last one it says that none is left", async () => {
   await typeAndEnter("18/04/2033");
   expect(dialog().textContent).toContain("No passport dates look wrong any more.");
   expect(document.activeElement.textContent).toBe("Back to the trip");
+  await act(async () => document.activeElement.click());
+  await wait(60);
+  expect(dialog()).toBeNull();
+  // The first step that is left, so that the keyboard goes on from there.
+  expect(document.activeElement.textContent).toBe("See the 8 people");
+});
+
+test("a true date that has passed is not the end of it, and the words say so", async () => {
+  passports = { wrong1: { expiryDate: "1926-04-18", issueDate: "2016-04-19" } };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  await typeAndEnter("18/04/2026");
+  expect(dialog().textContent).toContain(
+    "Guest 1 is saved.The passport ended on 18 April 2026. Nobody can travel on it any more. Ask for the new passport.6 left."
+  );
+});
+
+test("the line drops after the save: it says that it is saved, and goes on", async () => {
+  passports = { wrong1: WRONG };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  dropsLine = "after";
+  await typeAndEnter("18/04/2033");
+  expect(dialog().textContent).toContain("Guest 1 is saved.The passport ends on 18 April 2033.");
+  expect(dialog().textContent).not.toMatch(DOUBT);
+  expect(document.activeElement.textContent).toBe("Next: Guest 2");
+});
+
+test("the line drops before the save: it says that it is not saved yet, and keeps what was typed", async () => {
+  passports = { wrong1: WRONG };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  dropsLine = "before";
+  await typeAndEnter("18/04/2033");
+  expect(dialog().textContent).toContain("These dates are not saved yet.");
+  expect(field("expiryDate").value).toBe("18/04/2033");
+});
+
+test("where nobody can know whether it was saved, it does not claim that it was not", async () => {
+  passports = { wrong1: WRONG };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  dropsLine = "before";
+  passports.wrong1 = { ...WRONG, isClosed: true };
+  await typeAndEnter("18/04/2033");
+  expect(dialog().textContent).toContain("Nobody can say yet whether these dates were saved.");
+  expect(dialog().textContent).not.toContain("not saved");
+});
+
+test("a colleague who typed the very same dates is no clash", async () => {
+  passports = { wrong1: WRONG };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  passports.wrong1 = { expiryDate: "2033-04-18", issueDate: "2023-04-19", revision: 2 };
+  await typeAndEnter("18/04/2033");
+  expect(dialog().textContent).toContain("Guest 1 is saved.");
+});
+
+test("a passport that ends has no two dates to type: a new one has a new number", async () => {
+  const [, trip] = TRIPS;
+  const states = ["ended", "endingSoon"];
+  trip.passportsRunningOut = states.map((state) => ({ fullName: state, id: state, state }));
+  await open("?thing=expiry.bali.ending.ended");
+  await wait();
+  expect(words('[aria-label="People"] li button')).toEqual(["ended", "endingSoon"]);
+  expect(dialog().querySelector("[data-field-key]")).toBeNull();
+  await press("endingSoon");
+  trip.passportsRunningOut = [];
+  expect(location.search).toBe("?thing=person.bali.endingSoon");
 });
 
 test.each([
@@ -410,7 +496,7 @@ test("newer dates that could not be read are never shown as the old ones", async
   await wait();
   passports.wrong1 = { expiryDate: "2033-04-20", isClosed: true, issueDate: "", revision: 2 };
   await typeAndEnter("18/04/2033");
-  expect(dialog().textContent).toContain("could not be read. Nothing was saved.");
+  expect(dialog().textContent).toContain("could not be read.");
   expect(dialog().textContent).not.toContain("Saved now");
   expect(field("expiryDate").value).toBe("18/04/2033");
 });

@@ -573,7 +573,8 @@ out in a view. The server side is in [Operations trip steps](OPERATIONS_TRIP_STE
   first and then one of them.
 - A wrong day on a passport is put right alone: `?thing=expiry.<trip>.wrong.<person>` has the issue date, the
   expiry date and one button. `crm/passportCheckActions:savePassportDates` takes them from whoever may decide the
-  passport check. It never marks a passport as checked or to correct; a verified one waits to be compared again.
+  passport check. It never marks a passport as checked or to correct; a verified one waits to be compared again. It is
+  for wrong days only: a new passport has a new number, so a passport that ends leads to the person.
 - A thing opens in the side panel, wider where it has a picture or a table, and as a sheet on a phone. Its
   address is `?thing=<kind>.<trip>.<id>`. Back closes one
   panel, X closes all. Only yes or no questions stand in the middle.
