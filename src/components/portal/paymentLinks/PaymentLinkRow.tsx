@@ -11,14 +11,17 @@ import type { PaymentLinkFinding } from "@/lib/paymentLinks/contracts";
 import {
   BEING_CREATED,
   expiryText,
+  type InvoiceSums,
   indiaDay,
   linkStage,
   moneyText,
-  otherCurrencyAdvice,
+  otherCurrencyStep,
   PAYMENT_LINK_STAGE_WORDS,
   type PaymentLinkStage,
   paiseText,
   sentToText,
+  stageLabel,
+  wasPaid,
 } from "@/lib/portal/paymentLinkPresentation";
 import { useCopyLink } from "./useCopyLink";
 import { usePaymentLinkActions } from "./usePaymentLinkActions";
@@ -53,12 +56,7 @@ function nextStep(stage: PaymentLinkStage, manage: boolean) {
 }
 
 /** Steps that a person has to take now. DESIGN.md keeps amber for these. */
-const ACT_NOW = new Set<PaymentLinkStage>([
-  "creating",
-  "not_closed",
-  "other_currency",
-  "unchecked",
-]);
+const ACT_NOW = new Set<PaymentLinkStage>(["creating", "not_closed", "unchecked"]);
 
 /**
  * Focus goes to the row when the button that had it left with the old status. While a button of the
@@ -190,22 +188,26 @@ function RowFacts({
   link,
   now,
   stage,
+  sums,
 }: {
   link: PaymentLink;
   now: number;
   stage: PaymentLinkStage;
+  sums: InvoiceSums;
 }) {
-  const money = moneyText(link);
-  const expiry = expiryText(link, now, stage);
+  const money = moneyText(link, sums);
+  // Once it is paid, nobody needs to know how it was sent or how long it was open.
+  const paid = wasPaid(link, stage);
+  const expiry = paid ? "" : expiryText(link, now, stage);
   return (
     <>
       <p className="mt-0.5 text-brand-dark text-sm [overflow-wrap:anywhere]">
         {link.customerName}, {link.purpose}
       </p>
       {money ? <p className="mt-0.5 text-brand-dark text-sm tabular-nums">{money}</p> : null}
-      <p className={`mt-1 ${META}`}>{sentToText(link)}</p>
+      {paid ? null : <p className={`mt-1 ${META}`}>{sentToText(link)}</p>}
       {expiry ? <p className={META}>{expiry}</p> : null}
-      <p className={META}>
+      <p className={paid ? `mt-1 ${META}` : META}>
         Made by {link.createdByName} on {indiaDay(Date.parse(link.createdAt))}
       </p>
     </>
@@ -215,21 +217,25 @@ function RowFacts({
 /** The next step, or what the last check said: a check can be from before a payment's notice. */
 function rowWords({
   beingCreated,
-  link: { paidInOtherCurrency },
+  link,
   manage,
   note,
   stage,
+  sums,
 }: {
   beingCreated: boolean;
   link: PaymentLink;
   manage: boolean;
   note: string;
   stage: PaymentLinkStage;
+  sums: InvoiceSums;
 }) {
-  if (stage === "other_currency" && paidInOtherCurrency) {
-    return { said: "", step: manage ? otherCurrencyAdvice(paidInOtherCurrency) : "" };
+  const refundOrAdd = otherCurrencyStep(link, sums);
+  if (refundOrAdd) {
+    return { act: manage, said: "", step: manage ? refundOrAdd : "" };
   }
-  return { said: note, step: beingCreated || note ? "" : nextStep(stage, manage) };
+  const step = beingCreated || note ? "" : nextStep(stage, manage);
+  return { act: manage && ACT_NOW.has(stage), said: note, step };
 }
 
 export function PaymentLinkRow({
@@ -238,6 +244,7 @@ export function PaymentLinkRow({
   manage,
   now: tick,
   onFinding,
+  sums,
 }: {
   /** This person's request for it is still on its way. */
   beingCreated: boolean;
@@ -246,6 +253,7 @@ export function PaymentLinkRow({
   now: number;
   /** What a check just learned, for the line above the list. */
   onFinding: (finding: PaymentLinkFinding | null) => void;
+  sums: InvoiceSums;
 }) {
   const amountId = useId();
   const actions = usePaymentLinkActions(link, tick, onFinding);
@@ -256,7 +264,7 @@ export function PaymentLinkRow({
   const checkedAfterEnd = link.checkedAfterEnd || answeredAt >= Date.parse(link.expiresAt);
   const stage = linkStage({ ...link, checkedAfterEnd }, now, finding);
   const { hold, rowRef } = useKeptFocus(`${link.status} ${stage}`);
-  const { said, step } = rowWords({ beingCreated, link, manage, note, stage });
+  const { act, said, step } = rowWords({ beingCreated, link, manage, note, stage, sums });
   const can = {
     // Past its time only after a check that left it open: Cashfree can then still close it.
     cancel: link.canCancel && (stage === "active" || stage === "not_closed"),
@@ -275,14 +283,13 @@ export function PaymentLinkRow({
         </span>
         <StatusBadge
           domain="paymentLink"
+          label={beingCreated ? undefined : stageLabel(stage, link.paidInOtherCurrency)}
           status={beingCreated ? BEING_CREATED : PAYMENT_LINK_STAGE_WORDS[stage]}
         />
       </div>
-      <RowFacts link={link} now={now} stage={stage} />
+      <RowFacts link={link} now={now} stage={stage} sums={sums} />
       {step ? (
-        <p
-          className={`mt-2 text-sm ${manage && ACT_NOW.has(stage) ? "text-portal-attention" : "text-brand-dark"}`}
-        >
+        <p className={`mt-2 text-sm ${act ? "text-portal-attention" : "text-brand-dark"}`}>
           {step}
         </p>
       ) : null}

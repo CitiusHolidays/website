@@ -14,7 +14,6 @@ import { isAllowedSiteOrigin } from "@/lib/contact/spam-guard";
 import { readJsonBodyWithinLimit } from "@/lib/http/readJsonBody";
 import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
 import { getPaymentMutationSecret } from "@/lib/paymentVerification";
-import { otherCurrencyAdvice } from "@/lib/portal/paymentLinkPresentation";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { type CashfreeCall, cancelLink, lookUpLink, readCashfreeLink } from "./cashfreeLink";
 import { closePage } from "./closePage";
@@ -269,10 +268,16 @@ function unrecordedPayment(
   return cashfreePaidMinor > recordedMinor
     ? {
         finding: "paid",
-        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not type the payment in.`,
+        message: `Cashfree says INR ${minorToRupees(cashfreePaidMinor).toLocaleString("en-IN")} was paid on this link, but INR ${minorToRupees(recordedMinor).toLocaleString("en-IN")} is recorded here. It is added when Cashfree's payment notice arrives. If it has not arrived in an hour, ask an Admin to have Cashfree send the notice again. Do not add the payment yourself.`,
       }
     : {};
 }
+
+/** It cannot say whether staff added the payment already: only the invoice's own page knows its sums. */
+const otherCurrencyMessage = ({ currency, leftMinor }: { currency: string; leftMinor: number }) =>
+  leftMinor > 0
+    ? `This link was paid in ${currency}, and only payments in rupees are added automatically. If Received does not include it yet, refund it in Cashfree or add its value in rupees to Received.`
+    : `This link was paid in ${currency}, and all of it was refunded.`;
 
 /** What a link that Cashfree does not know has become here. */
 function missingMessage(status: PaymentLinkStatus) {
@@ -294,7 +299,7 @@ async function check(session: LinkSession, id: string): Promise<PaymentLinkRespo
   const link = await loadLink(session, id);
   if (link.paidInOtherCurrency && (link.status === "active" || link.status === "creating")) {
     // Cashfree would only call it paid, and no notice still to come adds that to the invoice.
-    return { message: otherCurrencyAdvice(link.paidInOtherCurrency), status: link.status };
+    return { message: otherCurrencyMessage(link.paidInOtherCurrency), status: link.status };
   }
   const lookup = await lookUpLink(session.call, link);
   if (lookup.kind === "no_answer") {

@@ -190,7 +190,7 @@ const DOMAIN_STATUS_MAP = {
     Paid: presentation("positive", "Paid: added to the invoice"),
     "Paid in another currency": presentation(
       "warning",
-      "Paid in another currency: the link added none of it"
+      "Paid in another currency: not added to the invoice automatically"
     ),
     "Paid, not added yet": presentation(
       "info",
