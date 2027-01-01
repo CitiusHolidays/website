@@ -81,7 +81,7 @@ describe("Layout check", () => {
   }, 30_000);
 
   /** Only ever lower this. */
-  const KNOWN_TODAY = 4;
+  const KNOWN_TODAY = 3;
   test("Has a list of known faults that only gets shorter, each with its reason", () => {
     expect(known.length).toBeLessThanOrEqual(KNOWN_TODAY);
     expect(known.filter(({ why }) => why.length < 20)).toEqual([]);
