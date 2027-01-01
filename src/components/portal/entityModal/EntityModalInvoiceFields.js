@@ -37,7 +37,7 @@ export function EntityModalInvoiceFields({
           />
           <Input
             formField="receivedAmount"
-            help="Rupees paid on a payment link are added here automatically."
+            help="Rupees paid on a payment link are added here automatically. Do not add them yourself."
             label="Received Amount"
             onChange={updateForm}
             type="number"

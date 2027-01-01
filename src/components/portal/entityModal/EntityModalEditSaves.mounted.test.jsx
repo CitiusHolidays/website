@@ -1180,6 +1180,8 @@ test("An invoice's received amount says that link payments in rupees are added a
   );
   const input = document.getElementById(label.htmlFor);
   const help = document.getElementById(input.getAttribute("aria-describedby").split(" ")[0]);
-  expect(help.textContent).toBe("Rupees paid on a payment link are added here automatically.");
+  expect(help.textContent).toBe(
+    "Rupees paid on a payment link are added here automatically. Do not add them yourself."
+  );
   await close();
 });
