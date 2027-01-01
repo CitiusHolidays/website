@@ -8,6 +8,8 @@ const PUBLIC = new Set(["action", "mutation"]);
 const OUTSIDE_TEXT = /^(?:contentType|label|mimeType|name|title)$|[a-z]Name$/;
 /** The shared helpers, and the MIME check that has refused long types since before them. */
 const BOUNDING_HELPER = /^(?:bounded[A-Z]\w*|isAllowedAttachmentMimeType|claimedProofTypeError)$/;
+/** A checking function, by the usual words for one. `save(name)` proves nothing about a length. */
+const CALLED = /\b((?:check|clean|valid|parse|read|limit|assert)\w*)\(/g;
 const HAS_LIMIT = /\blength\s*[<>]|[<>]=?\s*[\w.?!()]+\.length\b|\.slice\(0,/;
 
 /** `v.string()` with nothing around it but `v.optional`. */
@@ -23,21 +25,40 @@ function isPlainText(sourceCode: SourceCode, value: AstNode): boolean {
   return kind === "string";
 }
 
+/** Whether a function compares a length, itself or through a function it hands the text to. */
+function limits(path: string, name: string, depth = 0): boolean {
+  if (BOUNDING_HELPER.test(name)) {
+    return true;
+  }
+  const text = functionText(path, name);
+  if (!text || depth > 2) {
+    return false;
+  }
+  return (
+    HAS_LIMIT.test(text) ||
+    Array.from(text.matchAll(CALLED)).some(
+      ([, inner]) => inner !== name && limits(path, inner, depth + 1)
+    )
+  );
+}
+
 /** Whether a file compares this argument's length, or hands it to a function that does. */
 function limitsLength(path: string, field: string) {
   const text = readModule(path);
   const value = `\\b${field}[?!]?(?:\\.trim\\(\\))?`;
-  const limits = [
+  const comparisons = [
     `${value}\\.(?:length\\s*[<>]|slice\\(0,)`,
+    // `(args.name?.length ?? 0) > LONGEST`, for a name that may be left out.
+    `${value}\\.length\\s*\\?\\?\\s*0\\)\\s*[<>]`,
     // `LONGEST < args.name.length` is the same check, written the other way round.
     `[<>]=?\\s*(?:\\w+[?!]?\\.)*${value}\\.length\\b`,
   ];
-  if (limits.some((limit) => new RegExp(limit).test(text))) {
+  if (comparisons.some((limit) => new RegExp(limit).test(text))) {
     return true;
   }
   const calls = text.matchAll(new RegExp(`\\b(\\w+)\\((?:\\w+\\.)*${field}\\b`, "g"));
   for (const [, name] of calls) {
-    if (BOUNDING_HELPER.test(name) || HAS_LIMIT.test(functionText(path, name) ?? "")) {
+    if (limits(path, name)) {
       return true;
     }
   }

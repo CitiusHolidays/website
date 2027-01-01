@@ -94,9 +94,9 @@
       "count": 2,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
-    "convex/crm/expenseApprovalWorkflow.ts": {
+    "convex/crm/expenseApprovers.ts": {
       "count": 1,
-      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+      "reason": "Old: looks up one stored sign-in id. Moved here from expenseApprovalWorkflow.ts."
     },
     "convex/crm/fieldPassports.ts": {
       "count": 1,
@@ -130,28 +130,44 @@
       "count": 2,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
+    "convex/crm/tableLayouts.ts": {
+      "count": 1,
+      "reason": "A staff member's own table layout, kept under their own id like saved views. At worst the usual layout shows."
+    },
     "convex/customerApp.ts": {
       "count": 2,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
     "convex/customerConfirmedTrips.ts": {
+      "count": 2,
+      "reason": "Rows are only ever written under the canonical id, which the page has followed the link to. Asked 1 January 2027: a grant under an older id is not found here."
+    },
+    "convex/customerTripAccess.ts": {
       "count": 1,
-      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
+      "reason": "Only the name shown beside a grant. Without one it says the name is not recorded."
+    },
+    "convex/customerTripReminders.ts": {
+      "count": 2,
+      "reason": "Rows are only ever written under the canonical id, which the page has followed the link to. Asked 1 January 2027: a grant under an older id gets no reminder."
     },
     "convex/lib/authSync.ts": {
       "count": 1,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
+    "convex/lib/customerPhoneConsent.ts": {
+      "count": 1,
+      "reason": "Phone contacts are only ever written under the canonical id."
+    },
+    "convex/lib/customerPhoneMessageContent.ts": {
+      "count": 1,
+      "reason": "Only the first name in a greeting, which has words for no name."
+    },
     "convex/lib/partUploads.ts": {
       "count": 1,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
-    "convex/lib/sacredBharatGuestMerge.ts": {
-      "count": 4,
-      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
-    },
     "convex/lib/sacredBharatLeaderboard.ts": {
-      "count": 4,
+      "count": 2,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
     "convex/lib/staffAuthRepair.ts": {
@@ -162,16 +178,8 @@
       "count": 1,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
-    "convex/sacredBharat.ts": {
-      "count": 2,
-      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
-    },
     "convex/sacredBharatGroups.ts": {
-      "count": 5,
-      "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
-    },
-    "convex/sacredBharatLeaderboard.ts": {
-      "count": 3,
+      "count": 1,
       "reason": "Old: looks up one stored sign-in id. Not proven to miss a linked one, nor proven safe."
     },
     "convex/userProfiles.ts": {
@@ -189,7 +197,7 @@
       "reason": "Makes and shows a day on the same clock, so the zone cancels out."
     },
     "src/components/account/accountPresentation.js": {
-      "count": 3,
+      "count": 6,
       "reason": "Makes and shows a day on the same clock, so the zone cancels out."
     },
     "src/components/layout/Footer.js": {
@@ -261,24 +269,14 @@
   },
   "payment-link-money": {
     "convex/crm/paymentLinks.ts": {
-      "count": 2,
-      "reason": "Makes a link and closes it. Money received goes through the ledger."
+      "count": 3,
+      "reason": "Makes a link with its amounts at zero and closes it. Money received goes through the ledger."
     }
   },
   "pnr-issued-seats": {
-    "convex/crm/importProcessor.ts": {
-      "count": 1,
-      "reason": "Second path: the passenger import, which recounts the issued tickets."
-    },
     "convex/crm/pnrSeatRecount.ts": {
       "count": 1,
       "reason": "The recount that repairs old numbers from the tickets themselves."
-    }
-  },
-  "pnr-total-seats": {
-    "convex/crm/importProcessor.ts": {
-      "count": 2,
-      "reason": "Second path: the passenger import, which raises Total Seats to fit the tickets it brings."
     }
   },
   "raw-date-parse": {
@@ -342,6 +340,10 @@
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
+    "convex/lib/sacredBharatVisits.ts": {
+      "count": 1,
+      "reason": "Old saved visits. Their pattern is checked first and the day is only compared."
+    },
     "convex/lib/sentWebhook.ts": {
       "count": 2,
       "reason": "Old: reads the time in a signed notice from Sent and refuses one it cannot read. The exact format is Sent's."
@@ -350,12 +352,12 @@
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
-    "src/components/portal/dashboard/HomeTrendChart.js": {
-      "count": 1,
-      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
-    },
     "src/components/portal/dashboard/homeFormat.js": {
       "count": 3,
+      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/dashboard/HomeTrendChart.js": {
+      "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/components/portal/paymentLinks/PaymentLinkRow.tsx": {
@@ -365,6 +367,10 @@
     "src/components/portal/paymentLinks/usePaymentLinkActions.ts": {
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/components/portal/phoneMessages/phoneMessagesModel.ts": {
+      "count": 1,
+      "reason": "The day of a date field, read at +05:30. A date field gives no impossible day."
     },
     "src/components/portal/travel/schedule/trips.ts": {
       "count": 1,
@@ -389,6 +395,14 @@
     "src/components/portal/workspace/admin/leaveViewModel.ts": {
       "count": 2,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/account/arrivalPack.ts": {
+      "count": 1,
+      "reason": "A trip's day, which the server has already checked with parseIsoCalendarDate."
+    },
+    "src/lib/account/dayPlan.ts": {
+      "count": 1,
+      "reason": "A trip's day, which the server has already checked with parseIsoCalendarDate."
     },
     "src/lib/formatDate.js": {
       "count": 2,
@@ -433,6 +447,10 @@
     "src/lib/portal/travelCalendar.ts": {
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
+    },
+    "src/lib/sacredBharat/passportDraft.ts": {
+      "count": 1,
+      "reason": "Checks the day itself: it is read, written back and must be the same."
     }
   },
   "record-deletes": {
@@ -490,21 +508,9 @@
     }
   },
   "utc-day": {
-    "convex/crm/dashboard.ts": {
-      "count": 1,
-      "reason": "Follows the UTC day of metricProjection.ts on purpose. Change both together."
-    },
-    "convex/crm/expenseCommands.ts": {
-      "count": 1,
-      "reason": "KNOWN FAULT: an expense without a date gets the UTC day. Reported 31 December 2026."
-    },
     "convex/crm/lib/retentionSchedule.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
-    },
-    "convex/crm/metricProjection.ts": {
-      "count": 3,
-      "reason": "KNOWN FAULT: figures are grouped by UTC day, so before 05:30 in India they land a day early. Reported 31 December 2026."
     },
     "convex/crm/notificationWorkAudience.ts": {
       "count": 3,
@@ -513,10 +519,6 @@
     "convex/crm/passengerImportMatching.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
-    },
-    "convex/crm/travellerGuardianPolicy.ts": {
-      "count": 1,
-      "reason": "Says it uses the UTC day when a trip has no dates. Asked 31 December 2026."
     },
     "convex/crm/workflowNudges.ts": {
       "count": 3,
@@ -533,6 +535,10 @@
     "src/components/portal/travellerApp/parts/day-plan/planEdits.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "src/lib/portal/sheetReading.ts": {
+      "count": 1,
+      "reason": "Excel keeps a day as midnight UTC, so the UTC day is the day in the cell."
     },
     "src/lib/portal/travelCalendar.ts": {
       "count": 1,
@@ -551,6 +557,22 @@
     "convex/crm/paymentLinks.ts": {
       "count": 1,
       "reason": "Whether links are switched on. A switch that runs out while the page is open is seen at the next change; making a link checks again."
+    },
+    "convex/crm/paymentReview.ts": {
+      "count": 3,
+      "reason": "Whether it is switched on. A switch that runs out while the page is open is seen at the next change; each decision checks again."
+    },
+    "convex/customerPayments.ts": {
+      "count": 1,
+      "reason": "Whether it is switched on. A switch that runs out while the page is open is seen at the next change; paying checks again."
+    },
+    "convex/customerPhoneAgreements.ts": {
+      "count": 1,
+      "reason": "Whether it is switched on. A switch that runs out while the page is open is seen at the next change; agreeing checks again."
+    },
+    "convex/customerTripAccess.ts": {
+      "count": 1,
+      "reason": "Whether it is switched on. A switch that runs out while the page is open is seen at the next change; each change checks again."
     },
     "convex/customerTripInviteEmails.ts": {
       "count": 2,

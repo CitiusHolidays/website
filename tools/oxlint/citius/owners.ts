@@ -85,8 +85,25 @@ export const WRITE_GUARDS: readonly WriteGuard[] = [
     id: "payment-link-money",
     instead: "the ledger in paymentLinkLedger.ts",
     owner: "convex/crm/paymentLinkLedger.ts",
-    tables: { paymentLinks: ["amountMinor", "status"] },
+    tables: {
+      paymentLinks: [
+        "amountMinor",
+        "paidInOtherCurrency",
+        "receivedMinor",
+        "refundedMinor",
+        "status",
+        "statusBeforeMoney",
+        "unappliedRefundMinor",
+      ],
+    },
     what: "a payment link's amount or status",
+  },
+  {
+    id: "unbooked-payment",
+    instead: "the notice handler in unbookedPayments.ts, which writes each payment once",
+    owner: "convex/unbookedPayments.ts",
+    tables: { unbookedPayments: ["amountMinor", "currency", "orderId", "paidAt", "paymentId"] },
+    what: "a payment that no booking has",
   },
   {
     id: "staff-sign-in",

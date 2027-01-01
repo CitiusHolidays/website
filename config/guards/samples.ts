@@ -177,6 +177,15 @@ export const WORKAROUNDS = {
     code: `export const seat = async (ctx, id, seatNumber) => { const patch = {}; for (const [field, value] of Object.entries({ seatNumber })) { patch[field] = value; } await ctx.db.patch("tickets", id, patch); };`,
     guard: "ticket-seats",
   },
+  "a payment nobody booked, written elsewhere": {
+    code: `export const note = async (ctx, paymentId) => { await ctx.db.insert("unbookedPayments", { amountMinor: 500, paymentId }); };`,
+    guard: "unbooked-payment",
+    names: "unbookedPayments.ts",
+  },
+  "a refund written past the ledger": {
+    code: `export const refund = async (ctx, id) => { await ctx.db.patch("paymentLinks", id, { refundedMinor: 500 }); };`,
+    guard: "payment-link-money",
+  },
   "a sign-in id renamed on the way": {
     code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
     guard: "linked-identities",
@@ -243,6 +252,9 @@ export const CORRECT_CODE = {
   "a booking read by every linked id": {
     code: `export const mine = async (ctx, identity) => { const ids = await authorizedCustomerIdentityIds(ctx, identity); return await Promise.all(ids.map((id) => ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", id)).collect())); };`,
   },
+  "a booking read by the id on its link": {
+    code: `export const mine = async (ctx, link) => await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", link.canonicalAuthUserId)).collect();`,
+  },
   "a booking's own note": {
     code: `export const note = async (ctx, id, text) => { await ctx.db.patch("bookings", id, { note: text }); };`,
   },
@@ -269,6 +281,12 @@ export const CORRECT_CODE = {
   "a day counted in India": {
     code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
   },
+  "a day cut out after moving to India's clock": {
+    code: "export const day = (now: number) => new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10);",
+  },
+  "a day the India helper made, read back": {
+    code: `import { indiaCalendarDate } from "./referenceTimePolicy"; export const start = (now: number) => Date.parse(indiaCalendarDate(now));`,
+  },
   "a day worked out with Date.UTC": {
     code: "export const lastDay = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);",
   },
@@ -283,6 +301,13 @@ export const CORRECT_CODE = {
   "a failed close that the code after it reads": {
     code: `export const close = async (link) => { const reply = await cancelLink(link).catch(() => null); return reply ?? "unknown"; };`,
     path: "src/lib/paymentLinks/close.ts",
+  },
+  "a failure explained right above": {
+    code: `export const warm = (id) => {
+  // When this fails the page makes its own copy.
+  saveWarmCopy(id).catch(() => null);
+};`,
+    path: "src/lib/portal/above.ts",
   },
   "a failure shown": {
     code: `export const go = (id) => { deleteTicket(id).catch((error) => toast.error(mapMutationError(error, "Unable to delete."))); };`,
@@ -326,10 +351,20 @@ export const keep = internalMutation({ args: { name: v.string() }, handler: asyn
 function cleanName(name: string) { const text = name.trim(); if (text.length > 80) { throw new Error("Too long"); } return text; }
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: cleanName(args.name) }) });`,
   },
+  "a name limited by a helper of a helper": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+function checkChosen(text: string) { if (text.length > 30) { throw new Error("Too long"); } return text; }
+function checkedName(given: string) { return checkChosen(given.trim()); }
+export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: checkedName(args.name) }) });`,
+  },
   "a name limited in a helper with the limit written first": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 function checked(text: string) { if (80 < text.trim().length) { throw new Error("Too long"); } return text; }
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: checked(args.name) }) });`,
+  },
+  "a name limited when there is one": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; const LONGEST = 80;
+export const make = mutation({ args: { name: v.optional(v.string()) }, handler: async (ctx, args) => { if ((args.name?.length ?? 0) > LONGEST) { throw new Error("Too long"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
   "a name limited where it is saved": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
@@ -375,9 +410,15 @@ export const make = mutation({ args: { fileSize: v.number(), kind: v.literal("pd
   "a stored time cut to its hour": {
     code: `export const hour = (at: number) => new Date(at).toISOString().replace("T", " ");`,
   },
+  "a stored time cut to its minute": {
+    code: "export const minute = (at: number) => new Date(at).toISOString().slice(0, 16);",
+  },
   "a text helper that cannot fail in silence": {
     code: "export function readJson(text) { try { return JSON.parse(text); } catch { return null; } }",
     path: "src/lib/portal/readJson.ts",
+  },
+  "a ticket group changed in everything but its seats": {
+    code: `export const keep = async (ctx, id, pnr: { airline: string; seats: number }) => { const { seats, ...details } = pnr; await ctx.db.patch("pnrs", id, details); };`,
   },
   "a trip's dates shown on a screen": {
     code: "export const Dates = ({ job }) => <p>{job.travelStartDate} {job.travelEndDate}</p>;",

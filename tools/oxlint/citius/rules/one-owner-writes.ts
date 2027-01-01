@@ -96,8 +96,18 @@ export const oneOwnerWritesRule = guardRule(
 
     /** A parameter whose written-out type has none of the fields cannot carry one in. */
     function isTypedWithout(part: AstNode, fields: readonly string[]) {
-      const variable =
+      let variable =
         part.type === "Identifier" ? resolveVariable(context.sourceCode, part) : null;
+      const declared = variable?.defs[0]?.node;
+      // `const { seats, ...details } = pnr` is no more than the type of `pnr` says.
+      if (
+        declared?.type === "VariableDeclarator" &&
+        declared.id.type === "ObjectPattern" &&
+        declared.init?.type === "Identifier" &&
+        declared.id.properties.at(-1)?.type === "RestElement"
+      ) {
+        variable = resolveVariable(context.sourceCode, declared.init);
+      }
       const name = variable?.identifiers[0];
       const annotation = name && "typeAnnotation" in name ? name.typeAnnotation : null;
       if (!annotation) {

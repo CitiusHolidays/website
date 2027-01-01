@@ -18,6 +18,8 @@ const CHANGES =
 const NOT_WORK =
   /^set(?:Timeout|Interval|State|Item|Attribute|Property|Pointer[A-Z]\w*|[A-Z]\w*)$|^remove(?:Item|Child|EventListener)$|^add(?:EventListener)?$|^(?:cancel|delete)$/;
 const SHOWS_FAILURE = /\bshowToast\b|\btoast\.error\(|\bconsole\.error\(/;
+const STATEMENT = /Statement$|^VariableDeclaration$/;
+const SAYS_WHAT_FOLLOWS = /\b(?:fail|fails|failed|failure|failing)\b/i;
 const DOES_NOTHING = /^(?:noop|ignore)/i;
 
 function calledName(sourceCode: SourceCode, node: AstNode) {
@@ -143,6 +145,17 @@ export const silentFailureRule = guardRule(
         : false;
     }
 
+    /** A comment right above the statement that says what happens when this fails. */
+    function isExplainedAbove(node: AstNode) {
+      let statement = node;
+      while (statement.parent && !STATEMENT.test(statement.type)) {
+        statement = statement.parent;
+      }
+      return context.sourceCode
+        .getCommentsBefore(statement)
+        .some(({ value }) => SAYS_WHAT_FOLLOWS.test(value));
+    }
+
     return {
       CallExpression(node) {
         const callee = unwrap(node.callee);
@@ -154,7 +167,7 @@ export const silentFailureRule = guardRule(
           handler &&
           doesNothing(handler) &&
           changesSomething(context.sourceCode, callee.object) &&
-          !(showsItself(callee.object) || isAnswerUsed(node))
+          !(showsItself(callee.object) || isAnswerUsed(node) || isExplainedAbove(node))
         ) {
           flag(node);
         }

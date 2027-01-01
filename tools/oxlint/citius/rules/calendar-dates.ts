@@ -2,6 +2,7 @@ import type { SourceCode } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import {
   type AstNode,
+  calleeName,
   initializerOf,
   memberName,
   resolveVariable,
@@ -24,6 +25,10 @@ const LOCAL_FIELDS = new Set([
   "setHours",
   "setMonth",
 ]);
+const DAY_LENGTH = "2030-01-31".length;
+const INDIA_OFFSET = /\+\s*(?:IST|INDIA)_OFFSET(?:_MS)?\b/;
+/** Helpers that answer with a real YYYY-MM-DD day, so reading it back cannot go wrong. */
+const DAY_HELPERS = new Set(["indiaCalendarDate", "shiftCalendarDate"]);
 const CUTS = new Set(["slice", "split", "substr", "substring"]);
 
 function isDateClass(sourceCode: SourceCode, value: AstNode) {
@@ -72,6 +77,17 @@ function isWholeDay(sourceCode: SourceCode, value: AstNode, depth = 0): boolean 
   return found;
 }
 
+/** `new Date(now + IST_OFFSET_MS)`: moved to India's clock by hand before the day is cut out. */
+function isMovedToIndia(sourceCode: SourceCode, source: AstNode) {
+  return INDIA_OFFSET.test(sourceCode.getText(source));
+}
+
+/** `.slice(0, 16)` keeps the time as well, so it is a minute and not a day. */
+function keepsTheTime(sourceCode: SourceCode, args: readonly AstNode[]) {
+  const end = args[1] ? Number(staticText(sourceCode, args[1])) : Number.NaN;
+  return end > DAY_LENGTH;
+}
+
 /** The date a cut-up ISO text was made from. */
 function isoSource(sourceCode: SourceCode, value: AstNode): AstNode | null {
   const node = unwrap(value);
@@ -115,7 +131,12 @@ export const calendarDatesRule = guardRule(
           });
         } else if (CUTS.has(method) && isIsoText(context.sourceCode, callee.object)) {
           const source = isoSource(context.sourceCode, callee.object);
-          if (!(source && isWholeDay(context.sourceCode, source))) {
+          const isRight =
+            keepsTheTime(context.sourceCode, node.arguments) ||
+            (source &&
+              (isWholeDay(context.sourceCode, source) ||
+                isMovedToIndia(context.sourceCode, source)));
+          if (!isRight) {
             report({ data, guard: "utc-day", messageId: "utcDay", node });
           }
         }
@@ -130,7 +151,10 @@ export const calendarDatesRule = guardRule(
         const call = node.parent?.type === "CallExpression" ? node.parent : null;
         const [text] = call?.callee === node ? call.arguments : [];
         // A date written out in the code is checked by whoever reads it.
-        if (!(text && staticText(context.sourceCode, text)?.endsWith("Z"))) {
+        const made = text ? unwrap(text) : null;
+        const isRealDay =
+          made?.type === "CallExpression" && DAY_HELPERS.has(calleeName(made) ?? "");
+        if (!(isRealDay || (text && staticText(context.sourceCode, text)?.endsWith("Z")))) {
           report({ data, guard: "raw-date-parse", messageId: "parse", node });
         }
       },

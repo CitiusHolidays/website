@@ -2,6 +2,7 @@ import type { ESTree, SourceCode, Variable } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import {
   type AstNode,
+  calleeName,
   type FunctionNode,
   initializerOf,
   isFunction,
@@ -24,6 +25,9 @@ const EACH = new Set([
   "reduce",
   "some",
 ]);
+const LINK_FIELDS = new Set(["canonicalAuthUserId", "legacyAuthUserId"]);
+/** They answer with the account as it is today, after its links. */
+const FOLLOWING_HELPERS = new Set(["passportOwnerOf"]);
 /** These answer with the canonical id after following or making the link, or hold no link. */
 const FOLLOWS_LINKS = new Set(["convex/lib/customerIdentityAccess.ts"]);
 
@@ -36,6 +40,23 @@ function ownerFunction(variable: Variable): { fn: FunctionNode; position: number
     (parameter) => parameter.type === "Identifier" && parameter.name === variable.name
   );
   return position < 0 ? null : { fn: definition.node, position };
+}
+
+/** The id comes off the link itself, or from a helper that has followed it. */
+function isFollowed(sourceCode: SourceCode, value: AstNode): boolean {
+  const node = unwrap(value);
+  const name = memberName(sourceCode, node);
+  if (node.type !== "MemberExpression" || !name) {
+    return false;
+  }
+  if (LINK_FIELDS.has(name)) {
+    return true;
+  }
+  const holder = unwrap(node.object);
+  const made =
+    holder.type === "Identifier" ? initializerOf(resolveVariable(sourceCode, holder)) : null;
+  const call = made ? unwrap(made) : null;
+  return call?.type === "CallExpression" && FOLLOWING_HELPERS.has(calleeName(call) ?? "");
 }
 
 /** True when the id is one of a list being gone through: every id of the person, one at a time. */
@@ -110,7 +131,7 @@ export const linkedIdentitiesRule = guardRule(
       if (!(name && IDENTITY_FIELD.test(name)) || staticText(context.sourceCode, value) !== null) {
         return;
       }
-      if (!isOneOfMany(context.sourceCode, value)) {
+      if (!(isOneOfMany(context.sourceCode, value) || isFollowed(context.sourceCode, value))) {
         report({
           data: { page: GUARDS_PAGE },
           guard: "linked-identities",
