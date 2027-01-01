@@ -1,7 +1,19 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MARKED_FIELDS } from "./changeMarks";
+import { fromPartial } from "@total-typescript/shoehorn";
+import type { Doc } from "../../_generated/dataModel";
+import type { MutationCtx } from "../../_generated/server";
+import {
+  canGoBack,
+  choose,
+  isStillOf,
+  MARKED_FIELDS,
+  pressesOf,
+  startPress,
+  startWayBack,
+  withChangeMarks,
+} from "./changeMarks";
 
 const CONVEX_ROOT = join(import.meta.dir, "../..");
 const TEST_FILE = /\.(?:test|fixture|integration)\.ts$/;
@@ -37,4 +49,52 @@ test("No write of a marked field of a traveller goes past the one place that lea
     return raw.length > 0 && names.length > 0 ? [path] : [];
   });
   expect(found.filter((path) => !REVIEWED.has(path))).toEqual([]);
+});
+
+type Guest = Doc<"travellers">;
+const guest = (fields: Partial<Guest>) => fromPartial<Guest>({ _id: "guest", ...fields });
+/** One write of one press, as the shared patch makes it. */
+function saved(
+  before: Guest,
+  patch: Partial<Guest>,
+  prepare: (ctx: MutationCtx) => void = (ctx) => startPress(ctx)
+) {
+  const ctx = fromPartial<MutationCtx>({});
+  prepare(ctx);
+  return { ...before, ...withChangeMarks(ctx, before, patch) };
+}
+const byPress = (id: string) => (ctx: MutationCtx) => startPress(ctx, id);
+
+test("A value changed past the marks is nobody's press any more", () => {
+  const pressed = saved(guest({ travelHub: "Delhi" }), { travelHub: "Pune" }, byPress("a"));
+  expect(isStillOf(pressed, "travelHub", "a")?.had).toBe("Delhi");
+  expect(pressesOf(pressed)).toEqual({ travelHub: "a" });
+  // As the version on the way back writes it: without a mark.
+  const changed = { ...pressed, travelHub: "Goa" };
+  expect(isStillOf(changed, "travelHub", "a")).toBeNull();
+  expect(pressesOf(changed)).toEqual({});
+});
+
+test("A group goes back past an automatic room, and not past a room staff gave", () => {
+  const moved = saved(guest({}), fromPartial({ travelBatchId: "B" }), byPress("a"));
+  const room = (isAutomatic: boolean) =>
+    saved(moved, {}, (ctx) => {
+      startPress(ctx);
+      choose(ctx, moved._id, "room", { gave: "Room 1", had: "", isAutomatic });
+    });
+  expect(canGoBack(room(true), "travelBatchId", "a")?.had).toBe("");
+  expect(canGoBack(room(false), "travelBatchId", "a")).toBeNull();
+  // Taken back, the mark of the press goes with the automatic one above it.
+  const back = saved(room(true), { travelBatchId: undefined }, (ctx) => startWayBack(ctx, "a"));
+  expect(back.lastChanges).toBeUndefined();
+});
+
+test("Screens hear of no automatic press and of none that nobody named", () => {
+  const placed = saved(guest({}), {}, (ctx) => {
+    startPress(ctx);
+    choose(ctx, guest({})._id, "roomType", { isAutomatic: true });
+  });
+  expect(placed.lastChanges?.roomType).toHaveLength(1);
+  expect(pressesOf(placed)).toEqual({});
+  expect(pressesOf(saved(guest({}), { travelHub: "Pune" }))).toEqual({});
 });
