@@ -18,8 +18,12 @@ function readBy(trips: TripFigures) {
 
 function Changes({ draft, published }: { draft: GuideText; published: GuideText | null }) {
   if (!published) {
-    const { intro, sections } = readableContent(draft);
-    const parts = [...(intro ? ["Introduction"] : []), ...sections.map(({ title }) => title)];
+    const { intro, sections, visa } = readableContent(draft);
+    const parts = [
+      ...(intro ? ["Introduction"] : []),
+      ...(visa ? ["Visa"] : []),
+      ...sections.map(({ title }) => title),
+    ];
     return (
       <p className="wrap-anywhere text-pretty text-brand-dark text-sm">
         Travellers read nothing of this page now. They get: {listed(parts)}.
@@ -50,8 +54,11 @@ function whyNot(draft: GuideText, changes: number | null, waiting: boolean) {
   if (waiting) {
     return "The last changes are not saved yet. Close this to see why.";
   }
-  const { intro, sections } = readableContent(draft);
-  if (!(intro || sections.length > 0)) {
+  const { intro, sections, visa } = readableContent(draft);
+  if (visa && !visa.checkedOn) {
+    return "Put in the day the visa part was last checked first.";
+  }
+  if (!(intro || sections.length > 0 || visa)) {
     return "Write an introduction or a section first.";
   }
   return changes === 0 ? "Nothing here differs from what travellers read." : null;

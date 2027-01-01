@@ -197,6 +197,50 @@ describe("Customer Account journey composition", () => {
     await view.unmount();
   });
 
+  test("Shows the visa part of a trip still to come, and no heading without one", async () => {
+    const visa = {
+      checkedOn: "2026-06-01",
+      documents: ["Paper one", "Paper two"],
+      forTravellersWith: "A Sampleland passport",
+      howLong: "",
+      notice: "The embassy decides who gets a visa, and its rules can change.",
+      place: "Sampleland",
+      whereToApply: "At https://visa.example.test/apply.",
+      writtenBy: "Citius visa desk",
+    };
+    const trips = [
+      confirmedTrip({ visa }),
+      confirmedTrip({ confirmedOfferId: "confirmedOffers_2" }),
+      confirmedTrip({
+        confirmedOfferId: "confirmedOffers_3",
+        travelEndDate: "2020-06-08",
+        travelStartDate: "2020-06-01",
+        visa: { ...visa, place: "Overland" },
+      }),
+    ];
+    const view = await mount(
+      <AccountJourneysPanel
+        cancelledBookings={[]}
+        confirmedTrips={trips}
+        pastBookings={[]}
+        referenceNow={Date.parse("2026-06-10T06:00:00Z")}
+        upcomingBookings={[]}
+      />
+    );
+    const headings = [...view.container.querySelectorAll("h4")].map((one) => one.textContent);
+    expect(headings.filter((heading) => heading.startsWith("Visa"))).toEqual([
+      "Visa for Sampleland",
+    ]);
+    const text = view.container.textContent;
+    expect(text).toContain(
+      "Written by the Citius visa desk. Last checked 1 June 2026. The embassy"
+    );
+    expect(text).not.toContain("How long it takes");
+    const link = view.container.querySelector('a[href="https://visa.example.test/apply"]');
+    expect(link.textContent).toBe("https://visa.example.test/apply");
+    await view.unmount();
+  });
+
   test("Loads every confirmed-trip page without replacing the packets already shown", async () => {
     const requestedCursors = [];
     const loadConfirmedTripsPage = (cursor) => {

@@ -1,8 +1,8 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these handlers.
 "use client";
 
-import { ChevronRight } from "lucide-react";
-import { useId } from "react";
+import { ChevronRight, type LucideIcon } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import type { GuideEditor } from "./guideEditor";
 import {
@@ -11,12 +11,16 @@ import {
   type FieldProblem,
   isLinesKind,
   LIMITS,
+  type PartKey,
   type SectionKind,
   type SectionText,
   sectionSummary,
+  type VisaText,
+  visaSummary,
 } from "./guideText";
 import { SectionLines } from "./SectionLines";
-import { SECTION_ICONS } from "./sectionIcons";
+import { SECTION_ICONS, VISA_ICON } from "./sectionIcons";
+import { type Checker, useVisaAge, VisaFields } from "./VisaFields";
 
 const NOTE_LABELS = new Map<SectionKind, string>([
   ["emergencyNumbers", "Note above the numbers"],
@@ -70,17 +74,28 @@ function SectionFields({ editor, messageOf, onInside, section }: SectionProps) {
 
 /** One section: a line to read, and its fields in the same place once it is opened. */
 function SectionRow({
+  children,
+  icon: Icon,
   onToggle,
   open,
+  part,
+  summary,
+  title,
   wrong,
-  ...fields
-}: SectionProps & { onToggle: () => void; open: boolean; wrong: string }) {
+}: {
+  children: ReactNode;
+  icon: LucideIcon;
+  onToggle: () => void;
+  open: boolean;
+  part: PartKey;
+  summary: string;
+  title: string;
+  /** What needs someone here. It takes the place of the summary. */
+  wrong: string;
+}) {
   const id = useId();
-  const { section } = fields;
-  const Icon = SECTION_ICONS[section.kind];
-  const summary = sectionSummary(section);
   return (
-    <li className="border-brand-border border-b" data-section={section.kind}>
+    <li className="border-brand-border border-b" data-section={part}>
       <h3>
         <button
           aria-controls={open ? id : undefined}
@@ -90,7 +105,7 @@ function SectionRow({
           type="button"
         >
           <Icon aria-hidden className="text-brand-muted" size={18} strokeWidth={1.75} />
-          <span className="wrap-anywhere font-medium text-brand-dark">{section.title}</span>
+          <span className="wrap-anywhere font-medium text-brand-dark">{title}</span>
           <span
             className={`@max-[40rem]/fields:order-last @max-[40rem]/fields:col-start-2 @max-[40rem]/fields:line-clamp-2 @[40rem]/fields:truncate ${wrong ? "text-portal-attention" : "text-brand-muted"} ${open ? "@max-[40rem]/fields:hidden" : ""}`}
           >
@@ -105,15 +120,53 @@ function SectionRow({
       </h3>
       {open ? (
         <div className="pt-1 pb-5" id={id}>
-          <SectionFields {...fields} />
+          {children}
         </div>
       ) : null}
     </li>
   );
 }
 
-/** The eight sections of the page, in the order travellers read them. */
+/** What travellers need for the visa. A check that is too old asks for a new one. */
+function VisaRow({
+  checker,
+  open,
+  wrong,
+  ...fields
+}: Omit<SectionProps, "section"> & {
+  checker: Checker;
+  onToggle: () => void;
+  open: boolean;
+  visa: VisaText;
+  wrong: string;
+}) {
+  const { visa } = fields;
+  const age = useVisaAge(visa.checkedOn);
+  return (
+    <SectionRow
+      icon={VISA_ICON}
+      onToggle={fields.onToggle}
+      open={open}
+      part="visa"
+      summary={visaSummary(visa)}
+      title="Visa"
+      wrong={wrong || (age === null ? "" : `Checked ${age} days ago. Check it again`)}
+    >
+      <VisaFields
+        age={age}
+        checker={checker}
+        editor={fields.editor}
+        messageOf={fields.messageOf}
+        onInside={fields.onInside}
+        visa={visa}
+      />
+    </SectionRow>
+  );
+}
+
+/** The visa part and the eight sections of the page, in the order travellers read them. */
 export function GuideSections({
+  checker,
   editor,
   messageOf,
   onInside,
@@ -121,26 +174,46 @@ export function GuideSections({
   open,
   problems,
   sections,
+  visa,
 }: Omit<SectionProps, "section"> & {
-  onToggle: (kind: SectionKind) => void;
-  open: ReadonlySet<SectionKind>;
+  checker: Checker;
+  onToggle: (part: PartKey) => void;
+  open: ReadonlySet<PartKey>;
   problems: readonly FieldProblem[];
   sections: readonly SectionText[];
+  visa: VisaText;
 }) {
   const wrong = new Map(problems.map(({ message, part }) => [part, message]));
   return (
     <ul className="mt-5 border-brand-border border-t">
+      <VisaRow
+        checker={checker}
+        editor={editor}
+        messageOf={messageOf}
+        onInside={onInside}
+        onToggle={() => onToggle("visa")}
+        open={open.has("visa")}
+        visa={visa}
+        wrong={wrong.get("visa") ?? ""}
+      />
       {sections.map((section) => (
         <SectionRow
-          editor={editor}
+          icon={SECTION_ICONS[section.kind]}
           key={section.kind}
-          messageOf={messageOf}
-          onInside={onInside}
           onToggle={() => onToggle(section.kind)}
           open={open.has(section.kind)}
-          section={section}
+          part={section.kind}
+          summary={sectionSummary(section)}
+          title={section.title}
           wrong={wrong.get(section.kind) ?? ""}
-        />
+        >
+          <SectionFields
+            editor={editor}
+            messageOf={messageOf}
+            onInside={onInside}
+            section={section}
+          />
+        </SectionRow>
       ))}
     </ul>
   );

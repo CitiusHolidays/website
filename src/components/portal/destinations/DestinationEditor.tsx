@@ -29,8 +29,8 @@ import {
   contentOf,
   differingParts,
   matchesHelp,
+  type PartKey,
   partName,
-  type SectionKind,
   textOf,
 } from "./guideText";
 import { PageState } from "./PageState";
@@ -191,15 +191,15 @@ function Writing({
   noticeRef: RefObject<HTMLDivElement | null>;
   photo: ReactNode;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<SectionKind>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<PartKey>>(new Set());
   const fieldsRef = useRef<HTMLDivElement>(null);
   const messages = new Map(problems.map(({ field, message }) => [field, message]));
   const messageOf = (field: string) => messages.get(field) ?? "";
-  const toggle = (kind: SectionKind) =>
+  const toggle = (part: PartKey) =>
     setOpen((now) => {
       const next = new Set(now);
-      if (!next.delete(kind)) {
-        next.add(kind);
+      if (!next.delete(part)) {
+        next.add(part);
       }
       return next;
     });
@@ -229,6 +229,7 @@ function Writing({
         text={text}
       />
       <GuideSections
+        checker={guide.draft.visa}
         editor={editor}
         messageOf={messageOf}
         onInside={setInside}
@@ -236,6 +237,7 @@ function Writing({
         open={open}
         problems={problems}
         sections={text.sections}
+        visa={text.visa}
       />
     </div>
   );

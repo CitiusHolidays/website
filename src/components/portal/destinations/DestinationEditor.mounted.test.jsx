@@ -534,3 +534,51 @@ test("the photo's point, its file and its removal name only the page", async () 
   await until(() => calls.at(-1)[0] === "remove");
   expect(calls.at(-1)).toEqual(["remove", { destinationGuideId: "g-1" }]);
 });
+
+const ASKS_AGAIN = /Checked \d+ days ago\. Check it again/;
+const CHECKED_LONG_AGO = /This was checked \d+ days ago/;
+const VISA = {
+  checkedOn: "2020-03-02",
+  documents: ["Paper one", "Paper two"],
+  forTravellersWith: "A Sampleland passport",
+  howLong: "Three sample days",
+  whereToApply: "https://visa.example.test",
+};
+
+test("the visa part is written, and the page waits for the day it was checked", async () => {
+  await show({ draft: TEXT });
+  await openSection("visa");
+  await write("For travellers with", "A Sampleland passport");
+  await write("Documents", "Paper one\n\nPaper two");
+  await write("How long it takes", "Three sample days");
+  await write("Where to apply", "http://visa.example.test");
+  await settled(() => field("Name").focus());
+  expect(host.textContent).toContain("Write a link in full, starting with https://");
+  await write("Where to apply", "https://visa.example.test");
+  await until(() => guide.draft.visa && host.textContent.includes("Saved"));
+  expect(guide.draft.visa).toEqual({ ...VISA, checkedOn: "" });
+  expect(phone()).toContain("For travellers with a Sampleland passport");
+  expect(phone()).toContain("The embassy decides who gets a visa, and its rules can change.");
+  await press("Publish");
+  await until(dialogIsIn);
+  expect(dialog().textContent).toContain("Put in the day the visa part was last checked first.");
+  expect(named("Publish", dialog()).disabled).toBe(true);
+  await press("Keep editing", dialog());
+  await until(dialogIsGone);
+  await write("Last checked with the embassy", "02/03/2020");
+  await until(() => guide.draft.visa.checkedOn === "2020-03-02");
+  await press("Publish");
+  await until(dialogIsIn);
+  expect(dialog().textContent).toContain("They get: Introduction and Visa.");
+});
+
+test("an old check asks for a new one, and staff read who made it", async () => {
+  await show({ draft: { ...TEXT, visa: { ...VISA, checkedBy: "Asha Rao" } } });
+  const row = () => host.querySelector('[data-section="visa"]').textContent;
+  expect(row()).toMatch(ASKS_AGAIN);
+  await openSection("visa");
+  expect(row()).toMatch(CHECKED_LONG_AGO);
+  expect(row()).toContain("Checked by Asha Rao. Travellers see the visa desk and the date.");
+  expect(phone()).toContain("Written by the Citius visa desk. Last checked 2 March 2020.");
+  expect(phone()).not.toContain("Asha Rao");
+});

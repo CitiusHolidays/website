@@ -241,11 +241,24 @@ Anyone who has a photo's address can open it without signing in, at `/trip-photo
 
 ### Destination information
 
-A library with one page per destination, reused by every trip there (`convex/crm/destinationGuides.ts`): a title, an introduction, sections and a photo. The sections are getting around, money, food, dress and customs, plugs and phone, useful words, emergency numbers and places on the map. Useful words and emergency numbers can be written as pairs; an emergency number must be one a phone can call, because the app puts a call button on it.
+A library with one page per destination, reused by every trip there (`convex/crm/destinationGuides.ts`): a title, an introduction, a Visa part, sections and a photo. The sections are getting around, money, food, dress and customs, plugs and phone, useful words, emergency numbers and places on the map. Useful words and emergency numbers can be written as pairs; an emergency number must be one a phone can call, because the app puts a call button on it.
 
 Staff write the pages under **Job Cards**, **Destination pages**. A draft saves by itself; when two people change the same part, the second one chooses which text stays. Travellers read the published text; a draft stays in the CRM. Saving and publishing name the revision they read, so an old copy is refused instead of overwriting someone's work. Publishing a change changes it for every trip that uses the page, and taking a page back hides it on all of them. A page that a Job Card uses cannot be removed.
 
 A Job Card shows nothing until Operations choose its page. The CRM suggests one from the destination's words and never picks it by itself. The Job Card can add a note that only its own travellers see. `destinationGuides:tripsWithoutPage` lists the open Job Cards that start today or later and name no page. `destinationGuides:get` gives one page as it is written and as travellers read it, with the trips that use it.
+
+#### The Visa part
+
+Staff write what a traveller needs for the visa once, on the destination page: which passport it is for, the documents (one on each line), how long it takes, where to apply, and the day it was last checked with the embassy. Every word is theirs. The code adds only "Written by the Citius visa desk", the day, and "The embassy decides who gets a visa, and its rules can change." (`convex/lib/visaGuidance.ts`).
+
+- **Who writes it:** whoever may edit destination pages. It saves, publishes and is taken back with the page.
+- **The day:** a page with a Visa part is not published without it. It cannot be a day to come. Staff see who put it in; travellers never see a name. Changing other words keeps the day and the name.
+- **After 90 days** the page asks staff to check again. Travellers keep reading the text with its old day.
+- **Links** must start with `https://`. Other links are refused, and travellers can press an address only if it does.
+- **Where travellers read it:** on the trip in the Travel Account until the trip is over, and in the app's destination page. Without a published Visa part there is no heading.
+- **A trip through two countries** shows the Visa part of one only: the destination page chosen on its Job Card. Staff can write the other country's papers into that page or into the trip's note, which only the app shows.
+
+The editor always sends the Visa part, `null` when it is empty. An editor from before this part sends none, and the server then keeps what is there. `destinationGuides:visaForTrip` gives Operations the page and the day that a trip's travellers read, or null.
 
 ### Traveller checklist
 

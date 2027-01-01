@@ -1,6 +1,7 @@
+import { VISA_NOTICE, type VisaWritten, visaSource } from "@convex/lib/visaGuidance";
 import type { ReactNode } from "react";
 import type { GuideRow } from "@/components/portal/destinations/destinationWords";
-import { SECTION_ICONS } from "@/components/portal/destinations/sectionIcons";
+import { SECTION_ICONS, VISA_ICON } from "@/components/portal/destinations/sectionIcons";
 import {
   PhoneCard,
   PhoneEntry,
@@ -43,6 +44,38 @@ function Section({ section }: { section: Content["sections"][number] }) {
   );
 }
 
+const ARTICLE = /^(?:An?|The) /;
+
+/** The visa part: what staff wrote, then always who wrote it, the day it was checked and who decides. */
+function Visa({
+  visa: { checkedOn, documents, forTravellersWith, howLong, whereToApply },
+}: {
+  visa: VisaWritten;
+}) {
+  const passport = forTravellersWith.replace(ARTICLE, (article) => article.toLowerCase());
+  return (
+    <PhoneEntry before={<VISA_ICON className="mt-px shrink-0 text-citius-blue" size={22} />}>
+      <PhoneText size="strong">Visa</PhoneText>
+      {passport ? <PhoneText muted>For travellers with {passport}</PhoneText> : null}
+      {documents.length > 0 ? (
+        <>
+          <PhoneText>Documents:</PhoneText>
+          <ul className="list-disc pl-5">
+            {[...new Set(documents)].map((document) => (
+              <li key={document}>{document}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {howLong ? <PhoneText>How long it takes: {howLong}</PhoneText> : null}
+      {whereToApply ? <PhoneText>Where to apply: {whereToApply}</PhoneText> : null}
+      <PhoneText muted size="small">
+        {visaSource(checkedOn)} {VISA_NOTICE}
+      </PhoneText>
+    </PhoneEntry>
+  );
+}
+
 /** The destination's page in the app, with this trip's own note between the words and the facts. */
 export function DestinationScreen({
   caption,
@@ -53,7 +86,7 @@ export function DestinationScreen({
   caption?: ReactNode;
   note?: string;
   /** What is published. Null draws the screen without words: travellers do not have it. */
-  page: Pick<Content, "intro" | "sections" | "title"> | null;
+  page: (Pick<Content, "intro" | "sections" | "title"> & { visa?: VisaWritten }) | null;
   photo: string | null;
 }) {
   return (
@@ -63,8 +96,9 @@ export function DestinationScreen({
           {photo ? <PhonePicture src={photo} /> : null}
           {page.intro ? <PhoneText size="lead">{page.intro}</PhoneText> : null}
           {note ? <PhoneNote title="For this trip">{note}</PhoneNote> : null}
-          {page.sections.length > 0 ? (
+          {page.visa || page.sections.length > 0 ? (
             <PhoneCard rows>
+              {page.visa ? <Visa visa={page.visa} /> : null}
               {page.sections.map((section) => (
                 <Section key={section.kind} section={section} />
               ))}

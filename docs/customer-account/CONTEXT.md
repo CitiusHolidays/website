@@ -80,6 +80,10 @@ _Avoid_: deactivation, closing a Client, deleting Travellers, staff offboarding
   so a tab opened earlier cannot undo a newer name or phone number.
 - Account journey packets explain their entitlement role and source.
 - CRM Confirmed Offer facts remain immutable and read-only in Account.
+- A confirmed trip also shows the published Visa part of the destination page staff chose on its Job
+  Card, with the day it was last checked. It is the same for everybody on the trip, opens no trip,
+  and is unrelated to anyone's own visa record
+  ([the Visa part](../PORTAL_CRM_WORKFLOWS.md#the-visa-part)).
 - Account access grants no Staff Workspace permission and no Sacred Bharat group/progress authority.
 - Customer Document Intake remains a separate one-Traveller capability governed by
   [ADR 0012](../adr/0012-customer-document-intake-security-contract.md); a Journey Entitlement does
