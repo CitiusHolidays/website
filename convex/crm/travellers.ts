@@ -94,6 +94,7 @@ import {
   seenLink,
   seenMutation,
   seenText,
+  versionOf,
 } from "./seenValues";
 import { staffValuesAfter, typedValues } from "./staffValues";
 import { releaseIssuedSeats } from "./ticketStatusPolicy";
@@ -268,6 +269,7 @@ const publicTraveller = (
   travelHub: travellerText(traveller.travelHub),
   travelStartDate: travellerText(job?.travelStartDate),
   updatedAt: new Date(traveller.updatedAt).toISOString(),
+  version: versionOf(traveller),
   visaRequired: traveller.visaRequired,
   visaStatus: traveller.visaStatus,
 });
@@ -383,6 +385,8 @@ function seenTravellerFields(
 ) {
   const consent = publicParentalConsent(traveller);
   const marketingConsent = traveller.marketingConsent ?? "not_recorded";
+  const isGuess = (field: NonNullable<typeof traveller.notRecordedFields>[number]) =>
+    traveller.notRecordedFields?.includes(field) ?? false;
   return {
     arrivingEarly: seenFlag("Arriving Early", traveller.arrivingEarly),
     biometricAppointmentDate: seenDate("Biometric Date", traveller.biometricAppointmentDate),
@@ -390,7 +394,10 @@ function seenTravellerFields(
     domesticTravelRequired: seenFlag("Domestic Travel Required", traveller.domesticTravelRequired),
     email: seenText("Guest email", traveller.email),
     extensionOfTour: seenFlag("Extension of Tour", traveller.extensionOfTour),
-    foodPreference: seenText("Food Preference", traveller.foodPreference),
+    foodPreference: {
+      ...seenText("Food Preference", traveller.foodPreference),
+      isGuess: isGuess("foodPreference"),
+    },
     fullName: seenText("Full Name", traveller.fullName),
     gender: seenText("Gender", traveller.gender),
     givenName: seenText("Given Name", traveller.givenName),
@@ -399,7 +406,10 @@ function seenTravellerFields(
       value: shownGuardianIds.map(String),
     },
     guestCompanions: seenText("Guests travelling with", traveller.guestCompanions),
-    guestType: seenText("Guest Type", traveller.guestType),
+    guestType: {
+      ...seenText("Guest Type", traveller.guestType),
+      isGuess: isGuess("guestType"),
+    },
     hotelAllocation: seenText("Hotel Allocation", traveller.hotelAllocation),
     isMinor: {
       label: "Age group",
@@ -418,7 +428,10 @@ function seenTravellerFields(
     parentalConsentNote: seenText("Consent note", consent?.note),
     parentalConsentReceived: seenFlag("Parental consent", consent !== null),
     passportStatus: seenText("Passport Status", traveller.passportStatus),
-    paymentType: seenText("Payment Type", traveller.paymentType),
+    paymentType: {
+      ...seenText("Payment Type", traveller.paymentType),
+      isGuess: isGuess("paymentType"),
+    },
     roomType: seenText("Room Type", resolveRoomCategory(traveller.roomType) ?? "Twin"),
     specialRequests: seenText("Special Requests", traveller.specialRequests),
     surname: seenText("Surname", traveller.surname),
@@ -1656,7 +1669,11 @@ export const updateMany = mutation({
 export async function setCallingStatus(
   ctx: MutationCtx,
   access: PortalAccess,
-  args: { callingStatus: Infer<typeof callingStatusValidator>; travellerId: string }
+  args: {
+    callingStatus: Infer<typeof callingStatusValidator>;
+    seen?: SeenValues;
+    travellerId: string;
+  }
 ) {
   const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
   if (!travellerId) {
@@ -1668,6 +1685,7 @@ export async function setCallingStatus(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  assertStillAsSeen(args, { callingStatus: seenText("Welcome call", traveller.callingStatus) });
   choose(ctx, travellerId, "callingStatus");
   await patchWithE2eOwnership(ctx, "travellers", travellerId, {
     callingStatus: args.callingStatus,
@@ -1682,7 +1700,7 @@ export async function setCallingStatus(
   return { id: travellerId };
 }
 
-export const updateCallingStatus = mutation({
+export const updateCallingStatus = seenMutation({
   args: { callingStatus: callingStatusValidator, travellerId: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, [

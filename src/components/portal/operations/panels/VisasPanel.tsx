@@ -1,13 +1,10 @@
 "use client";
 
-import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
 import { Button } from "@/components/ui/application-button";
 import { personName, plural, type TripMark, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
 import { GhostRows } from "../GhostRows";
-import { type OnStep, partsInTurn } from "../inTurn";
 import { ManyNotice } from "../ManyNotice";
-import { noteManyChange, type OnReached } from "../manyChange";
+import { noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { visaFullWord, visaWord } from "../people/peopleWords";
 import { useAskMany } from "../useAskMany";
@@ -21,29 +18,7 @@ import {
   useSave,
   useShownPart,
 } from "./panelParts";
-
-const AT_ONCE = 50;
-
-/** One status for many people, a part at a time, since the server takes fifty. */
-export function useSetVisas() {
-  const setMany = useMutation(api.crm.visa.setMany);
-  return (
-    travellerIds: readonly string[],
-    status: Parameters<typeof setMany>[0]["status"],
-    press?: string,
-    onStep?: OnStep,
-    onReached?: OnReached
-  ) =>
-    partsInTurn(
-      travellerIds,
-      AT_ONCE,
-      async (part) => {
-        const { changedIds } = await setMany({ press, status, travellerIds: part });
-        onReached?.(changedIds);
-      },
-      onStep
-    );
-}
+import { useSetVisas } from "./useSetVisas";
 
 function PeopleLines({
   onGranted,
@@ -149,7 +124,9 @@ export function VisasPanel({ trip }: TripPanelProps) {
             people: ids,
             value: status,
           },
-          (press, onReached) => setVisas(ids, status, press, onStep, onReached)
+          async (press, onReached) => {
+            await setVisas(ids, status, { onReached, onStep, press });
+          }
         )
       ))
     ) {

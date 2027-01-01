@@ -69,7 +69,11 @@ test("the answers say for whom a value is new, so only those are taken back", as
   const visas = (status: "Approved" | "Submitted", ...travellerIds: string[]) =>
     head.as.mutation(setMany, { status, travellerIds });
   await visas("Submitted", asha);
-  expect(await visas("Submitted", asha, dev)).toEqual({ changed: 2, changedIds: [dev] });
+  expect(await visas("Submitted", asha, dev)).toEqual({
+    changed: 2,
+    changedIds: [dev],
+    left: [],
+  });
   const food = (...travellerIds: string[]) =>
     head.as.mutation(api.crm.travellers.updateMany, { foodPreference: "Jain", travellerIds });
   expect((await food(asha)).changedIds).toEqual([asha]);
@@ -85,4 +89,63 @@ test("the answers say for whom a value is new, so only those are taken back", as
   const off = () =>
     head.as.mutation(api.crm.rooms.setTravelling, { travellerId: asha, travelling: false });
   expect([(await off()).changed, (await off()).changed]).toEqual([true, false]);
+});
+
+test("who got another status since the screen showed them keeps it, and is named", async () => {
+  const { head, ids, t } = await twoPeople();
+  const [asha = "", dev = ""] = ids;
+  const statuses = () =>
+    t.run(async (ctx) =>
+      Promise.all(
+        ids.map(async (id) => {
+          const travellerId = ctx.db.normalizeId("travellers", id);
+          return travellerId && (await ctx.db.get("travellers", travellerId))?.visaStatus;
+        })
+      )
+    );
+  const seenStatuses = { [asha]: "Submitted", [dev]: "Submitted" };
+  await head.as.mutation(setMany, { status: "Submitted", travellerIds: ids });
+  await head.as.mutation(setMany, { status: "Rejected", travellerIds: [asha] });
+  const answer = await head.as.mutation(setMany, {
+    press: "press-1",
+    seenStatuses,
+    status: "Approved",
+    travellerIds: ids,
+  });
+  expect(answer).toEqual({
+    changed: 1,
+    changedIds: [dev],
+    left: [{ status: "Rejected", travellerId: asha }],
+  });
+  expect(await statuses()).toEqual(["Rejected", "Approved"]);
+  // Somebody else said the same: that is no clash.
+  const again = await head.as.mutation(setMany, {
+    seenStatuses,
+    status: "Approved",
+    travellerIds: [dev],
+  });
+  expect(again).toEqual({ changed: 1, changedIds: [], left: [] });
+  // A page from before sends nothing of what it showed, and writes as it did.
+  await head.as.mutation(setMany, { status: "Approved", travellerIds: ids });
+  expect(await statuses()).toEqual(["Approved", "Approved"]);
+});
+
+test("a visa nobody had recorded was shown as empty, until somebody records it", async () => {
+  const { head, ids, t } = await twoPeople();
+  const [asha = ""] = ids;
+  await t.run(async (ctx) => {
+    const id = ctx.db.normalizeId("travellers", asha);
+    if (id) {
+      await ctx.db.patch("travellers", id, { notRecordedFields: ["visaRequired"] });
+    }
+  });
+  const grant = { seenStatuses: { [asha]: "" }, travellerIds: [asha] };
+  expect(await head.as.mutation(setMany, { ...grant, status: "Submitted" })).toMatchObject({
+    changedIds: [asha],
+    left: [],
+  });
+  expect(await head.as.mutation(setMany, { ...grant, status: "Approved" })).toMatchObject({
+    changedIds: [],
+    left: [{ status: "Submitted", travellerId: asha }],
+  });
 });

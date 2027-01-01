@@ -82,6 +82,8 @@ export const travellerOutputValidator = v.object({
   travelHub: v.string(),
   travelStartDate: v.string(),
   updatedAt: isoDateTimeValidator,
+  /** Which state of the traveller this is (`versionOf`), for a press that deletes them. */
+  version: v.string(),
   visaRequired: v.boolean(),
   visaStatus: v.string(),
 });

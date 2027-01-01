@@ -100,6 +100,7 @@ type Live = Awaited<ReturnType<ReturnType<typeof openOffice>["signInLive"]>>;
 export async function openOperationsPanel({ access, backend }: Live, thing: string) {
   const place = document.body.appendChild(document.createElement("div"));
   const root = createRoot(place);
+  let isOpen = true;
   let finished = 0;
   const state: OperationsState = {
     back: nothing,
@@ -178,8 +179,14 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       } else if (isSelect(field)) {
         const others = await openOptions(field);
         // From the end: the first choice is often "nobody", which a panel can fill in again by itself.
-        others.at(-1 - which)?.click();
-        await until("The list closing", () => optionsOnScreen().length === 0);
+        const choice = others.at(-1 - which) ?? others.at(-1);
+        // The first list a process opens takes its time before it listens to a press.
+        await until("The list closing", () => {
+          if (optionsOnScreen().length > 0) {
+            choice?.click();
+          }
+          return optionsOnScreen().length === 0;
+        });
       } else {
         typeInto(field, otherText(field, which));
       }
@@ -201,9 +208,12 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       return others.length;
     },
     close: () => {
-      root.unmount();
-      place.remove();
-      backend.close();
+      if (isOpen) {
+        isOpen = false;
+        root.unmount();
+        place.remove();
+        backend.close();
+      }
     },
     /** Cut off from what the others save, as with a lost connection, until `hear`. */
     cutOff: () => backend.pause(),

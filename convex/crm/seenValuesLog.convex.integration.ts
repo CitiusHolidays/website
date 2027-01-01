@@ -471,6 +471,9 @@ const CASES = {
       theirs: { parentalConsentReceived: true },
     },
   }),
+  "crm/travellers:updateCallingStatus": async ({ traveller }) => ({
+    record: { travellerId: await traveller() },
+  }),
   "crm/visa:updateRecord": async ({ add, jobCardId, traveller }) => ({
     record: {
       visaRecordId: await add("visaRecords", {

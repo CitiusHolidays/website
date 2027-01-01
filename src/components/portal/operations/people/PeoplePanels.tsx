@@ -13,7 +13,7 @@ import { lookUp } from "../lookUp";
 import { hasValue, type ManyField, noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { PanelForm, PanelMessage, Progress, useSave } from "../panels/panelParts";
-import { useSetVisas } from "../panels/VisasPanel";
+import { useSetVisas } from "../panels/useSetVisas";
 import { useAskMany } from "../useAskMany";
 import { useStaffId } from "../useStaffId";
 import { useTripGroups } from "../useTrip";
@@ -249,22 +249,21 @@ export function SeveralPanel({ id }: { id: string }) {
           people: ids,
           value: wanted,
         },
-        (press, onReached) =>
-          what === "visa" && visa
-            ? setVisas(ids, visa, press, onStep, onReached)
-            : partsInTurn(
-                ids,
-                PEOPLE_AT_ONCE,
-                async (travellerIds) => {
-                  const answer = await updateMany({
-                    ...changeTo(what, wanted),
-                    press,
-                    travellerIds,
-                  });
-                  onReached(answer.changedIds);
-                },
-                onStep
-              )
+        async (press, onReached) => {
+          if (what === "visa" && visa) {
+            await setVisas(ids, visa, { onReached, onStep, press });
+            return;
+          }
+          await partsInTurn(
+            ids,
+            PEOPLE_AT_ONCE,
+            async (travellerIds) => {
+              const answer = await updateMany({ ...changeTo(what, wanted), press, travellerIds });
+              onReached(answer.changedIds);
+            },
+            onStep
+          );
+        }
       );
     });
     if (isSaved) {

@@ -95,6 +95,8 @@ export interface SeenField {
   blankIsZero?: boolean;
   /** A new value has to be a day that exists. */
   isDate?: boolean;
+  /** Nobody has recorded it (ADR 0023): the value only stands in, and a form can show it as empty. */
+  isGuess?: boolean;
   label: string;
   value: SeenValue | undefined;
   /** Left out for a link, whose stored value is an id: the message then says only that it changed. */
@@ -240,6 +242,7 @@ export function assertStillAsSeen(
     const before = seen === null && field.blankIsZero ? 0 : seen;
     const kept =
       isSameSeenValue(field.value, before) ||
+      (field.isGuess && before === "") ||
       (next !== undefined && isSameSeenValue(field.value, next));
     return kept ? [] : [[name, field]];
   });
@@ -247,6 +250,13 @@ export function assertStillAsSeen(
     throw changedMeanwhile(moved);
   }
 }
+
+/**
+ * Which state of a row a screen shows, for a press that takes the whole row away. Only what somebody
+ * changed moves it on: automatic rooms, counts and figures leave `updatedAt` as it is. A screen whose
+ * rows have no version yet belongs to an older server and sends none.
+ */
+export const versionOf = ({ updatedAt }: { updatedAt: number }) => String(updatedAt);
 
 /**
  * For a command whose fields are all required: with `seen`, only the fields it names were changed,

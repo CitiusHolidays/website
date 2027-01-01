@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import type { MutationCtx } from "@convex/_generated/server";
+import type { FunctionArgs } from "convex/server";
 import { expect } from "vitest";
 import { openOffice } from "./flowOffice";
 import { defineFlow, getFlowRuntime } from "./flowRuntime";
@@ -61,7 +62,7 @@ async function fileTrip({ db }: MutationCtx) {
       visaStatus: "Not Started",
       ...more,
     });
-  const [meera, dev] = await Promise.all([
+  const [meera, dev, omar] = await Promise.all([
     addPerson("MEERA", "RAO"),
     addPerson("DEV", "SEN"),
     addPerson("OMAR", "ALI"),
@@ -69,8 +70,9 @@ async function fileTrip({ db }: MutationCtx) {
   // One child has a guardian and the consent, the other has neither.
   const [kavi, tara, hotelId] = await Promise.all([
     addPerson("KAVI", "SEN", {
-      firstGuardianTravellerId: meera,
+      firstGuardianTravellerId: dev,
       isMinor: true,
+      marketingConsentNote: "Asked by phone",
       parentalConsent: { note: "By email", receivedAt: 1, recordedByName: "Somebody" },
     }),
     addPerson("TARA", "GILL", { isMinor: true }),
@@ -85,6 +87,13 @@ async function fileTrip({ db }: MutationCtx) {
       phone: "+919800000099",
     }),
   ]);
+  await db.insert("visaRecords", {
+    ...{ createdAt: 1, updatedAt: 1, updatedBy: "flow" },
+    jobCardId,
+    notes: "Bank letter to come",
+    status: "Not Started",
+    travellerId: kavi,
+  });
   if (!north) {
     throw new Error("The trip has no group");
   }
@@ -95,6 +104,7 @@ async function fileTrip({ db }: MutationCtx) {
     kavi,
     meera,
     north,
+    omar,
     tara,
     together,
     trip: `${jobCardId}~${north}`,
@@ -108,8 +118,11 @@ const PANELS = {
   dates: ({ together }: Trip) => `dates.${together}`,
   group: ({ north, trip }: Trip) => `group.${trip}.${north}`,
   hotel: ({ hotelId, trip }: Trip) => `hotel.${trip}.${hotelId}`,
+  person: ({ kavi, trip }: Trip) => `person.${trip}.${kavi}`,
 };
 type PanelName = keyof typeof PANELS;
+/** Fields that take others away: an adult has no guardian, and without the consent goes its note. They have cases of their own. */
+const TAKES_OTHERS_AWAY = new Set(["age", "consent"]);
 
 /** How much of Bina's save Asha's open panel hears: all of it at once, or nothing until she saves. */
 const LINES = [
@@ -123,17 +136,28 @@ async function withPanel(
   work: (desk: Awaited<ReturnType<typeof setDesk>>) => Promise<void>
 ) {
   const office = openOffice();
+  const pages: Awaited<ReturnType<typeof openOperationsPanel>>[] = [];
   try {
-    await work(await setDesk(office, panel));
+    await work(await setDesk(office, panel, pages));
   } finally {
+    for (const page of pages) {
+      page.close();
+    }
     office.close();
   }
 }
-async function setDesk(office: ReturnType<typeof openOffice>, panel: PanelName) {
+async function setDesk(
+  office: ReturnType<typeof openOffice>,
+  panel: PanelName,
+  pages: Awaited<ReturnType<typeof openOperationsPanel>>[]
+) {
   await Promise.all(["asha", "bina"].map((name) => office.hire(name, ["Admin"])));
   const trip = await office.file(fileTrip);
-  const open = async (name: string) =>
-    await openOperationsPanel(await office.signInLive(name), PANELS[panel](trip));
+  const open = async (name: string) => {
+    const page = await openOperationsPanel(await office.signInLive(name), PANELS[panel](trip));
+    pages.push(page);
+    return page;
+  };
   const read = async () => {
     const page = await open("bina");
     const values = page.values();
@@ -184,7 +208,7 @@ const atPlace = (names: readonly string[], place: number) => names[place] ?? "";
 
 // This reads the screen in this process, so the runner that draws in another browser leaves it out.
 const panels: readonly PanelName[] =
-  getFlowRuntime().mode === "memory" ? ["children", "dates", "group", "hotel"] : [];
+  getFlowRuntime().mode === "memory" ? ["children", "dates", "group", "hotel", "person"] : [];
 for (const panel of panels) {
   for (const { isCutOff, line } of LINES) {
     defineFlow(
@@ -197,14 +221,21 @@ for (const panel of panels) {
             const asha = await open("asha");
             const names = Object.keys(asha.values());
             const field = atPlace(names, place);
-            const expected = { [field]: await asha.change(field) };
+            if (TAKES_OTHERS_AWAY.has(field)) {
+              asha.close();
+              return;
+            }
+            // Neighbours get different choices, so that nobody is both guardians.
+            const choiceOf = (name: string) => names.indexOf(name) % 2;
+            const expected = { [field]: await asha.change(field, choiceOf(field)) };
             if (isCutOff) {
               asha.cutOff();
             }
             const bina = await open("bina");
-            for (const other of names.filter((name) => name !== field)) {
+            const others = names.filter((name) => name !== field && !TAKES_OTHERS_AWAY.has(name));
+            for (const other of others) {
               // biome-ignore lint/performance/noAwaitInLoops: One person fills in one field at a time.
-              expected[other] = await bina.change(other);
+              expected[other] = await bina.change(other, choiceOf(other));
             }
             expect(await bina.save()).toBe("");
             bina.close();
@@ -234,8 +265,9 @@ for (const panel of panels) {
           }
           // biome-ignore lint/performance/noAwaitInLoops: Each field has an office of its own.
           await withPanel(panel, async ({ open, read }) => {
-            const before = await read();
-            const field = atPlace(Object.keys(before), place);
+            const opened = await read();
+            const field = atPlace(Object.keys(opened), place);
+            const before = TAKES_OTHERS_AWAY.has(field) ? {} : opened;
             const asha = await open("asha");
             const hers = await asha.change(field, 1);
             if (isCutOff) {
@@ -317,11 +349,11 @@ if (panels.includes("children")) {
       await withPanel("children", async ({ office, open, trip }) => {
         const asha = await open("asha");
         const [, , kavi = "", kaviConsent = ""] = Object.keys(asha.values());
-        await asha.change(kavi, 1);
+        await asha.change(kavi);
         await asha.change(kaviConsent);
         const { backend } = await office.signInLive("bina");
         await backend.client.mutation(api.crm.travellers.update, {
-          guardianTravellerIds: [trip.meera, trip.dev],
+          guardianTravellerIds: [trip.dev, trip.omar],
           parentalConsentNote: "On paper",
           parentalConsentReceived: true,
           travellerId: trip.kavi,
@@ -331,12 +363,12 @@ if (panels.includes("children")) {
         expect(await asha.save()).toContain("On paper");
         const stored = await office.file(({ db }) => db.get("travellers", trip.kavi));
         expect(stored?.parentalConsent?.note).toBe("On paper");
-        expect(stored?.secondGuardianTravellerId).toBe(trip.dev);
+        expect(stored?.secondGuardianTravellerId).toBe(trip.omar);
         expect(await asha.save()).toBe("");
         asha.close();
         const kept = await office.file(({ db }) => db.get("travellers", trip.kavi));
         expect(kept?.parentalConsent).toBeUndefined();
-        expect(kept?.secondGuardianTravellerId).toBe(trip.dev);
+        expect(kept?.secondGuardianTravellerId).toBe(trip.omar);
       });
     }
   );
@@ -351,16 +383,16 @@ if (panels.includes("children")) {
         const [first = "", , second = "", kaviConsent = ""] = Object.keys(asha.values());
         await asha.change(first);
         await asha.change(kaviConsent);
-        await asha.change(second, 1);
+        await asha.change(second);
         const { backend } = await office.signInLive("bina");
-        const byBina = (travellerId: string) =>
+        const byBina = (travellerId: string, guardianId: string) =>
           backend.client.mutation(api.crm.travellers.update, {
-            guardianTravellerIds: [trip.dev],
+            guardianTravellerIds: [guardianId],
             travellerId,
           });
-        await byBina(trip.tara);
+        await byBina(trip.tara, trip.dev);
         expect(await asha.save()).toContain("0 of 2 were done");
-        await byBina(trip.kavi);
+        await byBina(trip.kavi, trip.omar);
         expect(await asha.save()).toContain("1 of 2 were done");
         expect(await asha.save()).toBe("");
         backend.close();
@@ -368,7 +400,8 @@ if (panels.includes("children")) {
         const stored = await office.file(({ db }) =>
           Promise.all([trip.tara, trip.kavi].map((id) => db.get("travellers", id)))
         );
-        expect(stored.map((child) => child?.firstGuardianTravellerId)).not.toContain(trip.dev);
+        const guardians = stored.map((child) => child?.firstGuardianTravellerId);
+        expect(guardians).toEqual([trip.meera, trip.meera]);
         expect(stored[1]?.parentalConsent).toBeUndefined();
       });
     }
@@ -532,4 +565,131 @@ if (panels.includes("group")) {
       });
     }
   );
+}
+
+if (panels.includes("person")) {
+  /** Asha and Bina have the same child open. Bina saves through the server, as from a panel of her own. */
+  const withChild = (
+    work: (
+      desk: Awaited<ReturnType<typeof setDesk>> & {
+        asha: Awaited<ReturnType<typeof openOperationsPanel>>;
+        byBina: (change: Partial<FunctionArgs<typeof api.crm.travellers.update>>) => Promise<void>;
+        stored: () => Promise<Doc<"travellers"> | null>;
+      }
+    ) => Promise<void>,
+    before: Partial<Doc<"travellers">> = {}
+  ) =>
+    withPanel("person", async (desk) => {
+      const { office, open, trip } = desk;
+      await office.file(({ db }) => db.patch("travellers", trip.kavi, before));
+      const [asha, { backend }] = await Promise.all([open("asha"), office.signInLive("bina")]);
+      await work({
+        ...desk,
+        asha,
+        byBina: async (change) => {
+          await backend.client.mutation(api.crm.travellers.update, {
+            ...change,
+            travellerId: trip.kavi,
+          });
+        },
+        stored: () => office.file(({ db }) => db.get("travellers", trip.kavi)),
+      });
+      backend.close();
+      asha.close();
+    });
+
+  defineFlow(
+    "person: who becomes an adult loses no guardian or consent nobody told of",
+    async () => {
+      await withChild(async ({ asha, byBina, stored, trip }) => {
+        await asha.change("age");
+        await byBina({
+          guardianTravellerIds: [trip.dev, trip.omar],
+          parentalConsentNote: "On paper",
+          parentalConsentReceived: true,
+        });
+        expect(await asha.save()).toContain("On paper");
+        expect((await stored())?.secondGuardianTravellerId).toBe(trip.omar);
+        expect(await asha.save()).toBe("");
+        expect(await stored()).toMatchObject({ isMinor: false });
+        expect((await stored())?.parentalConsent).toBeUndefined();
+      });
+    }
+  );
+
+  defineFlow("person: a consent is not taken away over a newer note on it", async () => {
+    await withChild(async ({ asha, byBina, stored }) => {
+      await asha.change("consent");
+      await byBina({ parentalConsentNote: "On paper", parentalConsentReceived: true });
+      expect(await asha.save()).toContain("On paper");
+      expect((await stored())?.parentalConsent?.note).toBe("On paper");
+      expect(await asha.save()).toBe("");
+      expect((await stored())?.parentalConsent).toBeUndefined();
+    });
+  });
+
+  for (const { isCutOff, line } of LINES) {
+    defineFlow(
+      `person, ${line}: a note on the consent never takes a new consent away`,
+      async () => {
+        await withChild(
+          async ({ asha, byBina, stored }) => {
+            const note = await asha.change("consentNote");
+            if (isCutOff) {
+              asha.cutOff();
+            }
+            await byBina({ parentalConsentReceived: true });
+            if (isCutOff) {
+              expect(await asha.save()).toContain("Someone else saved that");
+              expect((await stored())?.parentalConsent).toBeDefined();
+            }
+            await asha.hear();
+            expect(await asha.save()).toBe("");
+            expect((await stored())?.parentalConsent?.note).toBe(note);
+          },
+          { parentalConsent: undefined }
+        );
+      }
+    );
+  }
+
+  defineFlow(
+    "person: a value somebody recorded is not taken for the guess it was before",
+    async () => {
+      await withChild(
+        async ({ asha, byBina, stored, trip, office }) => {
+          expect(asha.values()).toMatchObject({
+            foodPreference: "Not recorded",
+            visaStatus: "Not recorded",
+          });
+          const hers = await asha.change("foodPreference");
+          await byBina({ foodPreference: "Veg" });
+          const { backend } = await office.signInLive("bina");
+          await asha.change("visaStatus");
+          await backend.client.mutation(api.crm.visa.setMany, {
+            status: "Not Started",
+            travellerIds: [trip.kavi],
+          });
+          backend.close();
+          expect(await asha.save()).toContain("is now Veg");
+          expect(await asha.save()).toContain("“Visa” is now Not started");
+          expect(await asha.save()).toBe("");
+          expect(await stored()).toMatchObject({ foodPreference: hers, visaStatus: "Rejected" });
+        },
+        { notRecordedFields: ["foodPreference", "visaRequired"] }
+      );
+    }
+  );
+
+  defineFlow("person: a value that is still a guess is no clash", async () => {
+    await withChild(
+      async ({ asha, stored }) => {
+        const hers = await asha.change("foodPreference");
+        await asha.change("visaStatus");
+        expect(await asha.save()).toBe("");
+        expect(await stored()).toMatchObject({ foodPreference: hers, visaStatus: "Rejected" });
+      },
+      { notRecordedFields: ["foodPreference", "visaRequired"] }
+    );
+  });
 }
