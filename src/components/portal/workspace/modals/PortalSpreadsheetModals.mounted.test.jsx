@@ -1051,6 +1051,10 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         "Group A itinerary 1: 13-Jan-27, Test Air TA 99, BOM to DEL"
       );
       expect(document.body.textContent).toContain(
+        "These saved flights go, and the flights listed below are what each group has then."
+      );
+      expect(document.body.textContent).not.toContain("are not in it");
+      expect(document.body.textContent).toContain(
         "Group A row 4: Flight row is missing Flight No."
       );
       expect(document.body.textContent).toContain(

@@ -124,7 +124,8 @@ function RemovedFlights({ removed }: { removed: FlightImportPlan["removed"] }) {
         {formatCount(removed.length, "saved flight")} will be removed
       </h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        The file replaces these groups, and these flights are not in it.
+        The file replaces these groups. These saved flights go, and the flights listed below are
+        what each group has then.
       </p>
       <ul className="mt-1 text-brand-dark text-sm">
         {removed.map(({ groupName, segment }) => (
