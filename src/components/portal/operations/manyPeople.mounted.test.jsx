@@ -57,24 +57,24 @@ const change = (ids, patch) => {
 };
 /** What the server does with every press: it marks whom it changes, and keeps what they had. */
 const had = new Map();
-const mark = (press, field, ids, patch) => {
+const mark = (byPress, field, ids, patch) => {
   const marked = server.people.filter(({ id }) => ids.includes(id));
   for (const person of marked) {
-    had.set(`${press} ${person.id}`, person);
+    had.set(`${byPress} ${person.id}`, person);
   }
   change(ids, (person) => ({
     ...patch(person),
-    changedBy: { ...person.changedBy, [field]: press },
+    changedBy: { ...person.changedBy, [field]: byPress },
   }));
   return ids;
 };
 /** Only who still has the mark of this press is as before it again. */
-const takeBack = (press, field, ids) => {
+const takeBack = (byPress, field, ids) => {
   const still = ids.filter((id) =>
-    server.people.some((person) => person.id === id && person.changedBy[field] === press)
+    server.people.some((person) => person.id === id && person.changedBy[field] === byPress)
   );
   for (const id of still) {
-    change([id], () => had.get(`${press} ${id}`));
+    change([id], () => had.get(`${byPress} ${id}`));
   }
   return still;
 };
@@ -576,12 +576,15 @@ test("It says whom it put back and names who was changed meanwhile, and another 
       }
     );
   });
+  await render();
   // Between the question and the write a colleague says the same word for one of them.
   server.meanwhile = () => colleague("travelHub", ["t-4"], () => ({ travelHub: "Pune" }));
   await press("Take it back");
   await answer("Take it back");
   await settle();
-  expect(text()).toContain("Taken back for 11 people. Guest 04 was changed since and stays.");
+  expect(document.body.textContent).toContain(
+    "Taken back for 11 people. Guest 04 was changed since and stays."
+  );
   expect(server.people.filter(({ travelHub }) => travelHub).map(({ id }) => id)).toEqual(["t-4"]);
   const [left] = JSON.parse(window.localStorage.getItem(KEY));
   expect(left.people).toEqual(["of-another-trip"]);
@@ -597,10 +600,11 @@ test("A press whose answer got lost can be taken back, and twenty presses of oth
       EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] });
       throw new Error("The answer got lost");
     }).catch(nothing);
-    for (let index = 0; index < 25; index += 1) {
-      await note("staff_2", [`x-${index}`], nothing);
-    }
+    await Promise.all(
+      Array.from({ length: 25 }, (_, index) => note("staff_2", [`x-${index}`], nothing))
+    );
   });
+  await render();
   expect(text()).toContain("Hub: 1 person.");
   expect(JSON.parse(window.localStorage.getItem(KEY))).toHaveLength(21);
   await press("Take it back");
@@ -617,6 +621,7 @@ test("A page that stays open for a week offers it no longer", async () => {
         EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] })
     );
   });
+  await render();
   expect(text()).toContain("Hub: 1 person.");
   const { now } = Date;
   Date.now = () => now() + 7 * 86_400_000 + 1000;
