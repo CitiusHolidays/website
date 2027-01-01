@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { problemAfterLeaving, problemWords } from "./problemWords";
+import { readdirSync, readFileSync } from "node:fs";
+import { fieldsNamedHere, problemAfterLeaving, problemWords } from "./problemWords";
 
 const OTHER_WORDS = /series|batch/i;
 
@@ -19,6 +19,28 @@ test("Refusals about a travel series speak of groups here, and all others stay",
     expect(shown).not.toBe(said);
   }
   expect(problemWords("Add the hotel first.")).toBe("Add the hotel first.");
+});
+
+const sources = (folder: string, ending: string) =>
+  readdirSync(folder)
+    .filter((name) => name.endsWith(ending) && !name.includes("test"))
+    .map((name) => readFileSync(`${folder}/${name}`, "utf8"))
+    .join("");
+
+test("A refusal calls a field what the form calls it", () => {
+  expect(problemWords("“Food Preference” is now Jain. Someone else saved that.")).toBe(
+    "“Food” is now Jain. Someone else saved that."
+  );
+  expect(problemWords("“Confirmed Pax” and “Notes” were changed.")).toBe(
+    "“Number of people” and “Notes” were changed."
+  );
+  const server = sources("convex/crm", ".ts");
+  const panels = sources("src/components/portal/operations/panels", ".tsx");
+  for (const [there, here] of fieldsNamedHere) {
+    // Said by the server, and on a form here, else the pair is of no use.
+    expect([there, server.includes(`"${there}"`)]).toEqual([there, true]);
+    expect([here, panels.includes(`label="${here}"`)]).toEqual([here, true]);
+  }
 });
 
 test("A refusal told after the panel is gone does not speak of what is still in it", () => {
