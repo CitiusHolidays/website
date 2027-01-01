@@ -450,7 +450,8 @@ both optional and start empty. No command, no backfill: a row gets them with its
 before this deploy has no mark, so its press cannot be taken back.
 
 To do, Trips, Calendar, trip passports and automatic rooms. The branch for the way back has to be ready
-before the merge: `docs/WAY_BACK.md` there says how to use it. `bun test
+before the merge. It is `work/citius-ops1/ops-auto-way-back-8`; take its newest commit. `docs/WAY_BACK.md`
+there says how to use it. `bun test
 config/release/way-back-schema.test.ts` has to pass first; it compares the two databases.
 
 After each step, what can come back:
@@ -498,7 +499,18 @@ After each step, what can come back:
    without a picture (`passportPictureMissing`) and turns a blank `passportCheckStatus` into "pending". From
    then on Convex refuses the version before, and only the way back branch is left. So decide before the
    merge, not after it.
-3. Right away, recount. It reads every trip, writes the numbers To do needs, and marks travellers whose
+3. Right away, before anybody opens Operations if possible, count the people with a blank
+   `passportCheckStatus`. This only reads:
+
+   ```bash
+   bunx convex run --prod crm/tripCounts:countBlankPassportChecks '{}'
+   ```
+
+   Any number is good; write it down. `withDetails` and `withOnlyADate` are the people the recount sets to
+   "pending". A trip somebody has opened already is done and counts as 0. With `"isDone": false`, run it again
+   with `'{"cursor":"<the returned cursor>"}'` and add the numbers.
+
+   Then recount. It reads every trip, writes the numbers To do needs, and marks travellers whose
    passport was typed without a picture. A blank `passportCheckStatus` becomes "pending". It changes nothing
    else about them and tells nobody.
 
@@ -506,26 +518,43 @@ After each step, what can come back:
    bunx convex run --prod crm/tripCounts:rebuildAll '{}'
    ```
 
-   Check one large trip. Good: `"matches": true`.
+   It answers after the first trip, so `"checked": 1, "isDone": false` is good: it goes on by itself, trip by
+   trip. It is finished when the Convex log says `[trip-counts] rebuild finished`. A trip named under `tooLarge`
+   there is counted in pages beside it and logs its own end.
+
+   Then check one large trip. Good: `"matches": true`. With `false`, wait until the recount is finished and ask again.
 
    ```bash
    bunx convex run --prod crm/tripCounts:checkTrip '{"jobCardId":"<id>"}'
    ```
 
+   Count the people who have the name of a hotel where a room stands. This only reads:
+
+   ```bash
+   bunx convex run --prod crm/hotelTexts:countHotelTexts '{}'
+   ```
+
+   Any number is good. These `people` count as without a room in To do; `peopleWithRoom` have a real one. It reads
+   five trips at a time: with `"isDone": false`, run it again with the returned `cursor` and add the numbers.
 4. Look at the switches. This only reads.
 
    ```bash
    bunx convex run --prod crm/settings:inspectOperationalControlCatalog '{"at":<now in ms>}'
    ```
 
-   Good: 52 rows, and only `files.trip_passports` and `operations.automatic_rooms` missing, both
-   `"onAfter": false`. If others are missing, stop: `main`'s own step has not run.
+   Good: `missing` names exactly two, `files.trip_passports` and `operations.automatic_rooms`, both
+   `"onAfter": false`. The order does not matter. If it names another one, stop: `main`'s own step has not run. If
+   one of the two is not named, stop too: it has a row already. `rows` proves nothing. Live has one row more than
+   the list of switches, left from an older version, so expect 52 there, and write the number down for step 5.
 5. Add the two. Both stay off. It refuses, and changes nothing, when another switch is missing, when one of
    the two is there already, or when the daily nudges are not switched off by one row without an end.
 
    ```bash
    bunx convex run --prod crm/settings:migrateOperationalControlCatalog '{"addKeys":["files.trip_passports","operations.automatic_rooms"],"keepDisabled":["jobs.run_workflow_nudges"],"commandId":"<new id>","expectedTargetDeployment":"<target id>","expectedTargetEnvironment":"production","expectedTargetRevision":"<source revision>","reason":"Operations release"}'
    ```
+
+   Good: `initializedControlKeys` names the two, and `"replayed": false`. Then run the command of step 4 again.
+   Good: `"missing": []`, and `rows` is two more than before.
 
 6. Count the folders, then ask for them. The first changes nothing. The second writes one row for each trip
    that has not ended; Drive gets its folders after step 8. `"wanted"` has to be the same in both.
@@ -570,8 +599,19 @@ After each step, what can come back:
 9. An Admin switches on **Automatic rooms**. A trip that has people already waits for its button; nobody is
    put in a room by this step.
 
-To go back after step 3 or later, switch both off and deploy the way back branch. To go forward again,
-deploy this version and do step 3 again, then 8 and 9.
+To go back after step 3 or later, switch both off and deploy the way back branch,
+`work/citius-ops1/ops-auto-way-back-8`. To go forward again, deploy this version and do step 3 again, then 8
+and 9.
+
+Rehearsed with 608 made-up people on a local Convex, with these commands in this order: the deploy took 14
+seconds, the commands of steps 3 to 7 together 7 seconds, and the deploy of the way back 13. Live takes longer,
+because the site is built there too and it has more trips.
+
+**Passports that wait for staff.** Deleting a guest deletes only the passport that is on them. One that waits,
+because its number or name did not fit, stays on the trip for staff to decide. The way back does not know such
+passports: it does not show them, and neither deleting a guest there nor its nightly jobs delete them or their
+file in Drive. They stay encrypted and are in the list again after going forward. So do not stay on the way back
+for long; to be rid of them, go forward and delete them there.
 
 ## Rollback
 
