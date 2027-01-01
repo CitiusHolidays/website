@@ -15,7 +15,6 @@ const CATCHES = {
   "app/(public)/mice/DubaiScene.tsx": [1, "the painting stays still"],
   "components/eventPhotoBooth/useBoothEditor.ts": [1, "the booth says the photo did not open"],
   "components/pilgrimage/KailashScene.tsx": [1, "the picture under the scene stays"],
-  "components/sacredBharat/JourneyPlannerPanel.js": [1, "the page stays, the plan keeps waiting"],
   "components/sacredBharat/map/stage.ts": [2, "the list beside the map works without it"],
   "components/sacredBharat/passport/GameSession.tsx": [1, "the game says so and offers a retry"],
   "components/ui/Chatbot.js": [1, "the button comes back to be pressed again"],

@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
 import { useSecurityTokens } from "@/components/ui/useSecurityTokens";
+import { plainAnswer } from "@/lib/ai/plainAnswer";
 import { loadOnce } from "@/lib/loadOnce";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
 import { streamJourneyPlannerResponse } from "@/lib/sacredBharat/journeyPlannerStream";
+import { useLatePart } from "@/lib/useLatePart";
 import { cn } from "@/lib/utils";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -22,28 +24,20 @@ const loadMessageResponse = loadOnce(() =>
 const ignoreFailedLoad = () => undefined;
 
 function LazyMessageResponse({ children, className }) {
-  const [MessageResponse, setMessageResponse] = useState(null);
-
-  useEffect(() => {
-    let active = true;
-    loadMessageResponse().then((module) => {
-      if (active) {
-        setMessageResponse(() => module);
-      }
-    }, ignoreFailedLoad);
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  if (!MessageResponse) {
-    return (
-      <p className="text-brand-muted text-sm" role="status">
-        Formatting your route details…
-      </p>
-    );
+  const { hasFailed, part: MessageResponse } = useLatePart(
+    "the formatting of the plan",
+    loadMessageResponse
+  );
+  if (MessageResponse) {
+    return <MessageResponse className={className}>{children}</MessageResponse>;
   }
-  return <MessageResponse className={className}>{children}</MessageResponse>;
+  return hasFailed ? (
+    <p className={cn("whitespace-pre-wrap break-words", className)}>{plainAnswer(children)}</p>
+  ) : (
+    <p className="text-brand-muted text-sm" role="status">
+      Formatting your route details…
+    </p>
+  );
 }
 
 const TERMINAL_COPY = {
