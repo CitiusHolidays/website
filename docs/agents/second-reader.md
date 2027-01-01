@@ -1,11 +1,13 @@
 # When a change needs a second reader
 
-A second reader is somebody who did not build the change. Run `bun run review:needed` in your branch
-when the work is done. Its answer counts. The owner approves every merge, with or without one.
+A second reader is a person or an agent who did not build the change. Run `bun run review:needed` in
+your branch when the work is done, and do what it says. If it cannot run, get one. The owner
+approves every merge.
 
 ## Always needs one
 
-One file of these kinds is enough. The names are the ones the command prints, worst first.
+One file of these kinds is enough, even for a comment. The command knows them by file name and by
+changed words, and names them so, worst first. Each row shows one example of many.
 
 | Risk | For example |
 | --- | --- |
@@ -21,39 +23,37 @@ One file of these kinds is enough. The names are the ones the command prints, wo
 | the live site's settings | `vercel.json` |
 | packages | `package.json` |
 
-Any other change to code, words or class names needs one too, as does a file moved or deleted.
+So does any other change to code, shown words or class names, any change to a test that was already
+there, and any file that is moved or deleted, documents too.
 
 ## Goes without
 
-Only a change that is all plain documents, added tests, or changes to comments or layout only. Files
-of the kinds above need a reader even for a comment. A new test may be about any of them, but not if
-it is switched off, runs alone, replaces a module or leaves a shared setting changed.
+A change goes without when all of it is new or edited documents, added tests, or changes to comments or
+code formatting only. Documents are the pages under `docs/`, except those named after a kind above and
+`docs/agents/`. An added test goes without whatever it is about, unless it uses `skip` or `only`,
+mocks a module, or changes a setting such as `process.env` and does not put it back.
 
 ## What the reader gets, and looks at first
 
-Base and head commit, what should change, what must not change, and the result of
-`bun run quality:target-neutral` on that head. If one is missing, ask for it before reading.
-
-1. The files under "Read first", from the top. Ask of each: who could lose money, see too much, get a
-   wrong message or lose data?
-2. The two warning lines below it. Ask for the reason behind everything they name.
-3. What should not change. Look for it in the diff, and try one case by hand.
+Base and head commit, what should and must not change, the answer of `review:needed`, and the result
+of `bun run quality:target-neutral` on that head. Ask for what is missing before reading.
+1. The files under "Read first" in the answer, from the top. Who could be harmed, and how?
+2. The two warning lines at its end. Ask the builder for the reason behind everything they name.
+3. What must not change. Look for it in the diff. When code changed, try one case by hand.
 
 ## Blocking, and three rounds at most
 
-Blocking means you can name a person, what they do, and the wrong result; or a check that fails; or a
-mended fault without a test that would have caught it. Everything else is a note and holds nothing up.
+Blocking: you can name a person, what they do and the wrong result; or the change makes a check fail;
+or it mends a fault without a test that would have caught it. All else is a note and holds nothing up.
+A round is one reading and one set of answers. After the first, read only the blocking points and what
+their fixes touched. If something still blocks after the third, the change waits for the owner, who
+gets each open point in one sentence.
 
-A round is one reading and one set of answers. From the second on, read only the blocking points and
-what their fixes touched. If something still blocks after the third, stop and give the owner the open
-points, each in one sentence.
+## Three warning signs
 
-## Warning signs: read more again for a while
+- **Checks switched off or lists raised**, for no good reason. `review:needed` prints where.
+- **Old tests changed with the code they guard**, for no good reason. It prints this too.
+- **A fault found on the live site that a check should have seen.** Nothing prints this one.
 
-- **Checks switched off or lists raised.** `review:needed` prints it; rules about speed are left out.
-- **Old tests changed with the code they guard.** `review:needed` prints it.
-- **A fault found on the live site that a check should have seen.** Write it by hand, as a line in
-  `docs/agents/found-on-live.md`, in the change that mends it.
-
-The first two name places to ask about. They become a warning when there is no good reason for one.
-The third always is. After a warning, every change gets a second reader for the next ten merges.
+The second reader judges the reason, and writes the sign by hand as a line in
+`docs/agents/warning-log.md`. For the next ten merges every change then gets a second reader.

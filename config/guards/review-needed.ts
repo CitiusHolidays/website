@@ -113,7 +113,8 @@ const TOPICS: readonly Topic[] = [
 /** The names of the risks, in order. The table in docs/agents/second-reader.md must match. */
 export const RISKS = TOPICS.map(({ risk }) => risk);
 /** All that goes without a second reader, as the answer and that page both say it. */
-export const GOES_WITHOUT = "plain documents, added tests, or changes to comments or layout only";
+export const GOES_WITHOUT =
+  "new or edited documents, added tests, or changes to comments or code formatting only";
 
 const PLAIN_DOCUMENT = /^(?:docs|diagrams)\/.*\.(?:md|svg|png|excalidraw)$/;
 /** The digest of the backend's source that a test keeps in step. It says nothing by itself. */

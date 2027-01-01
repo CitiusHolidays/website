@@ -135,7 +135,7 @@ export function codeDoubt(path: string, { after, before }: Contents): string | n
   }
   const [old, next] = [parse(path, before), parse(path, after)];
   if (!isSameCode(tokensOf(old), tokensOf(next))) {
-    return "It changes code, words or class names, not only comments or layout.";
+    return "It changes code, words or class names, not only comments or code formatting.";
   }
   if (differences(commentsOf(old), commentsOf(next)).some((text) => OBEYED.test(text))) {
     return "It changes a comment that a tool obeys.";

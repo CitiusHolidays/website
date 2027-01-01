@@ -419,7 +419,7 @@ describe("The page for people says what the command says", () => {
   });
 
   test("The same kinds of change go without a reader", () => {
-    expect(page.replace(SPACES, " ")).toContain(`all ${GOES_WITHOUT}.`);
+    expect(page.replace(SPACES, " ")).toContain(`all of it is ${GOES_WITHOUT}.`);
   });
 
   test("It is short enough to be read", () => {
