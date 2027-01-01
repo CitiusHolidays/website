@@ -4,7 +4,9 @@ Operations, a new hotel
     checkInDate = "2026-12-10"
     checkOutDate = "2026-12-15"
     city = "Baku"
+    earlyCheckIn = false
     jobCardId = "<jobCards Journey Textiles>"
+    lateCheckout = false
     mapPlace = "Typed Place on the map"
     name = "Typed Hotel"
     phone = "+919800000077"
@@ -18,7 +20,11 @@ Operations, a new hotel
       not travelBatchId = "<travelBatches #1>"
       but travelBatchId = "<travelBatches #2>"
     Early check in: Yes
+      not earlyCheckIn = false
+      but earlyCheckIn = true
     Late check out: Yes
+      not lateCheckout = false
+      but lateCheckout = true
     every field typed again
       not address = "Typed Address"
       not checkInDate = "2026-12-10"
