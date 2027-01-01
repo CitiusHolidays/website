@@ -48,3 +48,5 @@ function packGuard(name: keyof typeof outtrue.rules, guard: string): Rule {
 export const jumpyPressRule = packGuard("transition-covers-change", "jumpy-press");
 /** A button that is off still shrinks under the finger. */
 export const pressWhenOffRule = packGuard("no-press-when-disabled", "press-when-off");
+/** `text-brand-text` with no such color in the theme draws nothing. */
+export const unknownColorRule = packGuard("known-tokens", "unknown-color");

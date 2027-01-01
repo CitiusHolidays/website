@@ -53,5 +53,6 @@ export default defineConfig({
     "citius/row-currency": "error",
     "citius/silent-failure": "error",
     "citius/trip-end": "error",
+    "citius/unknown-color": "error",
   },
 });

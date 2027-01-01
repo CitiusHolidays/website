@@ -41,10 +41,11 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `dead-look` | A button that looks switched off and still works | `disabled`, or an early return in the press |
 | `press-when-off` | A button that still shrinks under the finger while it is switched off | `not-disabled:active:scale-…` |
 | `jumpy-press` | A press or hover that jumps, because Tailwind 4's `scale-*` and `translate-*` are not `transform` | `transition-[background-color,scale]`, or `transition-transform` |
+| `unknown-color` | A color class the theme does not have, which draws nothing | A color from `src/app/globals.css` |
 | `convex-runtime` | Node features in a file Convex runs itself, which the tests cannot notice | A `"use node"` action, or a web API |
 | `bounded-text` | A name or file type of any length in a public mutation or action | `boundedText`, `boundedFileName` |
 
-`press-when-off` and `jumpy-press` come ready-made from the package `outtrue`, pinned
+`press-when-off`, `jumpy-press` and `unknown-color` come ready-made from the package `outtrue`, pinned
 to one version and set up in `tools/oxlint/citius/rules/outtrue.ts`. They count and speak like the
 others. A new version can find more or less, so read `bun run guards` after an upgrade.
 
@@ -65,7 +66,8 @@ for each file. The counts only go down. One hit more and the guard shows every h
 
 It reads one file at a time and does not know types. A new wrapper handed its fields in a variable, a
 date read by a package, a caught error kept and never read, an amount passed on under a new name, and
-a rule forgotten inside the owner's own file all get past. `KNOWN_ESCAPES` in
+a rule forgotten inside the owner's own file all get past. So does a class put together from pieces,
+as `text-${color}` is. `KNOWN_ESCAPES` in
 `config/guards/samples.ts` lists them. A silent guard is not a proof.
 
 ## Checks at a commit, and the second reader

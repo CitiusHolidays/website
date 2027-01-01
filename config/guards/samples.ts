@@ -12,6 +12,10 @@ export interface Sample {
 
 /** The dollar sign of a template inside a piece of code. */
 const D = "$";
+/** A project's colors, for the guard that knows them. */
+const THEME = {
+  "src/app/globals.css": '@import "tailwindcss";\n@theme { --color-brand-dark: #1a2c4e; }\n',
+};
 const INVITES = "export const endInviteOnEmailChange = async () => {};";
 
 export const PAST_FAULTS = {
@@ -71,6 +75,13 @@ export const Cell = ({ row }) => <td>{formatMoney(row.amount)}</td>;`,
     guard: "row-currency",
     names: "row.currency",
     path: "src/components/portal/ExpenseCell.tsx",
+  },
+  "a leave list in a color the theme does not have": {
+    beside: THEME,
+    code: `export const Days = ({ days }) => <p className="text-brand-text text-sm">{days}</p>;`,
+    guard: "unknown-color",
+    names: "text-brand-text",
+    path: "src/components/portal/LeaveDays.tsx",
   },
   "a local clock hid the clock-out button, 361 F1": {
     code: `export const today = (now: Date) => \`${D}{now.getFullYear()}-${D}{now.getMonth() + 1}-${D}{now.getDate()}\`;`,
@@ -468,6 +479,11 @@ export const CORRECT_CODE = {
   },
   "a checked day with its own time": {
     code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string, time: string) => isCalendarDate(day) && /^\\d\\d:\\d\\d$/.test(time) ? Date.parse(\`${D}{day}T${D}{time}:00+05:30\`) : null;`,
+  },
+  "a color of the theme, and Tailwind's own": {
+    beside: THEME,
+    code: `export const Days = ({ days }) => <p className="bg-slate-50 text-brand-dark text-balance">{days}</p>;`,
+    path: "src/components/portal/KnownColors.tsx",
   },
   "a date picker told its day": {
     code: "export const pick = (picker, day) => { picker.setDate(day); };",

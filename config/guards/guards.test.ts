@@ -39,6 +39,7 @@ const RULES = [
   "row-currency",
   "silent-failure",
   "trip-end",
+  "unknown-color",
 ];
 const GUARD_NAME = /See docs\/agents\/guards\.md, `([a-z-]+)`\.$/;
 /** The same two reads, on one line and on two. A count must not move when a line is broken. */
