@@ -302,12 +302,20 @@ function namesMissing(
 /** People of one group whose passport ends within six months of the way home, or has wrong dates. */
 function runningOut(
   endingSoon: EndingSoon,
-  batchId: Id<"travelBatches"> | undefined,
+  {
+    batch,
+    endDate,
+    startDate,
+  }: { batch: Doc<"travelBatches"> | null; endDate: string | null; startDate: string | null },
   nearExpiries: readonly string[] | undefined,
-  { lastDay, today }: { lastDay: string | null; today: string }
+  { seesPassports, today }: { seesPassports: boolean; today: string }
 ) {
+  const lastDay = startDate && (endDate ?? startDate);
+  if (!(seesPassports && lastDay)) {
+    return { passportsRunningOut: [], passportsRunningOutTotal: 0 };
+  }
   const named = endingSoon.flatMap(({ issueDate, traveller }) => {
-    if (!lastDay || traveller.travelBatchId !== batchId) {
+    if (traveller.travelBatchId !== batch?._id) {
       return [];
     }
     const state = passportDateState({
@@ -527,8 +535,8 @@ async function departuresOf(
       endDate: departure.endDate,
       extraBeds: saved.extraBeds,
       isPostponed,
-      ...runningOut(endingSoon, batch?._id, steps.has("passports") ? saved.nearExpiries : [], {
-        lastDay: startDate && (departure.endDate ?? startDate),
+      ...runningOut(endingSoon, departure, saved.nearExpiries, {
+        seesPassports: steps.has("passports"),
         today,
       }),
       startDate,
