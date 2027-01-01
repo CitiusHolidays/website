@@ -5,6 +5,7 @@ import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { Button } from "@/components/ui/application-button";
 import { plural, shortDay, tripCount, tripKey, tripName, tripThing } from "@/lib/portal/tripNeeds";
 import { TripsLoading, useNothingToShow } from "./OperationsFrame";
+import { mayChangeHotel } from "./offered";
 import { useOperations } from "./operationsContext";
 import { useTripHotels } from "./useHotels";
 
@@ -79,7 +80,7 @@ export function HotelsPage() {
                     .join(", ")}
                 </span>
               </span>
-              {reader.canEdit ? (
+              {reader.canEdit && (own.length > 0 || mayChangeHotel(trip, trip)) ? (
                 <Button
                   aria-label={`${verb}${own.length > 0 ? "" : " for"} ${tripName(trip)}`}
                   onClick={() => open(tripThing(kind, trip, own.length > 0 ? "" : "new"))}

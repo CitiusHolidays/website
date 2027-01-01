@@ -180,9 +180,16 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     await until(`The list of ${nameOf(field)}`, () => optionsOnScreen().length > 0);
     return optionsOnScreen().filter((option) => words(option) !== shown);
   };
-  await until("The panel", () => fields().length > 0 || place.querySelector(".ops-names, tbody"));
+  await until(
+    "The panel",
+    () => fields().length > 0 || place.querySelector(".ops-names, .ops-panel-body, tbody")
+  );
   await settled();
   return {
+    buttons: () =>
+      [...place.querySelectorAll("button")].map(
+        (one) => one.getAttribute("aria-label") ?? words(one)
+      ),
     /** Gives the field its first or second other value, and answers what it then shows. */
     change: async (name: string, which = 0) => {
       const field = fieldNamed(name);

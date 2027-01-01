@@ -61,6 +61,7 @@ import {
 } from "./seenValues";
 import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
+import { HOTEL_PERMISSION } from "./tripRights";
 
 async function getValidatedTravelBatch(
   ctx: MutationCtx | QueryCtx,
@@ -196,7 +197,7 @@ export const createHotel = mutation({
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
     if (!jobCardId) {
       throw new ConvexError("Invalid Job Card id");
@@ -250,7 +251,7 @@ export const updateHotel = seenMutation({
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const hotelId = ctx.db.normalizeId("hotels", args.hotelId);
     if (!hotelId) {
       throw new ConvexError("Invalid hotel id");
@@ -363,7 +364,7 @@ export const removeHotel = mutation({
     ...seenVersionArgs,
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const hotelId = ctx.db.normalizeId("hotels", args.hotelId);
     if (!hotelId) {
       throw new ConvexError("Invalid hotel id");
@@ -379,7 +380,7 @@ export const removeManyHotels = mutation({
     hotelIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     assertBulkDeleteMutationBatch(args.hotelIds.length);
     const ids: Id<"hotels">[] = [];
     for (const raw of args.hotelIds) {

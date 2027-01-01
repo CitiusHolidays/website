@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import type { MutationCtx } from "@convex/_generated/server";
+import type { StaffRole } from "@convex/crm/lib";
 import type { FunctionArgs } from "convex/server";
 import { expect } from "vitest";
 import { openOffice } from "./flowOffice";
@@ -124,7 +125,9 @@ type Trip = Awaited<ReturnType<typeof fileTrip>>;
 
 /** Panels with presses and no form. */
 const PRESSED = {
+  details: ({ trip }: Trip) => `details.${trip}`,
   leader: ({ trip }: Trip) => `tourManager.${trip}`,
+  rooms: ({ trip }: Trip) => `rooms.${trip}`,
   table: ({ jobCardId }: Trip) => `table.${jobCardId}`,
   visas: ({ trip }: Trip) => `visas.${trip}`,
 };
@@ -136,6 +139,7 @@ const PANELS = {
   hotel: ({ hotelId, trip }: Trip) => `hotel.${trip}.${hotelId}`,
   person: ({ kavi, trip }: Trip) => `person.${trip}.${kavi}`,
 };
+const GROUP_OR_HOTEL = /^(?:Add a |Change (?:For|JC))/;
 type PanelName = keyof typeof PANELS | keyof typeof PRESSED;
 /** Fields that take others away: an adult has no guardian, and without the consent goes its note. They have cases of their own. */
 const TAKES_OTHERS_AWAY = new Set(["age", "consent"]);
@@ -903,5 +907,65 @@ if (getFlowRuntime().mode === "memory") {
         });
       });
     }
+  }
+}
+
+if (getFlowRuntime().mode === "memory") {
+  /** The buttons on a panel for somebody new with these roles, who leads the group North or owns the trip. */
+  const buttonsFor = async (
+    panel: "details" | "rooms",
+    { leads, roles }: { leads: boolean; roles: StaffRole[] }
+  ) => {
+    let found: string[] = [];
+    await withPanel(panel, async ({ office, open, trip }) => {
+      const staffId = await office.hire("chitra", roles);
+      await office.file(async ({ db }) => {
+        await db.patch("hotels", trip.hotelId, { name: "For everybody" });
+        await Promise.all([
+          db.insert("hotels", {
+            ...filed,
+            jobCardId: trip.jobCardId,
+            name: "For North",
+            travelBatchId: trip.north,
+          }),
+          leads
+            ? db.patch("jobCards", trip.jobCardId, { assignedTourManagerStaffIds: [staffId] })
+            : db.patch("jobCards", trip.jobCardId, { operationsOwnerId: staffId }),
+          leads ? db.patch("tourManagerAssignments", trip.leaderId, { staffId }) : undefined,
+        ]);
+      });
+      const page = await open("chitra");
+      found = page.buttons();
+    });
+    return found.filter((name) => GROUP_OR_HOTEL.test(name));
+  };
+
+  const offers: {
+    buttons: Record<"details" | "rooms", string[]>;
+    leads: boolean;
+    roles: StaffRole[];
+  }[] = [
+    {
+      buttons: {
+        details: ["Change JC-1 / North", "Change JC-1 / South", "Add a group"],
+        rooms: ["Change For North", "Change For everybody", "Add a hotel"],
+      },
+      leads: false,
+      roles: ["Operations"],
+    },
+    {
+      buttons: { details: [], rooms: ["Change For North", "Add a hotel"] },
+      leads: true,
+      roles: ["Operations", "Tour Manager"],
+    },
+  ];
+  for (const { buttons, leads, roles } of offers) {
+    defineFlow(
+      `${roles.join(" and ")}: only the groups and hotels the server takes are offered`,
+      async () => {
+        expect(await buttonsFor("details", { leads, roles })).toEqual(buttons.details);
+        expect((await buttonsFor("rooms", { leads, roles })).sort()).toEqual(buttons.rooms.sort());
+      }
+    );
   }
 }

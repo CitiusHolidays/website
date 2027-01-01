@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/application-select";
 import { dayRange, personName, plural, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
 import { partsInTurn, StoppedHalfWay } from "../inTurn";
 import { noteManyChange } from "../manyChange";
+import { mayChangeHotel } from "../offered";
 import { useOperations } from "../operationsContext";
 import { useAskMany } from "../useAskMany";
 import { useTripHotels } from "../useHotels";
@@ -68,7 +69,7 @@ interface Moving {
 }
 
 function HotelLines({ trip }: Pick<TripPanelProps, "trip">) {
-  const { open } = useOperations();
+  const { open, reader } = useOperations();
   const hotels = useTripHotels(trip.jobCardId)?.filter(
     ({ travelBatchId }) =>
       !(travelBatchId && trip.travelBatchId) || travelBatchId === trip.travelBatchId
@@ -92,28 +93,32 @@ function HotelLines({ trip }: Pick<TripPanelProps, "trip">) {
                     .join(", ")}
                 </span>
               </span>
-              <Button
-                aria-label={`Change ${hotel.name}`}
-                onClick={() => open(tripThing("hotel", trip, hotel.id))}
-                type="button"
-                variant="small"
-              >
-                Change
-              </Button>
+              {reader.canEdit && mayChangeHotel(trip, hotel) ? (
+                <Button
+                  aria-label={`Change ${hotel.name}`}
+                  onClick={() => open(tripThing("hotel", trip, hotel.id))}
+                  type="button"
+                  variant="small"
+                >
+                  Change
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="ops-why">No hotel yet.</p>
       )}
-      <Button
-        className="mt-3"
-        onClick={() => open(tripThing("hotel", trip, "new"))}
-        type="button"
-        variant="outline"
-      >
-        Add a hotel
-      </Button>
+      {reader.canEdit && mayChangeHotel(trip, trip) ? (
+        <Button
+          className="mt-3"
+          onClick={() => open(tripThing("hotel", trip, "new"))}
+          type="button"
+          variant="outline"
+        >
+          Add a hotel
+        </Button>
+      ) : null}
     </section>
   );
 }

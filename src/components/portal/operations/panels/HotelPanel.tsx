@@ -10,6 +10,7 @@ import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { changedFields } from "@/lib/portal/recordChanges";
 import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
+import { mayChangeHotel } from "../offered";
 import { useOperations } from "../operationsContext";
 import type { Hotel } from "../useHotels";
 import { useTripGroups } from "../useTrip";
@@ -142,7 +143,10 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
             label="Who stays here"
             onChange={set("travelBatchId")}
             options={[
-              { label: "Everybody", value: "" },
+              // One who leads a group alone gives a hotel to that group only.
+              ...(mayChangeHotel(trip, { travelBatchId: null }) || !draft.travelBatchId
+                ? [{ label: "Everybody", value: "" }]
+                : []),
               ...groups.flatMap((group) =>
                 group.travelBatchId
                   ? [{ label: groupName(group), value: String(group.travelBatchId) }]
@@ -226,6 +230,9 @@ export function HotelPanel({ id, trip }: TripPanelProps) {
         {hotel === undefined ? "Opening…" : "This hotel is not here any more."}
       </PanelMessage>
     );
+  }
+  if (!mayChangeHotel(trip, hotel ?? trip)) {
+    return <PanelMessage>Operations of this trip keeps this hotel.</PanelMessage>;
   }
   return <HotelForm hotel={hotel ?? null} trip={trip} />;
 }
