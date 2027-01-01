@@ -1,5 +1,5 @@
 import { ConvexError, type Infer, v } from "convex/values";
-import { indiaCalendarDate, isCalendarDate } from "../crm/referenceTimePolicy";
+import { calendarDayMs, indiaCalendarDate, isCalendarDate } from "../crm/referenceTimePolicy";
 
 /**
  * What a traveller needs for the visa, on a destination page. Staff write every word of it; the code
@@ -262,7 +262,8 @@ export function visaForTravellers(visa: VisaStored | undefined): VisaForTravelle
 
 /** How many days ago it was checked, once that is long enough to check it again. Otherwise null. */
 export function visaCheckAge(checkedOn: string, today: string) {
-  const days = Math.round((Date.parse(today) - Date.parse(checkedOn)) / DAY_MS);
+  const [from, to] = [calendarDayMs(checkedOn), calendarDayMs(today)];
+  const days = from === null || to === null ? 0 : Math.round((to - from) / DAY_MS);
   return days > VISA_CHECK_DAYS ? days : null;
 }
 
@@ -274,8 +275,10 @@ const LONG_DAY = new Intl.DateTimeFormat("en-GB", {
 });
 
 /** "28 December 2026" */
-export const visaDay = (checkedOn: string) =>
-  isCalendarDate(checkedOn) ? LONG_DAY.format(new Date(`${checkedOn}T00:00:00Z`)) : "";
+export function visaDay(checkedOn: string) {
+  const day = calendarDayMs(checkedOn);
+  return day === null ? "" : LONG_DAY.format(day);
+}
 
 /** "Written by the Citius visa desk. Last checked 28 December 2026." */
 export function visaSource(checkedOn: string) {
