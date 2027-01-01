@@ -161,6 +161,7 @@ export function chooseWhatIsSaidAgain(
   const after = { ...traveller, ...said };
   for (const field of MARKED_FIELDS) {
     const [last] = marksOf(traveller, field);
+    // SAFETY: every other marked field is called on the row what it is called here.
     const isSaid = said[ROW_NAMES.get(field) ?? (field as keyof Traveller)] !== undefined;
     if (last && isSaid && markedValue(after, field) === markedValue(traveller, field)) {
       choose(ctx, traveller._id, field, { gave: last.gave, had: last.gave });

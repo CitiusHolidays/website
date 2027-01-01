@@ -51,10 +51,11 @@ test("No public function may answer with the marks: each declares its answer, an
 
 test("Whoever reads people gets ids of presses and no earlier value", async () => {
   const t = testDb();
-  const head = await staff(t, "Head", ["Operations Head"]);
-  const jobCardId = await trip(t, "JC-1");
-  const id = await addPerson(head, jobCardId, "Asha", { hotelAllocation: "Old Room 99" });
-  const group = await batch(t, jobCardId, "B");
+  const [head, jobCardId] = [await staff(t, "Head", ["Operations Head"]), await trip(t, "JC-1")];
+  const [id, group] = [
+    await addPerson(head, jobCardId, "Asha", { hotelAllocation: "Old Room 99" }),
+    await batch(t, jobCardId, "B"),
+  ];
   const change = (values: { press?: string; travelBatchId?: string; travelHub?: string }) =>
     head.as.mutation(api.crm.travellers.updateMany, { ...values, travellerIds: [id] });
   await change({ travelHub: "Earlier Place" });

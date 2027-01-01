@@ -328,8 +328,7 @@ describe("A sheet, and a room, that say the same as a press", () => {
       return all.find(({ fullName }) => fullName.includes("ONE")) ?? expect.fail("No guest");
     };
     await upload({ roomType: "Twin", travelHub: "Delhi" });
-    const { _id } = await one();
-    const group = await batch(f.t, f.jobCardId, "B");
+    const [{ _id }, group] = [await one(), await batch(f.t, f.jobCardId, "B")];
     const press = (values: { roomType?: "Double"; travelBatchId?: string; travelHub?: string }) =>
       f.ops.mutation(travellers.updateMany, { ...values, press: "a", travellerIds: [_id] });
     await press({ travelHub: "Pune" });
@@ -502,8 +501,10 @@ describe("Changing group", () => {
       const typed = await add("Typed", "Room 17", first);
       await add("Second", "Room 17", second);
       await add("Third", "Room 17", second);
-      const named = await add("Named", "Hotel Example", first);
-      const given = await add("Given", "", first);
+      const [named, given] = [
+        await add("Named", "Hotel Example", first),
+        await add("Given", "", first),
+      ];
       if (on) {
         await enable();
       }

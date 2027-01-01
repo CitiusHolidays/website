@@ -302,8 +302,10 @@ const quietly = <Answer>(work: () => Promise<Answer>) => work().catch(() => null
 
 /** What became Beta's with one press, or null when Beta took it back and all is as before it. */
 async function oneChoice(at: World, random: Chance) {
-  const before = await at.look();
-  const done = await quietly(() => act(at, at.beta, random, random.pick(PRESSES)));
+  const [before, done] = [
+    await at.look(),
+    await quietly(() => act(at, at.beta, random, random.pick(PRESSES))),
+  ];
   await settle(at.t);
   if (!done) {
     return null;
@@ -360,8 +362,7 @@ async function oneOrder(seed: number) {
     return [];
   }
   await settle(at.t);
-  const pressed = await at.look();
-  const { chosen, names } = await between(at, random);
+  const [pressed, { chosen, names }] = [await at.look(), await between(at, random)];
   const before = await at.look();
   await quietly(mine.undo);
   if (random.likely(0.3)) {

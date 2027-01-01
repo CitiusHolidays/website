@@ -867,10 +867,10 @@ export const confirmRoomTypes = mutation({
     if (!jobCardId) {
       throw new ConvexError("Invalid Job Card id");
     }
-    const { job, scope } = await requireWritableJob(ctx, access, jobCardId);
     if (args.people.length > KINDS_AT_ONCE) {
       throw new ConvexError(`Confirm up to ${KINDS_AT_ONCE} people at a time.`);
     }
+    const { job, scope } = await requireWritableJob(ctx, access, jobCardId);
     startPress(ctx, args.press);
     const shown = new Map(args.people.map(({ id, roomType }) => [id, roomType]));
     const found = await Promise.all(

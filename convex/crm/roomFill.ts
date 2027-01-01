@@ -261,10 +261,11 @@ export async function fillTrip(
   }
   const part = new Map([...free.people.map((id) => [id, null] as const), ...planned]);
   const changes = await saveRooms(ctx, trip, part, AUTOMATIC_SAVER);
+  const letGoNow = new Set(free.people);
   await restoreRoomDecisions(
     ctx,
     trip.travellers
-      .filter(({ _id }) => free.people.includes(_id))
+      .filter(({ _id }) => letGoNow.has(_id))
       .map(({ _id }) => ({ id: _id, roomTypeNotRecorded: false }))
   );
   const more = !isAll && parts < MAX_PARTS;
