@@ -1534,7 +1534,6 @@
     margin: 14px -20px 0;
     overflow-x: auto;
     overscroll-behavior-x: contain;
-    scroll-padding-inline: 20px;
     scrollbar-width: none;
   }
 
@@ -1545,6 +1544,7 @@
     font: 500 14px var(--font-inter);
     white-space: nowrap;
     touch-action: manipulation;
+    scroll-margin-inline: 20px;
     background: #fff;
     border: 1px solid var(--edge);
     border-radius: 99px;
