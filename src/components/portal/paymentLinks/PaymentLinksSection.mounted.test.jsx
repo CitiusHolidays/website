@@ -522,6 +522,7 @@ test("The value of the dollars may be in Received already: the row says so, and 
     "Received already shows INR 23,000. If that includes this payment, there is nothing more to do."
   );
   expect(words(added)).not.toContain("not counted");
+  expect(words(added)).not.toContain("Refund it");
 });
 
 test("Dollars beside rupees on one link are still to be settled, and the step says which", async () => {

@@ -254,6 +254,24 @@ test("Staff can have added money only when Received is more than the links' rupe
   ]);
 });
 
+test('Received above the links\' rupees: never the plain step, never "not counted"', () => {
+  for (const receivedMinor of [0, 1_500_000]) {
+    for (const leftMinor of [1, 60_000, 100_000]) {
+      for (const balanceAmount of [0, 66_000]) {
+        const one = dollars(leftMinor, { receivedMinor });
+        const words = (receivedAmount: number) =>
+          said(one, invoiceSums({ balanceAmount, receivedAmount }, [one]));
+        const [more, step] = words(receivedMinor / 100 + 0.01);
+        expect(more).toEndWith("not added automatically");
+        expect(step).toStartWith("Received already shows INR ");
+        const [same, plainStep] = words(receivedMinor / 100);
+        expect(same).toEndWith("not counted on this invoice");
+        expect(plainStep).toStartWith("Refund ");
+      }
+    }
+  }
+});
+
 test("The badge names the currency, and paid means that any money came in", () => {
   const { paidInOtherCurrency } = dollars(100_000);
   expect(stageLabel("other_currency", paidInOtherCurrency)).toBe("Paid in USD");
