@@ -170,6 +170,12 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
     code: `export const move = async (ctx, id, date) => { await ctx.db.patch("travelBatches", id, { travelEndDate: date }); };`,
     guard: "batch-dates",
   },
+  "photos that never stood two in a row": {
+    code: `export const Photos = ({ rows }) => <section><ul className="@container grid @md:grid-cols-2 gap-3">{rows}</ul></section>;`,
+    guard: "own-container",
+    names: "@md:grid-cols-2",
+    path: "src/components/portal/Photos.tsx",
+  },
   "points kept under one sign-in id, game F6": {
     code: `export const visits = async (ctx, identity) => await ctx.db.query("sacredBharatVisits").withIndex("by_authUserId", (q) => q.eq("authUserId", identity.subject)).collect();`,
     guard: "linked-identities",
@@ -484,6 +490,14 @@ export const CORRECT_CODE = {
     beside: THEME,
     code: `export const Days = ({ days }) => <p className="bg-slate-50 text-brand-dark text-balance">{days}</p>;`,
     path: "src/components/portal/KnownColors.tsx",
+  },
+  "a container that asks for the one around it": {
+    code: `export const Trip = ({ rows }) => <div className="@container"><section className="@container @lg:p-6"><ul className="grid @md:grid-cols-2">{rows}</ul></section></div>;`,
+    path: "src/components/portal/TripParts.tsx",
+  },
+  "a container whose children ask for its width": {
+    code: `export const Trip = ({ rows }) => <div className="@container *:@md:p-2">{rows}</div>;`,
+    path: "src/components/portal/TripChildren.tsx",
   },
   "a date picker told its day": {
     code: "export const pick = (picker, day) => { picker.setDate(day); };",

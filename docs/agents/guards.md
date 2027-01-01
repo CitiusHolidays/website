@@ -42,6 +42,7 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `press-when-off` | A button that still shrinks under the finger while it is switched off | `not-disabled:active:scale-…` |
 | `jumpy-press` | A press or hover that jumps, because Tailwind 4's `scale-*` and `translate-*` are not `transform` | `transition-[background-color,scale]`, or `transition-transform` |
 | `unknown-color` | A color class the theme does not have, which draws nothing | A color from `src/app/globals.css` |
+| `own-container` | An element that asks for the width of its own `@container`, so its wide layout may never come | `@container` on an element around it |
 | `convex-runtime` | Node features in a file Convex runs itself, which the tests cannot notice | A `"use node"` action, or a web API |
 | `bounded-text` | A name or file type of any length in a public mutation or action | `boundedText`, `boundedFileName` |
 

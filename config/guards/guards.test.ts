@@ -34,6 +34,7 @@ const RULES = [
   "jumpy-press",
   "linked-identities",
   "one-owner-writes",
+  "own-container",
   "press-when-off",
   "query-clock",
   "row-currency",

@@ -267,20 +267,23 @@ function TravelerResponseCard({
         ) : null
       )}
       {entry.photos.length ? (
-        <ul className="@container grid @md:grid-cols-2 gap-3">
-          {entry.photos.map((photo) => (
-            <li className="min-w-0" key={photo.id}>
-              <FeedbackPhotoPreview
-                basePath="/api/portal/files/traveler-feedback"
-                category={
-                  TRAVELER_FEEDBACK_CATEGORIES.find((category) => category.value === photo.category)
-                    ?.label || "Tour photo"
-                }
-                photo={photo}
-              />
-            </li>
-          ))}
-        </ul>
+        <div className="@container">
+          <ul className="grid @md:grid-cols-2 gap-3">
+            {entry.photos.map((photo) => (
+              <li className="min-w-0" key={photo.id}>
+                <FeedbackPhotoPreview
+                  basePath="/api/portal/files/traveler-feedback"
+                  category={
+                    TRAVELER_FEEDBACK_CATEGORIES.find(
+                      (category) => category.value === photo.category
+                    )?.label || "Tour photo"
+                  }
+                  photo={photo}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </article>
   );
