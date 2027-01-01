@@ -215,9 +215,7 @@ test("Dollars on a link: what came in and the one step, in every state", () => {
     "Refund the USD 1,000 in Cashfree and send a new link, or add its value in rupees to Received.",
   ]);
   // There is no New link for a settled invoice.
-  expect(said(dollars(100_000), { ...SUMS, owes: false })[1]).toBe(
-    "Refund it in Cashfree. Nothing is left to pay on this invoice."
-  );
+  expect(said(dollars(100_000), { ...SUMS, owes: false })[1]).toBe("Refund it in Cashfree.");
   expect(said(link({ receivedMinor: 100 }), STAFF_ADDED)).toEqual(["INR 1 received", ""]);
 });
 
@@ -227,7 +225,7 @@ test("When staff may have added the dollars already, nothing says that they are 
     "Received already shows INR 84,000. If that includes this payment, there is nothing more to do. If not, refund it in Cashfree and send a new link, or add its value in rupees to Received.",
   ]);
   expect(said(dollars(100_000), { ...STAFF_ADDED, owes: false })[1]).toBe(
-    "Received already shows INR 84,000. If that includes this payment, there is nothing more to do. If not, refund it in Cashfree. Nothing is left to pay on this invoice."
+    "Received already shows INR 84,000. If that includes this payment, there is nothing more to do. If not, refund it in Cashfree."
   );
   expect(said(dollars(60_000), STAFF_ADDED)).toEqual([
     "USD 1,000 received, USD 400 refunded, not added automatically",

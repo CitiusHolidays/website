@@ -121,7 +121,7 @@ export function otherCurrencyStep(link: PaymentLinkFacts, { owes, staffAddedTo }
   const refund = `efund ${whole ? "it" : `the ${left}`} in Cashfree`;
   const ways = owes
     ? `${refund} and send a new link, or add its value in rupees to Received.`
-    : `${refund}. Nothing is left to pay on this invoice.`;
+    : `${refund}.`;
   return staffAddedTo
     ? `Received already shows ${staffAddedTo}. If that includes ${whole ? "this payment" : `the ${left}`}, there is nothing more to do. If not, r${ways}`
     : `R${ways}`;
