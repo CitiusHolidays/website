@@ -13,7 +13,7 @@ import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import { PRIVATE_FORM } from "@/lib/privateForm";
 import { getContactIntentPrefill } from "@/lib/public/contactIntent";
-import { useEarlyInput } from "@/lib/useEarlyInput";
+import { useEarlyInput, useFieldsOnBack } from "@/lib/useEarlyInput";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
 import TurnstileWidget from "./TurnstileWidget";
@@ -279,6 +279,7 @@ function useModernContactForm(initialValues, intent) {
     formLoadedAtRef.current = Math.round(performance.timeOrigin);
     updateFormValue(event);
   });
+  useFieldsOnBack(formRef);
   useEffect(() => {
     formLoadedAtRef.current ||= Date.now();
   }, []);

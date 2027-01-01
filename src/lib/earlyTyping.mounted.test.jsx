@@ -155,6 +155,17 @@ test("Contact sends what was typed and ticked before the scripts, and raises its
   expect(sent[0].body.formLoadedAt).toBe(Math.round(performance.timeOrigin));
 });
 
+test("Leaving Contact lets the browser keep its fields for Back", async () => {
+  const start = draw(<parts.ContactForm initialValues={{ message: "", subject: "" }} />);
+  await start();
+  await typeNow("name", TYPED.name);
+  // A browser keeps a field only when it differs from what the page was drawn with.
+  expect(field("name").defaultValue).toBe(TYPED.name);
+  dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+  expect(field("name").defaultValue).toBe("");
+  expect(field("name").value).toBe(TYPED.name);
+});
+
 test("What the address asks for fills only the fields nobody wrote in", async () => {
   const page = (
     <parts.ContactForm

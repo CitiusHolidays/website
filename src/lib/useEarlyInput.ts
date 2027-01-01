@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffectEvent, useLayoutEffect } from "react";
+import { type RefObject, useEffect, useEffectEvent, useLayoutEffect } from "react";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -36,5 +36,24 @@ export function useEarlyInput(
         handOver({ currentTarget: field, target: field });
       }
     }
+  }, [rootRef]);
+}
+
+/**
+ * Back to a page that was left brings its fields back, which the browser does by itself for every field
+ * that differs from what the page was drawn with. React keeps those two the same, so the browser would
+ * keep nothing. Not for a sign-in form.
+ */
+export function useFieldsOnBack(rootRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const letTheBrowserKeep = () => {
+      for (const field of rootRef.current?.querySelectorAll("input") ?? []) {
+        if (["email", "tel", "text"].includes(field.type)) {
+          field.defaultValue = "";
+        }
+      }
+    };
+    window.addEventListener("pagehide", letTheBrowserKeep);
+    return () => window.removeEventListener("pagehide", letTheBrowserKeep);
   }, [rootRef]);
 }
