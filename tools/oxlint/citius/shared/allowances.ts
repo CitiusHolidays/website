@@ -32,6 +32,18 @@ export interface GuardContext {
   report: (hit: Omit<Hit, "data"> & { data?: Record<string, string> }) => void;
 }
 
+/** The hits to show: one more in a file than its entry says, and every hit in the file is shown. */
+export function unlistedHits<Found extends { guard: string }>(hits: readonly Found[], path: string) {
+  const counts = new Map<string, number>();
+  for (const { guard } of hits) {
+    counts.set(guard, (counts.get(guard) ?? 0) + 1);
+  }
+  return hits.filter(({ guard }) => {
+    const allowed = SHOW_EVERYTHING ? 0 : (reviewed[guard]?.[path]?.count ?? 0);
+    return (counts.get(guard) ?? 0) > allowed;
+  });
+}
+
 /**
  * A lint rule that knows the old code reviewed in allowances.json. A file may hold as many hits as
  * its entry says; one more and every hit in the file is shown, so the new one cannot hide.
@@ -66,19 +78,8 @@ export function guardRule(
         },
         "Program:exit"(node) {
           atEnd?.(node);
-          const counts = new Map<string, number>();
-          for (const { guard } of hits) {
-            counts.set(guard, (counts.get(guard) ?? 0) + 1);
-          }
-          for (const hit of hits) {
-            const allowed = SHOW_EVERYTHING ? 0 : (reviewed[hit.guard]?.[path]?.count ?? 0);
-            if ((counts.get(hit.guard) ?? 0) > allowed) {
-              context.report({
-                data: { ...hit.data, guard: hit.guard },
-                messageId: hit.messageId,
-                node: hit.node,
-              });
-            }
+          for (const { data, guard, messageId, node: found } of unlistedHits(hits, path)) {
+            context.report({ data: { ...data, guard }, messageId, node: found });
           }
         },
       };

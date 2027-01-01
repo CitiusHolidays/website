@@ -25,6 +25,12 @@ export const PAST_FAULTS = {
     guard: "dead-look",
     path: "src/components/portal/Next.tsx",
   },
+  "a button that jumps when pressed": {
+    code: `export const Next = ({ go }) => <button className="transition-[background-color,transform] duration-200 active:scale-95" onClick={go} type="button">Next</button>;`,
+    guard: "jumpy-press",
+    names: "transition-[background-color,scale]",
+    path: "src/components/ui/Gallery.tsx",
+  },
   "a button that looks off and still saves": {
     code: `export const Save = ({ busy }) => { const save = async () => { await saveTrip({}); }; return <button className={busy ? "btn cursor-not-allowed" : "btn"} onClick={save} type="button">Save</button>; };`,
     guard: "dead-look",
@@ -621,6 +627,10 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
   "a picture that cannot be read": {
     code: "export async function sizeOf(file) { try { const picture = await createImageBitmap(file); return picture.width; } catch { return null; } }",
     path: "src/lib/portal/pictureSize.ts",
+  },
+  "a press that is smooth": {
+    code: `export const Send = ({ busy }) => <button className="transition-[background-color,scale] active:scale-95" type="submit">Send</button>;`,
+    path: "src/components/auth/StaysStill.tsx",
   },
   "a rename that only shares a word": {
     code: "export const patchNotes = (row) => ({ ...row, contactNo: row.contactNo });",

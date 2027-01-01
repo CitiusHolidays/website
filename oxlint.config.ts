@@ -45,6 +45,7 @@ export default defineConfig({
     "citius/calendar-dates": "error",
     "citius/convex-runtime": "error",
     "citius/dead-look": "error",
+    "citius/jumpy-press": "error",
     "citius/linked-identities": "error",
     "citius/one-owner-writes": "error",
     "citius/query-clock": "error",

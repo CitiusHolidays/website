@@ -13,7 +13,7 @@ export default function LogoNameReveal({ alt, className, src }) {
     >
       <Image
         alt={alt}
-        className="size-full object-contain transition-[filter,opacity,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] fine-hover:group-hover:scale-90 fine-hover:group-hover:opacity-30 fine-hover:group-hover:blur-[5px] motion-reduce:transition-none"
+        className="size-full object-contain transition-[filter,opacity,scale] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] fine-hover:group-hover:scale-90 fine-hover:group-hover:opacity-30 fine-hover:group-hover:blur-[5px] motion-reduce:transition-none"
         height={60}
         src={src}
         width={120}

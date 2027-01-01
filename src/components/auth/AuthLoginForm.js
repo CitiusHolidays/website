@@ -11,7 +11,7 @@ const AUTH_INPUT_CLASS =
 const AUTH_LIGHT_LINK_CLASS =
   "font-medium text-auth-accent-ink transition-colors hover:text-auth-accent-ink/80 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2";
 const AUTH_PRIMARY_ACTION_CLASS =
-  "group flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0B1026] px-4 py-3 font-medium text-white transition-[background-color,transform] duration-150 hover:bg-[#1a2c4e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2 active:scale-[0.98] motion-reduce:active:scale-100 disabled:cursor-wait disabled:opacity-70";
+  "group flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0B1026] px-4 py-3 font-medium text-white transition-[background-color,scale] duration-150 hover:bg-[#1a2c4e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2 active:scale-[0.98] motion-reduce:active:scale-100 disabled:cursor-wait disabled:opacity-70";
 
 export function AuthVerificationNotice({ email, onBackToSignIn }) {
   return (

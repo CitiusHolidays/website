@@ -31,6 +31,7 @@ const RULES = [
   "calendar-dates",
   "convex-runtime",
   "dead-look",
+  "jumpy-press",
   "linked-identities",
   "one-owner-writes",
   "query-clock",
@@ -77,6 +78,7 @@ beforeAll(async () => {
       write(path, text);
     }
   }
+  write("package.json", JSON.stringify({ devDependencies: { tailwindcss: "4.3.5" } }));
   const plugin = join(ROOT, "tools/oxlint/citius/index.ts");
   const rules = Object.fromEntries(RULES.map((rule) => [`citius/${rule}`, "error"]));
   const settings = {

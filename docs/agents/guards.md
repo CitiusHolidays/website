@@ -39,8 +39,13 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `silent-failure` | A change that fails and tells nobody | Show it, log it, throw it on, or say in a comment why not |
 | `query-clock` | A live Convex query that reads the clock, so its answer goes stale on an open screen | A `referenceNow` argument, or a field a scheduled mutation changes |
 | `dead-look` | A button that looks switched off and still works | `disabled`, or an early return in the press |
+| `jumpy-press` | A press or hover that jumps, because Tailwind 4's `scale-*` and `translate-*` are not `transform` | `transition-[background-color,scale]`, or `transition-transform` |
 | `convex-runtime` | Node features in a file Convex runs itself, which the tests cannot notice | A `"use node"` action, or a web API |
 | `bounded-text` | A name or file type of any length in a public mutation or action | `boundedText`, `boundedFileName` |
+
+`jumpy-press` comes ready-made from the package `outtrue`, pinned
+to one version and set up in `tools/oxlint/citius/rules/outtrue.ts`. It counts and speaks like the
+others. A new version can find more or less, so read `bun run guards` after an upgrade.
 
 The date helpers are in `convex/crm/referenceTimePolicy.ts`, the text ones in
 `convex/lib/boundedText.ts`. Who owns which write is in `tools/oxlint/citius/owners.ts`.

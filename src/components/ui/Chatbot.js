@@ -49,7 +49,7 @@ export default function Chatbot() {
         aria-controls="citius-concierge-dialog"
         aria-expanded={isOpen}
         aria-label="Open Citius Concierge chat"
-        className={`safe-area-fixed-corner group fixed z-50 inline-flex min-h-14 items-center gap-3 rounded-full bg-public-night p-2 text-white shadow-[0_18px_44px_-14px_color-mix(in_oklch,var(--color-public-night)_70%,transparent)] ring-1 ring-white/10 transition-[background-color,box-shadow,transform] duration-200 ease-out fine-hover:hover:-translate-y-0.5 fine-hover:hover:bg-public-blue focus-visible:outline-3 focus-visible:outline-public-orange focus-visible:outline-offset-3 motion-reduce:transition-none motion-reduce:fine-hover:hover:translate-y-0 sm:pr-5 ${
+        className={`safe-area-fixed-corner group fixed z-50 inline-flex min-h-14 items-center gap-3 rounded-full bg-public-night p-2 text-white shadow-[0_18px_44px_-14px_color-mix(in_oklch,var(--color-public-night)_70%,transparent)] ring-1 ring-white/10 transition-[background-color,box-shadow,translate] duration-200 ease-out fine-hover:hover:-translate-y-0.5 fine-hover:hover:bg-public-blue focus-visible:outline-3 focus-visible:outline-public-orange focus-visible:outline-offset-3 motion-reduce:transition-none motion-reduce:fine-hover:hover:translate-y-0 sm:pr-5 ${
           avoidsMobileBottomBar ? "mobile-bottom-bar-offset" : ""
         } ${isOpen ? "pointer-events-none" : ""}`}
         initial={{
