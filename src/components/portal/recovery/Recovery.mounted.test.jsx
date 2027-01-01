@@ -381,7 +381,7 @@ test("an import that stopped says where the sheet goes in now", async () => {
   };
   await open({ results: [sheet], status: "Exhausted" }, { access: operations, kind: "imports" });
   expect(text()).toContain(
-    "Import the same sheet again: in Operations, under Sheets on the trip's page. A ticketing list goes in on the Ticket Dashboard: More, then Import Passengers."
+    "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers."
   );
   expect(text()).not.toContain("on the Job Card");
 });
