@@ -49,7 +49,8 @@ with how many of how many people are in. While there is one, the trip is not com
 numbers say. It goes away in three ways: the same sheet is chosen again and goes on where it stopped, by
 the same person or a colleague; or staff say that it is finished as it is (`finishSheetAsItIs`), which is
 logged on the Job Card. Another sheet, or an edited one, does not close it. Rows that failed only for now
-keep it open. An import that stopped before this was built is not listed.
+keep it open. `refused` counts the rows that were tried and not saved: then the trip says to put those right
+first, and where the reason stands. An import that stopped before this was built is not listed.
 
 Batch failures are classified separately:
 

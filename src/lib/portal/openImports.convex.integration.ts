@@ -165,6 +165,22 @@ describe("a sheet whose page was closed", () => {
     expect(await open(f)).toMatchObject([{ isIn: 100, state: "stopped" }]);
   }, 60_000);
 
+  test("counts the rows that were refused on the way, which choosing it again does not bring in", async () => {
+    const f = await setup();
+    const requests = await wholeSheet(f);
+    const [first] = requests;
+    first.rows = first.rows.map((row, index) =>
+      index < 2 ? { ...row, travelBatchReference: "North" } : row
+    );
+    await send(f, requests.slice(0, 2));
+    await wait(f, 3 * MINUTE);
+    const stopped = { isIn: 98, refused: 2, state: "stopped", total: PEOPLE };
+    expect(await open(f)).toMatchObject([stopped]);
+    await send(f, requests.slice(0, 2));
+    await wait(f, 3 * MINUTE);
+    expect(await open(f)).toMatchObject([stopped]);
+  }, 60_000);
+
   test("a colleague who brings the same sheet in whole closes it for both", async () => {
     const f = await setup();
     const requests = await wholeSheet(f);

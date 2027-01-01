@@ -209,6 +209,7 @@ beforeAll(async () => {
     import("./HotelPanel"),
     import("./PersonPanel"),
     import("./RoomsPanel"),
+    import("./StoppedSheets"),
     import("./TourManagerPanel"),
   ]);
   parts = Object.assign({}, ...loaded);
@@ -430,4 +431,26 @@ test("A sheet that is being saved cannot be put away by another trip, kind or ch
   await act(async () => saves[0].reject(new Error("The server refused this")));
   await until(() => open().length === before);
   expect(container.textContent).toContain("people.xlsx");
+});
+
+test("A sheet that stopped goes on by itself only where nothing was refused", async () => {
+  const sheet = {
+    id: "imports_1",
+    importKinds: ["visa"],
+    isIn: 1,
+    refused: 0,
+    startedAt: 0,
+    startedByName: "",
+    state: "stopped",
+    total: 3,
+  };
+  ANSWERS["crm/openImports:listOpenSheets"] = [sheet];
+  await show(<parts.StoppedSheets trip={TRIP} />);
+  expect(container.textContent).toContain("Choose the same sheet again and it goes on.");
+  ANSWERS["crm/openImports:listOpenSheets"] = [{ ...sheet, refused: 1 }];
+  await show(<parts.StoppedSheets trip={TRIP} />);
+  expect(container.textContent).not.toContain("it goes on");
+  expect(container.textContent).toContain(
+    "1 row could not be saved, and that has to be put right first. Choose the same sheet again to see why: the reason stands beside the row, in the check or in the report after saving. Put it right, then choose the sheet once more."
+  );
 });

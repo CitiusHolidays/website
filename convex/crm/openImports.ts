@@ -28,6 +28,8 @@ export const openSheetValidator = v.object({
   importKinds: v.array(v.string()),
   /** People of the sheet who are on the trip now. */
   isIn: v.number(),
+  /** People of it who were tried and not saved. The import says why, and somebody has to put it right. */
+  refused: v.number(),
   startedAt: v.number(),
   /** Blank when that person is no longer on the staff list. */
   startedByName: v.string(),
@@ -46,6 +48,7 @@ async function present(ctx: QueryCtx, operation: Operation): Promise<OpenSheet> 
     id: operation._id,
     importKinds: operation.importKinds,
     isIn: operation.created + operation.updated,
+    refused: operation.failed,
     startedAt: operation.startedAt,
     startedByName: staff?.name ?? "",
     state: operation.openState ?? "stopped",
