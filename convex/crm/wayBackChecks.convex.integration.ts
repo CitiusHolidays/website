@@ -31,9 +31,11 @@ afterEach(() => {
 
 async function world(size = 1, fields: Partial<Doc<"travellers">> = {}) {
   const t = testDb();
-  const alpha = await staff(t, "Alpha", ["Operations Head"]);
-  const beta = await staff(t, "Beta", ["Operations Head"]);
-  const jobCardId = await trip(t, "JC-1", { confirmedPax: size });
+  const [alpha, beta, jobCardId] = await Promise.all([
+    staff(t, "Alpha", ["Operations Head"]),
+    staff(t, "Beta", ["Operations Head"]),
+    trip(t, "JC-1", { confirmedPax: size }),
+  ]);
   const ids: Id<"travellers">[] = [];
   for (let n = 0; n < size; n += 1) {
     ids.push(await addPerson(alpha, jobCardId, `Guest ${n + 1}`));
@@ -129,6 +131,8 @@ test("undoMove who may not share: a stranger in the old room by now", async () =
     to: { kind: "newRoom" },
     travellerId: ids[0],
   });
+  // One after the other: this is the way out of that room.
+  expect(first.room).toBeTruthy();
   const out = await alpha.as.mutation(rooms.moveToRoom, {
     to: { kind: "noRoom" },
     travellerId: ids[0],
