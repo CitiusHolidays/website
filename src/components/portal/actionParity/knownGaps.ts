@@ -38,6 +38,12 @@ export const KNOWN_GAPS: KnownGap[] = [
     gap: "jobCard.travel-batch: offered, but refused",
     why: "The same for Accounts (7), Accounts Head (3) and Operations staff who do not hold the Job Card (3).",
   },
+  // The test does not try trips yet. Found by hand, and counted once the actions on a trip are in it.
+  {
+    count: 1,
+    gap: "trip.drop-passports: offered, but refused",
+    why: "Somebody who is both Operations and Tour Manager is offered the drop on a trip they only lead, and the server takes it from who holds the Job Card.",
+  },
   // Accepted, and not shown to the role. Questions for the owner.
   {
     count: 34,

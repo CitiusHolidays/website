@@ -51,7 +51,7 @@
       "reason": "Old: the name is stored with no longest length. Staff only."
     },
     "convex/crm/travellers.ts": {
-      "count": 4,
+      "count": 2,
       "reason": "Old: the name is stored with no longest length. Staff only."
     }
   },
@@ -448,6 +448,10 @@
       "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
+    "src/lib/portal/tripNeeds.ts": {
+      "count": 1,
+      "reason": "Reads days the server has checked with isCalendarDate, and today. Nothing typed is saved from it."
+    },
     "src/lib/sacredBharat/passportDraft.ts": {
       "count": 1,
       "reason": "Checks the day itself: it is read, written back and must be the same."
@@ -547,6 +551,10 @@
     "src/lib/portal/travelCalendar.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."
+    },
+    "src/lib/portal/tripNeeds.ts": {
+      "count": 1,
+      "reason": "Moves a whole day by whole days, from midnight UTC to midnight UTC, so no hour is lost."
     }
   },
   "query-clock": {
