@@ -500,6 +500,7 @@ export type UndoResult =
   | "changed_since"
   | "copy_gone"
   | "kept_traveller"
+  | "left_trip"
   | "nothing_to_undo"
   | "undone";
 
@@ -553,6 +554,29 @@ function isOnlyThisPassport(details: Doc<"passportDetails">, undo: NonNullable<F
   );
 }
 
+/** Gives a traveller back the name, gender and age they had, where nobody changed it since. */
+async function nameAsBefore(
+  ctx: MutationCtx,
+  travellerId: Id<"travellers">,
+  job: Doc<"jobCards">,
+  { after, before }: NonNullable<File["undo"]>
+) {
+  const current = await ctx.db.get("travellers", travellerId);
+  if (current) {
+    const restored = (["gender", "givenName", "isMinor", "surname"] as const).filter(
+      (field) => current[field] === after[field] && before[field] !== after[field]
+    );
+    if (restored.length > 0) {
+      await fillTravellerFromPassport(
+        ctx,
+        current,
+        job,
+        Object.fromEntries(restored.map((field) => [field, before[field]]))
+      );
+    }
+  }
+}
+
 /** Takes a file's passport back from its traveller, who is then as they were before it. */
 export async function undoPassport(
   ctx: MutationCtx,
@@ -592,6 +616,9 @@ export async function undoPassport(
   if (!(file.status === "done" && traveller && undo)) {
     return "nothing_to_undo";
   }
+  if (traveller.jobCardId !== job._id) {
+    return "left_trip";
+  }
   const details = await passportDetailsOf(ctx, traveller._id);
   const isChanged = details?.checkRevision !== undo.revision;
   if (!details || (isChanged && !(evenIfChanged && isOnlyThisPassport(details, undo)))) {
@@ -604,7 +631,7 @@ export async function undoPassport(
     file.outcome === "created" &&
     !(await hasMoreOnIt(ctx, traveller, undo));
   await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
-  const { after, before, detailsBefore } = undo;
+  const { detailsBefore } = undo;
   await detailsAsBefore(ctx, { details, file, undo });
   // The passport's details go back to the file, so nobody has to read it again.
   await moveFile(ctx, file, {
@@ -631,19 +658,6 @@ export async function undoPassport(
   if (file.outcome === "created") {
     return "kept_traveller";
   }
-  const current = await ctx.db.get("travellers", traveller._id);
-  if (current) {
-    const restored = (["gender", "givenName", "isMinor", "surname"] as const).filter(
-      (field) => current[field] === after[field] && before[field] !== after[field]
-    );
-    if (restored.length > 0) {
-      await fillTravellerFromPassport(
-        ctx,
-        current,
-        job,
-        Object.fromEntries(restored.map((field) => [field, before[field]]))
-      );
-    }
-  }
+  await nameAsBefore(ctx, traveller._id, job, undo);
   return "undone";
 }

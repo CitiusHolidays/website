@@ -234,6 +234,108 @@ describe("passports that wait", () => {
   });
 });
 
+describe("Undo with the number the press answered", () => {
+  const takeBack = (
+    h: TripHarness,
+    fileId: string,
+    revision: number,
+    who: StaffKey = "operations"
+  ) => h.as(who).mutation(api.crm.tripPassports.undo, { fileId, revision });
+  const notPassport = (h: TripHarness, { id, revision }: { id: string; revision: number }) =>
+    h.as("operations").mutation(api.crm.tripPassports.markNotPassport, { fileId: id, revision });
+  const taken = async (h: TripHarness, trip: Id<"jobCards">) => {
+    const files = await h.as("operations").query(api.crm.tripPassports.listFiles, {
+      jobCardId: trip,
+      paginationOpts: { cursor: null, numItems: 50 },
+    });
+    return files.page.filter(({ canTakeBack }) => canTakeBack).map(({ id }) => id);
+  };
+  const settleAsNew = async (h: TripHarness, trip: Id<"jobCards">) => {
+    const open = await opened(h, trip);
+    const answer = await h.as("operations").action(api.crm.tripPassportActions.settlePassport, {
+      fields: { ...open.fields, number: ASHA.number },
+      fileId: open.id,
+      givenNames: "Asha",
+      revision: open.revision,
+      surname: "Menon",
+      target: { kind: "new" },
+    });
+    if (answer.status !== "saved") {
+      throw new Error("It asked a question");
+    }
+    return { ...answer, id: open.id };
+  };
+  const waitingTrip = async () => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [smudgedPage(ASHA)]);
+    return { h, trip };
+  };
+
+  test("a passport that was settled waits again, also after Drive has given it its name", async () => {
+    const { h, trip } = await waitingTrip();
+    const { id, revision } = await settleAsNew(h, trip);
+    await h.settle();
+    expect(await takeBack(h, id, revision)).toEqual({ travellerKept: false });
+    expect(await h.all("travellers")).toEqual([]);
+    expect(await h.waiting(trip)).toMatchObject([{ id, reason: { code: "undone" } }]);
+  });
+
+  test("not a passport waits again, is listed until then, and a second tab is told", async () => {
+    const { h, trip } = await waitingTrip();
+    const [row] = await h.waiting(trip);
+    const { revision } = await notPassport(h, row);
+    // The other tab pressed the same thing and has the same way back.
+    expect(await notPassport(h, row)).toEqual({ revision });
+    expect(await taken(h, trip)).toEqual([row.id]);
+    await takeBack(h, row.id, revision);
+    expect(await h.waiting(trip)).toMatchObject([{ id: row.id }]);
+    expect(await taken(h, trip)).toEqual([]);
+    await expect(takeBack(h, row.id, revision)).rejects.toThrow("changed while you were looking");
+    expect(await h.waiting(trip)).toHaveLength(1);
+  });
+
+  test("after ten minutes the picture is gone, and the line with it", async () => {
+    const { h, trip } = await waitingTrip();
+    const [row] = await h.waiting(trip);
+    const { revision } = await notPassport(h, row);
+    await h.settle();
+    expect(await h.blobs()).toHaveLength(0);
+    expect(await taken(h, trip)).toEqual([]);
+    await expect(takeBack(h, row.id, revision)).rejects.toThrow("Upload the file again");
+  });
+
+  test("a colleague who settled it since keeps what they did", async () => {
+    const { h, trip } = await waitingTrip();
+    const [row] = await h.waiting(trip);
+    const { revision } = await notPassport(h, row);
+    await takeBack(h, row.id, revision, "ops-head");
+    await settleAsNew(h, trip);
+    await expect(takeBack(h, row.id, revision)).rejects.toThrow("changed while you were looking");
+    expect(await h.all("travellers")).toMatchObject([{ fullName: "ASHA MENON" }]);
+  });
+
+  test("the passport of somebody who is on another trip now stays with them", async () => {
+    const { h, trip } = await waitingTrip();
+    const [{ id, revision, travellerId }, other] = await Promise.all([
+      settleAsNew(h, trip),
+      h.jobCard(),
+    ]);
+    await h.t.run((ctx) => ctx.db.patch("travellers", travellerId, { jobCardId: other }));
+    await expect(takeBack(h, id, revision)).rejects.toThrow("on another trip now");
+    expect(await h.all("passportDetails")).toHaveLength(1);
+  });
+
+  test("only who may settle a passport may take it back", async () => {
+    const { h, trip } = await waitingTrip();
+    const [row] = await h.waiting(trip);
+    const { revision } = await notPassport(h, row);
+    for (const who of ["accounts", "other", "ticketing", "tm"] as const) {
+      await expect(takeBack(h, row.id, revision, who)).rejects.toThrow("FORBIDDEN");
+    }
+  });
+});
+
 describe("undo of an automatic step", () => {
   test("removes a traveller it made, and the passport waits with its picture", async () => {
     const h = await tripHarness();

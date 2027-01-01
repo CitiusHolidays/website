@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import type { E2eRoleProfileKey } from "../../fixtures/staffProfiles";
-import { setExtraRoles } from "../../helpers/backend";
+import { addWaitingPassport, setExtraRoles } from "../../helpers/backend";
 import { expectConfirmDialog } from "../../helpers/confirm";
 import { selectOptionByMatchingLabel } from "../../helpers/select";
 import {
@@ -37,16 +37,21 @@ async function openPerson(page: Page, role: E2eRoleProfileKey) {
 const button = (page: Page, name: string) =>
   recordDrawer(page).getByRole("button", { exact: true, name });
 
-/** The panel of the made-up company's trip that says who leads it. */
-async function openLeaders(page: Page, role: E2eRoleProfileKey) {
+/** The made-up company's trip, by its id. */
+async function findTrip(page: Page) {
   await page.goto("/portal/operations/trips");
   const trip = workspaceMain(page)
     .getByRole("link", { name: /^Journey Textiles/ })
     .first();
-  const id = ((await trip.getAttribute("href")) ?? "").split("/").at(-1);
+  return ((await trip.getAttribute("href")) ?? "").split("/").at(-1) ?? "";
+}
+
+/** The panel of the made-up company's trip that says who leads it. */
+async function openLeaders(page: Page, role: E2eRoleProfileKey) {
+  const id = await findTrip(page);
   await page.goto(`/portal/operations/trip/${id}?thing=tourManager.${id}`);
   await expect(recordDrawer(page).getByRole("heading").first(), role).toBeVisible();
-  return id ?? "";
+  return id;
 }
 
 for (const role of ["ticketing", "ticketing-head"] as const) {
@@ -218,4 +223,37 @@ test("operations: a hotel is found by its name and by its city", async ({ openAs
   }
   await find.fill("nothing like it");
   await expect(main.getByText("No hotel matches.")).toBeVisible();
+});
+
+test("operations: not a passport, and a passport that was settled, are both taken back", async ({
+  openAs,
+}) => {
+  const page = await openAs("operations", { saveData: true });
+  const jobCardId = await findTrip(page);
+  await addWaitingPassport({ givenNames: "JOURNEY", jobCardId, surname: "LATECOMER" });
+  await page.goto(`/portal/operations/trip/${jobCardId}?thing=passports.${jobCardId}`);
+  await button(page, "Look at it").click();
+  const undo = page.getByRole("button", { exact: true, name: "Undo" });
+  const panel = recordDrawer(page);
+
+  // By the line that says it is off.
+  await button(page, "Not a passport").click();
+  await expect(panel).toContainText("1 file taken off as not a passport");
+  await undo.first().click();
+  await expect(button(page, "Not a passport")).toBeVisible();
+
+  // By the list of the trip, where it stays while its picture is kept.
+  await button(page, "Not a passport").click();
+  await button(page, "Undo, file 1").click();
+  await expect(button(page, "Not a passport")).toBeVisible();
+
+  await panel.getByLabel("Surname").fill("Latecomer");
+  await panel.getByLabel("Given names").fill("Journey");
+  await button(page, "Save and add").click();
+  await expect(page.getByText(/^Saved\./)).toBeVisible();
+  await undo.first().click();
+  await expect(button(page, "Not a passport")).toBeVisible();
+  await page.goto(`/portal/operations/trip/${jobCardId}`);
+  await expect(workspaceMain(page).getByText("Journey Traveller").first()).toBeVisible();
+  await expect(workspaceMain(page).getByText("Journey Latecomer")).toHaveCount(0);
 });

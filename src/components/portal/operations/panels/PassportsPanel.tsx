@@ -2,6 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { Upload } from "lucide-react";
 import { type ChangeEvent, type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
@@ -298,25 +299,78 @@ function lookWords(count: number, hasMore = false) {
   return count > 1 ? `Look at the ${count}` : "Look at it";
 }
 
-/** Files that arrived and could not be read. */
-function FailedFiles({ trip }: { trip: Departure }) {
+type TripFile = FunctionReturnType<typeof api.crm.tripPassports.listFiles>["page"][number];
+
+/** What was taken off as not a passport, while it can still be taken back. The server says how long. */
+function TakenOffFiles({ files, trip }: { files: readonly TripFile[]; trip: Departure }) {
   const { open } = useOperations();
+  const undo = useMutation(api.crm.tripPassports.undo);
+  const save = useSave();
+  if (files.length === 0) {
+    return <Problem>{save.problem}</Problem>;
+  }
+  const takeBack = async ({ id, revision }: TripFile) => {
+    if (await save.run(() => undo({ fileId: id, revision }), "It was not undone.")) {
+      open(tripThing("doubt", trip, id));
+    }
+  };
+  return (
+    <section className="ops-failed">
+      <h4>{plural(files.length, "file")} taken off as not a passport</h4>
+      <p className="ops-why">
+        You can take each back for ten minutes. Then its picture is deleted.
+      </p>
+      <Problem>{save.problem}</Problem>
+      <ul className="ops-names">
+        {files.map((file, index) => (
+          <li key={file.id}>
+            <b>File {index + 1}</b>
+            <Button
+              aria-label={`Undo, file ${index + 1}`}
+              disabled={save.busy}
+              onClick={() => takeBack(file)}
+              type="button"
+              variant="small"
+            >
+              Undo
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Files that arrived and are no passport on the trip: taken off a moment ago, or not read. */
+function OtherFiles({ trip }: { trip: Departure }) {
   const files = usePaginatedQuery(
     api.crm.tripPassports.listFiles,
     { jobCardId: trip.jobCardId },
     { initialNumItems: FILES_SHOWN }
   );
-  const tryAgain = useMutation(api.crm.tripPassports.tryAgain);
-  const remove = useMutation(api.crm.tripPassports.markNotPassport);
-  const save = useSave();
   const { loadMore, status: loading } = files;
   useEffect(() => {
     if (loading === "CanLoadMore") {
       loadMore(FILES_SHOWN);
     }
   }, [loadMore, loading]);
-  const failed = files.results.filter(({ status }) => status === "failed");
-  if (failed.length === 0 || loading !== "Exhausted") {
+  if (loading !== "Exhausted") {
+    return null;
+  }
+  return (
+    <>
+      <TakenOffFiles files={files.results.filter(({ canTakeBack }) => canTakeBack)} trip={trip} />
+      <FailedFiles files={files.results.filter(({ status }) => status === "failed")} trip={trip} />
+    </>
+  );
+}
+
+function FailedFiles({ files: failed, trip }: { files: readonly TripFile[]; trip: Departure }) {
+  const { open } = useOperations();
+  const tryAgain = useMutation(api.crm.tripPassports.tryAgain);
+  const remove = useMutation(api.crm.tripPassports.markNotPassport);
+  const save = useSave();
+  if (failed.length === 0) {
     return null;
   }
   return (
@@ -410,7 +464,7 @@ export function PassportsPanel({ trip }: TripPanelProps) {
       ) : null}
       <PassportWall doubts={doubts} people={people} trip={trip} />
       <UnsentFiles trip={trip} />
-      <FailedFiles trip={trip} />
+      <OtherFiles trip={trip} />
       <FilesInside trip={trip} />
       {isSending ? null : <PassportDrop trip={trip} />}
     </PanelBody>

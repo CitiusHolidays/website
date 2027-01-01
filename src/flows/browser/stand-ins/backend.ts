@@ -1,4 +1,5 @@
 import type { E2eRoleProfileKey } from "../../../../e2e/fixtures/staffProfiles";
+import type { WaitingPassport } from "../../../../e2e/helpers/backend";
 import { profileWith } from "../../../../e2e/helpers/staffRoles";
 import { flowCompany } from "../company";
 
@@ -13,6 +14,10 @@ export async function travellerExists(fullName: string) {
 
 export async function setExtraRoles(role: E2eRoleProfileKey, extraRoles: readonly string[]) {
   await flowCompany().runInternal("crm/e2eSeed:upsertStaffProfile", profileWith(role, extraRoles));
+}
+
+export async function addWaitingPassport(passport: WaitingPassport) {
+  await flowCompany().runInternal("crm/e2eSeed:addWaitingPassport", { ...passport });
 }
 
 export function askBackend(): Promise<never> {

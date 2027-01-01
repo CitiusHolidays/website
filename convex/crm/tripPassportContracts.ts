@@ -79,6 +79,8 @@ export const travellerNameValidator = v.object({ fullName: v.string(), id: v.id(
 /** One file as the drop list shows it. */
 export const tripFileValidator = v.object({
   addedAt: v.number(),
+  /** Marked as not a passport, and its picture is still kept, so `undo` brings it back. */
+  canTakeBack: v.boolean(),
   dropId: v.id("tripPassportDrops"),
   /** Whoever dropped it; blank for a file put into the folder in Drive. */
   droppedByName: v.string(),
@@ -135,6 +137,8 @@ export const settleResultValidator = v.union(
      * the fields still missing: the passport is saved and counts as not checked.
      */
     notCheckedBecause: v.union(v.string(), v.null()),
+    /** The file's own now, which `undo` asks for. */
+    revision: v.number(),
     status: v.literal("saved"),
     travellerId: v.id("travellers"),
   }),

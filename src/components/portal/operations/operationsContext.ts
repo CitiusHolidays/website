@@ -14,6 +14,8 @@ export interface OperationsState {
     message?: string;
     next?: string;
     undo?: () => Promise<object | null>;
+    /** What opens once it is undone. */
+    undoneTo?: string;
   }) => void;
   /** Everything that is not done, of the trips on show. */
   items: readonly TripItem[];

@@ -78,15 +78,17 @@ one traveller.
 - `crm/tripPassportActions:settlePassport` (action, works)
   `{ fileId, revision, surname, givenNames, fields, target, replaceDiffering? }`.
   `target` is `{ kind: "existing", travellerId }` or `{ kind: "new", travelBatchId? }`. It gives one of:
-  - `{ status: "saved", travellerId, notCheckedBecause }`. `null` means that this was the staff check
+  - `{ status: "saved", travellerId, notCheckedBecause, revision }`. `revision` is the one `undo` asks
+    for. `notCheckedBecause: null` means that this was the staff check
     too. Otherwise a sentence, such as the fields still missing, and the passport is Not checked.
   - `{ status: "needs_answer", differs }`: the traveller has other values in these fields. Ask, then
     send the same call with `replaceDiffering: true`.
-- `crm/tripPassports:markNotPassport` (mutation, works) `{ fileId, revision }` gives `null`, and is refused
-  when somebody settled the passport since. Also for a file
+- `crm/tripPassports:markNotPassport` (mutation, works) `{ fileId, revision }` gives `{ revision }`, the
+  one `undo` asks for, and is refused when somebody settled the passport since. Also for a file
   that is done: the traveller stays on the trip and loses the passport. What was read goes at once. The
   CRM's copy and the file the CRM put into Drive go ten minutes later, and until then `undo` takes it
   back. After that `undo` is refused with a sentence, and the file can be dropped again.
+  `listFiles` says `canTakeBack` for as long.
 - `crm/tripPassports:notForThisTrip` (mutation, works) `{ fileId, revision }` gives `{ travellerKept }`. For
   "This passport is not for this trip". **Ask once before calling it: it cannot be undone.** `revision` is the one
   on the screen; it is refused when somebody settled, checked or changed the passport since. It works in
@@ -98,7 +100,7 @@ one traveller.
   the traveller has another picture now or had other details before: delete it on the traveller.
 - `crm/tripPassports:undo` (mutation, works) `{ fileId, revision }` gives `{ travellerKept }`. The passport then
   waits, with its picture. `travellerKept`: they stay on the list without it, because more hangs on them. Refused, with
-  the reason, once somebody changed or checked the details.
+  the reason, once somebody changed or checked the details, or the person is on another trip.
 - `crm/tripPassports:tryAgain` (mutation, works) `{ fileId }` gives `null`. Reads a failed or waiting
   file again, now in the caller's name.
 

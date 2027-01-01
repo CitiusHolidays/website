@@ -75,6 +75,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   const formId = useId();
   const settle = useAction(api.crm.tripPassportActions.settlePassport);
   const notPassport = useMutation(api.crm.tripPassports.markNotPassport);
+  const takeBack = useMutation(api.crm.tripPassports.undo);
   const notForThisTrip = useMutation(api.crm.tripPassports.notForThisTrip);
   const { confirm } = usePortalConfirm();
   const waiting = useQuery(api.crm.tripPassports.listWaiting, { jobCardId: trip.jobCardId });
@@ -94,17 +95,20 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   const [differs, setDiffers] = useState<readonly string[]>([]);
   useReportUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(first));
 
-  const goOn = (message: string) => {
+  const goOn = (message: string, revision?: number) => {
     const next = waiting?.passports.find(({ id }) => id !== opened.id);
     // After the last one the passports of the trip show, all settled.
     finish({
       message,
       next: next ? tripThing("doubt", trip, next.id) : tripThing("passports", trip),
+      undo: revision === undefined ? undefined : () => takeBack({ fileId: opened.id, revision }),
+      undoneTo: tripThing("doubt", trip, opened.id),
     });
   };
   const send = async (replaceDiffering: boolean) => {
     let question: readonly string[] = [];
     let message = "";
+    let revision: number | undefined;
     const isSaved = await save.run(async () => {
       const [kind, travelBatchId] = typed.whose.split(":");
       const answer = await settle({
@@ -122,6 +126,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
       if (answer.status === "needs_answer") {
         question = answer.differs;
       } else {
+        ({ revision } = answer);
         message = answer.notCheckedBecause
           ? `Saved. ${answer.notCheckedBecause}`
           : `${personName(`${typed.givenNames} ${typed.surname}`)} is on the trip, and compared.`;
@@ -130,12 +135,16 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
     if (isSaved && question.length > 0) {
       setDiffers(question);
     } else if (isSaved) {
-      goOn(message);
+      goOn(message, revision);
     }
   };
   const remove = async () => {
-    if (await save.run(() => notPassport({ fileId: opened.id, revision: opened.revision }))) {
-      goOn("Taken off the list as not a passport.");
+    let revision: number | undefined;
+    const isOff = await save.run(async () => {
+      ({ revision } = await notPassport({ fileId: opened.id, revision: opened.revision }));
+    });
+    if (isOff) {
+      goOn("Taken off the list as not a passport.", revision);
     }
   };
   const sendAway = async () => {

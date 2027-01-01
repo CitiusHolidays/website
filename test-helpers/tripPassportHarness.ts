@@ -242,7 +242,10 @@ export async function tripHarness(options: { drive?: "connected" | "off" } = {})
     const file = (await all("tripPassportFiles")).find(({ _id }) => _id === fileId);
     return { fileId, revision: file?.revision ?? 0 };
   };
-  const markNotPassport = async (fileId: string, who: StaffKey = "operations"): Promise<null> =>
+  const markNotPassport = async (
+    fileId: string,
+    who: StaffKey = "operations"
+  ): Promise<{ revision: number }> =>
     await as(who).mutation(api.crm.tripPassports.markNotPassport, await asSeen(fileId));
   const undo = async (
     fileId: string,

@@ -3,6 +3,7 @@ import { internalMutation, type MutationCtx } from "../_generated/server";
 import { listE2eStaffProfileSeeds } from "./e2eStaffProfiles";
 import { isStaffRole } from "./lib";
 import { assertE2eSecret } from "./lib/e2eAuth";
+import { addFile, NO_COUNTS } from "./tripPassportState";
 
 const upsertResultValidator = v.object({
   created: v.boolean(),
@@ -84,6 +85,46 @@ export const upsertStaffProfile = internalMutation({
   },
   handler: async (ctx, args) => upsertStaffProfileRow(ctx, args),
   returns: upsertResultValidator,
+});
+
+/** One made-up passport of a trip that waits for a person, as if it had been read from the folder. */
+export const addWaitingPassport = internalMutation({
+  args: { givenNames: v.string(), jobCardId: v.id("jobCards"), surname: v.string() },
+  handler: async (ctx, { jobCardId, ...names }) => {
+    assertE2eSecret();
+    const operations = listE2eStaffProfileSeeds().find(({ key }) => key === "operations");
+    const staff = await ctx.db
+      .query("staffUsers")
+      .withIndex("by_emailNormalized", (q) =>
+        q.eq("emailNormalized", operations?.emailNormalized ?? "")
+      )
+      .unique();
+    if (!staff) {
+      throw new ConvexError("E2E staff profiles must be provisioned first");
+    }
+    const now = Date.now();
+    const dropId = await ctx.db.insert("tripPassportDrops", {
+      arrived: 1,
+      counts: NO_COUNTS,
+      createdAt: now,
+      createdBy: staff._id,
+      expected: 1,
+      jobCardId,
+      lastActivityAt: now,
+    });
+    return await addFile(ctx, {
+      ...names,
+      actorStaffId: staff._id,
+      dropId,
+      inDrive: true,
+      jobCardId,
+      mimeType: "image/jpeg",
+      reason: "one_name_only",
+      size: 1,
+      status: "waiting",
+    });
+  },
+  returns: v.id("tripPassportFiles"),
 });
 
 export const seedStaffProfiles = internalMutation({

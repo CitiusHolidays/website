@@ -180,6 +180,9 @@ export const listFiles = query({
       page: await Promise.all(
         page.page.map(async (file) => ({
           addedAt: file.createdAt,
+          canTakeBack:
+            file.status === "dismissed" &&
+            Boolean(file.storageId || (file.actorStaffId && file.inDrive)),
           dropId: file.dropId,
           droppedByName: await droppedByName(ctx, file),
           failure:
@@ -241,6 +244,11 @@ function undone(result: UndoResult) {
   if (result === "changed_since") {
     throw new ConvexError(
       "Somebody changed this traveller's passport details since. Correct them on the traveller instead."
+    );
+  }
+  if (result === "left_trip") {
+    throw new ConvexError(
+      "The person who has this passport is on another trip now. Correct it on that trip instead."
     );
   }
   if (result === "copy_gone") {
@@ -383,7 +391,13 @@ export const settle = internalMutation({
     }
     await wakeLanes(ctx);
     const { notCheckedBecause, travellerId } = result;
-    return { notCheckedBecause, status: "saved" as const, travellerId };
+    const saved = await ctx.db.get("tripPassportFiles", file._id);
+    return {
+      notCheckedBecause,
+      revision: saved?.revision ?? file.revision,
+      status: "saved" as const,
+      travellerId,
+    };
   },
   returns: v.union(v.object({ mergeWith: v.string() }), settleResultValidator),
 });
@@ -402,7 +416,7 @@ export const markNotPassport = mutation({
   handler: async (ctx, args) => {
     const { access, file: asked, job, staffId } = await requireFileWork(ctx, args.fileId);
     if (asked.status === "dismissed") {
-      return null;
+      return { revision: asked.revision };
     }
     if (asked.revision !== args.revision) {
       throw new ConvexError(STALE_REVISION);
@@ -429,9 +443,10 @@ export const markNotPassport = mutation({
         { fileId: dismissed._id, revision: dismissed.revision }
       );
     }
-    return null;
+    return { revision: dismissed?.revision ?? file.revision };
   },
-  returns: v.null(),
+  /** `revision`: the file's own now, which `undo` asks for. */
+  returns: v.object({ revision: v.number() }),
 });
 
 const MORE_COPIES = 50;

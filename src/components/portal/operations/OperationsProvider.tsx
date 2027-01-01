@@ -107,12 +107,19 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   const items = allItems(shown, reader, today);
   const thing = parseThing(useSearchParams().get("thing"));
 
-  const finish: OperationsState["finish"] = ({ message = "", next = "", undo } = {}) => {
+  const openRef = useRef<((key: string) => void) | null>(null);
+  const finish: OperationsState["finish"] = ({ message = "", next = "", undo, undoneTo } = {}) => {
     if (message && undo) {
       toast.success(message, {
         label: "Undo",
         onAction: () => {
-          undo().catch((error) => toast.error(mapMutationError(error, "It was not undone.")));
+          undo()
+            .then(() => {
+              if (undoneTo) {
+                openRef.current?.(undoneTo);
+              }
+            })
+            .catch((error) => toast.error(mapMutationError(error, "It was not undone.")));
         },
       });
     } else if (message) {
@@ -149,6 +156,14 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     }
   };
   const drops = useTripDrops();
+  const open = (key: string) => leave(() => pushThing(key));
+  // Undo stays on the screen while the person goes on, so it opens from where they are then.
+  useEffect(() => {
+    openRef.current = open;
+    return () => {
+      openRef.current = null;
+    };
+  });
   return (
     <OperationsContext
       value={{
@@ -159,7 +174,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         items,
         mine,
         more: answer?.more ?? false,
-        open: (key) => leave(() => pushThing(key)),
+        open,
         passportsOff,
         reader,
         search,
