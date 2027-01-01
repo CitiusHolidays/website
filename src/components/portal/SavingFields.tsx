@@ -45,6 +45,7 @@ export function SavingFields({
     <SavingContext value={held}>
       <fieldset
         className={className}
+        data-saving-fields=""
         disabled={held}
         ref={fieldsRef}
         role={label ? undefined : "presentation"}

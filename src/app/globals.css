@@ -548,6 +548,11 @@ body {
   border-radius: var(--portal-control-radius, 0.5rem);
 }
 
+[data-saving-fields]:disabled .portal-input {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .portal-input:focus-visible {
   outline: 2px solid var(--portal-focus, var(--color-citius-blue));
   outline-offset: 2px;

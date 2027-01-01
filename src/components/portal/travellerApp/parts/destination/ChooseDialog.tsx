@@ -74,7 +74,7 @@ function Choice({
 }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the radio inside is the control.
-    <label className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5 text-sm">
+    <label className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5 text-sm has-data-disabled:cursor-not-allowed has-data-disabled:opacity-60">
       <Radio<string> value={value} />
       {children}
       <span className="min-w-0 flex-1">

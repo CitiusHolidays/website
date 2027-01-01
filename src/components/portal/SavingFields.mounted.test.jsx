@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { getFunctionName } from "convex/server";
 import { act, useState } from "react";
 import ts from "typescript";
+import { prepareStyles } from "@/flows/browser/styles";
 import { dialogIsIn, until } from "./portalTestWaits";
 import { installPortalDom, typeInto } from "./workspace/officeCheckIn/officeCheckInTestHarness";
 
@@ -14,10 +16,19 @@ Object.defineProperty(globalThis, "navigator", {
   value: dom.window.navigator,
 });
 const nothing = () => undefined;
+const GUIDES = ["Kashmir", "Goa"].map((title) => ({
+  draft: { intro: "", matches: [], sections: [], title },
+  id: `guide-${title}`,
+  photo: null,
+  published: null,
+  trips: 0,
+}));
 const LOSES_TRIP = ["Made-up Person"];
 /** The saves on their way, each answered by the test. */
 const saves = [];
 let parts;
+/** The selectors of the app's own style sheet that draw something paler. */
+let faded = [];
 let root;
 
 const send = () => () =>
@@ -26,6 +37,14 @@ const send = () => () =>
   });
 
 beforeAll(async () => {
+  const styles = JSON.parse(readFileSync(await prepareStyles(process.cwd()), "utf8"));
+  // Rules of a hover or of one window size say nothing of a field that waits.
+  faded = styles.rules
+    .filter(({ conditions, property, value }) => {
+      const share = Number.parseFloat(value) / (value.endsWith("%") ? 100 : 1);
+      return property === "opacity" && conditions.length === 0 && share > 0 && share < 1;
+    })
+    .map(({ selector }) => selector);
   mock.module("convex/react", () => ({
     useAction: send,
     useConvex: () => ({ query: nothing }),
@@ -33,7 +52,12 @@ beforeAll(async () => {
     useMutation: send,
     usePaginatedQuery: () => ({ loadMore: nothing, results: [], status: "Exhausted" }),
     useQueries: () => ({}),
-    useQuery: () => LOSES_TRIP,
+    useQuery: (reference) =>
+      getFunctionName(reference) === "crm/destinationGuides:list" ? GUIDES : LOSES_TRIP,
+    useQuery_experimental: ({ query }) => ({
+      data: getFunctionName(query).endsWith("getLatestScan") ? null : { connection: "connected" },
+      status: "success",
+    }),
   }));
   const loaded = await Promise.all([
     import("react-dom/client"),
@@ -58,7 +82,9 @@ beforeAll(async () => {
     import("./workspace/officeCheckIn/OfficeSettingsDialog"),
     import("./workspace/officeCheckIn/OfficeSetupPanel"),
     import("./workspace/officeCheckIn/TeamRecordDialogs"),
+    import("./travellerApp/parts/destination/ChooseDialog"),
     import("./workspace/operations/PassportCheckForm"),
+    import("./workspace/operations/PassportNameScanModal"),
     import("./workspace/operations/PassportUploadModal"),
   ]);
   parts = Object.assign({}, ...loaded);
@@ -96,6 +122,17 @@ const open = () =>
       (field) => !(field.matches(":disabled") || field.getAttribute("aria-disabled") === "true")
     )
     .map((field) => field.getAttribute("aria-label") || field.id || field.name || field.role);
+/** The fields that wait and do not show it. The browser greys its own ticks and choices. */
+const notGrey = () =>
+  [
+    ...theForm().querySelectorAll(
+      'input:not([type="hidden"], [aria-hidden="true"], [type="file"], [type="date"][tabindex="-1"], [type="radio"], [type="checkbox"]), textarea, select, [role="radio"], [role="checkbox"], [role="combobox"]'
+    ),
+  ]
+    .filter(
+      (field) => !faded.some((selector) => field.matches(selector) || field.closest(selector))
+    )
+    .map((field) => field.getAttribute("aria-label") || field.id || field.className);
 const type = (field, text) => act(() => typeInto(dom, field, text));
 const fieldNamed = (label) => {
   const named = [...theForm().querySelectorAll("label")].find((one) =>
@@ -288,6 +325,7 @@ describe("While it saves, a form takes nothing and keeps what is typed", () => {
     await until(() => saves.length > 0);
     expect(saves).toHaveLength(1);
     expect(open()).toEqual([]);
+    expect(notGrey()).toEqual([]);
     // A browser takes the focus from a field that is switched off.
     act(() => field.blur());
     await act(async () => saves[0].reject(new Error("The server refused this")));
@@ -332,7 +370,43 @@ describe("While it saves, a form takes nothing and keeps what is typed", () => {
       />
     );
     expect(open()).toEqual([]);
+    expect(notGrey()).toEqual([]);
     expect(theForm().querySelector('[aria-label="Close"]').matches(":disabled")).toBe(false);
+  });
+});
+
+describe("Fields that wait are shown grey", () => {
+  test("the choices of a destination page", async () => {
+    await show(
+      <parts.ChooseDialog
+        choosing={{ busy: true, choose: nothing, clear: nothing, problem: null }}
+        destination="Kashmir"
+        landing={{ current: null }}
+        onClose={nothing}
+        open
+        trip={{ chosenId: null, note: "", suggestedId: "guide-Kashmir" }}
+      />
+    );
+    expect(theForm().querySelectorAll('[role="radio"]')).toHaveLength(2);
+    expect(open()).toEqual([]);
+    expect(notGrey()).toEqual([]);
+  });
+
+  test("the folder of a passport name scan, and not before it starts", async () => {
+    await show(
+      <parts.PassportNameScanModal
+        jobCards={[{ id: "job-a", label: "JC-SCAN-A" }]}
+        onClose={nothing}
+        open
+      />
+    );
+    const folder = () => document.querySelector("#passport-name-scan-folder");
+    await type(folder(), "folderAAAAAAAAAAAAAA");
+    expect(notGrey()).toEqual(["passport-name-scan-folder"]);
+    await submit();
+    await until(() => saves.length > 0);
+    expect(open()).toEqual([]);
+    expect(notGrey()).toEqual([]);
   });
 });
 
