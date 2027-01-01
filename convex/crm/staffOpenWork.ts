@@ -131,7 +131,7 @@ const WORDS = {
     one: "Ticketing SPOC of 1 open query",
   },
   tourManager: {
-    handOver: "Open their place on the trip, choose Edit tour manager and pick somebody else.",
+    handOver: "Open the trip, take them off as tour manager and choose somebody else.",
     many: "Tour Manager in {n} places on open Job Cards",
     one: "Tour Manager in 1 place on an open Job Card",
   },

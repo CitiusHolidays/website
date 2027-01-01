@@ -178,7 +178,7 @@ over by itself. Admin and Directors delete staff, and each of them can hand over
 | Contracting, Operations or Ticketing SPOC of a Job Card that is not Closed | The Assign forms of the Job Card |
 | Sales Rep of the query behind such a Job Card | Edit query |
 | SPOC of a travel series that is not Closed, on such a Job Card | Travel in Series column, Edit |
-| Tour Manager with an Assigned place on such a Job Card | Edit tour manager |
+| Tour Manager with an Assigned place on such a Job Card | The tour manager of the trip in Operations: take them off, choose somebody else |
 | Expenses and leave requests that wait for their approval | An Admin or Director decides them |
 | Reporting manager or Leave head approver of active staff | Edit staff |
 | Leave final authority of active staff | Leave workbook tab: upload the leave matrix with another name |
