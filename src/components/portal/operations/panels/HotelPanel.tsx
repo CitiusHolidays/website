@@ -6,6 +6,7 @@ import { useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
@@ -48,7 +49,7 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const { finish } = useOperations();
   const { confirm } = usePortalConfirm();
   const create = useMutation(api.crm.ops.createHotel);
-  const update = useMutation(api.crm.ops.updateHotel);
+  const update = useClashMutation(api.crm.ops.updateHotel);
   const remove = useMutation(api.crm.ops.removeHotel);
   const groups = useTripGroups(trip.jobCardId) ?? [];
   const save = useSave();

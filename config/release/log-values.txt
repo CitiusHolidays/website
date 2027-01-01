@@ -46,6 +46,7 @@ convex/crm/importRows.ts: row.sourceRowNumber
 convex/crm/inboundQueryIntents.ts: cause.name
 convex/crm/inboundQueryIntents.ts: plan.intentId
 convex/crm/invoiceCommands.ts: linkId
+convex/crm/jobCardActions.ts: refusal
 convex/crm/jobCardDeletion.ts: stage
 convex/crm/leave.ts: decision.reason
 convex/crm/leave.ts: label
@@ -54,11 +55,12 @@ convex/crm/lib/codes.ts: cause
 convex/crm/lib/codes.ts: label
 convex/crm/lib/e2eOwnership.ts: documentId
 convex/crm/lib/e2eOwnership.ts: tableName
-convex/crm/lib/googleDriveApi.ts: await driveFailureFor(download)
 convex/crm/lib/googleDriveApi.ts: await driveFailureFor(response)
 convex/crm/lib/googleDriveApi.ts: await driveFailureFor(start)
 convex/crm/lib/googleDriveApi.ts: error
 convex/crm/lib/googleDriveApi.ts: failure
+convex/crm/lib/googleDriveFiles.ts: await driveFailureFor(response)
+convex/crm/lib/googleDriveFiles.ts: failure
 convex/crm/lib/inboundIntentPreparation.ts: label
 convex/crm/lib/paymentLinkRefusal.ts: newRequest
 convex/crm/lib/paymentLinkRefusal.ts: refusal
@@ -137,9 +139,23 @@ convex/crm/queryDeletion.ts: linkedSummary
 convex/crm/queryStatusPolicy.ts: args.salesStatus
 convex/crm/queryStatusPolicy.ts: field
 convex/crm/queryStatusPolicy.ts: terminalStatus
+convex/crm/rooms.ts: args.room.trim()
+convex/crm/rooms.ts: current?.room
+convex/crm/rooms.ts: kind
+convex/crm/rooms.ts: members.length
+convex/crm/rooms.ts: name
+convex/crm/rooms.ts: next.kind
+convex/crm/rooms.ts: place?.room
+convex/crm/rooms.ts: room
+convex/crm/rooms.ts: roomChangedWords(args.room.trim(), members.length)
+convex/crm/rooms.ts: roomChangedWords(args.seenRoom, 1)
+convex/crm/rooms.ts: run.changes.length
 convex/crm/seenValues.ts: inOneList(labels)
 convex/crm/seenValues.ts: moved
 convex/crm/seenValues.ts: name
+convex/crm/settings.ts: [ "Nothing was changed.", ...(surprises.length > 0 ? [`These switches have no row and were not named: ${surprises.join(", ")}.`] : []), ...(present.length > 0 ? [`These have a row already: ${present.join(", ")}.`] : []), ].join(" ")
+convex/crm/settings.ts: problem
+convex/crm/settings.ts: wrong.join(", ")
 convex/crm/staff.ts: labels.inactive
 convex/crm/staff.ts: labels.invalid
 convex/crm/staff.ts: openWorkRefusal(openWork)
@@ -153,6 +169,28 @@ convex/crm/travellerGuardians.ts: problem
 convex/crm/travellers.ts: covered.length
 convex/crm/travellers.ts: noteProblem
 convex/crm/tripContacts.ts: label
+convex/crm/tripCounts.ts: args.jobCardId
+convex/crm/tripCounts.ts: jobCardId
+convex/crm/tripCounts.ts: people
+convex/crm/tripCounts.ts: result
+convex/crm/tripPassportActions.ts: done
+convex/crm/tripPassportActions.ts: error
+convex/crm/tripPassportActions.ts: failed
+convex/crm/tripPassportActions.ts: failureWords(error instanceof BadFile ? error.failure : "photo_unreadable")
+convex/crm/tripPassportActions.ts: gone
+convex/crm/tripPassportActions.ts: limit.retryAfterSeconds
+convex/crm/tripPassportActions.ts: made
+convex/crm/tripPassportActions.ts: problem
+convex/crm/tripPassportActions.ts: read.failure
+convex/crm/tripPassportActions.ts: settled.length
+convex/crm/tripPassportActions.ts: token.failure
+convex/crm/tripPassportActions.ts: total.changed
+convex/crm/tripPassportActions.ts: total.failed
+convex/crm/tripPassportActions.ts: total.folders
+convex/crm/tripPassportActions.ts: troubles.join(", ")
+convex/crm/tripPassportCleanup.ts: leaveThem
+convex/crm/tripPassports.ts: failureWords("copy_missing")
+convex/crm/tripPassports.ts: limit.retryAfterSeconds
 convex/crm/tripPhotoActions.ts: height
 convex/crm/tripPhotoActions.ts: width
 convex/crm/validateReturnContract.ts: errors.join("\n")
@@ -180,6 +218,7 @@ convex/lib/authEmailDelivery.ts: outcome.purpose
 convex/lib/authEmailDelivery.ts: outcome.status
 convex/lib/authOriginPolicy.ts: mismatch.key
 convex/lib/authOriginPolicy.ts: selected.key
+convex/lib/boundedText.ts: label
 convex/lib/dayPlan.ts: TEXT_LABELS[field]
 convex/lib/dayPlan.ts: TEXT_LIMITS[field]
 convex/lib/dayPlan.ts: day

@@ -110,7 +110,9 @@ describe("two staff at once", () => {
     await move(two, "Anna", null);
     await move(two, "Carl", room);
     await settle(t);
-    await expect(move(one, "Bela", room, ["Anna"])).rejects.toThrow("In it now: Carl");
+    await expect(move(one, "Bela", room, ["Anna"])).rejects.toThrow(
+      "The people in Room 2 changed meanwhile"
+    );
     await settle(t);
     expect(await mixed()).toEqual([]);
   });
@@ -160,7 +162,9 @@ describe("two staff at once", () => {
       seenRoom: first.room,
       travellerId: ids.Anna,
     });
-    await expect(undone).rejects.toThrow("The room was changed since, so Anna stays in Room 1.");
+    await expect(undone).rejects.toThrow(
+      "The room was changed since, so this traveller stays in Room 1."
+    );
     await settle(t);
     const carl = (await rooms()).find(({ people }) =>
       people.some(({ fullName }) => fullName === "Carl")
