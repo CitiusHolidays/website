@@ -156,7 +156,7 @@ export const deletePassportMetadata = internalMutation({
       await ctx.db.delete("passportDetails", existing._id);
       await forgetKeptOf(ctx, [existing._id]);
       await forgetScannedDetails(ctx, { guestLeaves: false, passports: [existing], traveller });
-      await forgetTripPassports(ctx, { passports: [existing], traveller });
+      await forgetTripPassports(ctx, traveller._id);
     }
     await patchPassportTraveller(ctx, traveller._id, {
       hasPassportScan: false,

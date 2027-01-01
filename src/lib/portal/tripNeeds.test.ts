@@ -15,6 +15,7 @@ import {
   tripHead,
   tripPeople,
   tripSteps,
+  waitingPassportsStay,
 } from "./tripNeeds";
 
 const TODAY = "2027-01-04";
@@ -326,4 +327,12 @@ describe("What a trip still needs", () => {
     expect(dayRange("2027-02-28", "2027-03-03")).toBe("28 Feb to 3 Mar");
     expect(dayRange(null, null)).toBe("No dates yet");
   });
+});
+
+test("Before people are deleted, the question speaks of waiting passports only when there are some", () => {
+  const waits = departure({ ...EVERYBODY, passportFilesDoubtful: 1 });
+  expect(waitingPassportsStay([departure(EVERYBODY)])).toBe("");
+  expect(waitingPassportsStay([departure(EVERYBODY), waits])).toBe(
+    " A passport that still waits for somebody to look at it stays under Passports. Take it off there."
+  );
 });

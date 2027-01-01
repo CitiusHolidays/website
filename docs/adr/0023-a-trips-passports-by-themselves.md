@@ -124,13 +124,12 @@ The clean up after a trip looks at the dates and at its switch again before ever
 alone for 14 days after somebody made it end earlier. Nothing that arrived in the last 14 days goes, nor the
 passport of somebody who was changed or checked in that time, and the folder stays with it.
 
-When a traveller is deleted, a waiting file goes along only when it is surely theirs: the same number, the
-same whole name, and nothing that speaks against it. The reason it waits for, a birth date or any other detail
-that differs, or another gender does (`isSurelyTheirs`). That a scan is poor speaks for nobody, so it stays as
-well when somebody else on the trip has a name that comes close or the same number (`isNobodyElses`), also
-somebody who does not travel: a father and his son can have one name, and the number may have been typed on the
-wrong one. A trip too large to read whole counts as in doubt. What stays waits for staff, and goes with the trip
-90 days after it.
+When a traveller, or only their passport, is deleted, the files that are on that traveller go along, and nothing
+that waits. A waiting file stays however much it looks like theirs, for staff to settle: a father and his son
+can have one name, a number may be typed on the wrong one of them, and whoever it belongs to may not be on the
+list yet. Four things delete a waiting file: a press on that very file ("Not for this trip"), its ten minutes
+as not a passport, the clean up 90 days after the trip, and the deletion of the whole trip. The delete question
+says so when the trip has one that waits.
 
 ### One Google account, several servers
 

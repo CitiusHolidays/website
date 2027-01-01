@@ -1733,7 +1733,7 @@ export async function deleteTravellerRecord(
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     forgetKeptOf(ctx, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
-    forgetTripPassports(ctx, { passports, traveller }),
+    forgetTripPassports(ctx, travellerId),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",

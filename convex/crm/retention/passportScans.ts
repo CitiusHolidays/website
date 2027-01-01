@@ -73,11 +73,7 @@ async function deletePassport(
   await ctx.db.delete("passportDetails", passport._id);
   await forgetKeptOf(ctx, [passport._id]);
   await forgetScannedDetails(ctx, { guestLeaves: false, passports: [passport], traveller });
-  await forgetTripPassports(ctx, {
-    olderThan: noticeCutoff(asOf),
-    passports: [passport],
-    traveller,
-  });
+  await forgetTripPassports(ctx, traveller._id, noticeCutoff(asOf));
   await deleteStorageWhenUnreferenced(ctx, passport.storageId);
   await ctx.db.patch("travellers", passport.travellerId, {
     hasPassportScan: false,

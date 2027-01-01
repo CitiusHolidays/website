@@ -34,7 +34,7 @@ const addGuest = (
   h: TripHarness,
   trip: Id<"jobCards">,
   name: Pick<MadeUpPassport, "given" | "surname"> = father,
-  more: { cancellation?: boolean } = {}
+  more: { isMinor?: boolean } = {}
 ) =>
   h.traveller(trip, {
     fullName: `${name.given} ${name.surname}`,
@@ -69,12 +69,12 @@ async function addWithNumber(
   number: string,
   guest: {
     birth?: string;
-    cancellation?: boolean;
+    isMinor?: boolean;
     name?: Pick<MadeUpPassport, "given" | "surname">;
   } = {}
 ) {
-  const { birth, cancellation, name } = guest;
-  const travellerId = await addGuest(h, trip, name, { cancellation });
+  const { birth, isMinor, name } = guest;
+  const travellerId = await addGuest(h, trip, name, { isMinor });
   await typeNumber(h, travellerId, number, birth);
   return travellerId;
 }
@@ -148,47 +148,62 @@ test("it went onto the son by itself, staff took it back, and the son got its nu
   expect((await fileOf(h, file._id))?.storageId).toBeDefined();
 });
 
-type Other = { cancellation?: boolean; name: Pick<MadeUpPassport, "given" | "surname"> } | null;
-const OTHERS: [who: string, other: Other, hasNumber: boolean][] = [
-  ["nobody else", null, false],
-  ["another name with the same number", { name: person(4) }, true],
-  [
-    "the same name in another spelling",
-    {
-      name: {
-        given: renewed.given.toLowerCase(),
-        surname: `${renewed.surname}-${renewed.surname}`,
-      },
-    },
-    false,
-  ],
-  ["the same name, not travelling", { cancellation: true, name: father }, false],
-];
-
-describe.each(OTHERS)(
-  "a poor scan of a guest's own, on the trip too: %s",
-  (_who, other, hasNumber) => {
-    test.each(["the guest", "the passport alone"])("deleting %s", async (what) => {
-      const h = await tripHarness();
-      const trip = await h.jobCard();
-      await h.drop(trip, [lastDigitOff(renewed)]);
-      const [{ id }] = await h.waiting(trip);
-      const number = await numberRead(h, id);
-      const own = await addWithNumber(h, trip, number);
-      if (other) {
-        await addWithNumber(h, trip, hasNumber ? number : "Z4000009", other);
-      }
-      await (what === "the guest"
-        ? remove(h, own)
-        : h
-            .as("operations")
-            .mutation(internal.crm.passport.deletePassportMetadata, { travellerId: own }));
-      // Nobody else could own it, so it goes along. Else staff find it waiting, as before.
-      expect(Boolean(await fileOf(h, id))).toBe(other !== null);
-      expect(await h.waiting(trip)).toHaveLength(other ? 1 : 0);
+test.each(["the guest", "the passport alone"])(
+  "a guest's own poor scan stays too when %s goes, and staff take it off",
+  async (what) => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [lastDigitOff(renewed)]);
+    const [{ id }] = await h.waiting(trip);
+    const own = await addWithNumber(h, trip, await numberRead(h, id));
+    await (what === "the guest"
+      ? remove(h, own)
+      : h
+          .as("operations")
+          .mutation(internal.crm.passport.deletePassportMetadata, { travellerId: own }));
+    // It names nobody who is gone, and both ways off the trip work.
+    const [left] = await h.waiting(trip);
+    expect(left).toMatchObject({ candidates: [], id });
+    await h.markNotPassport(id);
+    await h.undo(id);
+    const file = await fileOf(h, id);
+    await h.as("operations").mutation(api.crm.tripPassports.notForThisTrip, {
+      fileId: id,
+      revision: file?.revision ?? 0,
     });
+    expect(await h.all("tripPassportFiles")).toEqual([]);
   }
 );
+
+test.each([false, true])("the father is not on the list yet, son a child: %s", async (isMinor) => {
+  const h = await tripHarness();
+  const trip = await h.jobCard();
+  await h.drop(trip, [lastDigitOff(renewed)]);
+  const [{ id }] = await h.waiting(trip);
+  const son = await addWithNumber(h, trip, await numberRead(h, id), { isMinor });
+  await remove(h, son);
+  expect((await fileOf(h, id))?.storageId).toBeDefined();
+});
+
+test.each(["in one press", "father first", "son first"])("both are deleted, %s", async (how) => {
+  const h = await tripHarness();
+  const trip = await h.jobCard();
+  await h.drop(trip, [passportPage(father)]);
+  const [dad] = await h.all("travellers");
+  await h.drop(trip, [lastDigitOff(renewed)]);
+  const [{ id }] = await h.waiting(trip);
+  const son = await addWithNumber(h, trip, await numberRead(h, id));
+  const both = how === "son first" ? [son, dad._id] : [dad._id, son];
+  if (how === "in one press") {
+    await h.as("ops-head").mutation(api.crm.travellers.removeMany, { travellerIds: both });
+  } else {
+    await remove(h, both[0]);
+    await remove(h, both[1]);
+  }
+  await h.settle();
+  // His old passport was on him and went with him. The new one waits.
+  expect((await h.all("tripPassportFiles")).map(({ _id }) => _id)).toEqual([id]);
+});
 
 test("what stayed for staff goes with the trip, 90 days after it", async () => {
   const h = await tripHarness();

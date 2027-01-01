@@ -109,7 +109,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     }),
     forgetKeptOf(ctx, [traveller._id, ...passports.map(({ _id }) => _id)]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
-    forgetTripPassports(ctx, { passports, traveller }),
+    forgetTripPassports(ctx, traveller._id),
     ...meals.map((meal) => ctx.db.delete("mealPreferences", meal._id)),
     ...rooming.map((entry) =>
       ctx.db.patch("roomingListEntries", entry._id, { notes: undefined, sharingWith: undefined })

@@ -3,15 +3,9 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { deleteStorageFile } from "./lib";
 import { isMadeHere } from "./lib/driveServer";
-import { hasSameNumber, namesComeClose, passportConflicts } from "./lib/passportDecision";
-import type { PassportFields } from "./lib/passportFields";
-import { nameTokens } from "./lib/passportNameMatching";
-import { recordedSex } from "./lib/recordedSex";
-import { passportDetailsOf, readPassportPayload } from "./passportDetailsWrite";
-import { mayBeAnothersNumber } from "./passportNumberHolders";
+import { passportDetailsOf } from "./passportDetailsWrite";
 import {
   addFile,
-  MATCH_LIMIT,
   moveFile,
   NO_COUNTS,
   NO_READING,
@@ -28,11 +22,6 @@ import {
  */
 
 type File = Doc<"tripPassportFiles">;
-type Guest = Pick<
-  Doc<"travellers">,
-  "_id" | "fullName" | "gender" | "givenName" | "jobCardId" | "surname"
->;
-
 /**
  * Deletes a stored picture unless a file or a traveller has it: a write that was sent twice finds the
  * picture it stored the first time.
@@ -130,93 +119,6 @@ export async function eraseFile(ctx: MutationCtx, file: File) {
   await removeFile(ctx, file);
 }
 
-/** Why a file waits, when that says nothing against its being the guest's own. Any other reason does. */
-const NOTHING_AGAINST = new Set<string | undefined>([
-  "already_verified",
-  "birth_year_unclear",
-  "check_digits_wrong",
-  "name_cut_short",
-  "no_machine_readable_lines",
-  "one_name_only",
-  "trip_too_large",
-  "which_group",
-]);
-
-/** Trips read whole in one transaction. The clean up at night goes through guests of many. */
-const TRIPS_READ = 3;
-const peopleByTransaction = new WeakMap<
-  object,
-  Map<Id<"jobCards">, Promise<Doc<"travellers">[]>>
->();
-
-/** Everybody on a trip, whether they travel or not. Null when that is too much to read here. */
-async function peopleOfTrip(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
-  const trips = peopleByTransaction.get(ctx) ?? new Map();
-  peopleByTransaction.set(ctx, trips);
-  if (!trips.has(jobCardId)) {
-    if (trips.size >= TRIPS_READ) {
-      return null;
-    }
-    trips.set(
-      jobCardId,
-      ctx.db
-        .query("travellers")
-        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-        .take(MATCH_LIMIT + 1)
-    );
-  }
-  const people: Doc<"travellers">[] = await trips.get(jobCardId);
-  return people.length > MATCH_LIMIT ? null : people;
-}
-
-/**
- * Whether nobody else on the trip could own a waiting file that looks like this guest's: nobody has a
- * name the matching would take for the one in it, and nobody has its number. Why a file waits often
- * speaks of a poor scan only, and a number may have been typed on the wrong one of two namesakes.
- */
-async function isNobodyElses(ctx: MutationCtx, file: File, guest: Guest) {
-  const people = await peopleOfTrip(ctx, guest.jobCardId);
-  const name = nameTokens(file.givenNames, file.surname);
-  const isNamed = ({ _id, fullName, givenName, surname }: Doc<"travellers">) =>
-    _id !== guest._id && namesComeClose(name, nameTokens(fullName, givenName, surname));
-  if (!people || people.some(isNamed)) {
-    return false;
-  }
-  const read = file.detailsCiphertext ? await readPassportPayload(file.detailsCiphertext) : null;
-  return Boolean(read?.number) && !(await mayBeAnothersNumber(ctx, guest, read?.number ?? ""));
-}
-
-const isSame = (left: Set<string>, right: Set<string>) =>
-  left.size > 0 && left.size === right.size && [...left].every((word) => right.has(word));
-
-/**
- * Whether a waiting file is surely the guest's, so that it goes with them. It has their number and their
- * whole name, and nothing speaks against it: not the reason it waits for, no detail their passport has
- * otherwise, and no gender. The number may have been typed on the wrong person, a mother and her daughter
- * have names that come close, and a father and his son can have the very same one. In doubt it stays, for
- * staff to settle.
- */
-async function isSurelyTheirs(file: File, guest: Guest, theirPassports: readonly PassportFields[]) {
-  const { fullName, gender, givenName, surname } = guest;
-  const theirs = givenName && surname ? nameTokens(givenName, surname) : nameTokens(fullName);
-  if (
-    !(NOTHING_AGAINST.has(file.reason) && isSame(nameTokens(file.givenNames, file.surname), theirs))
-  ) {
-    return false;
-  }
-  const read = file.detailsCiphertext ? await readPassportPayload(file.detailsCiphertext) : null;
-  if (!read) {
-    return false;
-  }
-  const [recorded, printed] = [recordedSex(gender), recordedSex(read.sex)];
-  return (
-    !(recorded && printed && recorded !== printed) &&
-    theirPassports.some(
-      (stored) => hasSameNumber(stored, read) && passportConflicts(stored, read).length === 0
-    )
-  );
-}
-
 /**
  * When somebody last changed this person or this passport, or a part of it came: its row, a sheet's values,
  * the staff check, its picture, or another file of it. No timer, count or automatic room moves these, and
@@ -263,60 +165,22 @@ export async function isFileTouchedSince(ctx: QueryCtx, file: File, olderThan: n
   );
 }
 
-/** The waiting files, and those taken off as not a passport a moment ago, that go with a guest. */
-async function waitingThatAreTheirs(
-  ctx: MutationCtx,
-  traveller: Guest,
-  passports: readonly Pick<Doc<"passportDetails">, "encryptedPayload">[]
-) {
-  const onTrip = (status: "dismissed" | "waiting") =>
-    ctx.db
-      .query("tripPassportFiles")
-      .withIndex("by_jobCardId_and_status", (q) =>
-        q.eq("jobCardId", traveller.jobCardId).eq("status", status)
-      )
-      .collect();
-  const [waiting, dismissed, stored] = await Promise.all([
-    onTrip("waiting"),
-    onTrip("dismissed"),
-    Promise.all(passports.map(({ encryptedPayload }) => readPassportPayload(encryptedPayload))),
-  ]);
-  const theirPassports = stored.flatMap((fields) => fields ?? []);
-  const held = await Promise.all(
-    [...waiting, ...dismissed].map(async (file) =>
-      (await isSurelyTheirs(file, traveller, theirPassports)) &&
-      (await isNobodyElses(ctx, file, traveller))
-        ? [file]
-        : []
-    )
-  );
-  return held.flat();
-}
-
 /**
- * A passport or a guest goes: so do the files the guest's passport came from, here and in Drive, and
- * any file still waiting that is surely theirs and could be nobody else's. Every other one waits for
- * staff, and goes with the trip. `olderThan` leaves what arrived since alone.
+ * A passport or a guest goes, and with it the files the guest's passport came from, here and in Drive. What
+ * waits for a person stays, however much it looks like theirs: namesakes and mistyped numbers made every
+ * guess wrong in some case. Only a press on that very file, its ten minutes as not a passport, or the end
+ * of the trip deletes it. `olderThan` leaves what arrived since alone.
  */
 export async function forgetTripPassports(
   ctx: MutationCtx,
-  input: {
-    olderThan?: number;
-    passports: Pick<Doc<"passportDetails">, "encryptedPayload">[];
-    traveller: Guest;
-  }
+  travellerId: Id<"travellers">,
+  olderThan = Number.POSITIVE_INFINITY
 ) {
-  const { olderThan = Number.POSITIVE_INFINITY, passports, traveller } = input;
-  const theirs = await ctx.db
+  const files = await ctx.db
     .query("tripPassportFiles")
-    .withIndex("by_travellerId", (q) => q.eq("travellerId", traveller._id))
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
     .collect();
-  const going = [
-    ...theirs,
-    // Without this line a guest takes only what is on them, and staff settle every waiting one.
-    ...(await waitingThatAreTheirs(ctx, traveller, passports)),
-  ].filter(({ updatedAt }) => updatedAt < olderThan);
-  for (const file of going) {
+  for (const file of files.filter(({ updatedAt }) => updatedAt < olderThan)) {
     // biome-ignore lint/performance/noAwaitInLoops: each removal moves the same counts.
     await eraseFile(ctx, file);
   }

@@ -20,6 +20,7 @@ import {
   groupName,
   personName,
   tripThing,
+  waitingPassportsStay,
 } from "@/lib/portal/tripNeeds";
 import { PhoneMessagesSection } from "../../phoneMessages/PhoneMessagesSection";
 import { PassportCheckScanPane } from "../../workspace/operations/PassportCheckScanPane";
@@ -441,10 +442,12 @@ function PersonPresses({
   onNewPicture,
   person,
   save,
+  trip,
 }: {
   onNewPicture: () => void;
   person: Person;
   save: Save;
+  trip: Departure;
 }) {
   const { finish, reader, thing } = useOperations();
   const toast = usePortalToast();
@@ -488,7 +491,7 @@ function PersonPresses({
     const agreed = await confirm({
       confirmLabel: "Delete",
       danger: true,
-      message: `${personName(person.fullName)} and their passport leave this trip for good.`,
+      message: `${personName(person.fullName)} and their passport leave this trip for good.${waitingPassportsStay([trip])}`,
       title: "Delete from the trip?",
     });
     if (agreed && (await save.run(() => remove({ travellerId: person.id })))) {
@@ -505,7 +508,7 @@ function PersonPresses({
     const agreed = await confirm({
       confirmLabel: "Delete the passport",
       danger: true,
-      message: `The picture, the details read from it and the copy in Google Drive are deleted. ${name} stays on the trip, without a passport. It cannot be brought back.`,
+      message: `The picture, the details read from it and the copy in Google Drive are deleted. ${name} stays on the trip, without a passport. It cannot be brought back.${waitingPassportsStay([trip])}`,
       title: `Delete the passport of ${name}?`,
     });
     if (agreed && (await save.run(() => removePassport({ travellerId: person.id })))) {
@@ -632,7 +635,7 @@ function PersonForm({
       <TripFields {...fields}>{visaNotes.field}</TripFields>
       <ChildFields {...fields} />
       <FoldedFields {...fields} />
-      <PersonPresses onNewPicture={onNewPicture} person={person} save={save} />
+      <PersonPresses onNewPicture={onNewPicture} person={person} save={save} trip={trip} />
     </PanelForm>
   );
 }

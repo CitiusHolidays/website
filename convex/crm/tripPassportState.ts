@@ -28,9 +28,6 @@ export const LANES = 6;
 /** Longer than any single piece of work can run, so a lane or a claim that lapsed has died. */
 export const LEASE_MS = 10 * 60 * 1000;
 
-/** More travellers than this on one Job Card: a passport waits for a person. */
-export const MATCH_LIMIT = 1500;
-
 /** Everything a settled or refused file must not keep of a passport. */
 export const NO_READING = {
   ...NO_ROW_DETAILS,

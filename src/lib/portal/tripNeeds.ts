@@ -161,6 +161,12 @@ const countOf = (step: ServerStep | undefined, code: NeedCode) =>
   [...(step?.needs ?? []), ...(step?.underWay ?? [])].find((need) => need.code === code)?.count ??
   0;
 
+/** What a question before deleting people adds while passports of their trips wait: those stay. */
+export const waitingPassportsStay = (trips: readonly Pick<Departure, "steps">[]) =>
+  trips.some(({ steps }) => steps.some((step) => countOf(step, "passports_doubtful") > 0))
+    ? " A passport that still waits for somebody to look at it stays under Passports. Take it off there."
+    : "";
+
 interface Words {
   mark: TripMark;
   text: string;

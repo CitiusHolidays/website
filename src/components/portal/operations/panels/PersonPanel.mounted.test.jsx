@@ -183,6 +183,7 @@ const open = ({
   seesVisas = true,
   thingId = "travellers_1",
   tripsOnShow = [],
+  tripSteps = [],
 } = {}) => {
   const Panel = parts[PanelOf[panel]];
   return act(async () =>
@@ -209,6 +210,7 @@ const open = ({
                   jobCardId: "jobCards_1",
                   passportsRunningOut: [],
                   startDate: "2027-02-01",
+                  steps: tripSteps,
                   travelBatchId: null,
                 }}
               />
@@ -244,6 +246,21 @@ test("A passport on the wrong person can be deleted, after a question that says 
   await act(async () => cancel.click());
   await until(() => !question());
   expect(sent).toEqual([]);
+});
+
+test.each([
+  ["none waits", []],
+  [
+    "one waits",
+    [{ needs: [{ code: "passports_doubtful", count: 1 }], step: "passports", underWay: [] }],
+  ],
+])("The question speaks of a waiting passport of the trip: %s", async (_what, tripSteps) => {
+  await open({ tripSteps });
+  await act(async () => button().click());
+  await until(question);
+  expect(question().textContent.includes("stays under Passports. Take it off there.")).toBe(
+    tripSteps.length > 0
+  );
 });
 
 test("It is there for whoever could delete a scan before, and only while there is a picture", async () => {

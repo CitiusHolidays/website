@@ -16,6 +16,7 @@ import {
   personName,
   plural,
   tripThing,
+  waitingPassportsStay,
 } from "@/lib/portal/tripNeeds";
 import { GhostRows } from "../GhostRows";
 import { inTurn, partsInTurn } from "../inTurn";
@@ -116,7 +117,7 @@ function ChosenTools({
         hidden.length > 0
           ? ` Not in the list you see now: ${hidden.map(({ person }) => personName(person.fullName)).join(", ")}.`
           : ""
-      }`,
+      }${waitingPassportsStay(chosen.map(({ trip }) => trip))}`,
       title: `Delete ${people}?`,
     });
     if (!agreed) {

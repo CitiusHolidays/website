@@ -39,7 +39,7 @@ import {
   deleteTravellerRecord,
   fillTravellerFromPassport,
 } from "./travellers";
-import { isCleared, MATCH_LIMIT, moveFile, NO_READING } from "./tripPassportState";
+import { isCleared, moveFile, NO_READING } from "./tripPassportState";
 
 /**
  * What a passport file does to a traveller, and how that is taken back (ADR 0023). Every write goes
@@ -50,6 +50,9 @@ const GENDER = new Map([
   ["F", "Female"],
   ["M", "Male"],
 ]);
+
+/** More travellers than this on one Job Card: a passport waits for a person. */
+export const MATCH_LIMIT = 1500;
 
 type File = Doc<"tripPassportFiles">;
 

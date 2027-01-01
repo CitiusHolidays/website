@@ -531,32 +531,6 @@ test("deleting the wrong person leaves the waiting passport of whoever the numbe
   await h.settle();
   expect(await h.waiting(trip)).toHaveLength(1);
   expect(await h.blobs()).toHaveLength(1);
-  // Their own, waiting because it is hard to read, still goes with them.
-  const own = await typed(arun, arun.number);
-  const hard = page(20);
-  await h.drop(trip, [hard.slice(0, -1) + String((Number(hard.slice(-1)) + 1) % 10)]);
-  const before = (await h.all("tripPassportFiles")).length;
-  await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: own });
-  await h.settle();
-  const left = await h.all("tripPassportFiles");
-  expect(before).toBeGreaterThan(1);
-  expect(left.map(({ surname }) => surname)).toEqual([meera.surname]);
-  // The same when it was marked as not a passport a moment ago, and when that was taken back.
-  for (const isTakenBack of [false, true]) {
-    const again = await typed(arun, arun.number);
-    await h.drop(trip, [
-      `${hard.slice(0, -1)}${(Number(hard.slice(-1)) + 1) % 10}\n${isTakenBack}`,
-    ]);
-    const file = (await h.all("tripPassportFiles")).find(({ surname }) => surname === arun.surname);
-    await h.markNotPassport(file?._id ?? "");
-    if (isTakenBack) {
-      await h.undo(file?._id ?? "");
-    }
-    await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: again });
-    await h.settle();
-    const kept = await h.all("tripPassportFiles");
-    expect(kept.map(({ surname }) => surname)).toEqual([meera.surname]);
-  }
 });
 
 /** Saves the one passport that waits as somebody new, with what was read from it. */

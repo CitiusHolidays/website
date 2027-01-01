@@ -485,7 +485,8 @@ is stored. It runs cases 1 to 12; `RANDOM_CASES=13-200` runs others.
 46. **A passport on the wrong trip can be taken off it whole.** Every copy the CRM made goes at once; the
     person made from it goes unless staff worked on them; somebody else's file stays. *X
     (`crm/tripPassportWrongTrip.convex.integration.ts`), "a passport that is not for this trip" and "not a
-    passport: undone for some minutes, then its copies go, and it can be dropped again".*
+    passport: undone for some minutes, then its copies go, and it can be dropped again". Deleting a guest or
+    their passport takes what is on them, and nothing that waits.* `crm/tripPassportNamesake.convex.integration.ts`.
 47. **Trip passports never run without what deletes them.** *`crm/lib/controlsKeptTogether.test.ts`;
     `crm/operationalControls.convex.integration.ts`, "Trip passports and what deletes them".*
 48. **A write that arrives twice deletes no picture in use, and another Google account loses no file.**

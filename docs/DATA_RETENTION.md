@@ -175,7 +175,8 @@ panel.
   the file rows and drops, the files in the Job Card's Drive folder and then the folder. The CRM's own
   rows and copies go in that run. What is in Drive goes on a queue that `maintain_google_drive` works
   off every 15 minutes, so that job has to be on as well. Deleting a passport, a traveller or a Job
-  Card does the same at once. A file marked as not a passport keeps what was read, encrypted, for ten
+  Card does the same at once, for a passport and a traveller with what is on that traveller. A passport of
+  the trip that still waits for staff stays when a traveller is deleted, and goes with the trip. A file marked as not a passport keeps what was read, encrypted, for ten
   minutes with its picture, so that the press can be taken back; then both go in one step. Google does not let the CRM delete a file that belongs to another
   account. Such a file and its folder stay in Drive and are listed for an exact Admin in Settings,
   Integrations, with the account, to delete by hand. A folder that staff linked for a Passport Name

@@ -90,6 +90,8 @@ one traveller.
   was read, the CRM's copy and the file the CRM put into Drive go together ten minutes later, and until then
   `undo` brings all of it back, also why it had waited: `reason` says first that a decision was taken back. After that `undo` is refused with a sentence, and the file can be dropped again.
   `listFiles` says `canTakeBack` for as long.
+- Deleting a traveller or their passport takes the files on that traveller. One that waits stays in
+  `listWaiting`, whoever it looks like, until staff settle it or take it off.
 - `crm/tripPassports:notForThisTrip` (mutation, works) `{ fileId, revision }` gives `{ travellerKept }`. For
   "This passport is not for this trip". **Ask once before calling it: it cannot be undone.** `revision` is the one
   on the screen; it is refused when somebody settled, checked or changed the passport since. It works in

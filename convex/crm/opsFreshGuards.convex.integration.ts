@@ -458,14 +458,14 @@ describe("a second file waits that has the number of somebody on the trip", () =
   };
 
   test.each([
-    ["is theirs and goes with them", {}, 0],
-    ["says another gender and stays", { sex: "F" }, 1],
-    ["has another name and stays", { givenNames: "Someone Else" }, 1],
-  ])("it %s", async (_what, differs, left) => {
+    ["has their name", {}],
+    ["says another gender", { sex: "F" }],
+    ["has another name", { givenNames: "Someone Else" }],
+  ])("it %s and waits for staff when they are deleted", async (_what, differs) => {
     const { h, travellerId, waiting } = await waits(differs);
     await h.as("operations").mutation(api.crm.travellers.remove, { travellerId });
     await h.settle();
-    expect(await waiting()).toBe(left);
+    expect(await waiting()).toBe(1);
   });
 
   test("the clean up after a trip leaves one that came yesterday", async () => {
