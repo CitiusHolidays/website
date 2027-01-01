@@ -8,16 +8,16 @@ import {
 import { api } from "../_generated/api";
 import { encryptPassportFields } from "../lib/encryption";
 
-/** Last check: a waiting passport goes with a guest only when it has the guest's own number. Made-up people. */
+/** Last check: no number on a guest who is deleted takes a waiting passport along. Made-up people. */
 afterEach(endHarness);
 
 test.each([
-  ["TBA", 1],
-  ["To be shared", 1],
-  ["Z9999999", 1],
-  // The number of the passport itself: surely the same person's.
-  ["same", 0],
-] as const)("the guest's number is %s: %i passports still wait", async (typed, left) => {
+  "TBA",
+  "To be shared",
+  "Z9999999",
+  // The number of the passport itself, which may have been typed on the wrong one of two namesakes.
+  "same",
+] as const)("the guest's number is %s: the passport still waits", async (typed) => {
   const h = await tripHarness();
   const trip = await h.jobCard();
   const son = person(1);
@@ -47,7 +47,7 @@ test.each([
   await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId });
   await h.settle();
   expect({ blobs: (await h.blobs()).length, waiting: (await h.waiting(trip)).length }).toEqual({
-    blobs: left,
-    waiting: left,
+    blobs: 1,
+    waiting: 1,
   });
 });

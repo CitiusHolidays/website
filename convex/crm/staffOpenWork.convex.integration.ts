@@ -331,7 +331,7 @@ const CASES: Case[] = [
       return () =>
         c.admin.mutation(api.crm.ops.updateTourManager, { staffId: c.heir, tourManagerId });
     },
-    words: "Tour Manager in 1 place on an open Job Card: JC-1 Acme, Bali. Open their place",
+    words: "Tour Manager in 1 place on an open Job Card: JC-1 Acme, Bali. Open the trip",
   },
   {
     finished: async (c) => {
