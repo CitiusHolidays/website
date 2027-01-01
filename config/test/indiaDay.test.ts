@@ -13,6 +13,15 @@ const MOMENT = /^\s*$|\bnow\b|Now\b|At\b|Date\.now\(\)|[Tt]imestamp/;
 const MOVED_TO_INDIA = /IST_OFFSET_MS|INDIA_OFFSET_MS/;
 const NOT_THE_APP = /\.test\.|\.integration\.|\.fixture\.|\/_generated\//;
 
+/**
+ * The reminders still go by the UTC day. Moving them changes when a run started by hand at night sends
+ * email, which the owner decides (`emailsStayTheSame.convex.integration.ts`).
+ */
+const WAITS_FOR_THE_OWNER = new Map([
+  ["convex/crm/notificationWorkAudience.ts", 3],
+  ["convex/crm/workflowNudges.ts", 3],
+]);
+
 function utcDays(source: string) {
   return [...source.matchAll(DAY_OF_A_MOMENT)].flatMap(([words, from = "", ..._rest]) =>
     MOMENT.test(from) && !MOVED_TO_INDIA.test(from) ? [words] : []
@@ -32,7 +41,9 @@ test("no day is read off a moment in UTC", async () => {
   for await (const path of new Glob("{convex,src}/**/*.{ts,tsx,js,jsx}").scan(".")) {
     if (!NOT_THE_APP.test(path)) {
       const days = utcDays(readFileSync(path, "utf8"));
-      found.push(...days.map((words) => `${path}: ${words}`));
+      if (days.length !== (WAITS_FOR_THE_OWNER.get(path) ?? 0)) {
+        found.push(...days.map((words) => `${path}: ${words}`));
+      }
     }
   }
   expect(found).toEqual([]);

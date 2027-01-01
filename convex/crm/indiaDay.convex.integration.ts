@@ -1,7 +1,6 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
 import { classifyCustomerJourney } from "../customerJourneyModel";
 import { filterRecordsByDateRange } from "./lib";
 import { metricHarness } from "./metric.fixture";
@@ -86,80 +85,6 @@ describe("At 02:00 in India it is already the new day", () => {
         .map((row) => row.sourceId)
     );
     expect(overdue).toEqual([late]);
-  });
-});
-
-/** Presses "Run nudges now" as an Admin until every page is done, and names what each notice is about. */
-async function runNudgesNow(h: ReturnType<typeof office>) {
-  const [admin] = await Promise.all([
-    h.admin(),
-    h.t.run((ctx) =>
-      ctx.db.insert("staffUsers", {
-        active: true,
-        createdAt: 1000,
-        email: "head@metric.test",
-        emailNormalized: "head@metric.test",
-        name: "Synthetic Head",
-        roles: ["Accounts Head", "Operations Head", "Head of Ticketing"],
-        updatedAt: 1000,
-      })
-    ),
-  ]);
-  await admin.mutation(api.crm.workflowNudges.runNudgesNow, {});
-  await h.settle();
-  return await h.t.run(async (ctx) =>
-    (await ctx.db.query("notifications").collect()).map((row) => `${row.title}: ${row.entityId}`)
-  );
-}
-
-function notReady(h: ReturnType<typeof office>, jobCardId: Id<"jobCards">) {
-  return h.t.run((ctx) =>
-    ctx.db.insert("travellers", {
-      callingStatus: "Pending",
-      createdAt: 1000,
-      createdBy: "admin",
-      foodPreference: "Veg",
-      fullName: "Synthetic Guest",
-      guestType: "Employee",
-      jobCardId,
-      passportExpiryDate: YESTERDAY,
-      paymentType: "Company Paid",
-      roomType: "Single",
-      ticketStatus: "Pending Issue",
-      updatedAt: 1000,
-      visaRequired: true,
-      visaStatus: "Not Started",
-    })
-  );
-}
-
-describe("Run nudges now at 02:00 in India goes by the new day", () => {
-  test("an invoice due yesterday is overdue, and one due today is not", async () => {
-    const h = office();
-    const jobCardId = await h.job();
-    const late = await h.invoice(jobCardId, { dueDate: YESTERDAY });
-    await h.invoice(jobCardId, { dueDate: TODAY });
-    expect((await runNudgesNow(h)).filter((notice) => notice.startsWith("Invoice"))).toEqual([
-      `Invoice has overdue balance: ${late}`,
-    ]);
-  });
-
-  test("the fourteen days before a departure count from today", async () => {
-    const h = office();
-    const [gone, leavesToday, lastDay, tooFar] = await Promise.all(
-      [YESTERDAY, TODAY, "2026-12-15", "2026-12-16"].map((travelStartDate) =>
-        h.job({ travelStartDate })
-      )
-    );
-    await Promise.all([gone, leavesToday, lastDay, tooFar].map((id) => notReady(h, id)));
-    const notices = await runNudgesNow(h);
-    const about = (title: string) =>
-      new Set(
-        notices.filter((notice) => notice.startsWith(title)).map((line) => line.split(": ")[1])
-      );
-    expect(about("Visa blockers")).toEqual(new Set([leavesToday, lastDay]));
-    expect(about("Ticket blockers")).toEqual(new Set([leavesToday, lastDay]));
-    expect(about("Passport validity")).toEqual(new Set([leavesToday, lastDay, tooFar]));
   });
 });
 

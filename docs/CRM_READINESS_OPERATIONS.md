@@ -65,7 +65,6 @@ deployment's readiness row as proof for another.
 ## Workflow nudge policy and recovery
 
 - `thresholdHours` is the detection boundary for the selected rule. It must be finite and between 0 and 720 hours. Saving a different threshold changes the Query or Job Card age comparison and its notification copy.
-- Overdue invoices and departures count from the calendar day in India, also for a run started by hand at night.
 - Repeat quieting is a separate fixed 24-hour policy. Lowering a detection threshold never shortens the replay-deduplication window.
 - Only `expired` or `critical` canonical passport urgency blocks departure; warning, ok, and unknown states do not alert. Notification text contains the Job Card code, never Traveller names or passport values.
 - One active generation rejects overlap and stale continuation tokens. Transient page failures retry after bounded one-, two-, and four-minute delays; the fourth failed attempt is terminal and remains inspectable.
