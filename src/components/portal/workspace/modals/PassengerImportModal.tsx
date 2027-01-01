@@ -11,6 +11,7 @@ import {
   useReportUnsavedChanges,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { SelectableDataTable } from "@/components/portal/SelectableDataTable";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
@@ -906,7 +907,7 @@ function PassengerImportProgress({
 /** Which Job Card and which file. A panel of a trip knows both already. */
 function ImportSource({ hasFile, view }: { hasFile: boolean; view: PassengerImportView }) {
   return (
-    <fieldset className="min-w-0" disabled={view.isSaving}>
+    <SavingFields className="min-w-0" saving={view.isSaving}>
       <div className="grid gap-4 md:grid-cols-2">
         {view.isInPanel ? null : (
           <Select
@@ -935,7 +936,7 @@ function ImportSource({ hasFile, view }: { hasFile: boolean; view: PassengerImpo
           }
         />
       </div>
-    </fieldset>
+    </SavingFields>
   );
 }
 
@@ -994,14 +995,14 @@ export function PassengerImportModal(props: PassengerImportModalProps) {
     >
       <ImportSource hasFile={Boolean(props.initialFile)} view={view} />
       {reading ? (
-        <fieldset className="min-w-0" disabled={isSaving}>
+        <SavingFields className="min-w-0" saving={isSaving}>
           <SheetReadingPanel
             choices={view.choices}
             key={view.fileName}
             onChoose={view.chooseReading}
             reading={reading}
           />
-        </fieldset>
+        </SavingFields>
       ) : null}
       {view.parsed && (hasRows || !reading) ? <PassengerImportPreview view={view} /> : null}
     </ImportModalShell>

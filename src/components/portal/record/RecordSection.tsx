@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useId, useRef } from "react";
 import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { PRIVATE_FORM } from "@/lib/privateForm";
 import type { AskedFact } from "./missingFact";
@@ -111,9 +112,9 @@ function RecordEditForm({
         </p>
       ) : null}
       <UnsavedChangesProvider report={edit.report}>
-        <fieldset
+        <SavingFields
           className={`grid min-w-0 gap-4 ${columns === 2 ? "min-[26rem]:grid-cols-2" : ""}`}
-          disabled={edit.saving}
+          saving={edit.saving}
         >
           {visible.map((field) => (
             <RecordFieldInput
@@ -124,7 +125,7 @@ function RecordEditForm({
               value={edit.draft[field.name] ?? ""}
             />
           ))}
-        </fieldset>
+        </SavingFields>
       </UnsavedChangesProvider>
       <div className="mt-4 flex justify-end gap-2">
         <Button

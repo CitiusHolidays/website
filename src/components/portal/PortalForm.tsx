@@ -56,7 +56,7 @@ interface PortalFormProps extends Omit<ComponentProps<"form">, "onSubmit"> {
   problems?: () => NamedProblems;
   /**
    * True while a save runs: all of the form waits, so nobody types what the save does not take.
-   * "heldInside": the form holds its fields itself, with `SavingFields` or a disabled `<fieldset>`.
+   * "heldInside": the form holds its fields itself, with `SavingFields`.
    * "typingGoesOn": what is typed meanwhile is kept and still to be saved.
    */
   saving: boolean | "heldInside" | "typingGoesOn";

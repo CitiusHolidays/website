@@ -7,6 +7,7 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
 import type { RecordValues } from "@/components/portal/record/recordSave";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatDisplayDate } from "@/lib/formatDate";
 import type { NamedProblems } from "@/lib/portal/fieldProblems";
@@ -147,14 +148,14 @@ export function RowForm({
         </p>
       ) : null}
       <UnsavedChangesProvider report={edit.report}>
-        <fieldset
+        <SavingFields
           className="grid min-w-0 @[28rem]/part:grid-cols-2 grid-cols-1 gap-4"
-          disabled={saving}
+          saving={saving}
         >
           {fields.map((field) => (
             <RowFieldInput edit={edit} field={field} key={field.name} />
           ))}
-        </fieldset>
+        </SavingFields>
       </UnsavedChangesProvider>
       {/* Beside the button it changes: at the top of a long form nobody would see it. */}
       {goneTitle ? (

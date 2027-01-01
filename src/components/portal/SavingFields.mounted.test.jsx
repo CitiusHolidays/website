@@ -39,12 +39,15 @@ beforeAll(async () => {
     import("react-dom/client"),
     import("@/components/ui/application-checkbox"),
     import("@/components/ui/application-radio"),
+    import("@/components/ui/application-select"),
+    import("@/components/ui/application-switch"),
     import("./PortalConfirmDialog"),
     import("./PortalForm"),
     import("./PortalModalForm"),
     import("./PortalPanel"),
     import("./PortalToast"),
     import("./SaveViewDialog"),
+    import("./SavingFields"),
     import("./destinations/AddDestinationDialog"),
     import("./jobCard/TripAccessForm"),
     import("./paymentReview/PaymentPanel"),
@@ -59,6 +62,7 @@ beforeAll(async () => {
     import("./workspace/operations/PassportUploadModal"),
   ]);
   parts = Object.assign({}, ...loaded);
+  parts.OurSelect = loaded[3].Select;
   parts.SaveViewDialog = loaded.find((one) => one.default?.name === "SaveViewDialog").default;
 });
 afterEach(async () => {
@@ -383,6 +387,66 @@ describe("The shared form", () => {
   });
 });
 
+describe("Controls of ours that are no real inputs", () => {
+  /** Each says what it was changed to. */
+  function Controls({ changed, saving }) {
+    const { Checkbox, OurSelect, Radio, RadioGroup, SavingFields, Switch } = parts;
+    return (
+      <SavingFields saving={saving}>
+        <Checkbox aria-label="tick" checked={false} onCheckedChange={() => changed("tick")} />
+        <RadioGroup onValueChange={() => changed("choice")} value="a">
+          <Radio aria-label="first" value="a" />
+          <Radio aria-label="choice" value="b" />
+        </RadioGroup>
+        <Switch aria-label="switch" checked={false} onCheckedChange={() => changed("switch")} />
+        <OurSelect
+          aria-label="list"
+          onOpenChange={() => changed("list")}
+          onValueChange={nothing}
+          options={[{ label: "One", value: "1" }]}
+          value="1"
+        />
+      </SavingFields>
+    );
+  }
+  const click = (node) => {
+    for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      node.dispatchEvent(new dom.window.MouseEvent(name, { bubbles: true, cancelable: true }));
+    }
+    node.click();
+  };
+  const space = (node) => {
+    node.focus();
+    for (const name of ["keydown", "keyup"]) {
+      node.dispatchEvent(
+        new dom.window.KeyboardEvent(name, { bubbles: true, cancelable: true, key: " " })
+      );
+    }
+  };
+  async function changedBy(press, saving) {
+    const changes = new Set();
+    root = parts.createRoot(document.body.appendChild(document.createElement("main")));
+    await act(async () =>
+      root.render(<Controls changed={(name) => changes.add(name)} saving={saving} />)
+    );
+    for (const name of ["tick", "choice", "switch", "list"]) {
+      // biome-ignore lint/performance/noAwaitInLoops: a person presses one after another.
+      await act(async () => press(document.querySelector(`[aria-label="${name}"]`)));
+    }
+    return changes;
+  }
+
+  test.each([
+    ["a click", click],
+    ["Space", space],
+  ])("take nothing by %s while the form saves", async (_name, press) => {
+    expect([...(await changedBy(press, true))]).toEqual([]);
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    expect((await changedBy(press, false)).size).toBeGreaterThanOrEqual(3);
+  });
+});
+
 test("the note of a trip takes typing while it saves, and keeps it as still to be saved", async () => {
   let arrives;
   function Note() {
@@ -406,10 +470,12 @@ test("the note of a trip takes typing while it saves, and keeps it as still to b
 
 const PORTAL = import.meta.dir;
 const SOURCE = /\.(?:js|jsx|ts|tsx)$/;
-/** A group of fields, or a field that is switched off by itself. */
-const HOLDS_FIELDS = /^(?:SavingFields|fieldset)$|(?:Input|Select|Textarea)$/;
-/** A form that searches saves nothing. */
-const NOT_SAVED = new Set(["document-preview/DocumentPreviewHost.tsx", "PortalForm.tsx"]);
+/** A form that searches saves nothing; the other two are the shared parts themselves. */
+const NOT_SAVED = new Set([
+  "document-preview/DocumentPreviewHost.tsx",
+  "PortalForm.tsx",
+  "SavingFields.tsx",
+]);
 
 /** The elements of a file by name, each with its attributes as they are written. */
 function elementsOf(file) {
@@ -436,22 +502,23 @@ function elementsOf(file) {
   return found;
 }
 
-/** Whether a file has a form that would go on taking what its save does not. */
+/**
+ * Whether a file has a form that would go on taking what its save does not. Only `SavingFields` holds
+ * our tick boxes and choices; a plain `<fieldset disabled>` leaves them open, also by the keyboard.
+ */
 function takesTypingWhileSaving(file) {
   const elements = elementsOf(file);
-  const heldInside = elements.some(
+  const named = (...names) => elements.filter(({ name }) => names.includes(name));
+  const groups = named("SavingFields").filter(({ attributes }) => attributes.has("saving"));
+  const heldInside = named("PortalForm", "form").filter(
     ({ attributes, name }) =>
-      (attributes.has("saving") || attributes.has("disabled") || attributes.has("busy")) &&
-      HOLDS_FIELDS.test(name)
+      name === "form" || [undefined, '"heldInside"'].includes(attributes.get("saving"))
   );
-  return elements.some(({ attributes, name }) => {
-    const saving = attributes.get("saving");
-    const says = name === "PortalForm" && saving !== undefined && saving !== '"heldInside"';
-    return (name === "PortalForm" || name === "form") && !(says || heldInside);
-  });
+  const isPlain = named("fieldset").some(({ attributes }) => attributes.has("disabled"));
+  return isPlain || groups.length < heldInside.length;
 }
 
-test("every form of the portal says what its fields do while it saves", () => {
+test("every form of the portal holds its fields with the shared part while it saves", () => {
   const files = readdirSync(PORTAL, { encoding: "utf8", recursive: true }).filter(
     (file) => SOURCE.test(file) && !file.includes(".test.") && !NOT_SAVED.has(file)
   );

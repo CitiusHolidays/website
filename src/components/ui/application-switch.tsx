@@ -1,8 +1,9 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, use } from "react";
 import { cn } from "@/lib/utils";
 import { Switch as BaseSwitch } from "./foundation/base";
+import { SavingContext } from "./savingContext";
 
 export interface SwitchProps
   extends Omit<
@@ -19,11 +20,13 @@ export interface SwitchProps
 export function Switch({
   children,
   className,
+  disabled,
   onCheckedChange,
   surface = "staff",
   thumbClassName,
   ...props
 }: SwitchProps) {
+  const saving = use(SavingContext);
   return (
     <BaseSwitch.Root
       className={cn(
@@ -33,6 +36,7 @@ export function Switch({
         className
       )}
       data-slot="switch"
+      disabled={disabled || saving}
       onCheckedChange={onCheckedChange}
       {...props}
     >

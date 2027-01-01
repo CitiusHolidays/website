@@ -7,6 +7,7 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import {
@@ -176,7 +177,7 @@ export function TripForm({
   };
   return (
     <PortalForm className="@container" onSubmit={save} saving="heldInside">
-      <fieldset className="mt-5 grid min-w-0 gap-5" disabled={busy}>
+      <SavingFields className="mt-5 grid min-w-0 gap-5" saving={busy}>
         {canManageOthers && !trip ? <PersonField onChange={change} value={draft.staffId} /> : null}
         <Input
           formField="destination"
@@ -212,7 +213,7 @@ export function TripForm({
           />
         </div>
         <JobCardField onChange={change} trip={trip} value={draft.jobCardId} />
-      </fieldset>
+      </SavingFields>
       <p className="mt-5 text-[length:var(--portal-meta-size)] text-brand-muted leading-5">
         The team can see your destination and dates. Add leave separately if needed.
       </p>

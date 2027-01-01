@@ -186,6 +186,35 @@ test("pending save locks all fieldsets and duplicate clicks, without submitting"
     "Draft saved. No submission alert has been sent."
   );
 });
+test("a tick made while the draft saves is not taken, by a click or by Space", async () => {
+  let resolve;
+  const save = () =>
+    new Promise((done) => {
+      resolve = done;
+    });
+  const host = await mount(fixture("ticks"), save);
+  const boxes = () => [...host.querySelectorAll('[role="checkbox"]')];
+  const ticked = () => boxes().filter((box) => box.getAttribute("aria-checked") === "true").length;
+  const space = (box) => {
+    box.focus();
+    for (const name of ["keydown", "keyup"]) {
+      box.dispatchEvent(
+        new dom.window.KeyboardEvent(name, { bubbles: true, cancelable: true, key: " " })
+      );
+    }
+  };
+  expect(boxes()).toHaveLength(18);
+  await act(async () => boxes()[0].click());
+  await act(async () => space(boxes()[1]));
+  expect(ticked()).toBe(2);
+  await act(async () => button(host, "Save draft").click());
+  await act(async () => boxes()[2].click());
+  await act(async () => space(boxes()[3]));
+  expect(ticked()).toBe(2);
+  await act(async () => resolve({ id: "report-ticks", revision: 1 }));
+  await act(async () => boxes()[2].click());
+  expect(ticked()).toBe(3);
+});
 test("unsaved navigation draft is scoped to the same staff and Job Card", async () => {
   const workspace = fixture("navigation");
   let host = await mount(workspace, async () => ({ id: "report", revision: 1 }));

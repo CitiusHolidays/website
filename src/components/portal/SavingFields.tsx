@@ -5,17 +5,21 @@ import { SavingContext } from "@/components/ui/savingContext";
 
 /**
  * Fields that wait while their form saves, so that nobody types what that save does not take. The
- * words in them stay. A field that is switched off loses the focus, so the one that had it gets it
+ * words in them stay. Use this and never a plain `<fieldset disabled>`, which stops no tick box,
+ * choice or list of ours. A field that is switched off loses the focus, so the one that had it gets it
  * back when the form is still there afterwards.
  */
 export function SavingFields({
   children,
   className = "contents",
+  label,
   saving,
 }: {
   children: ReactNode;
   /** The fields' own layout, where they need a box. Otherwise the group adds none. */
   className?: string;
+  /** What a screen reader calls the group. Without one it is no group to it. */
+  label?: string;
   saving: boolean;
 }) {
   const fieldsRef = useRef<HTMLFieldSetElement>(null);
@@ -39,7 +43,13 @@ export function SavingFields({
   }, [held]);
   return (
     <SavingContext value={held}>
-      <fieldset className={className} disabled={held} ref={fieldsRef} role="presentation">
+      <fieldset
+        className={className}
+        disabled={held}
+        ref={fieldsRef}
+        role={label ? undefined : "presentation"}
+      >
+        {label ? <legend className="sr-only">{label}</legend> : null}
         {children}
       </fieldset>
     </SavingContext>

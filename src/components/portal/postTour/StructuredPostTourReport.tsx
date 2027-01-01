@@ -6,6 +6,7 @@ import { type RefObject, useId, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import {
   AssessmentSection,
@@ -112,14 +113,14 @@ export function PostTourReportForm({
       ref={formRef}
       saving="heldInside"
     >
-      <fieldset className="min-w-0" disabled={pending}>
+      <SavingFields className="min-w-0" saving={pending}>
         <TourDetailsSection {...section} idPrefix={id} />
         <PerformanceSection {...section} />
         <HitMissSection {...section} />
         <SupplierSection {...section} />
         <ClosureSection {...section} />
         <AssessmentSection {...section} report={report} viewerName={workspace.viewerName} />
-      </fieldset>
+      </SavingFields>
       <p className="mb-4 max-w-prose text-[length:var(--portal-meta-size)] text-brand-muted leading-5">
         Submit shares the report with CRM staff and alerts only the selected Directors, Finance Head
         and related Sales/Contracting people. Drafts send no alert.

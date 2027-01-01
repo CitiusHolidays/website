@@ -7,6 +7,7 @@ import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityM
 import { Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
@@ -334,7 +335,7 @@ export function FlightImportModal({
       statusId={statusId}
       title="Import Flights"
     >
-      <fieldset className="min-w-0" disabled={isSaving}>
+      <SavingFields className="min-w-0" saving={isSaving}>
         <div className="grid gap-4 md:grid-cols-2">
           <Select
             label="Job Card"
@@ -350,16 +351,16 @@ export function FlightImportModal({
             onChange={handleFile}
           />
         </div>
-      </fieldset>
+      </SavingFields>
       {parsed ? (
-        <fieldset className="min-w-0" disabled={isSaving}>
+        <SavingFields className="min-w-0" saving={isSaving}>
           <SheetReadingPanel
             choices={choices}
             key={fileName}
             onChoose={chooseReading}
             reading={parsed.reading}
           />
-        </fieldset>
+        </SavingFields>
       ) : null}
       {groups.length + errors.length > 0 ? (
         <FlightImportPreview
