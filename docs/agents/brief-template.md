@@ -10,7 +10,7 @@ of it. Link to a page instead of repeating it. For several tickets at once, star
 ## Rules that decide
 - Read `AGENTS.md`, then `docs/agents/guards.md`. When a guard stops you, do what its message says.
 - Must not change: <what people see, may do, pay or receive, and what was settled before>
-- Files of others, leave them: <file or folder, and whose>
+- Files of others, leave them: <file or folder, and whose>; they are reached through <whom>
 - Stop and ask before: <live site, data, secrets, money, who sees or gets what>
 
 ## Goal
@@ -20,7 +20,7 @@ of it. Link to a page instead of repeating it. For several tickets at once, star
 Base <commit>. Branch <name>. Time <limit>; when it is up, stop and report what stands.
 
 ## Done
-1. <A result somebody can check, not a step>
+1. <A result somebody can check, not a step; for a try, how long before you stop>
 
 ## Proof
 - Go through it as <person> would: <what they do and what they must see>

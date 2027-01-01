@@ -1,8 +1,8 @@
 # When a change needs a second reader
 
-A second reader is a person or an agent who did not build the change. Run `bun run review:needed` in
-your branch when the work is done, and do what it says. If it cannot run, get one. The owner
-approves every merge.
+A second reader is a person or an agent who did not build the change. When the work is done, look in
+`docs/agents/warning-log.md`: while a line there is open, get one. Otherwise do what
+`bun run review:needed` says. If it cannot run, get one. The owner approves every merge.
 
 ## Always needs one
 
@@ -55,5 +55,5 @@ gets each open point in one sentence.
 - **Old tests changed with the code they guard**, for no good reason. It prints this too.
 - **A fault found on the live site that a check should have seen.** Nothing prints this one.
 
-The second reader judges the reason, and writes the sign by hand as a line in
-`docs/agents/warning-log.md`. For the next ten merges every change then gets a second reader.
+The second reader judges the reason and logs the first two; whoever finds a live fault logs the third.
+The line goes in `docs/agents/warning-log.md` and stays open for ten merges. The command does not read it.
