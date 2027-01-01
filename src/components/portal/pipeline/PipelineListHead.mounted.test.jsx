@@ -33,6 +33,17 @@ const TOTALS = {
     ],
   },
 };
+/** What the server counts now; null while it has not answered. */
+let totals = TOTALS;
+const salesTotals = (...counts) => ({
+  sales: {
+    ...TOTALS.sales,
+    stages: TOTALS.sales.stages.map(({ stage }, index) => ({
+      stage,
+      total: count(counts[index] ?? 0),
+    })),
+  },
+});
 let asked = [];
 /** Column reads of the last drawn page, by stage. */
 let columns = new Map();
@@ -80,13 +91,14 @@ beforeAll(() => {
         return;
       }
       asked.push(`${getFunctionName(reference)} ${args.pipeline}`);
-      return TOTALS[args.pipeline];
+      return totals?.[args.pipeline];
     },
   }));
 });
 
 beforeEach(() => {
   asked = [];
+  totals = TOTALS;
   columns = new Map();
   pages = filled;
   loadMore.mockClear();
@@ -150,7 +162,8 @@ async function mountHead({ pipelineMode = "sales", ...overrides } = {}) {
       </PipelineBoardProvider>
     );
   }
-  await act(async () => root.render(<Head />));
+  const render = () => act(async () => root.render(<Head />));
+  await render();
   const bar = container.querySelector("fieldset");
   return {
     amount: () => container.querySelector("h2").nextElementSibling?.textContent,
@@ -164,6 +177,7 @@ async function mountHead({ pipelineMode = "sales", ...overrides } = {}) {
           .click()
       ),
     pressed: () => bar.querySelector('[aria-pressed="true"]')?.textContent ?? "",
+    render,
     unmount: async () => {
       await act(async () => root.unmount());
       container.remove();
@@ -224,6 +238,45 @@ test("A phone always shows one stage, starting with the first", async () => {
   await head.press("Negotiation");
   expect(head.pressed()).toContain("Negotiation");
   await head.unmount();
+});
+
+test("A phone opens on the first stage with queries, and on the first when all are empty", async () => {
+  phone = true;
+  totals = salesTotals(0, 18, 3);
+  const head = await mountHead();
+  expect(head.pressed()).toContain("Proposal");
+  expect(stagesAsked()).toEqual(["Proposal"]);
+  await head.unmount();
+
+  totals = salesTotals(0, 0, 0);
+  const empty = await mountHead();
+  expect(empty.pressed()).toContain("Inquiry");
+  await empty.unmount();
+});
+
+test("Numbers that come late or change move nobody from the stage they are on", async () => {
+  phone = true;
+  totals = null;
+  const late = await mountHead();
+  // It asks for no stage before it knows which one has queries.
+  expect(stagesAsked()).toEqual([]);
+  expect(late.amount()).toBeUndefined();
+  totals = salesTotals(0, 18, 3);
+  await late.render();
+  expect(late.pressed()).toContain("Proposal");
+  totals = salesTotals(2, 0, 3);
+  await late.render();
+  expect(late.pressed()).toContain("Proposal");
+  await late.unmount();
+
+  totals = null;
+  const chosen = await mountHead();
+  await chosen.press("Inquiry");
+  expect(stagesAsked()).toEqual(["Inquiry"]);
+  totals = salesTotals(0, 18, 3);
+  await chosen.render();
+  expect(chosen.pressed()).toContain("Inquiry");
+  await chosen.unmount();
 });
 
 test("No amount is claimed while the first cards are on their way", async () => {
