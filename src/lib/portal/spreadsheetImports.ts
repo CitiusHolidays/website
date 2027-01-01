@@ -1,6 +1,7 @@
 import { importKeyOfPerson } from "@convex/crm/lib/importKeys";
 import { canBePassportNumber, comparedPassportNumber } from "@convex/crm/lib/passportFields";
 import {
+  indiaCalendarDate,
   parseIsoCalendarDate,
   parseNamedCalendarDate,
   parseNumericDmyCalendarDate,
@@ -1071,7 +1072,7 @@ function dateFromCell(cell: WorkbookCellValue, isBirthDate: boolean, dayOrder?: 
   }
   // Nobody is born in the future: "12/06/67" is 1967.
   const isShortYear = !(value instanceof Date) && SHORT_YEAR_RE.test(cellText(value));
-  return isBirthDate && isShortYear && date > new Date().toISOString().slice(0, 10)
+  return isBirthDate && isShortYear && date > indiaCalendarDate(Date.now())
     ? `${Number(date.slice(0, 4)) - 100}${date.slice(4)}`
     : date;
 }

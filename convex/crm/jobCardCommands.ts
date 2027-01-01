@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync, scheduleJobInvoiceMetricSync } from "./financeMetricSync";
+import { assertMayActOnJobCard, JOB_CARD_HOLDER_GATES } from "./jobCardActions";
 
 import { JOB_CARD_STATUS as JOB_CARD_STATUS_DEFINITION } from "./jobCardConstants";
 
@@ -79,10 +80,7 @@ export async function handleJobCardUpdate(
     travelStartDate?: string;
   }
 ) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.MANAGE_JOB_CARDS,
-    PERMISSIONS.MANAGE_OPERATIONS,
-  ]);
+  const access = await requireAnyPermission(ctx, JOB_CARD_HOLDER_GATES.edit.permissions);
   const id = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!id) {
     throw new ConvexError("Invalid Job Card id");
@@ -92,13 +90,7 @@ export async function handleJobCardUpdate(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
-    throw new ConvexError("Only assigned SPOCs, collaborators, and heads can edit this Job Card");
-  }
-  await assertWholeJobCard(ctx, access, job, linkedQuery);
+  await assertMayActOnJobCard(ctx, access, "edit", job, linkedQuery);
   if (args.confirmedPax !== undefined && args.confirmedPax < 1) {
     throw new ConvexError("Confirmed pax must be greater than zero");
   }
@@ -151,11 +143,7 @@ export async function handleJobCardUpdateStatus(
     status: "Open" | "In Operations" | "Ready for Departure" | "On Tour" | "Closed";
   }
 ) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.MANAGE_JOB_CARDS,
-    PERMISSIONS.MANAGE_OPERATIONS,
-    PERMISSIONS.MANAGE_FINANCE,
-  ]);
+  const access = await requireAnyPermission(ctx, JOB_CARD_HOLDER_GATES.moveOn.permissions);
   const id = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!id) {
     throw new ConvexError("Invalid Job Card id");
@@ -165,15 +153,7 @@ export async function handleJobCardUpdateStatus(
     throw new ConvexError("Job Card not found");
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
-  if (!canSeeJobCardRecord(access, job, linkedQuery)) {
-    throw new ConvexError("FORBIDDEN");
-  }
-  if (!canEditOperationsRecord(access, job)) {
-    throw new ConvexError(
-      "Only assigned Operations SPOC, collaborators, and heads can update status"
-    );
-  }
-  await assertWholeJobCard(ctx, access, job, linkedQuery);
+  await assertMayActOnJobCard(ctx, access, "moveOn", job, linkedQuery);
   await patchWithE2eOwnership(ctx, "jobCards", id, {
     status: args.status,
     ...editorPatch(access),

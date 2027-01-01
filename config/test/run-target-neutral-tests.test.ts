@@ -5,6 +5,7 @@ import {
   buildBunLaneEnv,
   buildBunParallelArg,
   classifyTargetNeutralTestArgs,
+  readsDatesInTheWest,
   STAFF_TIME_ZONE,
   shouldRunTestLanesConcurrently,
   takeLane,
@@ -27,6 +28,13 @@ describe("Target-neutral test runner selection", () => {
     expect(() =>
       classifyTargetNeutralTestArgs(["src/example.test.ts", "convex/example.convex.integration.ts"])
     ).toThrow("either Bun tests or Convex integration tests");
+  });
+
+  test("Reads dates on a western clock once for each full run, and not for chosen files", () => {
+    expect(readsDatesInTheWest([], classifyTargetNeutralTestArgs([]))).toBe(true);
+    expect(readsDatesInTheWest([], { bun: true })).toBe(true);
+    expect(readsDatesInTheWest([], { bun: false })).toBe(false);
+    expect(readsDatesInTheWest(["src/example.test.ts"], { bun: true })).toBe(false);
   });
 
   test("Runs one whole lane when the release gates name it", () => {

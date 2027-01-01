@@ -3,7 +3,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import {
   deleteLeaveMessage,
   leaveFormFields,
-  mayEditLeave,
+  leaveOffers,
 } from "../../workspace/admin/leaveRowModel";
 import {
   type LeaveDecision,
@@ -72,8 +72,11 @@ export function leaveActions(
   const [approve, ...laterStages] = leaveApprovalActions(row).map(({ key, label }) =>
     decision(key, label, "Approved")
   );
-  const canManageLeave = has(P.MANAGE_LEAVE);
-  const edit: RecordAction | null = mayEditLeave(row, { access: access ?? {}, canManageLeave })
+  const offers = leaveOffers(row, {
+    access: access ?? {},
+    canManageLeave: has(P.MANAGE_LEAVE),
+  });
+  const edit: RecordAction | null = offers.edit
     ? {
         id: "edit",
         label: "Edit leave",
@@ -82,7 +85,7 @@ export function leaveActions(
         pendingLabel: "Saving…",
       }
     : null;
-  const remove = canManageLeave
+  const remove = offers.remove
     ? deleteRecordAction({
         args: { leaveId: id },
         confirmMessage: deleteLeaveMessage(row),

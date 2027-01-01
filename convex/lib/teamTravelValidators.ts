@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { isCalendarDate } from "../crm/referenceTimePolicy";
 
 export const staffTravelStatusValidator = v.union(v.literal("planned"), v.literal("cancelled"));
 export const tourExperienceSourceValidator = v.union(
@@ -55,13 +56,9 @@ export const externalTourManagerFields = {
   reportedPastToursSource: v.optional(tourExperienceSourceValidator),
 };
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export function checkedTravelDates(startDate: string, endDate: string) {
   for (const date of [startDate, endDate]) {
-    if (
-      !(DATE_PATTERN.test(date) && Number.isFinite(Date.parse(`${date}T00:00:00.000Z`))) ||
-      new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date
-    ) {
+    if (!isCalendarDate(date)) {
       throw new ConvexError("Enter valid travel dates in YYYY-MM-DD format");
     }
   }

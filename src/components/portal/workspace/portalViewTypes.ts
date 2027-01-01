@@ -832,6 +832,9 @@ export interface PortalLeaveListRow {
   canApproveFinal?: boolean;
   canApproveHead?: boolean;
   canApproveHr?: boolean;
+  /** The server's answers for this person and this request. */
+  canDelete?: boolean;
+  canEdit?: boolean;
   canReject?: boolean;
   department?: string;
   endDate?: string;

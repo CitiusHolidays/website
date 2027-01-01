@@ -1,5 +1,6 @@
 "use client";
 
+import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "@convex/lib/profileName";
 import { ConvexError } from "convex/values";
 import { m } from "motion/react";
 import { useReducer, useRef, useState } from "react";
@@ -173,11 +174,12 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       return;
     }
 
-    if (trimmedName.length > 80) {
+    const changed = changedDetails(shownDetails, { name: trimmedName, phoneNumber: trimmedPhone });
+    if (changed.name && trimmedName.length > LONGEST_PROFILE_NAME) {
       dispatch({
         patch: {
           profileAlert: {
-            message: "Name is too long. Please keep it under 80 characters.",
+            message: PROFILE_NAME_TOO_LONG,
             type: "error",
           },
         },
@@ -203,9 +205,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
 
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
-    const result = await putProfile(
-      changedDetails(shownDetails, { name: trimmedName, phoneNumber: trimmedPhone })
-    );
+    const result = await putProfile(changed);
     const answerProblem = result.ok ? await saveMessagesAnswer(messagesAnswer, trimmedPhone) : null;
     savingRef.current = false;
 

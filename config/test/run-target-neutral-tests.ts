@@ -65,6 +65,10 @@ export function classifyTargetNeutralTestArgs(args: string[]) {
   return { bun: true, convex: true } as const;
 }
 
+/** Whether this run also reads every date on a clock west of UTC: once for each full run, never for chosen files. */
+export const readsDatesInTheWest = (args: readonly string[], lanes: { bun: boolean }) =>
+  lanes.bun && args.length === 0;
+
 function runSync(command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
   return (
     spawnSync(command, args, {
@@ -170,6 +174,9 @@ if (import.meta.main) {
       if (status !== 0) {
         process.exitCode = status;
       }
+    }
+    if (!process.exitCode && readsDatesInTheWest(args, lanes)) {
+      process.exitCode = runSync("bun", ["run", "test:west"]);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Target-neutral test runner failed");

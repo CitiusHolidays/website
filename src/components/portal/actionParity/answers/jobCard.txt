@@ -1,0 +1,177 @@
+assign-Contracting
+  Admin, Directors, Contracting Head, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, ticketing
+    open Job Card, collaborator
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    open Cement Job Card
+    Job Card of the person's own query
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+assign-Operations
+  Admin, Directors, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, ticketing
+    open Job Card, collaborator
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    open Cement Job Card
+    Job Card of the person's own query
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+assign-Ticketing
+  Admin, Directors, Head of Ticketing, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, ticketing
+    open Job Card, collaborator
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    open Cement Job Card
+    Job Card of the person's own query
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+delete
+  Admin, Directors, Accounts, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+  Admin, Directors, Accounts, Accounts Head, Operations Head, Director Cement
+    open Job Card, creator
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, ticketing
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card of the person's own query
+  nobody
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+edit
+  Admin, Directors, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, ticketing
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+    Job Card of the person's own query
+  Admin, Directors, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+move-on
+  Admin, Directors, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, contracting
+    open Job Card, ticketing
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+    Job Card of the person's own query
+  Admin, Directors, Accounts, Accounts Head, Operations, Operations Head, Finance, Director Cement
+    open Job Card, operations
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+share
+  Admin, Directors, Contracting Head, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, ticketing
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+    Job Card of the person's own query
+  Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+travel-batch
+  Admin, Directors, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, ticketing
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+    Job Card of the person's own query
+  Admin, Directors, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid
+
+unshare
+  Admin, Directors, Contracting Head, Operations Head, Director Cement
+    open Job Card, nobody
+    open Job Card, creator
+    open Job Card, ticketing
+    open Job Card, tour manager
+    open Job Card, tour manager of one group
+    open Cement Job Card
+    Job Card of the person's own query
+  Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+    open Job Card, operations
+    open Job Card, contracting
+    open Job Card, collaborator
+    In Operations Job Card, operations
+    Ready for Departure Job Card, operations
+    On Tour Job Card, operations
+    Closed Job Card, operations
+    Job Card with a payment link that is active
+    Job Card with a payment link that is paid

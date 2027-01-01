@@ -1,0 +1,40 @@
+approve
+  Admin, Directors, Finance, Director Cement
+    open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
+    open request for a trip they guide one group of
+  nobody
+    approved request
+    rejected request
+
+delete
+  Admin, Directors, Finance, Director Cement
+    open request
+    their own open request
+    open request for a trip they guide one group of
+    approved request
+    rejected request
+
+details
+  Admin, Directors, Finance, Director Cement
+    open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
+    open request for a trip they guide one group of
+  nobody
+    approved request
+    rejected request
+
+reject
+  Admin, Directors, Finance, Director Cement
+    open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
+    open request for a trip they guide one group of
+  nobody
+    approved request
+    rejected request

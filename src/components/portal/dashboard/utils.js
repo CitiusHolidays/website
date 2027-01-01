@@ -1,3 +1,4 @@
+import { instantMs } from "@convex/crm/referenceTimePolicy";
 import { formatDisplayDate, formatDisplayDateTime } from "@/lib/formatDate";
 import {
   EMPTY_DATE_RANGE,
@@ -59,8 +60,8 @@ export function isSummaryStale(iso, staleMinutes = 5) {
   if (!iso) {
     return false;
   }
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) {
+  const ms = instantMs(iso);
+  if (ms === null) {
     return false;
   }
   return Date.now() - ms > staleMinutes * 60 * 1000;
@@ -70,8 +71,8 @@ export function formatRelativeTime(iso) {
   if (!iso) {
     return "";
   }
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) {
+  const ms = instantMs(iso);
+  if (ms === null) {
     return "";
   }
   const diffMinutes = Math.max(0, Math.floor((Date.now() - ms) / 60_000));

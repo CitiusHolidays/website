@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { action } from "../_generated/server";
+import { boundedFileName } from "../lib/boundedText";
 import {
   cleanupUnreferencedUpload,
   readStoredFileForDownload,
@@ -154,7 +155,7 @@ export const attachFile = action({
         accessStaffId: access.staffId ? String(access.staffId) : undefined,
         category: "workingFile",
         createdBy: access.authUserId || access.email || "unknown",
-        fileName: args.fileName.trim() || "proposal attachment",
+        fileName: boundedFileName(args.fileName) || "proposal attachment",
         fileSize: blob.size,
         mimeType: normalizeMimeType(actualMimeType),
         proposalId: String(normalizedProposalId),
@@ -378,7 +379,7 @@ export const attachFinalizedPdf = action({
         accessStaffId: access.staffId ? String(access.staffId) : undefined,
         category: "proposalDoc",
         createdBy: access.authUserId || "unknown",
-        fileName: args.fileName.trim() || "proposal.pdf",
+        fileName: boundedFileName(args.fileName) || "proposal.pdf",
         fileSize: blob.size,
         mimeType: normalizeMimeType(actualMimeType),
         proposalId: String(normalizedProposalId),

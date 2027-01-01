@@ -29,9 +29,14 @@ export function leaveFormFields(row: LeaveListRow) {
   };
 }
 
-export function mayEditLeave(
+/** The server's answers for this request. One older than the page sends none; then the role decides. */
+export function leaveOffers(
   row: LeaveListRow,
   { access, canManageLeave }: Pick<LeaveViewProps, "access"> & { canManageLeave: boolean }
 ) {
-  return canManageLeave || (access.staffId === row.staffId && row.status === "Pending");
+  const isOwnPending = access.staffId === row.staffId && row.status === "Pending";
+  return {
+    edit: row.canEdit ?? (canManageLeave || isOwnPending),
+    remove: row.canDelete ?? canManageLeave,
+  };
 }

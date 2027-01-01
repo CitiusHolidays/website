@@ -43,7 +43,11 @@ async function requireOwner(ctx: Ctx, owner: PhotoOwner) {
     }
     return {
       access,
-      activity: { entityId: guide._id, entityType: "destinationGuide", name: guide.draft.title },
+      activity: {
+        entityId: guide._id,
+        entityType: "destinationGuide" as const,
+        name: guide.draft.title,
+      },
       current: await photoOfGuide(ctx, guide._id),
     };
   }
@@ -57,7 +61,7 @@ async function requireOwner(ctx: Ctx, owner: PhotoOwner) {
     access,
     activity: {
       entityId: job._id,
-      entityType: "jobCard",
+      entityType: "jobCard" as const,
       name: batch ? `${job.jobCode} ${batch.batchCode}` : job.jobCode,
     },
     current: await photoOfTrip(ctx, job._id, travelBatchId),

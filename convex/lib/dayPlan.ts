@@ -1,4 +1,5 @@
 import { ConvexError, type Infer, v } from "convex/values";
+import { calendarDayMs } from "../crm/referenceTimePolicy";
 
 /**
  * A trip's day plan: days, and the stops of each day. Operations write it on the Job Card; the
@@ -22,7 +23,6 @@ const TEXT_LIMITS = {
 } as const;
 type TextField = keyof typeof TEXT_LIMITS;
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const STOP_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const WHITESPACE = /\s+/g;
@@ -72,8 +72,7 @@ export const cleanPlanTitle = (value: string) => cleanText(value, "title");
 export const cleanChangeNote = (value: string | undefined) => cleanText(value ?? "", "changeNote");
 
 function utcTime(date: string) {
-  const time = ISO_DATE.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
-  return Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date ? null : time;
+  return calendarDayMs(date);
 }
 
 function cleanClock(value: string | null) {

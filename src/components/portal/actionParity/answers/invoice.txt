@@ -1,0 +1,22 @@
+delete
+  Admin, Directors, Accounts, Finance, Director Cement
+    invoice of a Job Card, nobody
+    invoice of a Job Card, tour manager
+    invoice of a Job Card, tour manager of one group
+    invoice of a Cement Job Card
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    invoice of a Job Card, operations
+  nobody
+    invoice with a payment link that is active
+    invoice with a payment link that is paid
+
+edit
+  Admin, Directors, Accounts, Finance, Director Cement
+    invoice of a Job Card, nobody
+    invoice of a Job Card, tour manager
+    invoice of a Job Card, tour manager of one group
+    invoice with a payment link that is active
+    invoice with a payment link that is paid
+    invoice of a Cement Job Card
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    invoice of a Job Card, operations

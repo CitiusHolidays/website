@@ -2,6 +2,7 @@ import { paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { expenseOutputValidator } from "./financeTicketingReturnContracts";
 import { expenseCurrencyValidator } from "./financeValidators";
+import { leaveActionFlagFields } from "./leaveActions";
 import { leaveTypeValidator } from "./leavePolicy";
 
 const isoDateTimeValidator = v.string();
@@ -42,6 +43,7 @@ export const approvalIdResultValidator = v.object({ id: v.id("approvalRequests")
 export const countResultValidator = v.number();
 
 export const leaveOutputValidator = v.object({
+  ...leaveActionFlagFields,
   canApproveFinal: v.boolean(),
   canApproveHead: v.boolean(),
   canApproveHr: v.boolean(),

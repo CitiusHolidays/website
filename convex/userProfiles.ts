@@ -13,6 +13,7 @@ import {
   publicAccountId,
 } from "./lib/customerIdentityAccess";
 import { stableProfileTimestamps } from "./lib/profileFallback";
+import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "./lib/profileName";
 import { isRuntimeString } from "./lib/runtimeValues";
 import { refreshExistingSacredBharatLeaderboardSummaries } from "./lib/sacredBharatLeaderboard";
 import {
@@ -132,6 +133,15 @@ export const updateMyProfile = mutation({
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
     const current = await getProfileForIdentity(ctx, identity);
+    // The app may send the whole form back. A long name that is saved already is no reason to refuse.
+    const saved = current?.name ?? identity.name ?? "";
+    if (
+      args.name !== undefined &&
+      args.name.trim() !== saved.trim() &&
+      args.name.trim().length > LONGEST_PROFILE_NAME
+    ) {
+      throw new ConvexError(PROFILE_NAME_TOO_LONG);
+    }
     const updatedAt = now();
 
     if (!current) {

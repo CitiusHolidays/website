@@ -168,11 +168,13 @@ const RECORD_DESTINATIONS = {
   externalTourManagerProfile: opened("external-tour-managers", "externalTourManager"),
   // The id is the Job Card the flights were imported for.
   flightGroup: jobCard,
+  googleDrive: nowhere,
   hotel: opened("hotels", "hotel"),
   inboundQueryIntent: opened("inbound-leads", "inboundIntent"),
   invoice: opened("finance", "invoice"),
   jobCard: jobCardDestinations,
   leave: opened("employees-on-leave", "leave"),
+  notificationEmail: nowhere,
   // The id is the traveller's.
   passport: opened("passport", "passport"),
   pnr: opened("flights", "pnr"),
@@ -184,6 +186,7 @@ const RECORD_DESTINATIONS = {
   query: queryDestinations,
   seatAllocation: opened("seat-allocation", "seat"),
   staffTravel: opened("travel-schedule", "trip"),
+  staffUser: nowhere,
   ticket: opened("tickets", "ticket"),
   // The id is the Tour Manager assignment; that page opens the assignment's Job Card.
   tourManager: (id) => [
@@ -194,7 +197,7 @@ const RECORD_DESTINATIONS = {
   visaRecord: opened("visa", "visa"),
 } as const satisfies Record<string, Destinations>;
 
-/** A notice can only be written about one of these, so a new kind needs its destination first. */
+/** Notices and activity rows are only written about these, so a new kind needs its destination first. */
 export type NotificationEntityType = keyof typeof RECORD_DESTINATIONS;
 
 export const NOTIFICATION_ENTITY_TYPES = Object.keys(RECORD_DESTINATIONS);

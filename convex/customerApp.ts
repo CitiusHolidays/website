@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { isAppPilotOn } from "./crm/appPilot";
 import { insertWithE2eOwnership } from "./crm/lib/e2eOwnership";
+import { indiaCalendarDate } from "./crm/referenceTimePolicy";
 import { activeTravellerEntitlements } from "./customerTripInvites";
 import { myFeedback, myFeedbackValidator } from "./lib/appTripFeedback";
 import { canonicalAuthUserId } from "./lib/authIdentity";
@@ -76,7 +77,6 @@ type Entitlement = Doc<"customerJourneyEntitlements">;
 
 const MAX_ENTITLEMENTS = 100;
 const MAX_ANNOUNCEMENTS = 50;
-const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 const phaseValidator = v.union(v.literal("upcoming"), v.literal("ongoing"), v.literal("past"));
 
@@ -162,16 +162,12 @@ const tripDetailValidator = v.object({
   updatedAt: v.number(),
 });
 
-function istDay(now: number) {
-  return new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
 export function tripPhase(
   startDate: string | null,
   endDate: string | null,
   referenceNow: number
 ): "upcoming" | "ongoing" | "past" {
-  const today = istDay(referenceNow);
+  const today = indiaCalendarDate(referenceNow);
   const start = startDate || null;
   const end = endDate || start;
   if (end && end < today) {
@@ -195,7 +191,7 @@ export const tripLastDay = (dates: TravelDates) =>
 /** From the trip's last day in India, when its feedback opens; never without dates. */
 export function tripLastDayReached(dates: TravelDates, referenceNow: number) {
   const lastDay = tripLastDay(dates);
-  return Boolean(lastDay && lastDay <= istDay(referenceNow));
+  return Boolean(lastDay && lastDay <= indiaCalendarDate(referenceNow));
 }
 
 async function callerIdentity(ctx: Ctx) {

@@ -2,7 +2,7 @@ import { type OptionalAction, QueryRowActions } from "@/components/portal/QueryR
 import type { LeaveViewProps } from "../portalViewTypes";
 import { DeleteButton, EditButton } from "../portalWorkspaceListUi";
 import { type LeaveDecisionState, leaveDecisionButtons } from "./LeaveDecisions";
-import { deleteLeaveMessage, leaveFormFields, mayEditLeave } from "./leaveRowModel";
+import { deleteLeaveMessage, leaveFormFields, leaveOffers } from "./leaveRowModel";
 import type { LeaveListRow } from "./leaveViewModel";
 
 export interface LeaveRowActionsInput
@@ -38,7 +38,8 @@ export function LeaveRowActions({
     approve: [approve, ...laterStages],
     reject,
   } = leaveDecisionButtons({ decisions, row });
-  const editButton: OptionalAction = mayEditLeave(row, { access, canManageLeave }) ? (
+  const offers = leaveOffers(row, { access, canManageLeave });
+  const editButton: OptionalAction = offers.edit ? (
     <EditButton aria-label={`Edit ${recordLabel}`} key="edit" onClick={edit} type="button" />
   ) : null;
   // Staff who do not manage leave have one thing to do with their own request, so it needs no menu.
@@ -50,7 +51,7 @@ export function LeaveRowActions({
         ...laterStages,
         editInRow ? null : editButton,
         reject,
-        canManageLeave ? (
+        offers.remove ? (
           <DeleteButton
             className="portal-danger-btn"
             key="delete"

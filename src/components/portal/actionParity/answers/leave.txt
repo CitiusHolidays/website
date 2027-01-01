@@ -1,0 +1,118 @@
+approve
+  nobody
+    approved leave, a colleague's, the person approves first
+    rejected leave, a colleague's, the person approves first
+    approved leave, a colleague's, the person approves last
+    rejected leave, a colleague's, the person approves last
+    approved leave, a colleague's, others approve
+    rejected leave, a colleague's, others approve
+    approved leave, their own
+    rejected leave, their own
+    approved leave, their own, they approve first
+    rejected leave, their own, they approve first
+  Admin, Directors, HR, Director Cement
+    final authority's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves last
+    HR's turn leave, a colleague's, others approve
+    final authority's turn leave, their own
+    HR's turn leave, their own
+    final authority's turn leave, their own, they approve first
+    HR's turn leave, their own, they approve first
+  Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+    new leave, a colleague's, the person approves first
+    final authority's turn leave, a colleague's, the person approves last
+    new leave, their own, they approve first
+  Admin, Directors, Director Cement
+    new leave, a colleague's, the person approves last
+    final authority's turn leave, a colleague's, others approve
+    new leave, a colleague's, others approve
+    new leave, their own
+
+delete
+  Admin, Directors, HR, Director Cement
+    approved leave, a colleague's, the person approves first
+    final authority's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves first
+    new leave, a colleague's, the person approves first
+    rejected leave, a colleague's, the person approves first
+    approved leave, a colleague's, the person approves last
+    final authority's turn leave, a colleague's, the person approves last
+    HR's turn leave, a colleague's, the person approves last
+    new leave, a colleague's, the person approves last
+    rejected leave, a colleague's, the person approves last
+    approved leave, a colleague's, others approve
+    final authority's turn leave, a colleague's, others approve
+    HR's turn leave, a colleague's, others approve
+    new leave, a colleague's, others approve
+    rejected leave, a colleague's, others approve
+    approved leave, their own
+    final authority's turn leave, their own
+    HR's turn leave, their own
+    new leave, their own
+    rejected leave, their own
+    approved leave, their own, they approve first
+    final authority's turn leave, their own, they approve first
+    HR's turn leave, their own, they approve first
+    new leave, their own, they approve first
+    rejected leave, their own, they approve first
+
+edit
+  Admin, Directors, HR, Director Cement
+    approved leave, a colleague's, the person approves first
+    final authority's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves first
+    new leave, a colleague's, the person approves first
+    rejected leave, a colleague's, the person approves first
+    approved leave, a colleague's, the person approves last
+    final authority's turn leave, a colleague's, the person approves last
+    HR's turn leave, a colleague's, the person approves last
+    new leave, a colleague's, the person approves last
+    rejected leave, a colleague's, the person approves last
+    approved leave, a colleague's, others approve
+    final authority's turn leave, a colleague's, others approve
+    HR's turn leave, a colleague's, others approve
+    new leave, a colleague's, others approve
+    rejected leave, a colleague's, others approve
+    approved leave, their own
+    rejected leave, their own
+    approved leave, their own, they approve first
+    rejected leave, their own, they approve first
+  Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+    final authority's turn leave, their own
+    HR's turn leave, their own
+    new leave, their own
+    final authority's turn leave, their own, they approve first
+    HR's turn leave, their own, they approve first
+    new leave, their own, they approve first
+
+reject
+  nobody
+    approved leave, a colleague's, the person approves first
+    rejected leave, a colleague's, the person approves first
+    approved leave, a colleague's, the person approves last
+    rejected leave, a colleague's, the person approves last
+    approved leave, a colleague's, others approve
+    rejected leave, a colleague's, others approve
+    approved leave, their own
+    rejected leave, their own
+    approved leave, their own, they approve first
+    rejected leave, their own, they approve first
+  Admin, Directors, HR, Director Cement
+    final authority's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves first
+    HR's turn leave, a colleague's, the person approves last
+    HR's turn leave, a colleague's, others approve
+    final authority's turn leave, their own
+    HR's turn leave, their own
+    final authority's turn leave, their own, they approve first
+    HR's turn leave, their own, they approve first
+  Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+    new leave, a colleague's, the person approves first
+    final authority's turn leave, a colleague's, the person approves last
+    new leave, their own, they approve first
+  Admin, Directors, Director Cement
+    new leave, a colleague's, the person approves last
+    final authority's turn leave, a colleague's, others approve
+    new leave, a colleague's, others approve
+    new leave, their own

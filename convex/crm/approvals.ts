@@ -2,6 +2,8 @@ import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
+import { isAllowed } from "./actionGates";
+import { APPROVAL_DECIDE_PERMISSIONS, assertMayDecideApproval } from "./approvalActions";
 import { expenseRejectionReason } from "./expenseLifecycle";
 import { resetExpenseApprovalPatch } from "./expenseMaterialIntegrity";
 import {
@@ -10,7 +12,6 @@ import {
   matchesManagerApprovedSnapshot,
 } from "./expensePolicy";
 import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
-import { assertMayDecideExpense, mayDecideExpense } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
@@ -44,12 +45,9 @@ async function publicApproval(
   approval: Doc<"approvalRequests">
 ) {
   const expense = await getApprovalExpense(ctx, approval);
-  const mayDecide = [PERMISSIONS.APPROVE_EXPENSES, PERMISSIONS.MANAGE_FINANCE].some((permission) =>
-    access.permissions.includes(permission)
-  );
   return {
     amount: approval.amount ?? 0,
-    canDecide: mayDecide && (!expense || (await mayDecideExpense(ctx, access, expense))),
+    canDecide: await isAllowed(() => assertMayDecideApproval(ctx, access, approval)),
     createdAt: new Date(approval.createdAt).toISOString(),
     currency: expense ? (expense.currency ?? "INR") : undefined,
     decidedAt: approval.decidedAt ? new Date(approval.decidedAt).toISOString() : null,
@@ -220,10 +218,7 @@ export const decide = mutation({
     ) {
       throw new ConvexError("A decision note is required when rejecting or requesting details");
     }
-    const access = await requireAnyPermission(ctx, [
-      PERMISSIONS.APPROVE_EXPENSES,
-      PERMISSIONS.MANAGE_FINANCE,
-    ]);
+    const access = await requireAnyPermission(ctx, APPROVAL_DECIDE_PERMISSIONS);
     const approvalId = ctx.db.normalizeId("approvalRequests", args.approvalId);
     if (!approvalId) {
       throw new ConvexError("Invalid approval id");
@@ -232,13 +227,7 @@ export const decide = mutation({
     if (!approval) {
       throw new ConvexError("Approval request not found");
     }
-    if (approval.status !== "Pending") {
-      throw new ConvexError("Approval request is no longer pending");
-    }
-    const expense = await getApprovalExpense(ctx, approval);
-    if (expense) {
-      await assertMayDecideExpense(ctx, access, expense);
-    }
+    await assertMayDecideApproval(ctx, access, approval);
     const expenseContext = await requireCurrentExpenseApproval(ctx, approval);
     const now = Date.now();
     const note = args.decisionNote?.trim() || "";

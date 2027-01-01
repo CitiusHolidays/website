@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { action } from "../_generated/server";
+import { boundedFileName } from "../lib/boundedText";
 import {
   cleanupUnreferencedUpload,
   readStoredFileForDownload,
@@ -210,7 +211,7 @@ export const uploadFile = action({
         accessStaffId: access.staffId ? String(access.staffId) : undefined,
         category: args.category,
         createdBy: access.authUserId || access.email || "unknown",
-        fileName: args.fileName.trim() || "commercial file",
+        fileName: boundedFileName(args.fileName) || "commercial file",
         fileSize: blob.size,
         mimeType: actualMimeType,
         note: args.note,

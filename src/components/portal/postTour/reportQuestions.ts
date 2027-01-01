@@ -1,3 +1,4 @@
+import { indiaCalendarDate } from "@convex/crm/referenceTimePolicy";
 import { type PostTourReportContent, REPORT_PERFORMANCE } from "@convex/lib/postTourReportContent";
 import { formatDisplayDate } from "@/lib/formatDate";
 import type { ReportView } from "./usePostTourReportDraft";
@@ -38,6 +39,6 @@ export function reportFieldProblems({
 
 export function submissionDate(report: ReportView | null) {
   return report?.submittedAt
-    ? formatDisplayDate(new Date(report.submittedAt).toISOString().slice(0, 10))
+    ? formatDisplayDate(indiaCalendarDate(report.submittedAt))
     : "Recorded when you submit";
 }

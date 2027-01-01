@@ -1,0 +1,206 @@
+assign
+  Admin, Directors, Sales, Sales Head, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, confirmed, held by sales, with a Job Card
+    MICE query, confirmed, held by sales
+    MICE query, contracting says confirmed, held by sales
+    MICE query, lost, held by sales
+    MICE query, new, held by sales
+    MICE query, proposal sent, held by sales
+    MICE query, submitted, held by sales
+  Admin, Directors, Sales, Sales Head, Contracting Head, Operations Head, Head of Ticketing, Sales Cement, Director Cement
+    Cement query, new, held by sales
+  Admin, Directors, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+    Cement query, submitted, held by contracting
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+  Admin, Directors, Sales Head, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, lost, held by nobody
+    MICE query, new, held by nobody
+    MICE query, proposal sent, held by nobody
+    MICE query, submitted, held by nobody
+
+decision
+  Admin, Directors, Sales, Sales Head, Director Cement
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, new, held by sales
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by sales
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by sales
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+  nobody
+    MICE query, confirmed, held by sales, with a Job Card
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, confirmed, held by sales
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, contracting says confirmed, held by sales
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by nobody
+    MICE query, lost, held by sales
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+  Admin, Directors, Sales, Sales Head, Sales Cement, Director Cement
+    Cement query, new, held by sales
+    Cement query, submitted, held by contracting
+  Admin, Directors, Sales Head, Director Cement
+    MICE query, new, held by nobody
+    MICE query, proposal sent, held by nobody
+    MICE query, submitted, held by nobody
+
+delete
+  nobody
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, confirmed, held by sales, with a Job Card
+  Admin, Directors, Director Cement
+    Cement query, new, held by sales
+    Cement query, submitted, held by contracting
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, confirmed, held by sales
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, contracting says confirmed, held by sales
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by nobody
+    MICE query, lost, held by sales
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+    MICE query, new, held by nobody
+    MICE query, new, held by sales
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by nobody
+    MICE query, proposal sent, held by sales
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by nobody
+    MICE query, submitted, held by sales
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+
+edit
+  Admin, Directors, Sales, Sales Head, Director Cement
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, confirmed, held by sales, with a Job Card
+    MICE query, confirmed, held by sales
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by sales
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by sales
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+    MICE query, new, held by sales
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by sales
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by sales
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+  Admin, Directors, Sales, Sales Head, Sales Cement, Director Cement
+    Cement query, new, held by sales
+    Cement query, submitted, held by contracting
+  Admin, Directors, Sales Head, Director Cement
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, lost, held by nobody
+    MICE query, new, held by nobody
+    MICE query, proposal sent, held by nobody
+    MICE query, submitted, held by nobody
+
+status
+  Admin, Directors, Contracting, Contracting Head, Director Cement
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, new, held by sales
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by sales
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by sales
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+  nobody
+    MICE query, confirmed, held by sales, with a Job Card
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, confirmed, held by sales
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, contracting says confirmed, held by sales
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by nobody
+    MICE query, lost, held by sales
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+  Admin, Directors, Contracting, Contracting Head, Contracting Cement, Director Cement
+    Cement query, new, held by sales
+    Cement query, submitted, held by contracting
+  Admin, Directors, Contracting Head, Director Cement
+    MICE query, new, held by nobody
+    MICE query, proposal sent, held by nobody
+    MICE query, submitted, held by nobody
+
+submit
+  Admin, Directors, Sales, Sales Head, Director Cement
+    MICE query, submitted, held by sales, with a proposal
+    MICE query, new, held by sales
+    MICE query, new, held by contracting
+    MICE query, new, held by ticketing
+    MICE query, proposal sent, held by sales
+    MICE query, proposal sent, held by contracting
+    MICE query, proposal sent, held by ticketing
+    MICE query, submitted, held by sales
+    MICE query, submitted, held by contracting
+    MICE query, submitted, held by ticketing
+  nobody
+    MICE query, confirmed, held by sales, with a Job Card
+    Cement query, confirmed, held by nobody
+    MICE query, confirmed, held by nobody
+    MICE query, confirmed, held by sales
+    MICE query, confirmed, held by contracting
+    MICE query, confirmed, held by ticketing
+    MICE query, contracting says confirmed, held by nobody
+    MICE query, contracting says confirmed, held by sales
+    MICE query, contracting says confirmed, held by contracting
+    MICE query, contracting says confirmed, held by ticketing
+    MICE query, lost, held by nobody
+    MICE query, lost, held by sales
+    MICE query, lost, held by contracting
+    MICE query, lost, held by ticketing
+  Admin, Directors, Sales, Sales Head, Sales Cement, Director Cement
+    Cement query, new, held by sales
+    Cement query, submitted, held by contracting
+  Admin, Directors, Sales Head, Director Cement
+    MICE query, new, held by nobody
+    MICE query, proposal sent, held by nobody
+    MICE query, submitted, held by nobody
