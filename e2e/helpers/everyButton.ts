@@ -353,6 +353,8 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     let name = (await buttonsOf(part)).get(kind);
     if (name === undefined) {
       part = await open();
+      // While the page loads again a button can be away or have another name, and would be passed over.
+      await waitUntilWhole(part);
       name = (await buttonsOf(part)).get(kind);
     }
     return name === undefined ? null : part.locator(`[data-press=${JSON.stringify(name)}]`);
