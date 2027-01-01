@@ -148,6 +148,86 @@ describe("Edit and the next step of a Job Card", () => {
   });
 });
 
+const TAKEN = { editSeries: true, unshare: true };
+const REFUSED = { editSeries: false, unshare: false };
+const ACCOUNTS_IS_TAKEN = {
+  collaborator: TAKEN,
+  contracting: TAKEN,
+  nobody: REFUSED,
+  operations: TAKEN,
+  ticketing: REFUSED,
+};
+
+/** A Job Card with one series, shared with a colleague. Accounts Head sees it through its order. */
+async function sharedSeries(p: Person, fields: Partial<Doc<"jobCards">>) {
+  const queryId = await p.query();
+  const jobCardId = await jobCard(p, { ...fields, queryId });
+  return await p.t.run(async (ctx) => {
+    const colleagueId = await ctx.db.insert("staffUsers", {
+      active: true,
+      authUserId: `${ISSUER}|colleague`,
+      createdAt: 1,
+      email: "colleague@shown.test",
+      emailNormalized: "colleague@shown.test",
+      name: "Synthetic colleague",
+      roles: ["Operations"],
+      updatedAt: 1,
+    });
+    await ctx.db.patch("jobCards", jobCardId, {
+      collaboratorStaffIds: [...(fields.collaboratorStaffIds ?? []), colleagueId],
+    });
+    const travelBatchId = await ctx.db.insert("travelBatches", {
+      batchCode: "B01",
+      batchReference: "JC-1-B01",
+      confirmedPax: 2,
+      createdAt: 1,
+      createdBy: "someone",
+      jobCardId,
+      status: "Open",
+      updatedAt: 1,
+    });
+    return { colleagueId, jobCardId, travelBatchId };
+  });
+}
+
+/** Saves both, after the row was read. */
+async function seriesAndSharing(p: Person, ids: Awaited<ReturnType<typeof sharedSeries>>) {
+  const { colleagueId: staffId, jobCardId, travelBatchId } = ids;
+  const { jobCards } = api.crm;
+  const [editSeries, unshare] = await Promise.all([
+    taken(p.actor.mutation(jobCards.updateTravelBatch, { roomCount: 3, travelBatchId })),
+    taken(p.actor.mutation(jobCards.removeCollaborator, { jobCardId, staffId })),
+  ]);
+  return { editSeries, unshare };
+}
+
+describe("Unshare and Edit on a series, for Accounts", () => {
+  test.each(["Accounts", "Accounts Head"] as const)(
+    "%s is shown them on the Job Cards where the server takes them",
+    async (role) => {
+      const answers = await Promise.all(
+        Object.entries(HOLDS).map(async ([part, fields]) => {
+          const p = await person(role);
+          const shared = await sharedSeries(p, fields(p.staffId));
+          const row = await listedRow(p, shared.jobCardId);
+          if (!row) {
+            throw new Error(`${role} does not see the Job Card held as ${part}`);
+          }
+          const may = jobCardHolderActions(row, jobCardActionVisibility(p.access));
+          const accepted = await seriesAndSharing(p, shared);
+          expect({
+            part,
+            shown: { editSeries: may.editSeries, unshare: may.unshare },
+          }).toEqual({ part, shown: accepted });
+          return [part, accepted];
+        })
+      );
+      // Written out: what the server itself answers, so a change there shows here.
+      expect(Object.fromEntries(answers)).toEqual(ACCOUNTS_IS_TAKEN);
+    }
+  );
+});
+
 describe("The Finance decision on the Approvals page", () => {
   test.each(ALL_ROLES)("%s is shown it where the server takes it", async (role) => {
     await Promise.all(

@@ -21,13 +21,13 @@ type TravelBatch = FunctionReturnType<typeof api.crm.jobCards.listTravelBatches>
 
 function TravelBatchRow({
   batch,
-  canManage,
+  canEdit,
   job,
   openModal,
   today,
 }: {
   batch: TravelBatch;
-  canManage: boolean;
+  canEdit: boolean;
   job: PortalJobCardListRow;
   openModal: PortalModalOpener;
   today: string;
@@ -54,7 +54,7 @@ function TravelBatchRow({
       </PortalTooltip>
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
         <StatusBadge domain="jobCard" status={batch.status} />
-        {canManage ? (
+        {canEdit ? (
           <Button className="portal-small-btn" onClick={edit} type="button">
             Edit
           </Button>
@@ -74,7 +74,7 @@ function travelBatchToggleLabel(expanded: boolean, travelBatchCount: number | un
 /** The expanded series list with its loading, empty and load-more states. */
 function TravelBatchSeries({
   batches,
-  canManage,
+  canEdit,
   job,
   onLoadMore,
   openModal,
@@ -82,7 +82,7 @@ function TravelBatchSeries({
   today,
 }: {
   batches: TravelBatch[];
-  canManage: boolean;
+  canEdit: boolean;
   job: PortalJobCardListRow;
   onLoadMore: () => void;
   openModal: PortalModalOpener;
@@ -99,7 +99,7 @@ function TravelBatchSeries({
       {batches.map((batch) => (
         <TravelBatchRow
           batch={batch}
-          canManage={canManage}
+          canEdit={canEdit}
           job={job}
           key={batch.id}
           openModal={openModal}
@@ -122,11 +122,11 @@ export function JobCardTravelBatchesCell({
   job,
   openModal,
   canAdd,
-  canManage,
+  canEdit,
   today,
 }: {
   canAdd: boolean;
-  canManage: boolean;
+  canEdit: boolean;
   job: PortalJobCardListRow;
   openModal: PortalModalOpener;
   /** The viewer's date, YYYY-MM-DD. */
@@ -168,7 +168,7 @@ export function JobCardTravelBatchesCell({
         <div className="space-y-1.5 px-2.5 py-1.5 max-md:px-0">
           <TravelBatchSeries
             batches={batchPage.results}
-            canManage={canManage}
+            canEdit={canEdit}
             job={job}
             onLoadMore={loadMore}
             openModal={openModal}

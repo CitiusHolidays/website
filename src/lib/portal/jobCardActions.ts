@@ -32,7 +32,7 @@ export interface JobCardActionVisibility {
   assignTicketing: boolean;
   canManage: boolean;
   canManageTravelBatches: boolean;
-  /** Shown Share and Add Travel Batch only on a Job Card they hold, such as one shared with them. */
+  /** Shown sharing and series actions only on a Job Card they hold, such as one shared with them. */
   sharesOnlyHeld: boolean;
 }
 
@@ -56,8 +56,8 @@ export function jobCardActionVisibility(
 /**
  * Edit and the next step follow the server's answer for this Job Card: its Operations SPOC holds it
  * without managing Job Cards. A server older than the page sends no answer; then the role decides.
- * Share and Add Travel Batch follow the role, but for Accounts (owner, 1 January 2027): the server takes
- * them from who may edit this Job Card.
+ * Share, Unshare, Add Travel Batch and Edit on a series follow the role, but for Accounts (owner,
+ * 1 January 2027): the server takes them from who may edit this Job Card.
  */
 export function jobCardHolderActions(
   job: { canEdit?: boolean; canMoveOn?: boolean },
@@ -71,8 +71,10 @@ export function jobCardHolderActions(
   return {
     addTravelBatch: canManageTravelBatches && !refused,
     edit: job.canEdit ?? canManage,
+    editSeries: canManageTravelBatches && !refused,
     moveOn: job.canMoveOn ?? canManage,
     share: canManage && !refused,
+    unshare: canManage && !refused,
   };
 }
 

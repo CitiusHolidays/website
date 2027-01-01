@@ -35,7 +35,7 @@ beforeAll(async () => {
 
 afterAll(() => dom.window.close());
 
-async function mount({ canManage = true, canAdd = canManage, travelBatchCount = 2 } = {}) {
+async function mount({ canEdit = true, canAdd = canEdit, travelBatchCount = 2 } = {}) {
   queryArgs = [];
   const opened = [];
   const container = document.createElement("div");
@@ -45,7 +45,7 @@ async function mount({ canManage = true, canAdd = canManage, travelBatchCount = 
     root.render(
       <JobCardTravelBatchesCell
         canAdd={canAdd}
-        canManage={canManage}
+        canEdit={canEdit}
         job={{ id: "job-1", travelBatchCount }}
         openModal={(...args) => opened.push(args)}
         today="2026-01-10"
@@ -125,7 +125,7 @@ describe("Job Card travel series cell", () => {
 
   test("Offers + Series and Edit only to people who can manage series", async () => {
     page = { results: [BATCH], status: "Exhausted" };
-    const viewer = await mount({ canManage: false });
+    const viewer = await mount({ canEdit: false });
     await expand(viewer.container);
     expect(findButton(viewer.container, "+ Series")).toBeUndefined();
     expect(findButton(viewer.container, "Edit")).toBeUndefined();
@@ -138,10 +138,11 @@ describe("Job Card travel series cell", () => {
     ]);
     await manager.unmount();
 
-    const accounts = await mount({ canAdd: false });
+    const accounts = await mount({ canAdd: false, canEdit: false });
     await expand(accounts.container);
+    expect(accounts.container.textContent).toContain("B-1");
     expect(findButton(accounts.container, "+ Series")).toBeUndefined();
-    expect(findButton(accounts.container, "Edit")).toBeDefined();
+    expect(findButton(accounts.container, "Edit")).toBeUndefined();
     await accounts.unmount();
   });
 });
