@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { buildJobCardCommandCenter } from "../../src/lib/portal/jobCardCommandCenter";
-import { api } from "../_generated/api";
-import { addPerson, NOW, staff, testDb, trip } from "./operations.fixture";
+import { api } from "../../../convex/_generated/api";
+import { addPerson, NOW, staff, testDb, trip } from "../../../convex/crm/operations.fixture";
+import { buildJobCardCommandCenter } from "./jobCardCommandCenter";
 
 test("the Job Card counts the people who have a room, each once, and no hotels", async () => {
   const t = testDb();
