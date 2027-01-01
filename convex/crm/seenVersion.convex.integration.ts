@@ -137,3 +137,46 @@ test("who may not delete hears of no change, and a guardian goes with their chil
   });
   expect([await isThere(meera), await isThere(kavi)]).toEqual([false, false]);
 });
+
+test("sixty in parts: a guardian in an earlier part changes their child, so the children go first", async () => {
+  const { head, isThere, jobCardId } = await office();
+  const meera = await addPerson(head, jobCardId, "Meera Rao");
+  const others: Id<"travellers">[] = [];
+  for (let index = 0; index < 58; index += 1) {
+    others.push(await addPerson(head, jobCardId, `Guest ${index}`));
+  }
+  const kavi = await addPerson(head, jobCardId, "Kavi Rao", {
+    guardianTravellerIds: [meera],
+    isMinor: true,
+  });
+  const ids = [meera, ...others, kavi];
+  const seen = new Map(
+    await Promise.all(ids.map(async (id) => [id, (await versionOf(head, id)) ?? ""] as const))
+  );
+  vi.setSystemTime(NOW + 1000);
+  const remove = (part: Id<"travellers">[]) =>
+    head.as.mutation(api.crm.travellers.removeMany, {
+      seenVersions: Object.fromEntries(part.map((id) => [id, seen.get(id) ?? ""])),
+      travellerIds: part,
+    });
+  // PeopleTable sends 32 at a time. In the order of the list our own first part refuses the second.
+  await remove(ids.slice(0, 32));
+  await expect(remove(ids.slice(32))).rejects.toThrow(
+    "Some of these people were changed meanwhile"
+  );
+  // With the child out of the way first, nothing that is still to go is changed by it.
+  const left = await addPerson(head, jobCardId, "Dev Nair");
+  const child = await addPerson(head, jobCardId, "Omar Nair", {
+    guardianTravellerIds: [left],
+    isMinor: true,
+  });
+  for (const id of [child, left]) {
+    seen.set(id, (await versionOf(head, id)) ?? "");
+    vi.setSystemTime(NOW + 2000);
+  }
+  await remove([child, ...others.slice(31, 50)]);
+  await remove([left, ...others.slice(50)]);
+  expect(await isThere(child)).toBe(false);
+  expect(await isThere(left)).toBe(false);
+  expect(await isThere(kavi)).toBe(true);
+});

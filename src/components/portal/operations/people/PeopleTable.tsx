@@ -169,8 +169,10 @@ function ChosenTools({
       return;
     }
     // Children first: a guardian who goes is taken off their children, which changes those.
+    const hasGuardian = ({ person }: PersonLine) =>
+      Number(person.isMinor === true || person.guardians.length > 0);
     const ids = [...chosen]
-      .sort((one, other) => Number(other.person.isMinor) - Number(one.person.isMinor))
+      .sort((one, other) => hasGuardian(other) - hasGuardian(one))
       .map(({ person }) => person.id);
     const isSaved = await save.run((onStep) =>
       noteManyChange(
