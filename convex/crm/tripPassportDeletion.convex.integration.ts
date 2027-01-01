@@ -604,8 +604,8 @@ describe("A father's new passport, when his son of the same name is deleted with
         createdAt: Date.now(),
         createdBy: "synthetic",
         encryptedPayload: encryptPassportFields({
+          dateOfBirth: hasBirth ? renewed.birth : undefined,
           number: renewed.number,
-          ...(hasBirth ? { dateOfBirth: renewed.birth } : {}),
         }),
         lastFour: renewed.number.slice(-4),
         passportNumberHash: keyedHash(renewed.number),

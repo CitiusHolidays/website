@@ -53,10 +53,7 @@ const typeNumber = (
     ctx.db.insert("passportDetails", {
       createdAt: Date.now(),
       createdBy: "synthetic",
-      encryptedPayload: encryptPassportFields({
-        number,
-        ...(birth ? { dateOfBirth: birth } : {}),
-      }),
+      encryptedPayload: encryptPassportFields({ dateOfBirth: birth, number }),
       lastFour: number.slice(-4),
       passportNumberHash: keyedHash(number),
       status: "Received",
@@ -64,6 +61,23 @@ const typeNumber = (
       updatedAt: Date.now(),
     })
   );
+
+/** One more guest who has this number by hand. */
+async function addWithNumber(
+  h: TripHarness,
+  trip: Id<"jobCards">,
+  number: string,
+  guest: {
+    birth?: string;
+    cancellation?: boolean;
+    name?: Pick<MadeUpPassport, "given" | "surname">;
+  } = {}
+) {
+  const { birth, cancellation, name } = guest;
+  const travellerId = await addGuest(h, trip, name, { cancellation });
+  await typeNumber(h, travellerId, number, birth);
+  return travellerId;
+}
 
 const remove = (h: TripHarness, travellerId: Id<"travellers">) =>
   h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId });
@@ -114,8 +128,7 @@ describe.each(Object.entries(SCANS))("the new passport, scan %s", (_scan, page) 
     await h.drop(trip, [passportPage(father)]);
     await h.drop(trip, [page(renewed)]);
     const [{ id }] = await h.waiting(trip);
-    const son = await addGuest(h, trip);
-    await typeNumber(h, son, await numberRead(h, id), birth);
+    const son = await addWithNumber(h, trip, await numberRead(h, id), { birth });
     await press(h, id);
     await remove(h, son);
     expect((await fileOf(h, id))?.storageId).toBeDefined();
@@ -135,38 +148,35 @@ test("it went onto the son by itself, staff took it back, and the son got its nu
   expect((await fileOf(h, file._id))?.storageId).toBeDefined();
 });
 
-const OTHERS = {
-  "another name with the same number": { name: person(4), number: renewed.number },
-  "nobody else": null,
-  "the same name in another spelling": {
-    name: { given: renewed.given.toLowerCase(), surname: `${renewed.surname}-${renewed.surname}` },
-    number: undefined,
-  },
-  "the same name, not travelling": { cancellation: true, name: father, number: undefined },
-} as const;
+type Other = { cancellation?: boolean; name: Pick<MadeUpPassport, "given" | "surname"> } | null;
+const OTHERS: [who: string, other: Other, hasNumber: boolean][] = [
+  ["nobody else", null, false],
+  ["another name with the same number", { name: person(4) }, true],
+  [
+    "the same name in another spelling",
+    {
+      name: {
+        given: renewed.given.toLowerCase(),
+        surname: `${renewed.surname}-${renewed.surname}`,
+      },
+    },
+    false,
+  ],
+  ["the same name, not travelling", { cancellation: true, name: father }, false],
+];
 
-describe.each(Object.entries(OTHERS))(
+describe.each(OTHERS)(
   "a poor scan of a guest's own, on the trip too: %s",
-  (who, other) => {
+  (_who, other, hasNumber) => {
     test.each(["the guest", "the passport alone"])("deleting %s", async (what) => {
       const h = await tripHarness();
       const trip = await h.jobCard();
       await h.drop(trip, [lastDigitOff(renewed)]);
       const [{ id }] = await h.waiting(trip);
       const number = await numberRead(h, id);
-      const own = await addGuest(h, trip);
-      await typeNumber(h, own, number);
+      const own = await addWithNumber(h, trip, number);
       if (other) {
-        const { name, ...more } = other;
-        const id2 = await addGuest(
-          h,
-          trip,
-          name,
-          "cancellation" in more ? { cancellation: true } : undefined
-        );
-        if (more.number) {
-          await typeNumber(h, id2, number);
-        }
+        await addWithNumber(h, trip, hasNumber ? number : "Z4000009", other);
       }
       await (what === "the guest"
         ? remove(h, own)
@@ -174,8 +184,8 @@ describe.each(Object.entries(OTHERS))(
             .as("operations")
             .mutation(internal.crm.passport.deletePassportMetadata, { travellerId: own }));
       // Nobody else could own it, so it goes along. Else staff find it waiting, as before.
-      expect(Boolean(await fileOf(h, id))).toBe(who !== "nobody else");
-      expect(await h.waiting(trip)).toHaveLength(who === "nobody else" ? 0 : 1);
+      expect(Boolean(await fileOf(h, id))).toBe(other !== null);
+      expect(await h.waiting(trip)).toHaveLength(other ? 1 : 0);
     });
   }
 );
@@ -186,9 +196,7 @@ test("what stayed for staff goes with the trip, 90 days after it", async () => {
   await h.drop(trip, [passportPage(father)]);
   await h.drop(trip, [lastDigitOff(renewed)]);
   const [{ id }] = await h.waiting(trip);
-  const son = await addGuest(h, trip);
-  await typeNumber(h, son, await numberRead(h, id));
-  await remove(h, son);
+  await remove(h, await addWithNumber(h, trip, await numberRead(h, id)));
   await h.t.run((ctx) =>
     ctx.db.patch("jobCards", trip, { travelEndDate: "2028-02-12", travelStartDate: "2028-02-01" })
   );
