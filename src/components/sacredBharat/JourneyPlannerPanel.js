@@ -4,10 +4,10 @@ import { Loader2, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SacredBharatContactHandoff } from "@/components/ui/ConciergeContactHandoff";
 import TurnstileWidget from "@/components/ui/TurnstileWidget";
-import { markClientAiMessageTerminal } from "@/lib/ai/uiMessageStream";
+import { useSecurityTokens } from "@/components/ui/useSecurityTokens";
+import { loadOnce } from "@/lib/loadOnce";
 import { getTempleJourneyPlan, suggestNextJourneys } from "@/lib/sacredBharat/journeyPlanner";
 import { streamJourneyPlannerResponse } from "@/lib/sacredBharat/journeyPlannerStream";
-import { formatJourneyPlannerResponseError } from "@/lib/userFacingErrors";
 import { cn } from "@/lib/utils";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -16,16 +16,10 @@ const SUGGESTION_COUNT = 4;
 // Streamdown plus the optional code/math/mermaid plugins are only useful after a plan has
 // arrived. Keep that renderer out of the Sacred Bharat first paint and fetch it when the
 // response's markdown is first rendered.
-let messageResponseModulePromise;
-
-function loadMessageResponse() {
-  if (!messageResponseModulePromise) {
-    messageResponseModulePromise = import("@/components/ai-elements/message").then(
-      (module) => module.MessageResponse
-    );
-  }
-  return messageResponseModulePromise;
-}
+const loadMessageResponse = loadOnce(() =>
+  import("@/components/ai-elements/message").then((module) => module.MessageResponse)
+);
+const ignoreFailedLoad = () => undefined;
 
 function LazyMessageResponse({ children, className }) {
   const [MessageResponse, setMessageResponse] = useState(null);
@@ -36,7 +30,7 @@ function LazyMessageResponse({ children, className }) {
       if (active) {
         setMessageResponse(() => module);
       }
-    });
+    }, ignoreFailedLoad);
     return () => {
       active = false;
     };
@@ -52,15 +46,29 @@ function LazyMessageResponse({ children, className }) {
   return <MessageResponse className={className}>{children}</MessageResponse>;
 }
 
+const TERMINAL_COPY = {
+  cancelled: "Journey planning cancelled.",
+  failed: "Journey planning failed before completion.",
+  interrupted: "Journey planning was interrupted; the partial plan is preserved below.",
+};
+
+/** What a screen reader hears. The plan itself is read in the page, not spoken word by word. */
+function planAnnouncement(message, isLoading) {
+  if (isLoading) {
+    return "Preparing route details…";
+  }
+  if (message?.terminalState === "complete") {
+    return "Journey details prepared";
+  }
+  const error = message?.parts.find(({ type }) => type === "error")?.text;
+  return error ?? TERMINAL_COPY[message?.terminalState] ?? "";
+}
+
 export function JourneyPlanResponse({ message }) {
   if (!message) {
     return null;
   }
-  const terminalCopy = {
-    cancelled: "Journey planning cancelled.",
-    failed: "Journey planning failed before completion.",
-    interrupted: "Journey planning was interrupted; the partial plan is preserved below.",
-  }[message.terminalState];
+  const terminalCopy = TERMINAL_COPY[message.terminalState];
 
   return (
     <div className="mt-6 space-y-3 font-sans text-brand-dark">
@@ -73,10 +81,10 @@ export function JourneyPlanResponse({ message }) {
             </LazyMessageResponse>
           );
         }
-        if (part.type === "reasoning" || part.type === "status") {
+        if (part.type === "status") {
           return (
             <p className="text-brand-muted text-sm" key={key} role="status">
-              {part.status === "complete" ? "Journey details prepared" : "Preparing route details…"}
+              {part.text}
             </p>
           );
         }
@@ -138,10 +146,8 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
   const [planMessage, setPlanMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [turnstileGeneration, setTurnstileGeneration] = useState(0);
-  const turnstileToken = useRef("");
+  const { checkKey, checkProps, isBoxShown, takeSecurityToken } = useSecurityTokens();
   const abortRef = useRef(null);
-  const mountedRef = useRef(false);
 
   const chosen = focusTempleIds
     .slice(0, SUGGESTION_COUNT)
@@ -153,89 +159,64 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
     suggestions[0]?.temple.id ??
     null;
 
+  const writePlan = async (signal) => {
+    const turnstileToken = TURNSTILE_SITE_KEY ? await takeSecurityToken(signal) : undefined;
+    if (signal.aborted) {
+      return;
+    }
+    if (turnstileToken === "" && isBoxShown()) {
+      setErrorMessage("Complete the security check first.");
+      return;
+    }
+    const plan = await streamJourneyPlannerResponse({
+      focusTempleId: activeFocus,
+      onMessage: setPlanMessage,
+      signal,
+      trailSlug,
+      turnstileToken,
+      // A passport stays private. The planner needs the place, not where someone has been.
+      visitedTempleIds: [],
+    });
+    if (plan.terminalState === "complete") {
+      setCompletedPlanTempleId(activeFocus);
+    }
+  };
+
   const generatePlan = async () => {
     if (!activeFocus || isLoading) {
       return;
     }
-    if (TURNSTILE_SITE_KEY && !turnstileToken.current) {
-      setErrorMessage("Complete the security check first.");
-      return;
-    }
-
+    const abortController = new AbortController();
+    abortRef.current = abortController;
+    const finish = () => {
+      if (abortRef.current === abortController) {
+        abortRef.current = null;
+        setIsLoading(false);
+      }
+    };
     setPlanMessage(null);
     setCompletedPlanTempleId(null);
     setErrorMessage("");
     setIsLoading(true);
+    // The words come within a second, so what draws them is fetched now.
+    loadMessageResponse().catch(ignoreFailedLoad);
 
-    const abortController = new AbortController();
-    abortRef.current = abortController;
-
-    // Cloudflare accepts a token once, so every request uses it up.
-    const token = turnstileToken.current;
-    turnstileToken.current = "";
-    setTurnstileGeneration((current) => current + 1);
-
-    try {
-      await streamJourneyPlannerResponse({
-        focusTempleId: activeFocus,
-        onMessage: (message) => {
-          if (mountedRef.current && abortRef.current === abortController) {
-            setPlanMessage(() => message);
-            if (message.terminalState === "complete") {
-              setCompletedPlanTempleId(activeFocus);
-            }
-          }
-        },
-        onStreamError: (message) => {
-          if (mountedRef.current && abortRef.current === abortController) {
-            setErrorMessage(() => message);
-          }
-        },
-        signal: abortController.signal,
-        trailSlug,
-        turnstileToken: token || undefined,
-        // A passport stays private. The planner needs the place, not where someone has been.
-        visitedTempleIds: [],
-      });
-    } catch {
-      if (mountedRef.current && !abortController.signal.aborted) {
-        setErrorMessage(formatJourneyPlannerResponseError());
-      }
-    }
-    if (abortRef.current === abortController) {
-      abortRef.current = null;
-    }
-    setIsLoading(false);
+    await writePlan(abortController.signal).finally(finish);
   };
 
   const cancelPlan = () => {
-    const abortController = abortRef.current;
-    if (!abortController) {
-      return;
-    }
+    abortRef.current?.abort("user-cancelled");
     abortRef.current = null;
-    abortController.abort("user-cancelled");
-    setPlanMessage((message) =>
-      message ? markClientAiMessageTerminal(message, "cancelled") : message
-    );
     setIsLoading(false);
   };
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
+  useEffect(
+    () => () => {
       abortRef.current?.abort("component-unmounted");
       abortRef.current = null;
-    };
-  }, []);
-
-  const clearTurnstileToken = () => {
-    turnstileToken.current = "";
-  };
-  const keepTurnstileToken = (token) => {
-    turnstileToken.current = token;
-  };
+    },
+    []
+  );
 
   if (suggestions.length === 0) {
     return null;
@@ -246,7 +227,8 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
       <h3>A first idea of the route</h3>
       <p className="mt-1 mb-4 text-public-muted text-sm">
         An AI writes a day by day outline with the season and the nearest airport. It can be wrong,
-        so check it with us before you book. We send it the place you pick, not your passport.
+        so check it with us before you book. We send it the place you pick, and the trail if you
+        came from one, not your passport.
       </p>
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -289,11 +271,9 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
       {TURNSTILE_SITE_KEY ? (
         <TurnstileWidget
           appearance="interaction-only"
-          key={turnstileGeneration}
-          onError={clearTurnstileToken}
-          onExpire={clearTurnstileToken}
-          onVerify={keepTurnstileToken}
+          key={checkKey}
           siteKey={TURNSTILE_SITE_KEY}
+          {...checkProps}
         />
       ) : null}
       <div role="status">
@@ -301,7 +281,9 @@ export default function JourneyPlannerPanel({ focusTempleIds = [], trailSlug, vi
           <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-800 text-sm">
             {errorMessage}
           </p>
-        ) : null}
+        ) : (
+          <p className="sr-only">{planAnnouncement(planMessage, isLoading)}</p>
+        )}
       </div>
 
       <JourneyPlanResponse message={planMessage} />

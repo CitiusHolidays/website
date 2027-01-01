@@ -6,6 +6,7 @@
     "ai:benchmark": "bun scripts/benchmark-ai-runtime.ts",
     "ai:config-check": "bun config/release/ai-runtime-config.ts",
     "ai:grounding-check": "bun scripts/benchmark-ai-grounding.ts",
+    "ai:models-check": "bun scripts/check-ai-models.ts",
     "assets:check": "bun config/release/check-public-assets.ts",
     "auth:schema:generate": "bunx auth@1.7.31 generate --config ./convex/betterAuth/auth.ts --output ./convex/betterAuth/schema.ts -y && biome check --write ./convex/betterAuth/schema.ts",
     "automation:check": "bun config/release/agent-automation-policy.ts",

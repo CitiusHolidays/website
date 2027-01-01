@@ -1,81 +1,64 @@
-import {
-  applyClientAiStreamEvent,
-  consumeUiMessageSse,
-  createClientAiMessage,
-} from "@/lib/ai/uiMessageStream";
-import { propertiesWhen } from "@/lib/runtimeValues";
+import { streamAnswer } from "@/lib/ai/answerClient";
+import { isRuntimeString, propertiesWhen } from "@/lib/runtimeValues";
 import { formatConciergeResponseError } from "@/lib/userFacingErrors";
 
-const CHAT_ID = "citius-public-chat";
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+const CONCIERGE_REQUEST_FAILURE =
+  "Citius Concierge could not complete that response. Please try again.";
 
-function responseRequestReference(response) {
-  const requestId = response.headers.get("x-request-id")?.trim();
-  return requestId && REQUEST_ID_PATTERN.test(requestId) ? requestId : "";
-}
+/** What /api/chat takes: 20 messages of 4,000 characters, in 64 KB with room for the other fields. */
+const MAX_SENT_MESSAGES = 20;
+const MAX_SENT_PART_CHARS = 4000;
+const MAX_SENT_BYTES = 56 * 1024;
 
-export async function chatResponseErrorMessage(response) {
-  const requestReference = responseRequestReference(response);
-  try {
-    await response.body?.cancel();
-  } catch {
-    // The response status still owns the stable user-facing recovery message.
+/**
+ * The latest part of the conversation, cut to what the server takes. It opens with a question, and
+ * the newest question always goes.
+ */
+export function messagesToSend(messages) {
+  const sent = messages.slice(-MAX_SENT_MESSAGES).map((message) => ({
+    id: message.id,
+    parts: (message.parts ?? []).flatMap((part) =>
+      part?.type === "text" && isRuntimeString(part.text)
+        ? [{ text: part.text.slice(0, MAX_SENT_PART_CHARS), type: "text" }]
+        : []
+    ),
+    role: message.role,
+  }));
+  const size = () => new TextEncoder().encode(JSON.stringify(sent)).length;
+  while (sent.length > 1 && (sent[0].role !== "user" || size() > MAX_SENT_BYTES)) {
+    sent.shift();
   }
-  const message = formatConciergeResponseError(response.status);
-  return requestReference ? `${message} Reference: ${requestReference}` : message;
+  return sent;
 }
 
 /**
  * @param {object} options
- * @param {Array} options.messages
- * @param {object} options.userMessage
- * @param {string} options.assistantId
- * @param {AbortSignal} options.signal
- * @param {string} [options.turnstileToken]
+ * @param {string} options.id The id the answer keeps.
+ * @param {Array} options.messages The conversation, ending with the question.
  * @param {(message: import("@/lib/ai/uiMessageStream").ClientAiMessage) => void} options.onMessage
- * @param {(message: string) => void} options.onStreamError
- * @returns {Promise<import("@/lib/ai/uiMessageStream").ConsumeUiMessageSseResult>}
+ * @param {AbortSignal} options.signal
+ * @param {() => Promise<string>} options.takeSecurityToken The request uses it up. It rejects
+ *   when the request cannot go out without one.
  */
-export async function streamChatResponse({
-  messages,
-  userMessage,
-  assistantId,
-  signal,
-  onMessage,
-  onStreamError,
-  turnstileToken,
-}) {
-  const response = await fetch("/api/chat", {
-    body: JSON.stringify({
-      id: CHAT_ID,
-      messageId: userMessage.id,
-      messages,
-      trigger: "submit-message",
-      ...propertiesWhen(turnstileToken, () => ({ turnstileToken })),
-    }),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-    signal,
-  });
-
-  if (!(response.ok && response.body)) {
-    const errorMessage = await chatResponseErrorMessage(response);
-    onStreamError(errorMessage);
-    const message = applyClientAiStreamEvent(
-      createClientAiMessage(assistantId, responseRequestReference(response)),
-      {
-        errorText: errorMessage,
-        type: "error",
-      }
-    );
-    onMessage(message);
-    return { message, streamedVisibleText: false, streamHadError: true };
-  }
-  return await consumeUiMessageSse({
-    messageId: assistantId,
+export async function streamChatResponse({ id, messages, onMessage, signal, takeSecurityToken }) {
+  return await streamAnswer({
+    failureText: CONCIERGE_REQUEST_FAILURE,
+    id,
     onMessage,
-    requestReference: responseRequestReference(response),
-    response,
+    request: async (requestSignal) => {
+      const turnstileToken = await takeSecurityToken();
+      requestSignal.throwIfAborted();
+      return await fetch("/api/chat", {
+        body: JSON.stringify({
+          messages: messagesToSend(messages),
+          ...propertiesWhen(turnstileToken, () => ({ turnstileToken })),
+        }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        signal: requestSignal,
+      });
+    },
+    responseErrorText: ({ status }) => formatConciergeResponseError(status),
     signal,
   });
 }

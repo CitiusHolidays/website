@@ -1,140 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import {
-  AI_ROUTE_BUDGET_MS,
-  AI_RUNTIME_POLICIES,
-  assertRuntimePolicy,
-  type ProviderAttempt,
-  planProviderAttempt,
-  runProviderFallback,
-} from "./runtimePolicy";
+import { AI_MODELS, AI_RUNTIME_POLICIES, assertRuntimePolicy } from "./runtimePolicy";
 
 describe("AI runtime policy", () => {
-  test("Plans one bounded attempt from the shared route budget", () => {
-    expect(
-      planProviderAttempt({
-        index: 1,
-        minimumAttemptMs: 100,
-        model: "fallback:free",
-        now: 450,
-        providerAttemptTimeoutMs: 300,
-        startedAt: 100,
-        totalTimeoutMs: 1000,
-      })
-    ).toEqual({
-      attempt: 2,
-      fallback: true,
-      model: "fallback:free",
-      remainingMs: 650,
-      timeoutMs: 300,
-    });
-    expect(
-      planProviderAttempt({
-        index: 2,
-        minimumAttemptMs: 100,
-        model: "last:free",
-        now: 1001,
-        providerAttemptTimeoutMs: 300,
-        startedAt: 0,
-        totalTimeoutMs: 1000,
-      })
-    ).toBeNull();
+  const policy = AI_RUNTIME_POLICIES.concierge;
+
+  test("asks free models only, the owner's choice first, for both features", () => {
+    expect(AI_MODELS[0]).toBe("nvidia/nemotron-3.5-super-vl:free");
+    expect(AI_RUNTIME_POLICIES.concierge.models).toBe(AI_MODELS);
+    expect(AI_RUNTIME_POLICIES.journeyPlanner.models).toBe(AI_MODELS);
+    expect(AI_MODELS.every((model) => model.endsWith(":free"))).toBe(true);
   });
 
-  test("Uses measured free tool-capable models and leaves route headroom", () => {
-    for (const policy of Object.values(AI_RUNTIME_POLICIES)) {
-      expect(policy.models.length).toBeGreaterThanOrEqual(2);
-      expect(policy.models.every((model) => model.endsWith(":free"))).toBe(true);
-      expect(policy.maxRetries).toBe(0);
-      expect(policy.totalTimeoutMs + policy.routeHeadroomMs).toBeLessThanOrEqual(
-        AI_ROUTE_BUDGET_MS
-      );
-      expect(() => assertRuntimePolicy(policy)).not.toThrow();
+  test.each(Object.values(AI_RUNTIME_POLICIES))(
+    "lets one question cost three model requests, and a model pause for 12 s",
+    (rules) => {
+      expect(rules.maxModelRequests).toBe(3);
+      expect(rules.gapTimeoutMs).toBe(12_000);
     }
+  );
 
-    expect(AI_RUNTIME_POLICIES.concierge.maxSteps).toBeGreaterThan(1);
-    expect(AI_RUNTIME_POLICIES.concierge.models).toEqual([
-      "nvidia/nemotron-3.5-super-vl:free",
-      "z-ai/glm-5.2:free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "google/gemma-4-31b-it:free",
-      "google/gemma-4-26b-a4b-it:free",
-      "nvidia/nemotron-3-super-120b-a12b:free",
-      "nvidia/nemotron-3.5-lightning:free",
-      "openai/gpt-oss-20b:free",
-    ]);
-    expect(AI_RUNTIME_POLICIES.journeyPlanner.models).toEqual(AI_RUNTIME_POLICIES.concierge.models);
-  });
-
-  test("Returns primary success without using fallback", async () => {
-    const attempts: string[] = [];
-    const result = await runProviderFallback({
-      models: ["primary:free", "fallback:free"],
-      now: () => 0,
-      runAttempt: ({ model }) => {
-        attempts.push(model);
-        return Promise.resolve({ value: "primary answer" });
-      },
-      totalTimeoutMs: 1000,
-    });
-
-    expect(result).toEqual({
-      attempts: 1,
-      fallback: false,
-      model: "primary:free",
-      value: "primary answer",
-    });
-    expect(attempts).toEqual(["primary:free"]);
-  });
-
-  test("Falls back after a primary timeout", async () => {
-    let now = 0;
-    const runAttempt = ({ model }: ProviderAttempt) => {
-      if (model === "primary:free") {
-        now = 300;
-        throw new DOMException("timed out", "TimeoutError");
-      }
-      return Promise.resolve({ value: "fallback answer" });
-    };
-
-    const result = await runProviderFallback({
-      models: ["primary:free", "fallback:free"],
-      now: () => now,
-      runAttempt,
-      totalTimeoutMs: 1000,
-    });
-
-    expect(result.fallback).toBe(true);
-    expect(result.model).toBe("fallback:free");
-    expect(result.value).toBe("fallback answer");
-  });
-
-  test("Reports all-provider failure and budget exhaustion", async () => {
-    await expect(
-      runProviderFallback({
-        models: ["primary:free", "fallback:free"],
-        now: () => 0,
-        runAttempt: () => {
-          throw new Error("provider unavailable");
-        },
-        totalTimeoutMs: 1000,
-      })
-    ).rejects.toThrow("All AI providers failed");
-
-    let now = 0;
-    const attempts: string[] = [];
-    await expect(
-      runProviderFallback({
-        minimumAttemptMs: 100,
-        models: ["primary:free", "fallback:free"],
-        now: () => now,
-        runAttempt: ({ model }) => {
-          attempts.push(model);
-          now = 950;
-          throw new DOMException("timed out", "TimeoutError");
-        },
-        totalTimeoutMs: 1000,
-      })
-    ).rejects.toThrow("AI route budget exhausted");
-    expect(attempts).toEqual(["primary:free"]);
+  test.each([
+    ["Paid AI", { models: ["a:free", "b"] }],
+    ["duplicate", { models: ["a:free", "a:free"] }],
+    ["fallback", { models: ["a:free"] }],
+    ["budget", { totalTimeoutMs: 45_001 }],
+    ["second model early", { secondModelAfterMs: 12_000 }],
+  ])("refuses a policy with a wrong %s rule", (message, change) => {
+    expect(() => assertRuntimePolicy({ ...policy, ...change })).toThrow(message);
   });
 });

@@ -1,5 +1,11 @@
 {
   "buildCommand": "bun config/release/vercel-convex-deploy.ts",
+  "functions": {
+    "src/app/api/chat/route.js": { "supportsCancellation": true },
+    "src/app/api/sacred-bharat/journey-planner/route.js": {
+      "supportsCancellation": true
+    }
+  },
   "headers": [
     {
       "source": "/(.*\\.mp4)",

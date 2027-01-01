@@ -108,7 +108,6 @@ export interface AiTelemetryEvent {
   model: string;
   outputTokens?: number;
   terminalState: "completed" | "failed" | "interrupted";
-  usedApprovedFacts?: boolean;
 }
 
 function runtimeConfiguration(env: RuntimeEnvironment) {

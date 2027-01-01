@@ -320,7 +320,8 @@ export default defineSchema({
     outputTokens: v.optional(v.number()),
     retentionUntil: v.number(),
     terminalState: v.union(v.literal("completed"), v.literal("failed"), v.literal("interrupted")),
-    // Whether a finished answer looked up the approved facts. Absent when nothing recorded it.
+    // Unused: every answer now has the facts from the start. Kept because rows written before that,
+    // or by the old website during a release, may hold it.
     usedApprovedFacts: v.optional(v.boolean()),
   }).index("by_retentionUntil", ["retentionUntil"]),
 

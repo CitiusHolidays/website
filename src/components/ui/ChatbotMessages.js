@@ -1,19 +1,11 @@
 "use client";
 
-import {
-  Building2,
-  Check,
-  Compass,
-  FileText,
-  LoaderCircle,
-  Mountain,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
+import { Building2, Compass, FileText, Mountain, RefreshCw, TriangleAlert } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { MessageResponse } from "@/components/ai-elements/message";
+import { clientAiText } from "@/lib/ai/uiMessageStream";
 import { PUBLIC_EASE_OUT } from "@/lib/publicInteractionMotion";
 import Bali from "@/static/destinations/bali.webp";
 import Japan from "@/static/destinations/japan.webp";
@@ -66,7 +58,7 @@ function splitErrorReference(message) {
   };
 }
 
-function CuratingIndicator() {
+function CuratingIndicator({ label = "Thinking" }) {
   return (
     <div className="flex items-center gap-2 text-public-muted text-sm">
       <span aria-hidden="true" className="flex items-center gap-1">
@@ -78,7 +70,7 @@ function CuratingIndicator() {
           />
         ))}
       </span>
-      Thinking
+      {label}
     </div>
   );
 }
@@ -99,21 +91,9 @@ function getMessagePartKey(message, part) {
   return `${message.id}-${part.type}-${part.id}`;
 }
 
-function getTextParts(message) {
-  return Array.isArray(message.parts) ? message.parts.filter((part) => part.type === "text") : [];
-}
-
-function hasVisibleText(message) {
-  return getTextParts(message).some((part) => part.text?.trim());
-}
-
-function getMessageText(message) {
-  return getTextParts(message)
-    .flatMap((part) => {
-      const text = part.text?.trim();
-      return text ? [text] : [];
-    })
-    .join("\n");
+/** What the page says went wrong, so a listener also knows whether to wait or to write less. */
+function failureAnnouncement(error) {
+  return splitErrorReference(error).message || "Citius Concierge response could not be completed.";
 }
 
 function getTerminalAnnouncement(message, messages) {
@@ -121,7 +101,7 @@ function getTerminalAnnouncement(message, messages) {
     const completedResponseCount = messages.filter(
       (candidate) => candidate.role === "assistant" && candidate.terminalState === "complete"
     ).length;
-    const responseText = getMessageText(message);
+    const responseText = clientAiText(message).trim();
     return responseText
       ? `Citius Concierge response ${completedResponseCount}: ${responseText}`
       : `Citius Concierge response ${completedResponseCount} is ready.`;
@@ -130,7 +110,7 @@ function getTerminalAnnouncement(message, messages) {
     return "Citius Concierge response was cancelled.";
   }
   if (["failed", "interrupted"].includes(message.terminalState)) {
-    return "Citius Concierge response could not be completed.";
+    return failureAnnouncement(message.parts.find(({ type }) => type === "error")?.text ?? "");
   }
   return "";
 }
@@ -143,7 +123,7 @@ function unseenErrorAnnouncement(lastMessage, errorMessage, announcedTerminalKey
     return "";
   }
   announcedTerminalKeys.current.add(errorKey);
-  return "Citius Concierge response could not be completed.";
+  return failureAnnouncement(errorMessage);
 }
 
 function unseenTerminalAnnouncement(lastMessage, messages, announcedTerminalKeys) {
@@ -211,56 +191,6 @@ function placePrompt(name) {
   return `I'm thinking about ${name}. Ask me a few questions, then suggest how Citius could plan it.`;
 }
 
-const TOOL_LABELS = {
-  getCitiusContactOptions: "Citius contact details",
-  getCitiusProfile: "Citius company facts",
-  getPilgrimageProgramDetails: "Published pilgrimage details",
-  searchCitiusOfferings: "Citius travel options",
-};
-
-function ActivityRow({ complete, label }) {
-  return (
-    <li className="flex items-center gap-2.5 text-[13px] text-public-ink/80 leading-5">
-      {complete ? (
-        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-public-blue text-white">
-          <Check aria-hidden="true" className="size-2.5" strokeWidth={3} />
-        </span>
-      ) : (
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-4 shrink-0 animate-spin text-public-blue motion-reduce:animate-none"
-        />
-      )}
-      {label}
-    </li>
-  );
-}
-
-function ActivityCard({ children }) {
-  return (
-    <ul className="my-1 w-fit max-w-full space-y-2 rounded-2xl bg-public-surface px-3.5 py-3 shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_8%,transparent)]">
-      {children}
-    </ul>
-  );
-}
-
-const ACTIVITY_PART_TYPES = new Set(["reasoning", "status", "tool"]);
-
-// Consecutive tool, reasoning, and status parts read as one checklist card.
-function groupAssistantParts(parts) {
-  const groups = [];
-  for (const part of parts) {
-    const isActivity = ACTIVITY_PART_TYPES.has(part.type);
-    const previous = groups.at(-1);
-    if (isActivity && previous?.kind === "activity") {
-      previous.parts.push(part);
-    } else {
-      groups.push({ kind: isActivity ? "activity" : "content", parts: [part] });
-    }
-  }
-  return groups;
-}
-
 function ErrorCopy({ text }) {
   const details = splitErrorReference(text);
   return (
@@ -281,28 +211,8 @@ function AssistantStructuredPart({ part }) {
       </MessageResponse>
     );
   }
-  if (part.type === "reasoning") {
-    return (
-      <ActivityRow
-        complete={part.status === "complete"}
-        label={
-          part.status === "complete" ? "Relevant details checked" : "Checking relevant details"
-        }
-      />
-    );
-  }
-  if (part.type === "tool") {
-    const label = TOOL_LABELS[part.toolName] || "Citius travel details";
-    const complete = part.status === "output-available";
-    return (
-      <ActivityRow
-        complete={complete}
-        label={complete ? `${label} checked` : `Checking ${label}`}
-      />
-    );
-  }
   if (part.type === "status") {
-    return part.status === "working" ? <ActivityRow complete={false} label={part.text} /> : null;
+    return <CuratingIndicator label={part.text} />;
   }
   if (part.type === "error") {
     return <ErrorCopy text={part.text} />;
@@ -310,14 +220,14 @@ function AssistantStructuredPart({ part }) {
   return null;
 }
 
-function ResponseActions({ message, onRegenerate, onRetry }) {
+function ResponseActions({ message, onAnswerAgain }) {
   if (message.terminalState === "complete") {
     return (
       <div className="mt-1.5 -ml-1.5 flex">
         <button
           aria-label="Regenerate response"
           className="inline-flex size-8 items-center justify-center rounded-full text-public-muted transition-colors duration-150 ease-out fine-hover:hover:bg-public-ink/5 fine-hover:hover:text-public-ink focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
-          onClick={onRegenerate}
+          onClick={onAnswerAgain}
           title="Regenerate response"
           type="button"
         >
@@ -341,7 +251,7 @@ function ResponseActions({ message, onRegenerate, onRetry }) {
       <span className="text-public-muted">{copy}</span>
       <button
         className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-public-night px-3 font-medium text-white transition-colors duration-150 ease-out fine-hover:hover:bg-public-blue focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2"
-        onClick={onRetry}
+        onClick={onAnswerAgain}
         type="button"
       >
         <RefreshCw aria-hidden="true" className="size-3.5" />
@@ -455,40 +365,54 @@ export function ChatbotSuggestions({ onSelectPrompt }) {
   );
 }
 
-function AssistantMessage({ isLoading, isLast, message, onRegenerate, onRetry }) {
-  if (isLoading && !hasVisibleText(message)) {
-    const parts = message?.parts || [];
-    if (!parts.some((part) => ACTIVITY_PART_TYPES.has(part.type))) {
-      return <CuratingIndicator />;
-    }
+function AssistantMessage({ isLast, message, onAnswerAgain }) {
+  const parts = message.parts || [];
+  if (parts.length === 0 && message.terminalState === "generating") {
+    return <CuratingIndicator />;
   }
   return (
     <div className="min-w-0 space-y-2.5">
-      {groupAssistantParts(message.parts || []).map((group) =>
-        group.kind === "activity" ? (
-          <ActivityCard key={getMessagePartKey(message, group.parts[0])}>
-            {group.parts.map((part) => (
-              <AssistantStructuredPart key={getMessagePartKey(message, part)} part={part} />
-            ))}
-          </ActivityCard>
-        ) : (
-          <div className="min-w-0" key={getMessagePartKey(message, group.parts[0])}>
-            <AssistantStructuredPart part={group.parts[0]} />
-          </div>
-        )
-      )}
-      {isLast ? (
-        <ResponseActions message={message} onRegenerate={onRegenerate} onRetry={onRetry} />
-      ) : null}
+      {parts.map((part) => (
+        <div className="min-w-0" key={getMessagePartKey(message, part)}>
+          <AssistantStructuredPart part={part} />
+        </div>
+      ))}
+      {isLast ? <ResponseActions message={message} onAnswerAgain={onAnswerAgain} /> : null}
     </div>
   );
 }
 
-export function ChatbotMessageList({ messages, isLoading, errorMessage, onRetry, onRegenerate }) {
+function UserMessage({ message }) {
+  return (
+    <div className="ml-auto w-fit max-w-[85%] rounded-[20px] rounded-br-md bg-public-night px-4 py-2.5 text-[15px] text-white leading-6">
+      {(message.parts || []).map((part) =>
+        part.type === "text" ? (
+          <p className="whitespace-pre-wrap break-words" key={getMessagePartKey(message, part)}>
+            {part.text}
+          </p>
+        ) : null
+      )}
+    </div>
+  );
+}
+
+/** Drawn again only when this message changes, so an answer's words do not redraw the ones above. */
+const ChatMessage = memo(function MemoizedChatMessage({ isLast, message, onAnswerAgain }) {
+  const entrance = useChatbotEntrance();
+  return (
+    <m.div animate={entrance.animate} initial={entrance.initial} transition={entrance.transition}>
+      {message.role === "user" ? (
+        <UserMessage message={message} />
+      ) : (
+        <AssistantMessage isLast={isLast} message={message} onAnswerAgain={onAnswerAgain} />
+      )}
+    </m.div>
+  );
+});
+
+export function ChatbotMessageList({ messages, isLoading, errorMessage, onAnswerAgain }) {
   const entrance = useChatbotEntrance();
   const lastMessage = messages.at(-1);
-  const hasStreamingAssistant = lastMessage?.role === "assistant" && isLoading;
-  const showCuratingBubble = isLoading && !hasStreamingAssistant;
   const hasStructuredError = lastMessage?.parts?.some((part) => part.type === "error");
   return (
     <div
@@ -498,46 +422,17 @@ export function ChatbotMessageList({ messages, isLoading, errorMessage, onRetry,
       className="space-y-6"
       role="log"
     >
-      {messages.map((message) => (
-        <m.div
-          animate={entrance.animate}
-          initial={entrance.initial}
-          key={message.id}
-          transition={entrance.transition}
-        >
-          {message.role === "user" ? (
-            <div className="ml-auto w-fit max-w-[85%] rounded-[20px] rounded-br-md bg-public-night px-4 py-2.5 text-[15px] text-white leading-6">
-              {(message.parts || []).map((part) =>
-                part.type === "text" ? (
-                  <p
-                    className="whitespace-pre-wrap break-words"
-                    key={getMessagePartKey(message, part)}
-                  >
-                    {part.text}
-                  </p>
-                ) : null
-              )}
-            </div>
-          ) : (
-            <AssistantMessage
-              isLast={message.id === lastMessage?.id}
-              isLoading={isLoading && message.id === lastMessage?.id}
-              message={message}
-              onRegenerate={onRegenerate}
-              onRetry={onRetry}
-            />
-          )}
-        </m.div>
-      ))}
-      {showCuratingBubble ? (
-        <m.div
-          animate={entrance.animate}
-          initial={entrance.initial}
-          transition={entrance.transition}
-        >
-          <CuratingIndicator />
-        </m.div>
-      ) : null}
+      {messages.map((message) => {
+        const isLast = message.id === lastMessage?.id;
+        return (
+          <ChatMessage
+            isLast={isLast}
+            key={message.id}
+            message={message}
+            onAnswerAgain={isLast ? onAnswerAgain : undefined}
+          />
+        );
+      })}
       {errorMessage && !hasStructuredError ? (
         <m.div
           animate={entrance.animate}
@@ -551,7 +446,7 @@ export function ChatbotMessageList({ messages, isLoading, errorMessage, onRetry,
               <ErrorCopy text={errorMessage} />
               <button
                 className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-red-900 px-3 font-medium text-white text-xs transition-colors hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-red-900 focus-visible:outline-offset-2"
-                onClick={onRetry}
+                onClick={onAnswerAgain}
                 type="button"
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />

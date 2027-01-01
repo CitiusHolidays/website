@@ -28,10 +28,10 @@ afterEach(() => {
   }
 });
 
-function request(turnstileToken?: string) {
+function request(turnstileToken?: string, text = "Plan Kerala") {
   return new Request("http://localhost/api/chat", {
     body: JSON.stringify({
-      messages: [{ id: "message-1", parts: [{ text: "Plan Kerala", type: "text" }], role: "user" }],
+      messages: [{ id: "message-1", parts: [{ text, type: "text" }], role: "user" }],
       turnstileToken,
     }),
     headers: { "Content-Type": "application/json", Origin: "http://localhost" },
@@ -119,12 +119,56 @@ describe("Protected Concierge route", () => {
     expect(response.headers.get("retry-after")).toBe("42");
   });
 
-  test("returns a clear paused state before spending bot or AI capacity", async () => {
+  test("refuses what is too long, and what does not end in a visitor's question", async () => {
     mutableEnv.NODE_ENV = "test";
     mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
-    let rateLimitCalls = 0;
+    Reflect.deleteProperty(mutableEnv, "NEXT_PUBLIC_TURNSTILE_SITE_KEY");
+    Reflect.deleteProperty(mutableEnv, "TURNSTILE_SECRET_KEY");
+    const turn = { id: "1", parts: [{ text: "Goa", type: "text" }], role: "user" };
+    const send = (body: string) =>
+      handleChatRequest(
+        new Request("http://localhost/api/chat", {
+          body,
+          headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+          method: "POST",
+        }),
+        {
+          consumeRateLimit: () =>
+            Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 }),
+          resolveControl: () =>
+            Promise.resolve({
+              blockedBy: [],
+              enabled: true,
+              key: "ai.concierge",
+              reason: "standard",
+            }),
+        }
+      );
 
-    const response = await handleChatRequest(request(), {
+    expect((await send(JSON.stringify({ messages: [], note: "x".repeat(70_000) }))).status).toBe(
+      413
+    );
+    expect(
+      (await send(JSON.stringify({ messages: Array.from({ length: 21 }, () => turn) }))).status
+    ).toBe(400);
+
+    const half = { id: "2", parts: [{ text: "Goa is", type: "text" }], role: "assistant" };
+    const blank = { id: "3", parts: [{ text: " ", type: "text" }], role: "user" };
+    for (const messages of [[], [half], [turn, half], [turn, half, blank]]) {
+      // biome-ignore lint/performance/noAwaitInLoops: One conversation after another.
+      expect((await send(JSON.stringify({ messages }))).status).toBe(400);
+    }
+  });
+
+  test("a pause refuses before the visitor's limit or a model, though the bot token is used up", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    mutableEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "site-key";
+    mutableEnv.TURNSTILE_SECRET_KEY = "secret-key";
+    let rateLimitCalls = 0;
+    const tokens: unknown[] = [];
+
+    const response = await handleChatRequest(request("spent-token"), {
       consumeRateLimit: () => {
         rateLimitCalls += 1;
         return Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 });
@@ -136,11 +180,61 @@ describe("Protected Concierge route", () => {
           key: "ai.concierge",
           reason: "operator_disabled",
         }),
+      turnstileVerifier: (token) => {
+        tokens.push(token);
+        return Promise.resolve({ ok: true } as const);
+      },
     });
 
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "Citius Concierge is currently paused." });
     expect(rateLimitCalls).toBe(0);
+    // Checked side by side with the switch, which saves every other visitor the wait.
+    expect(tokens).toEqual(["spent-token"]);
+  });
+
+  test("asks at most three models, whatever the browser says", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    const originalFetch = globalThis.fetch;
+    let modelRequests = 0;
+    globalThis.fetch = Object.assign(
+      () => {
+        modelRequests += 1;
+        return Promise.resolve(Response.json({ error: { message: "down" } }, { status: 500 }));
+      },
+      { preconnect: originalFetch.preconnect }
+    );
+    try {
+      for (const said of [{}, { maxModelRequests: 50, requestsLeft: 50 }, { requestsLeft: 1 }]) {
+        modelRequests = 0;
+        const sent = request();
+        // biome-ignore lint/performance/noAwaitInLoops: One question after another.
+        const body = { ...(await sent.json()), ...said };
+        const response = await handleChatRequest(
+          new Request(sent.url, {
+            body: JSON.stringify(body),
+            headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+            method: "POST",
+          }),
+          {
+            consumeRateLimit: () =>
+              Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 }),
+            resolveControl: () =>
+              Promise.resolve({
+                blockedBy: [],
+                enabled: true,
+                key: "ai.concierge",
+                reason: "standard",
+              }),
+          }
+        );
+        expect(await response.text()).toContain('"type":"error"');
+        expect(modelRequests).toBe(3);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("rechecks Concierge immediately before the provider boundary", async () => {
@@ -164,5 +258,29 @@ describe("Protected Concierge route", () => {
     expect(response.status).toBe(503);
     expect(controlChecks).toBe(2);
     expect(await response.json()).toEqual({ error: "Citius Concierge is currently paused." });
+  });
+
+  test("answers a question about our offices itself, after every check", async () => {
+    mutableEnv.NODE_ENV = "test";
+    mutableEnv.OPENROUTER_API_KEY = "openrouter-test-key";
+    const order: string[] = [];
+    const response = await handleChatRequest(request(undefined, "Your Mumbai phone number?"), {
+      consumeRateLimit: () => {
+        order.push("limit");
+        return Promise.resolve({ allowed: true, remaining: 1, retryAfterSec: 0 });
+      },
+      resolveControl: () => {
+        order.push("switch");
+        return Promise.resolve({
+          blockedBy: [],
+          enabled: true,
+          key: "ai.concierge",
+          reason: "standard",
+        });
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("+91 9920993259");
+    expect(order).toEqual(["switch", "limit", "switch"]);
   });
 });

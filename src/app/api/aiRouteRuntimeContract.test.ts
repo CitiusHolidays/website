@@ -13,7 +13,7 @@ describe("Public AI route runtime contract", () => {
       expect(source).toContain("createAiProviderResponse");
       expect(source).toContain("recordAiTelemetry");
       expect(source).toContain("signal: req.signal");
-      expect(source).toContain("providerAttemptTimeoutMs");
+      expect(source).toContain("AI_RUNTIME_POLICIES");
       expect(source).not.toContain("new Map(");
       expect(source).not.toContain("maxRetries: 2");
       expect(source).not.toContain("gpt-oss-120b");
