@@ -7,13 +7,13 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { inputVariants } from "@/components/ui/application-field-variants";
 import {
   allTogether,
   ChangedMeanwhileError,
   changedFields,
-  sendChange,
   startFromSaved,
 } from "@/lib/portal/recordChanges";
 import { travelError } from "../travelPresentation";
@@ -111,7 +111,7 @@ export function ProfileForm({
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(opened));
   useReportRecordBusy(busy);
   const create = useMutation(api.crm.externalTourManagerProfiles.create);
-  const update = useMutation(api.crm.externalTourManagerProfiles.update);
+  const update = useClashMutation(api.crm.externalTourManagerProfiles.update);
   const change = (field: Exclude<keyof ProfileDraft, "active">) => (value: string) =>
     setDraft((current) => ({ ...current, [field]: value }));
   const chooseSource = (event: React.ChangeEvent<HTMLSelectElement>) =>
@@ -134,9 +134,12 @@ export function ProfileForm({
     setError("");
     try {
       const result = profile
-        ? await sendChange(() =>
-            update({ ...fields, active: draft.active, profileId: profile.id, seen: edits?.seen })
-          )
+        ? await update({
+            ...fields,
+            active: draft.active,
+            profileId: profile.id,
+            seen: edits?.seen,
+          })
         : await create(fields);
       onSaved(result.id, true);
     } catch (failure) {

@@ -63,24 +63,22 @@ export class ChangedMeanwhileError extends Error {
   }
 }
 
-function changedMeanwhile(error: Error): ChangedMeanwhileError | null {
-  const data = "data" in error && isRuntimeObject(error.data) ? error.data : null;
-  if (!(data && "now" in data && "message" in data)) {
-    return null;
-  }
-  const { message, now } = data;
-  return isJsonObject(now) && isRuntimeString(message)
-    ? new ChangedMeanwhileError(message, now)
-    : null;
+/** How the server answers a change that somebody else's save came before. Nothing was written. */
+export interface ClashAnswer {
+  changedMeanwhile: { message: string; now: Record<string, SeenValue> };
 }
 
-/** Sends a change. A refusal by the server's check arrives as a `ChangedMeanwhileError`. */
-export async function sendChange<Result>(send: () => Promise<Result>): Promise<Result> {
-  try {
-    return await send();
-  } catch (error) {
-    throw (error instanceof Error && changedMeanwhile(error)) || error;
+/** The clash in a command's answer, if it is one. Only `useClashMutation` needs to ask. */
+export function clashOf<Answer>(answer: Answer): ChangedMeanwhileError | null {
+  const told =
+    isRuntimeObject(answer) && "changedMeanwhile" in answer ? answer.changedMeanwhile : null;
+  if (!(isRuntimeObject(told) && "message" in told && "now" in told)) {
+    return null;
   }
+  const { message, now } = told;
+  return isRuntimeString(message) && isJsonObject(now)
+    ? new ChangedMeanwhileError(message, now)
+    : null;
 }
 
 /** A command value as a form field holds it: text, with Yes or No for a flag. */

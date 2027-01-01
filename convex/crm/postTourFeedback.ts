@@ -33,7 +33,13 @@ import {
   compactPageItems,
   mapInBoundedBatches,
 } from "./paginationPolicy";
-import { assertStillAsSeen, seenArgs, seenNumber, seenText, withStoredValues } from "./seenValues";
+import {
+  assertStillAsSeen,
+  seenMutation,
+  seenNumber,
+  seenText,
+  withStoredValues,
+} from "./seenValues";
 
 type DatabaseCtx = QueryCtx | MutationCtx;
 
@@ -414,8 +420,8 @@ export const create = mutation({
   returns: v.object({ id: v.id("postTourFeedback") }),
 });
 
-export const update = mutation({
-  args: { ...contentArgs, feedbackId: v.id("postTourFeedback"), ...seenArgs },
+export const update = seenMutation({
+  args: { ...contentArgs, feedbackId: v.id("postTourFeedback") },
   handler: async (ctx, sent) => {
     const { access, job, record } = await editableFeedback(ctx, sent.feedbackId);
     const { category, comment, vendorName, vendorRating } = record;

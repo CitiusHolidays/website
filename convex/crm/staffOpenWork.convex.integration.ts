@@ -19,8 +19,11 @@ const TEAM: Doc<"staffUsers">["roles"] = [
   "Ticketing",
   "Tour Manager",
 ];
-const REFUSED = "Meera Joshi was not deleted, because they still have open work.";
+const REFUSED = "This person was not deleted, because they still have open work.";
 const STAMPS = { createdAt: NOW, createdBy: "someone", updatedAt: NOW };
+
+/** What is open, the record it is, and how to hand it over. */
+const WORDS = /^(.+?): (.+?)\. (.+)$/;
 
 type Kind = StaffOpenWork["groups"][number]["kind"];
 
@@ -184,6 +187,10 @@ async function company() {
     kinds: async () => {
       const work = await admin.query(api.crm.staff.getOpenWork, { staffId: leaver });
       return work?.groups.map((group) => group.kind);
+    },
+    labels: async () => {
+      const work = await admin.query(api.crm.staff.getOpenWork, { staffId: leaver });
+      return work?.groups.flatMap((group) => group.items.map((item) => item.label));
     },
     leave,
     leaver,
@@ -428,7 +435,12 @@ describe("deleting a staff member who still owns open work", () => {
     const handOver = await open(c);
     const refusal = await c.remove();
     expect(refusal.startsWith(REFUSED)).toBe(true);
-    expect(refusal).toContain(words);
+    const [, what, named, how] = WORDS.exec(words) ?? [];
+    expect(refusal).toContain(`${what}. ${how}`);
+    // An error is logged, so it names nobody. The dialog reads the names from the query.
+    expect(refusal).not.toContain("Meera");
+    expect(refusal).not.toContain(named);
+    expect(await c.labels()).toEqual([named]);
     expect(await c.kinds()).toEqual([kind]);
     expect(await c.t.run((ctx) => ctx.db.get("staffUsers", c.leaver))).not.toBeNull();
     await handOver();
@@ -552,7 +564,7 @@ describe("deleting a staff member who still owns open work", () => {
     });
     expect(await c.work()).toMatchObject({ complete: false, groups: [] });
     expect(await c.remove()).toContain(
-      "Not every record that may name Meera Joshi could be looked at"
+      "Not every record that may name this person could be looked at"
     );
     expect(await c.t.run((ctx) => ctx.db.get("staffUsers", c.leaver))).not.toBeNull();
   }, 60_000);
@@ -677,7 +689,7 @@ describe("deleting a staff member who still owns open work", () => {
     const [group] = (await c.work())?.groups ?? [];
     expect(group).toMatchObject({ count: 7, heading: "Operations SPOC of 7 open Job Cards" });
     expect(group?.items).toHaveLength(3);
-    expect(await c.remove()).toContain("; JC-3 Acme, Bali and 4 more. Assign another");
+    expect(await c.remove()).toContain("Operations SPOC of 7 open Job Cards. Assign another");
     for (let trip = 0; trip < 60; trip += 1) {
       await c.job({ operationsOwnerId: c.leaver });
     }
@@ -726,7 +738,7 @@ describe("deleting a staff member who still owns open work", () => {
     const c = await company();
     expect(await c.kinds()).toEqual([]);
     await c.job({ operationsOwnerId: c.leaver });
-    expect(await c.remove()).toContain("Operations SPOC of 1 open Job Card: JC-1");
+    expect(await c.remove()).toContain("Operations SPOC of 1 open Job Card.");
   });
 
   test("somebody switched off first keeps what they owned, so it still has to be handed over", async () => {

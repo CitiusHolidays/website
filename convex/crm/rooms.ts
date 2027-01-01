@@ -412,7 +412,7 @@ async function loadOwnTraveller(ctx: MutationCtx, access: PortalAccess, rawId: s
 async function loadWritableTraveller(ctx: MutationCtx, access: PortalAccess, rawId: string) {
   const loaded = await loadOwnTraveller(ctx, access, rawId);
   if (!isTravelling(loaded.traveller)) {
-    throw new ConvexError(`${loaded.traveller.fullName} is not travelling`);
+    throw new ConvexError("This traveller is not travelling");
   }
   return loaded;
 }
@@ -457,7 +457,7 @@ function assertRoomAsSeen(trip: TripRooms, traveller: Doc<"travellers">, seenRoo
   const current = trip.roomOf.get(traveller._id)?.place ?? null;
   if (seenRoom !== undefined && roomKey(seenRoom) !== roomKey(current?.room ?? "")) {
     throw new ConvexError(
-      `${traveller.fullName} was moved to ${current?.room ?? "no room"} meanwhile. Look again and repeat your change.`
+      `This traveller was moved to ${current?.room ?? "no room"} meanwhile. Look again and repeat your change.`
     );
   }
   return current;
@@ -494,13 +494,12 @@ function othersIn(trip: TripRooms, traveller: Doc<"travellers">, room: string | 
   return (found?.members ?? []).filter(({ _id }) => _id !== traveller._id);
 }
 
-/** Why a way back leaves these people where they are. */
-function roomChangedWords(room: string, people: readonly Doc<"travellers">[]) {
-  const names = people.map(({ fullName }) => fullName).join(", ");
-  const stay = people.length === 1 ? "stays" : "stay";
+/** Why a way back leaves these people where they are. An error is logged, so it names nobody. */
+function roomChangedWords(room: string, count: number) {
+  const stay = count === 1 ? "this traveller stays" : `these ${count} travellers stay`;
   return room
-    ? `The room was changed since, so ${names} ${stay} in ${room}.`
-    : `${names} ${stay} as they are: their room or group was changed since.`;
+    ? `The room was changed since, so ${stay} in ${room}.`
+    : `Their room or group was changed since, so ${stay} as they are.`;
 }
 
 /** Refuses a change of a room that was made looking at other people than are in it now. */
@@ -511,9 +510,9 @@ function assertPeopleAsSeen(
 ) {
   const seen = new Set(seenPeople);
   if (seen.size !== now.length || !now.every(({ _id }) => seen.has(_id))) {
-    const who = now.map(({ fullName }) => fullName).join(", ") || "nobody";
+    // The page shows who is in it now: its rooms are live, and an error is logged.
     throw new ConvexError(
-      `${room} changed meanwhile. In it now: ${who}. Look again and repeat your change.`
+      `The people in ${room} changed meanwhile. Look again and repeat your change.`
     );
   }
 }
@@ -654,7 +653,7 @@ export const undoMove = mutation({
     const { before, press = "" } = args;
     const mark = isStillOf(traveller, "room", press, placeOfNow(trip, traveller));
     if (!mark) {
-      throw new ConvexError(roomChangedWords(args.seenRoom, [traveller]));
+      throw new ConvexError(roomChangedWords(args.seenRoom, 1));
     }
     const isTheirKind = new Set(
       trip.travellers.filter((one) => isStillOf(one, "roomType", press)).map(({ _id }) => _id)
@@ -672,7 +671,7 @@ export const undoMove = mutation({
     const others = othersIn(trip, traveller, place?.room ?? null);
     if (notMeantFor(trip, traveller, others).some((id) => !knownTogether.has(id))) {
       throw new ConvexError(
-        `${place?.room} has other people in it by now, who may not share with ${traveller.fullName}. Choose another room.`
+        `${place?.room} has other people in it by now, who may not share with this traveller. Choose another room.`
       );
     }
     const alongside = new Set(before?.madeByStaff);
@@ -1104,7 +1103,7 @@ export const undoRoomKind = mutation({
     }
     const { press = "" } = args;
     if (!members.every((one) => isStillOf(one, "room", press, placeOfNow(trip, one)))) {
-      throw new ConvexError(roomChangedWords(args.room.trim(), members));
+      throw new ConvexError(roomChangedWords(args.room.trim(), members.length));
     }
     const kept = members.filter((one) => !isStillOf(one, "roomType", press));
     const isKept = new Set(kept);

@@ -47,6 +47,8 @@ const PERSON = {
   visaStatus: "Not Started",
 };
 const sent = [];
+/** What the server answers to the next commands; null once there are none. */
+const answers = [];
 let container;
 let parts;
 let person;
@@ -85,7 +87,7 @@ mock.module("convex/react", () => ({
   useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
   useMutation: (reference) => (args) => {
     sent.push({ args, name: getFunctionName(reference) });
-    return Promise.resolve(null);
+    return Promise.resolve(answers.shift() ?? null);
   },
   usePaginatedQuery: (reference) => ({
     loadMore: nothing,
@@ -141,6 +143,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   sent.length = 0;
+  answers.length = 0;
   person = PERSON;
   picture = new Promise(nothing);
   opened.length = 0;
@@ -319,10 +322,15 @@ test("Notes on a visa are read and changed on the person, over the words that st
   visa = { ...visa, notes: "Bank letter late" };
   await open();
   expect(notesField().value).toBe("Bank letter is here");
+  const message = "“Notes” is now Bank letter late.";
+  answers.push({ changedMeanwhile: { message, now: { notes: "Bank letter late" } } });
   await pressNamed("Save");
+  expect(container.textContent).toContain(message);
+  expect(notesField().value).toBe("Bank letter is here");
   expect(sent).toEqual([
     {
       args: {
+        answersClash: true,
         notes: "Bank letter is here",
         seen: { notes: "Bank letter to come" },
         visaRecordId: "visaRecords_1",
@@ -367,6 +375,7 @@ test("The notes on a tour manager's trip are read and changed by whoever chooses
   expect(sent).toEqual([
     {
       args: {
+        answersClash: true,
         // Without the note for them, which would send them a bell and an email.
         notes: "Knows the hotel",
         seen: { notes: "Speaks Gujarati with the group" },

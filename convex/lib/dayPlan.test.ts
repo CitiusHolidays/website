@@ -245,7 +245,7 @@ describe("what may be stored", () => {
       "start time",
     ],
     ["a date that is not one", day("2026-02-30"), "valid date"],
-    ["a long note", day(null, [stop({ note: "x".repeat(501), place: "Fort" })]), "under 500"],
+    ["a long note", day(null, [stop({ note: "x".repeat(501), place: "Fort" })]), "up to 500"],
   ])("Refuses %s", (_, badDay, message) => {
     expect(() => cleanDays([badDay])).toThrow(message);
   });

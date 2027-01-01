@@ -1081,18 +1081,15 @@ export function mayBeDeleted({ complete, groups }: StaffOpenWork) {
 }
 
 /** The refusal. The first line stands on its own; each further line is one kind of work. */
-export function openWorkRefusal({ complete, groups, name }: StaffOpenWork) {
-  const unseen = `Not every record that may name ${name} could be looked at, so open work may be missing here.`;
+export function openWorkRefusal({ complete, groups }: StaffOpenWork) {
+  const unseen =
+    "Not every record that may name this person could be looked at, so open work may be missing here.";
   if (groups.length === 0) {
-    return `${name} was not deleted. ${unseen} Switch them off in Edit staff instead.`;
+    return `This person was not deleted. ${unseen} Switch them off in Edit staff instead.`;
   }
   return [
-    `${name} was not deleted, because they still have open work. Hand it over first.`,
-    ...groups.map(({ count, handOver, heading, items, more }) => {
-      const others = count - items.length;
-      const rest = more || others > 0 ? ` and ${more ? "more" : `${others} more`}` : "";
-      return `${heading}: ${items.map((item) => item.label).join("; ")}${rest}. ${handOver}`;
-    }),
+    "This person was not deleted, because they still have open work. Hand it over first.",
+    ...groups.map(({ handOver, heading }) => `${heading}. ${handOver}`),
     ...(complete ? [] : [unseen]),
   ].join("\n");
 }

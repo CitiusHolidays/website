@@ -172,7 +172,7 @@ async function ensureCredentialAuthUser(
   });
 
   if (!result?.user?.id) {
-    throw new ConvexError(`Failed to create auth user for ${args.email}`);
+    throw new ConvexError("Failed to create an auth user for an E2E profile");
   }
 
   await markAuthUserVerified(ctx, result.user.id);

@@ -3,7 +3,6 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { isRuntimeString } from "../lib/runtimeValues";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import type { SeenValues } from "./seenValues";
@@ -165,20 +164,19 @@ async function twoGroups() {
 }
 type Group = Awaited<ReturnType<typeof twoGroups>>["groupA"];
 
-/** Everything a refused save hands back. convex-test gives an object as JSON text. */
+/** Everything a refused save hands back, as an answer or as an error. */
 async function refusal(
-  save: Promise<unknown>
+  save: Promise<object>
 ): Promise<string | { message: string; now: SeenValues }> {
-  const error = await save.then(
-    () => null,
-    (cause) => cause
-  );
+  const error = await save.catch((cause: Error) => cause);
+  if ("changedMeanwhile" in error) {
+    // SAFETY: the command's return validator has checked the clash.
+    return error.changedMeanwhile as { message: string; now: SeenValues };
+  }
   if (!(error instanceof ConvexError)) {
     throw new Error(`Expected a refusal, got ${String(error)}`);
   }
-  return isRuntimeString(error.data) && error.data.startsWith("{")
-    ? JSON.parse(error.data)
-    : error.data;
+  return error.data;
 }
 
 /** One guarded field of each command: what is stored, and a save that names what was seen. */
@@ -187,6 +185,7 @@ const COMMANDS = [
     name: "travellers.update",
     save: (actor: Actor, { travellerId }: Group, specialRequests: string, seen?: string) =>
       actor.mutation(api.crm.travellers.update, {
+        answersClash: true,
         seen: seen === undefined ? undefined : { specialRequests: seen },
         specialRequests,
         travellerId,
@@ -199,6 +198,7 @@ const COMMANDS = [
     name: "visa.updateRecord",
     save: (actor: Actor, { visaRecordId }: Group, notes: string, seen?: string) =>
       actor.mutation(api.crm.visa.updateRecord, {
+        answersClash: true,
         notes,
         seen: seen === undefined ? undefined : { notes: seen },
         visaRecordId,
@@ -211,6 +211,7 @@ const COMMANDS = [
     name: "ticketing.updateTicket",
     save: (actor: Actor, { ticketId }: Group, ticketNumber: string, seen?: string) =>
       actor.mutation(api.crm.ticketing.updateTicket, {
+        answersClash: true,
         seen: seen === undefined ? undefined : { ticketNumber: seen },
         ticketId,
         ticketNumber,
@@ -223,6 +224,7 @@ const COMMANDS = [
     name: "ticketing.updateSeatAllocation",
     save: (actor: Actor, { seatAllocationId }: Group, notes: string, seen?: string) =>
       actor.mutation(api.crm.ticketing.updateSeatAllocation, {
+        answersClash: true,
         notes,
         seatAllocationId,
         seen: seen === undefined ? undefined : { notes: seen },
@@ -292,6 +294,7 @@ describe("A row without a traveller", () => {
       await ctx.db.patch("tickets", groupB.ticketId, { travellerId: undefined });
     });
     await guide.mutation(api.crm.ticketing.updateTicket, {
+      answersClash: true,
       seen: { ticketNumber: "098-1" },
       ticketId: groupB.ticketId,
       ticketNumber: "098-2",
@@ -320,6 +323,7 @@ describe("Links to records this person may not see", () => {
     );
     const save = (guardianTravellerIds: string[], seen: string[]) =>
       guide.mutation(api.crm.travellers.update, {
+        answersClash: true,
         guardianTravellerIds,
         seen: { guardianTravellerIds: seen },
         travellerId: groupA.travellerId,
@@ -355,7 +359,12 @@ describe("Links to records this person may not see", () => {
       }
     });
     const save = (queryIds: Id<"queries">[], seen: Id<"queries">[]) =>
-      actor.mutation(api.crm.proposals.update, { proposalId, queryIds, seen: { queryIds: seen } });
+      actor.mutation(api.crm.proposals.update, {
+        answersClash: true,
+        proposalId,
+        queryIds,
+        seen: { queryIds: seen },
+      });
     const told = await refusal(save([second], [second, first]));
     expect(told).toMatchObject({ now: { queryIds: [first] } });
     expect(JSON.stringify(told)).not.toContain(hidden);
@@ -388,13 +397,18 @@ describe("Records left out of this person's list", () => {
     const hidden = await expense(await addJob(t));
     const save = (expenseId: Id<"expenseEntries">, seen: number) =>
       actor.mutation(api.crm.finance.updateExpense, {
+        answersClash: true,
         cardAmount: 10,
         expenseId,
         seen: { cardAmount: seen },
       });
     expect(await refusal(save(hidden, 700))).toBe("FORBIDDEN");
     expect(await refusal(save(hidden, 1))).toBe("FORBIDDEN");
-    await actor.mutation(api.crm.finance.updateExpense, { cardAmount: 10, expenseId: hidden });
+    await actor.mutation(api.crm.finance.updateExpense, {
+      answersClash: true,
+      cardAmount: 10,
+      expenseId: hidden,
+    });
 
     const listed = await expense(
       await addJob(t, { operationsOwnerName: "finance", queryType: "Cement" })
@@ -412,6 +426,7 @@ describe("Records left out of this person's list", () => {
     const { id: travelId } = await traveller.actor.mutation(api.crm.staffTravel.create, plan);
     const save = (destination: string, seen: string) =>
       hr.actor.mutation(api.crm.staffTravel.update, {
+        answersClash: true,
         ...plan,
         destination,
         seen: { destination: seen },

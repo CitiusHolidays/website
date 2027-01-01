@@ -81,7 +81,7 @@ export const DEFAULT_CHECKLIST_ITEMS: readonly ChecklistItem[] = [
 function cleanText(raw: string, limit: number) {
   const text = raw.replace(WHITESPACE, " ").trim();
   if (text.length > limit) {
-    throw new ConvexError(`Keep this under ${limit} characters: ${text.slice(0, 40)}…`);
+    throw new ConvexError(`Keep every item's text under ${limit} characters`);
   }
   return text;
 }
@@ -120,9 +120,7 @@ export function cleanChecklistItems(items: readonly ChecklistItem[]): ChecklistI
       throw new ConvexError("Give every item a name");
     }
     if (item.source && item.kind !== "citius") {
-      throw new ConvexError(
-        `${title} follows the traveller's record, so travellers cannot tick it`
-      );
+      throw new ConvexError("Travellers cannot tick an item that follows their record");
     }
     return {
       dueDate: cleanDueDate(item.dueDate),

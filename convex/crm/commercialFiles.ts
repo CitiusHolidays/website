@@ -56,7 +56,7 @@ import { removeProposalAttachment } from "./proposalAttachments";
 import { linkedQueriesForProposal } from "./proposalRelations";
 import { removeQueryAttachment } from "./queryAttachments";
 import { enqueueProposalQueryCommercialProjections } from "./queryCommercialProjection";
-import { assertStillAsSeen, seenArgs, seenText } from "./seenValues";
+import { assertStillAsSeen, seenMutation, seenText } from "./seenValues";
 import { resolveTravellerGroupScope } from "./tourManagerGroupScope";
 
 const MAX_PAGE_SIZE = 50;
@@ -1346,9 +1346,10 @@ async function loadNoteTarget(ctx: MutationCtx, access: PortalAccess, fileId: st
   };
 }
 
-export const updateNote = mutationWithAccess({
-  args: { fileId: v.string(), note: v.optional(v.string()), ...seenArgs },
-  handler: async (ctx, args, access) => {
+export const updateNote = seenMutation({
+  args: { fileId: v.string(), note: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const access = await commercialFileAccess(ctx);
     const { row, saveNote, source } = await loadNoteTarget(ctx, access, args.fileId);
     assertStillAsSeen(args, { note: seenText("Note", row.note) });
     await saveNote(args.note?.trim() || undefined);
@@ -1817,19 +1818,21 @@ type MutationHandler<TArgs extends PropertyValidators, TReturns extends GenericV
   access: PortalAccess
 ) => Promise<Infer<TReturns>>;
 
+async function commercialFileAccess(ctx: MutationCtx) {
+  const access = await getPortalAccess(ctx);
+  if (!access.allowed || isExternalTourManagerAccess(access)) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return access;
+}
+
 function mutationWithAccess<
   TArgs extends PropertyValidators,
   TReturns extends GenericValidator,
 >(config: { args: TArgs; handler: MutationHandler<TArgs, TReturns>; returns: TReturns }) {
   return mutation<TArgs, TReturns, Infer<TReturns>, [ObjectType<TArgs>]>({
     args: config.args,
-    handler: async (ctx, args) => {
-      const access = await getPortalAccess(ctx);
-      if (!access.allowed || isExternalTourManagerAccess(access)) {
-        throw new ConvexError("FORBIDDEN");
-      }
-      return await config.handler(ctx, args, access);
-    },
+    handler: async (ctx, args) => await config.handler(ctx, args, await commercialFileAccess(ctx)),
     returns: config.returns,
   });
 }

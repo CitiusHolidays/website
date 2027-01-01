@@ -218,7 +218,7 @@ export function preparePassengerRows(
     const roomType = row.roomType === undefined ? undefined : resolveRoomCategory(row.roomType);
     if (row.roomType !== undefined && !roomType) {
       throw new Error(
-        `Unsupported room type for ${row.sourceSheet}:${row.sourceRowNumber}; use Single, Twin, Double, Triple, Child with Bed, or Family Room`
+        `Unsupported room type in row ${row.sourceRowNumber}; use Single, Twin, Double, Triple, Child with Bed, or Family Room`
       );
     }
     const normalizedGender = normalizePassengerGender(row.gender);

@@ -9,6 +9,7 @@ import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 import { buildThankYouDraft } from "@/lib/portal/guestContactPresentation";
@@ -244,7 +245,7 @@ function TripFields({ children, draft, person, set, trip }: FieldsProps & { chil
 /** The notes on the visa, with what they were typed over, so nobody writes over somebody else's. */
 function useVisaNotes(travellerId: string) {
   const record = useVisaRecord(travellerId);
-  const update = useMutation(api.crm.visa.updateRecord);
+  const update = useClashMutation(api.crm.visa.updateRecord);
   const [typed, setTyped] = useState<{ notes: string; seen: string } | null>(null);
   const seen = typed?.seen ?? record?.notes ?? "";
   const notes = typed?.notes ?? seen;
@@ -565,7 +566,7 @@ function PersonForm({
   trip: Departure;
 }) {
   const { finish, open } = useOperations();
-  const update = useMutation(api.crm.travellers.update);
+  const update = useClashMutation(api.crm.travellers.update);
   const updateCall = useMutation(api.crm.travellers.updateCallingStatus);
   const setVisas = useSetVisas();
   const save = useSave();

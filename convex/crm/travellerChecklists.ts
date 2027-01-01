@@ -366,7 +366,7 @@ export const setState = mutation({
       throw new ConvexError("This item is no longer on the published checklist");
     }
     if (item.source) {
-      throw new ConvexError(`${item.title} follows the traveller's record. Change it there`);
+      throw new ConvexError("This item follows the traveller's record. Change it there");
     }
     const travellerIds = [...new Set(args.travellerIds)];
     if (travellerIds.length > MAX_TRAVELLERS_PER_CHANGE) {

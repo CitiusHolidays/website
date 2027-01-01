@@ -400,6 +400,8 @@ export const createInvites = mutation({
       inviteId: Id<"customerTripInvites">;
       travellerId: Id<"travellers">;
     }[] = [];
+    // The page shows each traveller's state by name. An error is logged, so it names nobody.
+    const who = args.invites.length === 1 ? "This traveller" : "One traveller";
     for (const item of args.invites) {
       if (!TRIP_INVITE_HASH_PATTERN.test(item.tokenHash) || seen.has(item.travellerId)) {
         throw new ConvexError("Each invite needs its own traveller and token");
@@ -417,17 +419,15 @@ export const createInvites = mutation({
       }
       const blocked = inviteBlockedReason(traveller);
       if (blocked === "minor") {
-        throw new ConvexError(`${traveller.fullName} is a minor; invite their guardian instead`);
+        throw new ConvexError(`${who} is a minor; invite their guardian instead`);
       }
       if (blocked === "age_not_recorded") {
         throw new ConvexError(
-          `Record whether ${traveller.fullName} is an adult before inviting them to the app`
+          "Record whether each traveller is an adult before inviting them to the app"
         );
       }
       if (await isTravellerHeld(ctx, holds, traveller)) {
-        throw new ConvexError(
-          `${traveller.fullName}'s access was taken away. Give it back before inviting them`
-        );
+        throw new ConvexError(`${who}'s access was taken away. Give it back before inviting them`);
       }
       const reused = await ctx.db
         .query("customerTripInvites")

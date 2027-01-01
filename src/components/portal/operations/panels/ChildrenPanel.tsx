@@ -1,10 +1,10 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
 import { useState } from "react";
 import { Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import { personName } from "@/lib/portal/tripNeeds";
 import { inTurn } from "../inTurn";
@@ -19,7 +19,7 @@ interface ChildDraft {
 
 function ChildrenForm({ adults, kids }: { adults: readonly Person[]; kids: readonly Person[] }) {
   const { finish } = useOperations();
-  const update = useMutation(api.crm.travellers.update);
+  const update = useClashMutation(api.crm.travellers.update);
   const save = useSave();
   const [typed, setTyped] = useState<Readonly<Record<string, ChildDraft>>>({});
   useReportUnsavedChanges(Object.keys(typed).length > 0);

@@ -11,6 +11,7 @@ import {
 } from "../../../e2e/fixtures/staffProfiles";
 import { isoDate } from "../../../e2e/helpers/date";
 import type { JsonObject } from "../../../src/lib/jsonValue";
+import { saved } from "../../../test-helpers/saved";
 import { TARGET_ID } from "./environment";
 
 /** One staff member's own connection to the backend. */
@@ -546,7 +547,7 @@ export async function fillCompany(options: CompanyOffice) {
       roles: ["Contracting"],
     });
   await addStaff("Journey Leaver", "journey-leaver@citius-e2e.test");
-  const { id: busyId } = await addStaff("Journey Busy", "journey-busy@citius-e2e.test");
+  const { id: busyId } = saved(await addStaff("Journey Busy", "journey-busy@citius-e2e.test"));
   const openQuery = await sales.mutation(api.crm.queries.create, {
     clientName: OPEN_CLIENT,
     contractingStaffId: busyId,

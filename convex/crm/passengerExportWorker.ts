@@ -15,6 +15,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { decryptPassportDetails, EncryptionConfigurationError, keyedHash } from "../lib/encryption";
+import { failureName } from "../lib/failureName";
 import { isRuntimeNumber, isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import { classifyImportError } from "./importWorkerPolicy";
 import type { PortalAccess } from "./lib";
@@ -485,7 +486,7 @@ async function finalizePassengerExport(
           args.exportKind === "exceptions" ? undefined : exportsVerifiedPassportsOnly(operation),
       });
     } catch (activityError) {
-      console.error("Failed to log completed passenger export:", activityError);
+      console.error("Failed to log completed passenger export:", failureName(activityError));
     }
   } catch (error) {
     if (finalStorageId) {

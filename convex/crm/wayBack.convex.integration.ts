@@ -148,10 +148,10 @@ describe("One room", () => {
     const undo = () =>
       alpha.as.mutation(rooms.undoMove, { before, press, seenRoom: "", travellerId: one });
     await toGroup(beta, second, one);
-    await expect(undo()).rejects.toThrow("Guest 1 stays as they are");
+    await expect(undo()).rejects.toThrow("this traveller stays as they are");
     expect((await inGroup(second))?.rooms).toEqual([]);
     await toGroup(beta, first, one);
-    await expect(undo()).rejects.toThrow("Guest 1 stays as they are");
+    await expect(undo()).rejects.toThrow("this traveller stays as they are");
   });
 
   test("taken out and given the same room again by a colleague, it is the colleague's", async () => {
@@ -168,7 +168,7 @@ describe("One room", () => {
         travellerId: ids[0],
       });
     await expect(undo(given.press)).rejects.toThrow(
-      "The room was changed since, so Guest 1 stays in Room 1."
+      "The room was changed since, so this traveller stays in Room 1."
     );
     // The answer of a page from before the marks has no way back any more.
     await expect(undo()).rejects.toThrow("The room was changed since");

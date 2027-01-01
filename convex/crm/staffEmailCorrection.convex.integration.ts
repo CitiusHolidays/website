@@ -5,6 +5,7 @@ import { fromAny } from "@total-typescript/shoehorn";
 import { getFunctionAddress } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { saved } from "../../test-helpers/saved";
 import { api, components, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
@@ -63,13 +64,15 @@ const firstInvitation = fromAny<Invitation, unknown>(provisionStaffUser);
 type Harness = Awaited<ReturnType<typeof harness>>;
 
 async function save({ admin, t }: Harness, email: string, staffId?: string) {
-  const { id } = await admin.mutation(api.crm.staff.upsertStaff, {
-    active: true,
-    email,
-    name: "Priya",
-    roles: ["Sales"],
-    staffId,
-  });
+  const { id } = saved(
+    await admin.mutation(api.crm.staff.upsertStaff, {
+      active: true,
+      email,
+      name: "Priya",
+      roles: ["Sales"],
+      staffId,
+    })
+  );
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   return id;
 }
@@ -209,10 +212,12 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
   test("invites only the right address when it is corrected before the first invitation", async () => {
     const h = await harness();
     const person = { active: true, name: "Priya", roles: ["Sales"] };
-    const { id: staffId } = await h.admin.mutation(api.crm.staff.upsertStaff, {
-      ...person,
-      email: TYPO,
-    });
+    const { id: staffId } = saved(
+      await h.admin.mutation(api.crm.staff.upsertStaff, {
+        ...person,
+        email: TYPO,
+      })
+    );
     await h.admin.mutation(api.crm.staff.upsertStaff, { ...person, email: RIGHT, staffId });
     await h.t.finishAllScheduledFunctions(vi.runAllTimers);
 
@@ -230,10 +235,12 @@ describe("Correcting a staff email", { timeout: 60_000 }, () => {
     mailedTo = [];
     vi.useFakeTimers();
     const person = { active: true, name: "Priya", roles: ["Sales"] };
-    const { id: staffId } = await h.admin.mutation(api.crm.staff.upsertStaff, {
-      ...person,
-      email: TYPO,
-    });
+    const { id: staffId } = saved(
+      await h.admin.mutation(api.crm.staff.upsertStaff, {
+        ...person,
+        email: TYPO,
+      })
+    );
     // Drops the planned run: it is run here instead, one call at a time.
     vi.useRealTimers();
     const seen = { before: "", linked: false, mailed: false };

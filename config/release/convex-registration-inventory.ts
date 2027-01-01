@@ -21,7 +21,11 @@ export interface ConvexRegistration {
   name: string;
 }
 
-const DIRECT_REGISTRATIONS = new Set<string>(CONVEX_REGISTRATION_KINDS);
+/** Every name that registers a function, with its kind. `seenMutation` is in crm/seenValues.ts. */
+const DIRECT_REGISTRATIONS = new Map<string, ConvexRegistrationKind>([
+  ...CONVEX_REGISTRATION_KINDS.map((kind) => [kind, kind] as const),
+  ["seenMutation", "mutation"],
+]);
 const SOURCE_EXTENSION = /\.[jt]s$/;
 const NON_SOURCE_FILE = /(?:\.test|\.config)\.[jt]s$/;
 
@@ -58,13 +62,12 @@ function exportedVariableName(statement: ts.VariableStatement) {
 function directRegistrationCalls(node: ts.Node): ConvexRegistrationKind[] {
   const kinds: ConvexRegistrationKind[] = [];
   const visit = (child: ts.Node) => {
-    if (
-      ts.isCallExpression(child) &&
-      ts.isIdentifier(child.expression) &&
-      DIRECT_REGISTRATIONS.has(child.expression.text)
-    ) {
-      // SAFETY: isRegistrationIdentifier above narrows this text to a ConvexRegistrationKind literal.
-      kinds.push(child.expression.text as ConvexRegistrationKind);
+    const kind =
+      ts.isCallExpression(child) && ts.isIdentifier(child.expression)
+        ? DIRECT_REGISTRATIONS.get(child.expression.text)
+        : undefined;
+    if (kind) {
+      kinds.push(kind);
     }
     ts.forEachChild(child, visit);
   };
@@ -131,10 +134,7 @@ export function registrationsInSource(
     if (!ts.isIdentifier(callee)) {
       continue;
     }
-    // SAFETY: DIRECT_REGISTRATIONS contains only ConvexRegistrationKind literals.
-    const directKind = DIRECT_REGISTRATIONS.has(callee.text)
-      ? (callee.text as ConvexRegistrationKind)
-      : null;
+    const directKind = DIRECT_REGISTRATIONS.get(callee.text);
     const factoryKind = localFactories.get(callee.text);
     if (factoryKind && !allowedFactories.has(`${file}:${callee.text}`)) {
       throw new Error(

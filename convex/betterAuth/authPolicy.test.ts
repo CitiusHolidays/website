@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { options } from "./auth";
 
 describe("Better Auth sign-in policy", () => {
@@ -17,5 +17,15 @@ describe("Better Auth sign-in policy", () => {
 
   test("signs out every existing session when a password is reset", () => {
     expect(options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
+  });
+
+  test("logs what Better Auth says and the kind of error, never the account in it", () => {
+    const log = spyOn(console, "error").mockImplementation(() => undefined);
+    const cause = new TypeError("Could not save guest@example.invalid");
+    options.logger.log("error", "Unable to create OAuth user", cause, {
+      email: "guest@example.invalid",
+    });
+    expect(log.mock.calls).toEqual([["[Better Auth] Unable to create OAuth user TypeError"]]);
+    log.mockRestore();
   });
 });

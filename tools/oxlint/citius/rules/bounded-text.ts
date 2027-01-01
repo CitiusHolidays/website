@@ -1,7 +1,7 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import { type AstNode, isFunction, memberName, resolveVariable, staticText, unwrap, walk } from "../shared/ast.ts";
-import { functionText, importedFrom, readModule } from "../shared/imported-helper.ts";
+import { functionText, importedFrom, readModule, registeredKind } from "../shared/imported-helper.ts";
 
 const PUBLIC = new Set(["action", "mutation"]);
 /** Names and file types that come from outside and are kept or sent on. */
@@ -222,12 +222,10 @@ export const boundedTextRule = guardRule(
 
     return {
       CallExpression(node) {
-        const callee = unwrap(node.callee);
         const definition = node.arguments[0];
         if (
-          callee.type !== "Identifier" ||
-          !PUBLIC.has(callee.name) ||
-          definition?.type !== "ObjectExpression"
+          definition?.type !== "ObjectExpression" ||
+          !PUBLIC.has(registeredKind(context.sourceCode, context.filename, node) ?? "")
         ) {
           return;
         }

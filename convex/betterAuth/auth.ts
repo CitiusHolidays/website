@@ -41,6 +41,7 @@ import {
   SIGN_IN_DEVICE_HEADER,
   sha256Hex,
 } from "../lib/customerAppSignIn";
+import { failureName } from "../lib/failureName";
 import { NATIVE_APP_TRUSTED_ORIGINS } from "../lib/nativeAppOrigins";
 import { isRuntimeString } from "../lib/runtimeValues";
 import schema from "./schema";
@@ -153,7 +154,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 }
               );
             } catch (err) {
-              console.error("Failed to queue auth sync after session create:", err);
+              console.error("Failed to queue auth sync after session create:", failureName(err));
             }
           },
         },
@@ -176,7 +177,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 }
               );
             } catch (err) {
-              console.error("Failed to queue auth sync after user create:", err);
+              console.error("Failed to queue auth sync after user create:", failureName(err));
             }
           },
         },
@@ -354,6 +355,13 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
         }
         return await openSignInLink(requireActionCtx(ctx), hookCtx);
       }),
+    },
+    // Its own logger adds what it caught, which can quote the account it was saving.
+    logger: {
+      log: (level, message, ...details) => {
+        const causes = details.filter((detail) => detail instanceof Error).map(failureName);
+        console[level](["[Better Auth]", message, ...causes].join(" "));
+      },
     },
     // Send `/api/auth/error` on to the site's own error page rather than Better Auth's default.
     onAPIError: { errorURL: `${baseURL}/auth/error` },

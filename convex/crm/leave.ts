@@ -63,7 +63,7 @@ import {
   leaveListRowResultValidator,
 } from "./peopleWorkflowReturnContracts";
 import { assertReferenceDate, isCalendarDate, shiftCalendarDate } from "./referenceTimePolicy";
-import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
+import { assertStillAsSeen, seenDate, seenMutation, seenText } from "./seenValues";
 
 const leaveStatusValidator = v.union(
   v.literal("Pending"),
@@ -1134,13 +1134,12 @@ function editedLeaveFields(args: {
   return patch;
 }
 
-export const update = mutation({
+export const update = seenMutation({
   args: {
     endDate: v.optional(v.string()),
     leaveId: v.string(),
     leaveType: v.optional(leaveTypeValidator),
     reason: v.optional(v.string()),
-    ...seenArgs,
     startDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {

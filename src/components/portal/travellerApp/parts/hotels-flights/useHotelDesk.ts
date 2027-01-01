@@ -4,21 +4,21 @@ import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import type { RecordSave, RecordValues } from "@/components/portal/record/recordSave";
-import { sendChange } from "@/lib/portal/recordChanges";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { type Hotel, hotelFieldOf } from "./hotelFields";
 
 /** The commands for a trip's hotels. A change sends only the fields that changed. */
 export function useHotelDesk(jobCardId: string) {
   const createHotel = useMutation(api.crm.ops.createHotel);
-  const updateHotel = useMutation(api.crm.ops.updateHotel);
+  const updateHotel = useClashMutation(api.crm.ops.updateHotel);
   const toast = usePortalToast();
   const settle = async (
     send: () => Promise<{ id: string }>,
     done: string
   ): ReturnType<RecordSave> => {
     try {
-      await sendChange(send);
+      await send();
     } catch (cause) {
       const message = mapMutationError(cause, "Unable to save.");
       const field = hotelFieldOf(message);

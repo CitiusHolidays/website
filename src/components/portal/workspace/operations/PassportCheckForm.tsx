@@ -134,7 +134,8 @@ function useDecision({
     setRefusal("");
     let failure = "";
     try {
-      await decide({
+      const answer = await decide({
+        answersDuplicate: true,
         decision,
         fields: fieldsOf(draft),
         reason:
@@ -149,6 +150,9 @@ function useDecision({
         },
         travellerId: details.travellerId,
       });
+      if ("duplicateOf" in answer) {
+        failure = `${answer.duplicateOf} on this Job Card has the same passport number. Correct one of them before marking this passport verified.`;
+      }
     } catch (error) {
       failure = formatConvexError(error, "The decision was not saved. Try again.");
     }

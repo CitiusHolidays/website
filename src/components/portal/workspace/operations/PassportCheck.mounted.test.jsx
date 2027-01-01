@@ -346,6 +346,7 @@ describe("The check", () => {
     await until(() => said.length === 1);
     expect(calls(DECIDE)).toEqual([
       {
+        answersDuplicate: true,
         decision: "verified",
         fields: FIELDS,
         reason: undefined,
@@ -381,6 +382,7 @@ describe("The check", () => {
     const { placeOfIssue: _left, ...rest } = FIELDS;
     expect(calls(DECIDE)).toEqual([
       {
+        answersDuplicate: true,
         decision: "correction_required",
         fields: rest,
         reason: "page_missing",
@@ -681,7 +683,7 @@ describe("What can stand in the way", () => {
     const refusal =
       "Bo Eriksson on this Job Card has the same passport number. Correct one of them before marking this passport verified.";
     server.answers = {
-      [DECIDE]: new ConvexError(refusal),
+      [DECIDE]: { duplicateOf: "Bo Eriksson" },
       [OPEN]: { ...DETAILS, duplicateTraveller: { fullName: "Bo Eriksson", id: "t-2" } },
     };
     await check();

@@ -40,7 +40,7 @@ import { expenseCurrencyValidator, expenseDecisionValidator } from "./financeVal
 import { handleCreateInvoice, handleRemoveInvoice, handleUpdateInvoice } from "./invoiceCommands";
 import { handleGetInvoiceListRow, handleListInvoices } from "./invoiceReads";
 import { PERMISSIONS, portalDateRangeValidator, requireStaff } from "./lib";
-import { seenArgs } from "./seenValues";
+import { seenMutation } from "./seenValues";
 
 export const canApproveExpenseAsManager = canApproveExpenseAsManagerImplementation;
 export const hasMaterialExpenseChange = hasMaterialExpenseChangeImplementation;
@@ -80,14 +80,13 @@ export const createInvoice = mutation({
   returns: invoiceIdResultValidator,
 });
 
-export const updateInvoice = mutation({
+export const updateInvoice = seenMutation({
   args: {
     dueDate: v.optional(v.string()),
     expectedAmount: v.optional(v.number()),
     invoiceId: v.string(),
     invoiceNumber: v.optional(v.string()),
     receivedAmount: v.optional(v.number()),
-    ...seenArgs,
   },
   handler: handleUpdateInvoice,
   returns: invoiceIdResultValidator,
@@ -144,7 +143,7 @@ export const createExpense = mutation({
   returns: expenseIdResultValidator,
 });
 
-export const updateExpense = mutation({
+export const updateExpense = seenMutation({
   args: {
     amount: v.optional(v.number()),
     cardAmount: v.optional(v.number()),
@@ -157,7 +156,6 @@ export const updateExpense = mutation({
     notes: v.optional(v.string()),
     paidBy: v.optional(v.string()),
     particulars: v.optional(v.string()),
-    ...seenArgs,
     tourManagerName: v.optional(v.string()),
   },
   handler: (ctx, args) => handleUpdateExpense(ctx, args),

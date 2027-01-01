@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
-import { isRuntimeString } from "../lib/runtimeValues";
+import { isRuntimeObject, isRuntimeString } from "../lib/runtimeValues";
 import schema from "../schema";
 import { modules } from "../test.setup";
 
@@ -40,7 +40,11 @@ async function person(t: T, name: string, roles: Role[]) {
 }
 const outcome = async (save: Promise<unknown>) =>
   await save.then(
-    () => "saved",
+    (answer) =>
+      // An answer tells as much as an error does.
+      answer && isRuntimeObject(answer) && "changedMeanwhile" in answer
+        ? JSON.stringify(answer.changedMeanwhile)
+        : "saved",
     (cause) => {
       if (!(cause instanceof ConvexError)) {
         return String(cause);
@@ -140,6 +144,7 @@ test("another group's traveller: a refused save holds none of their details", as
   ).toBeNull();
   const said = await outcome(
     h.actor.mutation(api.crm.travellers.update, {
+      answersClash: true,
       seen: { contactNo: "x", email: "x", specialRequests: "x" },
       travellerId: h.travellerId,
     })
@@ -151,6 +156,7 @@ test("another group's visa record: the same", async () => {
   expect((await h.actor.query(api.crm.visa.list, page)).page).toEqual([]);
   const said = await outcome(
     h.actor.mutation(api.crm.visa.updateRecord, {
+      answersClash: true,
       seen: { notes: "x" },
       visaRecordId: h.visaRecordId,
     })
@@ -163,12 +169,14 @@ test("another group's ticket and seat: the same", async () => {
   const said = [
     await outcome(
       h.actor.mutation(api.crm.ticketing.updateTicket, {
+        answersClash: true,
         seen: { ticketNumber: "x" },
         ticketId: h.ticketId,
       })
     ),
     await outcome(
       h.actor.mutation(api.crm.ticketing.updateSeatAllocation, {
+        answersClash: true,
         seatAllocationId: h.seatAllocationId,
         seen: { notes: "x" },
       })
@@ -231,6 +239,7 @@ test("adding a Query to a proposal keeps the ones that are not listed", async ()
   expect(opened).toEqual([String(h.mine)]);
   const said = await outcome(
     h.actor.mutation(api.crm.proposals.update, {
+      answersClash: true,
       clientName: "Acme",
       proposalId: h.proposalId,
       queryIds: [...opened, String(h.next)],
@@ -245,6 +254,7 @@ test("other fields of that proposal still save", async () => {
   expect(
     await outcome(
       h.actor.mutation(api.crm.proposals.update, {
+        answersClash: true,
         proposalId: h.proposalId,
         seen: { sellingPrice: null },
         sellingPrice: 100,
@@ -279,6 +289,7 @@ test("a minor's guardian in another group stays out of every answer", async () =
   // The page does not list a guardian of another group, so a save that names none is right.
   const said = await outcome(
     h.actor.mutation(api.crm.travellers.update, {
+      answersClash: true,
       seen: { guardianTravellerIds: [] },
       travellerId: String(shown[0]?.id),
     })
@@ -286,6 +297,7 @@ test("a minor's guardian in another group stays out of every answer", async () =
   expect(said).toBe("saved");
   const guessed = await outcome(
     h.actor.mutation(api.crm.travellers.update, {
+      answersClash: true,
       seen: { guardianTravellerIds: ["x"] },
       travellerId: String(shown[0]?.id),
     })
@@ -296,6 +308,7 @@ test("a minor's guardian in another group stays out of every answer", async () =
   expect(
     await outcome(
       h.actor.mutation(api.crm.travellers.update, {
+        answersClash: true,
         seen: { contactNo: "x" },
         travellerId: h.travellerId,
       })
@@ -307,6 +320,7 @@ test("a person with office access to the Job Card sees and saves all of it", asy
   expect(
     await outcome(
       h.actor.mutation(api.crm.travellers.update, {
+        answersClash: true,
         email: "new@example.invalid",
         seen: { email: "secret@example.invalid" },
         travellerId: h.travellerId,

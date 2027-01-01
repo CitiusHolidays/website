@@ -1,4 +1,5 @@
 import { executeAiProviderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
+import { failureName } from "@convex/lib/failureName";
 import { askFreeModel } from "@/lib/ai/freeModel";
 import { createAiProviderResponse } from "@/lib/ai/providerStream";
 import { AI_RUNTIME_POLICIES } from "@/lib/ai/runtimePolicy";
@@ -37,7 +38,7 @@ async function journeyPlannerAvailabilityResponse(resolveControl) {
     }
     return null;
   } catch (error) {
-    console.error("Journey planner operational-control error:", error);
+    console.error("Journey planner operational-control error:", failureName(error));
     return new Response(JSON.stringify({ error: "Journey planner is temporarily unavailable." }), {
       headers: { "Content-Type": "application/json" },
       status: 503,
@@ -129,7 +130,7 @@ export async function handleJourneyPlannerRequest(
         rawKey: getClientIp(req),
       });
     } catch (error) {
-      console.error("Journey planner rate-limit storage error:", error);
+      console.error("Journey planner rate-limit storage error:", failureName(error));
       return new Response(
         JSON.stringify({ error: "Journey planner is temporarily unavailable." }),
         {
@@ -204,7 +205,7 @@ export async function handleJourneyPlannerRequest(
       }
     );
   } catch (error) {
-    console.error("Sacred Bharat journey planner error:", error);
+    console.error("Sacred Bharat journey planner error:", failureName(error));
     return new Response(
       JSON.stringify({
         error: "Sacred Bharat Journey Planner could not complete that response. Please try again.",

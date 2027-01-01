@@ -21,6 +21,14 @@ const TEXT_LIMITS = {
   place: 160,
   title: 120,
 } as const;
+const TEXT_LABELS = {
+  changeNote: "The note about what changed",
+  mapPlace: "A place on the map",
+  meetingPoint: "A meeting point",
+  note: "A stop's note",
+  place: "A place",
+  title: "A title",
+} satisfies Record<TextField, string>;
 type TextField = keyof typeof TEXT_LIMITS;
 
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -57,9 +65,7 @@ export type DayPlanStop = Infer<typeof dayPlanStopValidator>;
 function cleanText(value: string, field: TextField) {
   const text = value.replace(WHITESPACE, " ").trim();
   if (text.length > TEXT_LIMITS[field]) {
-    throw new ConvexError(
-      `Keep this under ${TEXT_LIMITS[field]} characters: ${text.slice(0, 40)}…`
-    );
+    throw new ConvexError(`${TEXT_LABELS[field]} can have up to ${TEXT_LIMITS[field]} characters`);
   }
   return text;
 }
@@ -81,7 +87,7 @@ function cleanClock(value: string | null) {
     return null;
   }
   if (!CLOCK.test(time)) {
-    throw new ConvexError(`Write times as 09:30, not ${time.slice(0, 20)}`);
+    throw new ConvexError("Write times as 09:30");
   }
   return time;
 }

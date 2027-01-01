@@ -39,9 +39,8 @@ export function assertDateExists(
 ) {
   const text = entered?.trim() ?? "";
   if (TYPED_DAY.test(text) && !isCalendarDate(text) && text !== stored?.trim()) {
-    throw new ConvexError(
-      `${label}: ${text.replace(TYPED_DAY, "$3/$2/$1")} is not a real date. Enter another one.`
-    );
+    // The day itself stays out of the message, which is logged: it can be a birth date.
+    throw new ConvexError(`${label} is not a real date. Enter another one.`);
   }
 }
 
