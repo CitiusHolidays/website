@@ -44,6 +44,7 @@ const reads = ({ jobCardId, tm }: Trip) => ({
   photos: () => tm.query(api.crm.tripPhotos.listForJob, { jobCardId }),
   plans: () => tm.query(api.crm.dayPlans.editor, { jobCardId }),
   summary: () => tm.query(api.crm.travellerAppParts.summary, { jobCardId, today: DAY }),
+  visa: () => tm.query(api.crm.destinationGuides.visaForTrip, { jobCardId }),
 });
 
 const plan = { days: [], expectedRevision: 0, title: "Theirs" };

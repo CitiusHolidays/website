@@ -177,7 +177,7 @@ const tableRows = () =>
 
 test("each page says what it holds, who reads it and whether travellers can", async () => {
   await showList();
-  expect(tableRows()[0].slice(1, 5)).toEqual(["Srinagar", "0 of 8", "0", "Published"]);
+  expect(tableRows()[0].slice(1, 5)).toEqual(["Srinagar", "0 of 9", "0", "Published"]);
   expect(tableRows()[1][4]).toBe("Draft");
   const link = host.querySelector('tbody a[href="/portal/destination-pages/g-1"]');
   expect(link).not.toBeNull();

@@ -44,8 +44,9 @@ export const tripsLabel = ({ moreTrips, tripCount }: TripFigures) =>
 export const tripsFigure = ({ moreTrips, tripCount }: TripFigures) =>
   moreTrips ? `${tripCount}+` : String(tripCount);
 
+/** The visa part counts as one. */
 export const sectionsLabel = ({ draft }: Pick<GuideRow, "draft">) =>
-  `${draft.sections.length} of ${DESTINATION_SECTION_KINDS.length}`;
+  `${draft.sections.length + (draft.visa ? 1 : 0)} of ${DESTINATION_SECTION_KINDS.length + 1}`;
 
 /** The words a page is suggested by are kept in lower case. */
 export const placeNames = (matches: readonly string[]) =>

@@ -169,7 +169,12 @@ address and its file is deleted; caches may hold a copy for up to a day.
 the library and that page is published: the title, the introduction, the sections, the page's own
 `photo` when it has one (the shape of `cover`) and the note written for this trip. The field is absent otherwise, so the app shows no section. All of it is written by
 Operations; nothing is generated or guessed from the destination, and a draft is never sent. It is
-the same for everyone on the trip and names no traveller.
+the same for everyone on the trip and names no traveller. `destinationInfo.visa` is the page's Visa part
+(`checkedOn`, `documents`, `forTravellersWith`, `howLong`, `whereToApply`, `writtenBy`, `notice`), absent
+unless staff published one with the passport it is for and the day they checked it. It stands beside `sections` and is never a kind of
+section, because installed apps draw a section by its kind. An app that shows it shows `checkedOn`,
+`writtenBy` and `notice` with it, leaves out empty fields, keeps the line breaks in
+`whereToApply`, and opens only `https` addresses.
 
 **Sign-in.** Better Auth's email-link plugin (`magicLink`), links that open one
 session, are valid for 10 minutes and are stored hashed. The email points to the website's `/app/sign-in` page, which passes the token in the

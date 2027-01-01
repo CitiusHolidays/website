@@ -1,7 +1,15 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
+import {
+  cleanVisa,
+  type VisaWritten,
+  visaForTravellers,
+  visaForTravellersValidator,
+  visaStoredValidator,
+  visaWrittenValidator,
+} from "./visaGuidance";
 
-/** Destination information: a short intro and optional sections, all written by staff. */
+/** Destination information: a short intro, the visa part and optional sections, all written by staff. */
 
 export const DESTINATION_SECTION_KINDS = [
   "gettingAround",
@@ -24,15 +32,26 @@ const sectionValidator = v.object({
   title: v.string(),
 });
 
-export const destinationGuideContentValidator = v.object({
+const contentFields = {
   intro: v.string(),
   /** Destination words this entry is for, besides its title: "srinagar", "gulmarg". */
   matches: v.array(v.string()),
   sections: v.array(sectionValidator),
   title: v.string(),
+};
+
+/** What an editor sends. Without `visa` it does not know that part, which then stays; null clears it. */
+export const destinationGuideWrittenValidator = v.object({
+  ...contentFields,
+  visa: v.optional(v.union(visaWrittenValidator, v.null())),
+});
+/** What is kept. The visa part stands beside the sections, which installed apps read by their kind. */
+export const destinationGuideContentValidator = v.object({
+  ...contentFields,
+  visa: v.optional(visaStoredValidator),
 });
 type Section = Infer<typeof sectionValidator>;
-export type DestinationGuideContent = Infer<typeof destinationGuideContentValidator>;
+export type DestinationGuideContent = Infer<typeof destinationGuideWrittenValidator>;
 
 export const destinationInfoValidator = v.object({
   intro: v.string(),
@@ -41,6 +60,8 @@ export const destinationInfoValidator = v.object({
   /** What Operations added for this trip alone. */
   tripNote: v.union(v.string(), v.null()),
   updatedAt: v.number(),
+  /** Absent unless staff wrote it and put in the day they checked it. */
+  visa: v.optional(visaForTravellersValidator),
 });
 
 const LIMITS = { body: 4000, intro: 600, name: 120, places: 30, rows: 30, words: 20 };
@@ -92,7 +113,9 @@ function cleanRows({ kind, rows = [] }: Section, heading: string) {
 }
 
 /** Trims, drops empty sections, places and pairs, and refuses a repeated section. */
-export function cleanDestinationGuide(content: DestinationGuideContent): DestinationGuideContent {
+export function cleanDestinationGuide(
+  content: DestinationGuideContent
+): Omit<DestinationGuideContent, "visa"> & { visa?: VisaWritten } {
   const title = text(content.title, LIMITS.name, "The destination's name");
   if (!title) {
     throw new ConvexError("Name the destination");
@@ -134,6 +157,7 @@ export function cleanDestinationGuide(content: DestinationGuideContent): Destina
     matches: [...new Set(matches)].slice(0, LIMITS.words),
     sections,
     title,
+    visa: cleanVisa(content.visa),
   };
 }
 
@@ -157,12 +181,13 @@ export function publicDestinationInfo(
   if (!guide?.published) {
     return;
   }
-  const { intro, sections, title } = guide.published;
+  const { intro, sections, title, visa } = guide.published;
   return {
     intro,
     sections,
     title,
     tripNote: tripNote?.trim() || null,
     updatedAt: guide.publishedAt ?? guide.updatedAt,
+    visa: visaForTravellers(visa),
   };
 }

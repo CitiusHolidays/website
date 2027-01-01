@@ -450,7 +450,7 @@ both optional and start empty. No command, no backfill: a row gets them with its
 before this deploy has no mark, so its press cannot be taken back.
 
 To do, Trips, Calendar, trip passports and automatic rooms. The branch for the way back has to be ready
-before the merge. It is `work/citius-ops1/ops-auto-way-back-8`; take its newest commit. `docs/WAY_BACK.md`
+before the merge. It is `work/citius-feat1/build-visa-ops-way-back`; take its newest commit. `docs/WAY_BACK.md`
 there says how to use it. `bun test
 config/release/way-back-schema.test.ts` has to pass first; it compares the two databases.
 
@@ -600,7 +600,7 @@ After each step, what can come back:
    put in a room by this step.
 
 To go back after step 3 or later, switch both off and deploy the way back branch,
-`work/citius-ops1/ops-auto-way-back-8`. To go forward again, deploy this version and do step 3 again, then 8
+`work/citius-feat1/build-visa-ops-way-back`. To go forward again, deploy this version and do step 3 again, then 8
 and 9.
 
 Rehearsed with 608 made-up people on a local Convex, with these commands in this order: the deploy took 14

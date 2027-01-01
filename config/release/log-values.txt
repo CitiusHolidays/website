@@ -12,6 +12,7 @@ convex/crm/customerAttributionMigration.ts: String(value)
 convex/crm/dayPlans.ts: batch.batchCode
 convex/crm/dayPlans.ts: own.version
 convex/crm/destinationGuides.ts: draft.title
+convex/crm/destinationGuides.ts: missing.message
 convex/crm/destinationGuides.ts: trip.jobCode
 convex/crm/e2eRunOwnership.ts: active.runId
 convex/crm/e2eRunOwnership.ts: record.tableName
@@ -232,6 +233,7 @@ convex/lib/migrationRegistry.ts: progress.legacyRemaining
 convex/lib/migrationRegistry.ts: progress.stage
 convex/lib/travelBatchSummary.ts: unknownFields.sort().join(", ")
 convex/lib/travellerChecklist.ts: limit
+convex/lib/visaGuidance.ts: problem.message
 convex/sacredBharat.ts: problem
 src/app/api/create-order/route.ts: cause
 src/app/api/create-order/route.ts: error

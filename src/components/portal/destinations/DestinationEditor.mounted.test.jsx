@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { cleanDestinationGuide } from "@convex/lib/destinationGuide";
+import { visaWords } from "@convex/lib/visaGuidance";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
@@ -533,4 +534,105 @@ test("the photo's point, its file and its removal name only the page", async () 
   await key(question().querySelector('[data-testid="portal-confirm-hold"]'), " ");
   await until(() => calls.at(-1)[0] === "remove");
   expect(calls.at(-1)).toEqual(["remove", { destinationGuideId: "g-1" }]);
+});
+
+const ASKS_AGAIN = /Checked \d+ days ago\. Check it again/;
+const CHECKED_LONG_AGO = /This was checked \d+ days ago/;
+const VISA = {
+  checkedOn: "2020-03-02",
+  documents: ["Paper one", "Paper two"],
+  forTravellersWith: "A Sampleland passport",
+  howLong: "Three sample days",
+  whereToApply: "https://visa.example.test",
+};
+
+test("Publish leads to what the visa part lacks: the passport, then the day", async () => {
+  await show({ draft: TEXT });
+  await openSection("visa");
+  await write("Documents", "Paper one\n\nPaper two");
+  await write("How long it takes", "Three sample days");
+  await write("Where to apply", "http://visa.example.test");
+  await settled(() => field("Name").focus());
+  expect(host.textContent).toContain("Write a link in full, starting with https://");
+  await write("Where to apply", "https://visa.example.test");
+  await until(() => guide.draft.visa && host.textContent.includes("Saved"));
+  expect(guide.draft.visa).toEqual({ ...VISA, checkedOn: "", forTravellersWith: "" });
+  expect(host.textContent).not.toContain("Say which passport");
+  await openSection("visa");
+  await press("Publish");
+  await until(() => document.activeElement === field("For travellers with"));
+  expect(dialog()).toBeNull();
+  expect(field("For travellers with").getAttribute("aria-invalid")).toBe("true");
+  expect(host.textContent).toContain(
+    "Say which passport this is for before you publish. Others have other rules"
+  );
+  await write("For travellers with", "A Sampleland passport");
+  expect(host.textContent).not.toContain("Say which passport");
+  expect(phone()).toContain("For travellers with a Sampleland passport");
+  expect(phone()).toContain("The embassy decides who gets a visa, and its rules can change.");
+  await press("Publish");
+  await until(() => document.activeElement === field("Last checked with the embassy"));
+  expect(host.textContent).toContain("Put in the day it was last checked before you publish");
+  expect(calls.some(([name]) => name === "publish")).toBe(false);
+  await write("Last checked with the embassy", "02/03/2020");
+  await until(() => guide.draft.visa.checkedOn === "2020-03-02");
+  await press("Publish");
+  await until(dialogIsIn);
+  expect(dialog().textContent).toContain("They get: Introduction and Visa.");
+});
+
+const visaRow = () => host.querySelector('[data-section="visa"]').textContent;
+const ASKS_IN_ROW = "Text changed after the check. Was it checked again?";
+const ASKS_AT_DAY = "The text changed after this day was put in.";
+const ASKS_IN_DIALOG = "The Visa text changed after the check";
+
+test("words changed after the check are asked about in the row, at the day and in the dialog", async () => {
+  const visa = { ...VISA, checkedBy: "Asha Rao", checkedWords: visaWords(VISA) };
+  await show({ draft: { ...TEXT, visa }, published: { ...TEXT, visa }, publishedAt: 1000 });
+  expect(visaRow()).not.toContain(ASKS_IN_ROW);
+  await openSection("visa");
+  await write("How long it takes", "Nine sample days");
+  expect(visaRow()).toContain(ASKS_AT_DAY);
+  await openSection("visa");
+  expect(visaRow()).toContain(ASKS_IN_ROW);
+  await press("Publish again");
+  await until(dialogIsIn);
+  expect(dialog().textContent).toContain(ASKS_IN_DIALOG);
+  expect(named("Publish again", dialog()).disabled).toBe(false);
+  await press("Publish again", dialog());
+  await until(dialogIsGone);
+  // Published, it is still not the text that was checked.
+  expect(visaRow()).toContain(ASKS_IN_ROW);
+  await openSection("visa");
+  await write("Last checked with the embassy", "02/03/202");
+  await write("Last checked with the embassy", "02/03/2020");
+  expect(visaRow()).not.toContain(ASKS_AT_DAY);
+  await until(() => guide.draft.visa.checkedWords.includes("Nine sample days"));
+});
+
+test("whoever opens the page next is asked too, and a check of the same words asks nothing", async () => {
+  const visa = { ...VISA, checkedBy: "Asha Rao", checkedWords: visaWords(VISA) };
+  const reworded = { ...visa, howLong: "Nine sample days" };
+  await show({
+    draft: { ...TEXT, visa: reworded },
+    published: { ...TEXT, visa },
+    publishedAt: 1000,
+  });
+  expect(visaRow()).toContain(ASKS_IN_ROW);
+  await change({ draft: { ...TEXT, visa }, revision: 2 });
+  expect(visaRow()).not.toContain(ASKS_IN_ROW);
+  await press("Publish again");
+  await until(dialogIsIn);
+  expect(dialog().textContent).not.toContain(ASKS_IN_DIALOG);
+});
+
+test("an old check asks for a new one, and staff read who made it", async () => {
+  await show({ draft: { ...TEXT, visa: { ...VISA, checkedBy: "Asha Rao" } } });
+  const row = () => host.querySelector('[data-section="visa"]').textContent;
+  expect(row()).toMatch(ASKS_AGAIN);
+  await openSection("visa");
+  expect(row()).toMatch(CHECKED_LONG_AGO);
+  expect(row()).toContain("Checked by Asha Rao. Travellers see the visa desk and the date.");
+  expect(phone()).toContain("Written by the Citius visa desk. Last checked 2 March 2020.");
+  expect(phone()).not.toContain("Asha Rao");
 });

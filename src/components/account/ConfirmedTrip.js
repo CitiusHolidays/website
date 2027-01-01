@@ -9,6 +9,7 @@ import { formatCount } from "@/lib/countMessage";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import { DayPlan, PLAN_LINK, planTitleClass } from "./DayPlan";
 import { TripReminder } from "./TripReminder";
+import { TripVisa } from "./TripVisa";
 
 const COLUMNS = "grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem]";
 
@@ -150,7 +151,10 @@ export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
       {isLead ? heading : null}
       <div className={`${COLUMNS} ${isLead ? "mt-5 lg:mt-10" : ""}`}>
         {isLead ? (
-          <TripPlan isLead recordId={recordId} referenceNow={record.referenceNow} trip={trip} />
+          <div className="min-w-0">
+            <TripPlan isLead recordId={recordId} referenceNow={record.referenceNow} trip={trip} />
+            <TripVisa referenceNow={record.referenceNow} trip={trip} />
+          </div>
         ) : (
           <div className="min-w-0">
             {heading}
@@ -169,6 +173,7 @@ export function ConfirmedTrip({ isLarge, isLead, isNow, trip, ...record }) {
                 <TripPlan isLead={false} referenceNow={record.referenceNow} trip={trip} />
               </details>
             ) : null}
+            <TripVisa referenceNow={record.referenceNow} trip={trip} />
           </div>
         )}
         {tripRecord}

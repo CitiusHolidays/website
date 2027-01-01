@@ -14,7 +14,10 @@ import {
   type SectionKind,
   sectionSummary,
   textOf,
+  visaField,
+  visaSummary,
   withAdded,
+  withParts,
 } from "./guideText";
 
 const BLANK: DestinationGuideContent = { intro: "", matches: [], sections: [], title: "Kyoto" };
@@ -143,4 +146,50 @@ test("a closed section and the places say what they hold", () => {
     "1 of 20 places. Chosen for 101 or more trips, one of them Himgiri."
   );
   expect(matchesHelp(text, { tripCount: 1, trips: [] })).toBe("1 of 20 places. Chosen for 1 trip.");
+});
+
+const VISA = {
+  checkedOn: "2026-06-01",
+  checkedWords: "",
+  documents: "Paper one\n\n Paper two ",
+  forTravellersWith: "A Sampleland passport",
+  howLong: "Three sample days",
+  whereToApply: "https://visa.example.test",
+};
+
+test("the visa part goes to the server and comes back the same, one document on each line", () => {
+  const text = { ...textOf(BLANK), visa: VISA };
+  const sent = contentOf(text);
+  expect(sent.visa?.documents).toEqual(["Paper one", "Paper two"]);
+  expect(differingParts(textOf(cleanDestinationGuide(sent)), text)).toEqual([]);
+  // Empty is said, never left out: the server keeps the part for an editor that does not know it.
+  expect(contentOf(textOf(BLANK)).visa).toBeNull();
+  expect(visaSummary(VISA)).toBe(
+    "A Sampleland passport · 2 documents · Three sample days · Checked 1 June 2026"
+  );
+  expect(visaSummary(textOf(BLANK).visa)).toBe("");
+});
+
+test("what the server tidies in the visa part is no change, and its lines stay", () => {
+  const typed = {
+    ...VISA,
+    howLong: "Three  sample days ",
+    whereToApply: "Online \n\nor at  the desk\n",
+  };
+  const text = { ...textOf(BLANK), visa: typed };
+  const stored = textOf(cleanDestinationGuide(contentOf(text)), text);
+  expect(stored.visa.whereToApply).toBe("Online\n\nor at the desk");
+  expect(differingParts(stored, text)).toEqual([]);
+});
+
+test("the visa part is a part of its own: its faults, its news and another person's version", () => {
+  const before = textOf(BLANK);
+  const text = { ...before, visa: { ...VISA, whereToApply: "http://visa.example.test" } };
+  expect(messages(text)).toEqual([
+    [visaField("whereToApply"), "Write a link in full, starting with https://"],
+  ]);
+  expect(publishChanges(before, text).added).toEqual(["Visa"]);
+  expect(publishChanges(text, before).gone).toEqual(["Visa"]);
+  expect(withParts(before, text, ["visa"]).visa).toBe(text.visa);
+  expect(withParts(text, before, ["intro"]).visa).toBe(text.visa);
 });

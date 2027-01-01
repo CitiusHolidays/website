@@ -60,7 +60,7 @@ describe("a page in the list", () => {
       "101 or more trips",
     ]);
     expect([exact, more].map(tripsFigure)).toEqual(["100", "101+"]);
-    expect(sectionsLabel(guide("Kashmir"))).toBe("0 of 8");
+    expect(sectionsLabel(guide("Kashmir"))).toBe("0 of 9");
   });
 });
 

@@ -85,7 +85,7 @@ export function jobCardRecordActions(
       label: "Share",
       onSelect: () => openForm("addJobCardCollaborator", { jobCardId }),
     },
-    canManage &&
+    may.unshare &&
       job.collaboratorStaffIds.length > 0 && {
         id: "unshare",
         label: "Unshare",

@@ -3,6 +3,7 @@ import { act } from "react";
 import { questionIsIn, until } from "@/components/portal/portalTestWaits";
 import { drawBothRowLayouts } from "@/components/portal/rowLayoutTestDom";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
+import { getPermissionsForRoles } from "@/lib/portal/permissions";
 import { installPortalDom } from "../officeCheckIn/officeCheckInTestHarness";
 
 const dom = installPortalDom("https://citiusholidays.com/portal/job-cards");
@@ -311,6 +312,21 @@ describe("Job Cards list", () => {
     );
     await click(items[9]);
     expect(statuses).toEqual([{ jobCardId: "job-1", status: "Ready for Departure" }]);
+  });
+
+  test("Accounts is shown sharing only on a Job Card they hold", async () => {
+    const sharing = async (canEdit) => {
+      const { row } = await mount({
+        job: { canEdit, hasCollaborators: true },
+        permissions: getPermissionsForRoles(["Accounts"]),
+        roles: ["Accounts"],
+      });
+      const shown = words(await menuOf(row)).filter((word) => word.endsWith("hare"));
+      await unmount();
+      return shown;
+    };
+    expect(await sharing(false)).toEqual([]);
+    expect(await sharing(true)).toEqual(["Share", "Unshare"]);
   });
 
   test("The status only moves forward, and the menu says where to", async () => {

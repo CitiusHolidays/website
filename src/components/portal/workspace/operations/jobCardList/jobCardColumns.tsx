@@ -169,15 +169,18 @@ export function jobCardColumns({
       defaultHidden: true,
       id: "travel-batches",
       label: "Travel in Series",
-      render: (row) => (
-        <JobCardTravelBatchesCell
-          canAdd={jobCardHolderActions(row, actions.visibility).addTravelBatch}
-          canManage={actions.visibility.canManageTravelBatches}
-          job={row}
-          openModal={actions.openModal}
-          today={today}
-        />
-      ),
+      render: (row) => {
+        const may = jobCardHolderActions(row, actions.visibility);
+        return (
+          <JobCardTravelBatchesCell
+            canAdd={may.addTravelBatch}
+            canEdit={may.editSeries}
+            job={row}
+            openModal={actions.openModal}
+            today={today}
+          />
+        );
+      },
     },
     {
       defaultHidden: true,

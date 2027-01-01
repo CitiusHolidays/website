@@ -3,6 +3,15 @@ import {
   DESTINATION_SECTION_KINDS,
   type DestinationGuideContent,
 } from "@convex/lib/destinationGuide";
+import {
+  changedSinceCheck,
+  tidyVisa,
+  type VisaWritten,
+  visaDay,
+  visaProblems,
+  visaPublishProblems,
+  visaWords,
+} from "@convex/lib/visaGuidance";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { type TripFigures, tripsLabel } from "./destinationWords";
 
@@ -34,6 +43,11 @@ export interface SectionText {
   title: string;
 }
 
+/** The visa part while it is written. Its documents are one text, one on each line. */
+export interface VisaText extends Omit<VisaWritten, "documents"> {
+  documents: string;
+}
+
 /** A destination page as it is on screen, every section there whether it holds text or not. */
 export interface GuideText {
   /** Typed into "Add a place" and not made one yet. It is saved as one, so it cannot be lost. */
@@ -42,10 +56,11 @@ export interface GuideText {
   matches: string[];
   sections: SectionText[];
   title: string;
+  visa: VisaText;
 }
 
 /** What two people can each change without touching the other's words. */
-export type PartKey = SectionKind | "intro" | "matches" | "title";
+export type PartKey = SectionKind | "intro" | "matches" | "title" | "visa";
 
 /** Something the server would refuse, at the field that needs it. */
 export interface FieldProblem {
@@ -65,12 +80,27 @@ const TITLES = {
   usefulWords: "Useful words",
 } satisfies Record<SectionKind, string>;
 const PLAIN: DestinationGuideContent = { intro: "", matches: [], sections: [], title: "-" };
+const NO_VISA: VisaText = {
+  checkedOn: "",
+  checkedWords: "",
+  documents: "",
+  forTravellersWith: "",
+  howLong: "",
+  whereToApply: "",
+};
 const WORD_BREAK = /[,\n]/;
 
-const PART_KEYS: readonly PartKey[] = ["title", "intro", "matches", ...DESTINATION_SECTION_KINDS];
+const PART_KEYS: readonly PartKey[] = [
+  "title",
+  "intro",
+  "matches",
+  "visa",
+  ...DESTINATION_SECTION_KINDS,
+];
 
 export const lineField = (key: string, side: "first" | "second") => `${key}-${side}`;
 export const bodyField = (kind: SectionKind) => `body-${kind}`;
+export const visaField = (name: keyof VisaText) => `visa-${name}`;
 export type LinesKind = "emergencyNumbers" | "places" | "usefulWords";
 /** Whether a section holds pairs or places under its note. */
 export const isLinesKind = (kind: SectionKind): kind is LinesKind =>
@@ -83,6 +113,27 @@ const linesOf = ({ kind, places = [], rows = [] }: StoredSection) =>
         second: mapQuery === name ? "" : mapQuery,
       }))
     : rows.map(({ label, value }) => ({ first: label, second: value }));
+
+const visaTextOf = (visa: DestinationGuideContent["visa"]): VisaText =>
+  visa
+    ? {
+        checkedOn: visa.checkedOn,
+        checkedWords: visa.checkedWords ?? "",
+        documents: visa.documents.join("\n"),
+        forTravellersWith: visa.forTravellersWith,
+        howLong: visa.howLong,
+        whereToApply: visa.whereToApply,
+      }
+    : NO_VISA;
+
+const visaOf = (text: VisaText): VisaWritten =>
+  tidyVisa({ ...text, documents: text.documents.split("\n") });
+
+/** The visa part as it is sent and as the phone shows it, or null while nothing is written. */
+function writtenVisa(text: VisaText): VisaWritten | null {
+  const visa = visaOf(text);
+  return Object.values(visa).some(({ length }) => length > 0) ? visa : null;
+}
 
 /** The stored page as text to write in. A line keeps the key it had, so its field stays the same one. */
 export function textOf(content: DestinationGuideContent, before?: GuideText): GuideText {
@@ -107,6 +158,7 @@ export function textOf(content: DestinationGuideContent, before?: GuideText): Gu
       };
     }),
     title: content.title,
+    visa: visaTextOf(content.visa),
   };
 }
 
@@ -160,6 +212,8 @@ export const contentOf = (text: GuideText): DestinationGuideContent => ({
   matches: withAdded(text),
   sections: text.sections.map(storedSection),
   title: text.title,
+  // Never left out: to the server that would mean an editor that does not know this part.
+  visa: writtenVisa(text.visa),
 });
 
 /** The server's own answer to one piece of the page. */
@@ -194,9 +248,15 @@ function lineProblems(section: SectionText): FieldProblem[] {
 export function guideProblems(text: GuideText): FieldProblem[] {
   const title = refusal({ ...PLAIN, title: text.title });
   const intro = refusal({ ...PLAIN, intro: text.intro });
+  const visa = writtenVisa(text.visa);
   return [
     ...(title ? [{ field: "title", message: title, part: "title" as const }] : []),
     ...(intro ? [{ field: "intro", message: intro, part: "intro" as const }] : []),
+    ...(visa ? visaProblems(visa) : []).map(({ field, message }) => ({
+      field: visaField(field),
+      message,
+      part: "visa" as const,
+    })),
     ...text.sections.flatMap((section) => {
       const body = refusal({ ...PLAIN, sections: [storedSection({ ...section, lines: [] })] });
       return [
@@ -205,6 +265,26 @@ export function guideProblems(text: GuideText): FieldProblem[] {
       ];
     }),
   ];
+}
+
+/** What the visa part still lacks before travellers can read it, in the order of its fields. */
+export const publishProblems = ({ visa }: GuideText): FieldProblem[] =>
+  visaPublishProblems(writtenVisa(visa)).map(({ field, message }) => ({
+    field: visaField(field),
+    message,
+    part: "visa",
+  }));
+
+/** Whether the visa part's words changed after its day was put in, as the server remembers it. */
+export function visaNeedsCheck(text: VisaText) {
+  const visa = writtenVisa(text);
+  return visa !== null && changedSinceCheck(visa);
+}
+
+/** The visa part with a day put in: it stands for the words there are now, also on the same day. */
+export function withCheckedDay(text: VisaText, checkedOn: string): VisaText {
+  const visa = { ...text, checkedOn };
+  return { ...visa, checkedWords: checkedOn && visaWords(visaOf(visa)) };
 }
 
 /** What the phone shows of text that is still being written: no blank line and no half one. */
@@ -219,6 +299,7 @@ export function readableContent(text: GuideText) {
       return body || lines.length > 0 ? [{ ...storedSection({ ...section, lines }), body }] : [];
     }),
     title: text.title.trim(),
+    visa: writtenVisa(text.visa) ?? undefined,
   };
 }
 
@@ -229,6 +310,9 @@ function partValue(text: GuideText, part: PartKey) {
   }
   if (part === "matches") {
     return JSON.stringify(withAdded(text).map((word) => word.trim().toLowerCase()));
+  }
+  if (part === "visa") {
+    return JSON.stringify(writtenVisa(text.visa));
   }
   const section = text.sections.find(({ kind }) => kind === part);
   const lines = (section?.lines ?? [])
@@ -256,6 +340,7 @@ export function withParts(text: GuideText, other: GuideText, parts: readonly Par
       taken.has(section.kind) ? (sections.get(section.kind) ?? section) : section
     ),
     title: taken.has("title") ? other.title : text.title,
+    visa: taken.has("visa") ? other.visa : text.visa,
   };
 }
 
@@ -267,6 +352,8 @@ export function partName(text: GuideText, part: PartKey) {
       return "Introduction";
     case "matches":
       return "Suggest it for trips to";
+    case "visa":
+      return "Visa";
     default:
       return text.sections.find(({ kind }) => kind === part)?.title ?? TITLES[part];
   }
@@ -292,6 +379,40 @@ export function sectionSummary({ body, kind, lines }: SectionText) {
   return [note, list].filter(Boolean).join(" · ");
 }
 
+/** The visa part in one line, for its row while it is closed. */
+export function visaSummary(text: VisaText) {
+  const visa = writtenVisa(text);
+  if (!visa) {
+    return "";
+  }
+  const { checkedOn, documents, forTravellersWith, howLong, whereToApply } = visa;
+  return [
+    forTravellersWith,
+    documents.length > 0 ? counted(documents.length, "document") : "",
+    howLong,
+    documents.length > 0 || howLong ? "" : whereToApply,
+    checkedOn ? `Checked ${visaDay(checkedOn)}` : "Not checked yet",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Every word of it, to compare two versions. */
+function allVisaWords(text: VisaText) {
+  const visa = writtenVisa(text);
+  return visa
+    ? [
+        visa.forTravellersWith,
+        ...visa.documents,
+        visa.howLong,
+        visa.whereToApply,
+        visa.checkedOn && `Checked ${visaDay(visa.checkedOn)}`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+}
+
 /** One part in words, to show beside another person's version of it. */
 export function partWords(text: GuideText, part: PartKey) {
   if (part === "title" || part === "intro") {
@@ -299,6 +420,9 @@ export function partWords(text: GuideText, part: PartKey) {
   }
   if (part === "matches") {
     return withAdded(text).join(", ");
+  }
+  if (part === "visa") {
+    return allVisaWords(text.visa);
   }
   const section = text.sections.find(({ kind }) => kind === part);
   return section ? sectionSummary(section) : "";

@@ -183,7 +183,7 @@ export function JobCardRowActions({
       ),
       may.share &&
         menuButton(Share2, "Share", () => openModal("addJobCardCollaborator", { jobCardId })),
-      canManage &&
+      may.unshare &&
         job.hasCollaborators &&
         menuButton(UserMinus, "Unshare", () =>
           openModal("removeJobCardCollaborator", { jobCardId })

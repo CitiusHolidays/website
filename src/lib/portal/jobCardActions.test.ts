@@ -136,12 +136,15 @@ describe("What each role may do to a Job Card", () => {
   });
 });
 
-describe("Share and Add Travel Batch", () => {
+describe("Share, Unshare, Add Travel Batch and Edit on a series", () => {
   const shown = (job: { canEdit?: boolean }, ...roles: string[]) => {
-    const { addTravelBatch, share } = jobCardHolderActions(job, visibilityOf(...roles));
-    return { addTravelBatch, share };
+    const may = jobCardHolderActions(job, visibilityOf(...roles));
+    const { addTravelBatch, editSeries, share, unshare } = may;
+    return { addTravelBatch, editSeries, share, unshare };
   };
-  const both = { addTravelBatch: true, share: true };
+  const all = { addTravelBatch: true, editSeries: true, share: true, unshare: true };
+  const none = { addTravelBatch: false, editSeries: false, share: false, unshare: false };
+  const series = { ...none, addTravelBatch: true, editSeries: true };
 
   test("Accounts sees them only on a Job Card the server takes them on", () => {
     for (const roles of [
@@ -149,21 +152,21 @@ describe("Share and Add Travel Batch", () => {
       ["Accounts Head"],
       ["Accounts", "Accounts Head", "Finance"],
     ]) {
-      expect(shown({ canEdit: false }, ...roles)).toEqual({ addTravelBatch: false, share: false });
-      expect(shown({ canEdit: true }, ...roles)).toEqual(both);
+      expect(shown({ canEdit: false }, ...roles)).toEqual(none);
+      expect(shown({ canEdit: true }, ...roles)).toEqual(all);
       // A server older than the page does not say.
-      expect(shown({}, ...roles)).toEqual(both);
+      expect(shown({}, ...roles)).toEqual(all);
     }
   });
 
   test("Everybody else sees what they saw, also with Accounts as a second role", () => {
     for (const role of ["Admin", "Directors", "Director Cement", "Operations Head"]) {
-      expect(shown({ canEdit: false }, role)).toEqual(both);
-      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(both);
+      expect(shown({ canEdit: false }, role)).toEqual(all);
+      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(all);
     }
     for (const role of ["Operations", "Operations Cement"]) {
-      expect(shown({ canEdit: false }, role)).toEqual({ addTravelBatch: true, share: false });
-      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(both);
+      expect(shown({ canEdit: false }, role)).toEqual(series);
+      expect(shown({ canEdit: false }, role, "Accounts")).toEqual(all);
     }
   });
 });

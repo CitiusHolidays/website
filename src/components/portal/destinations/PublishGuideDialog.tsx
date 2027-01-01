@@ -1,12 +1,13 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these handlers.
 "use client";
 
+import { visaDay } from "@convex/lib/visaGuidance";
 import { useState } from "react";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { PartNotice } from "../travellerApp/PartNotice";
 import { PlanDialog } from "../travellerApp/parts/day-plan/PlanDialog";
 import { listed, type TripFigures, tripsLabel } from "./destinationWords";
-import { type GuideText, publishChanges, readableContent } from "./guideText";
+import { type GuideText, publishChanges, readableContent, visaNeedsCheck } from "./guideText";
 
 /** How many trips the text goes to. */
 function readBy(trips: TripFigures) {
@@ -18,8 +19,12 @@ function readBy(trips: TripFigures) {
 
 function Changes({ draft, published }: { draft: GuideText; published: GuideText | null }) {
   if (!published) {
-    const { intro, sections } = readableContent(draft);
-    const parts = [...(intro ? ["Introduction"] : []), ...sections.map(({ title }) => title)];
+    const { intro, sections, visa } = readableContent(draft);
+    const parts = [
+      ...(intro ? ["Introduction"] : []),
+      ...(visa ? ["Visa"] : []),
+      ...sections.map(({ title }) => title),
+    ];
     return (
       <p className="wrap-anywhere text-pretty text-brand-dark text-sm">
         Travellers read nothing of this page now. They get: {listed(parts)}.
@@ -45,13 +50,25 @@ function Changes({ draft, published }: { draft: GuideText; published: GuideText 
   );
 }
 
+/** The visa words travellers get were not there when its day was put in. It asks, and stops nobody. */
+function CheckNotice({ visa }: { visa: GuideText["visa"] }) {
+  return visaNeedsCheck(visa) ? (
+    <div className="mt-4">
+      <PartNotice title="The Visa text changed after the check">
+        Travellers will read it as last checked {visaDay(visa.checkedOn)}. Was it checked with the
+        embassy again? Then go back and type in that day.
+      </PartNotice>
+    </div>
+  ) : null;
+}
+
 /** What stands in the way, before anyone presses the button. */
 function whyNot(draft: GuideText, changes: number | null, waiting: boolean) {
   if (waiting) {
     return "The last changes are not saved yet. Close this to see why.";
   }
-  const { intro, sections } = readableContent(draft);
-  if (!(intro || sections.length > 0)) {
+  const { intro, sections, visa } = readableContent(draft);
+  if (!(intro || sections.length > 0 || visa)) {
     return "Write an introduction or a section first.";
   }
   return changes === 0 ? "Nothing here differs from what travellers read." : null;
@@ -117,7 +134,14 @@ export function PublishGuideDialog({
       submitLabel={again ? "Publish again" : "Publish"}
       title={again ? `Publish ${name} again?` : `Publish ${name}?`}
     >
-      {problem ? <PartNotice title={problem} /> : <Changes draft={draft} published={published} />}
+      {problem ? (
+        <PartNotice title={problem} />
+      ) : (
+        <>
+          <Changes draft={draft} published={published} />
+          <CheckNotice visa={draft.visa} />
+        </>
+      )}
     </PlanDialog>
   );
 }

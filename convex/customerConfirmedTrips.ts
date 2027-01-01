@@ -10,6 +10,7 @@ import { upsertConfirmedJourneyEntitlement } from "./lib/customerIdentityAccess"
 import { isGrantHeld, isKeptFromAccount, openHolds } from "./lib/customerTripAccessHolds";
 import { dayPlanForPack, dayPlanText } from "./lib/dayPlan";
 import { latestPublishedPlan } from "./lib/publishedPlan";
+import { visaForTravellers, visaForTravellersValidator } from "./lib/visaGuidance";
 
 const CONFIRMED_TRIP_PAGE_SIZE = 20;
 
@@ -64,7 +65,17 @@ const confirmedTripPacketValidator = v.object({
   ticketingScope: v.optional(v.union(v.string(), v.null())),
   travelEndDate: v.string(),
   travelStartDate: v.string(),
+  /** The visa part of the destination page staff chose for the trip, with that page's name. */
+  visa: v.optional(visaForTravellersValidator.extend({ place: v.string() })),
 });
+
+async function visaOfJob(ctx: QueryCtx | MutationCtx, jobCard: Doc<"jobCards"> | null) {
+  const guide = jobCard?.destinationGuideId
+    ? await ctx.db.get("destinationGuides", jobCard.destinationGuideId)
+    : null;
+  const visa = visaForTravellers(guide?.published?.visa);
+  return guide?.published && visa ? { ...visa, place: guide.published.title } : undefined;
+}
 
 async function packetForQuery(
   ctx: QueryCtx | MutationCtx,
@@ -91,7 +102,10 @@ async function packetForQuery(
   ) {
     return null;
   }
-  const itinerary = jobCard ? await latestPublishedPlan(ctx, jobCard._id) : null;
+  const [itinerary, visa] = await Promise.all([
+    jobCard ? latestPublishedPlan(ctx, jobCard._id) : null,
+    visaOfJob(ctx, jobCard),
+  ]);
   const organizerFacts =
     entitlement.role === "organizer"
       ? {
@@ -123,6 +137,7 @@ async function packetForQuery(
     ...organizerFacts,
     travelEndDate: offer.travelEndDate ?? "",
     travelStartDate: offer.travelStartDate,
+    visa,
   };
 }
 

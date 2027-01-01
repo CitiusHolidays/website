@@ -4,9 +4,11 @@ import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/
 import {
   cleanDestinationGuide,
   destinationGuideContentValidator,
+  destinationGuideWrittenValidator,
   guideMatches,
 } from "../lib/destinationGuide";
 import { photoCover, photoOfGuide } from "../lib/tripCover";
+import { visaForTravellers, visaPublishProblems, withCheck } from "../lib/visaGuidance";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, deleteStorageFile, PERMISSIONS, requireStaff } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -200,24 +202,35 @@ const revisionResult = v.object({ id: v.id("destinationGuides"), revision: v.num
 /** Saves the draft, as a new entry or over the revision the editor read. */
 export const saveDraft = mutation({
   args: {
-    content: destinationGuideContentValidator,
+    content: destinationGuideWrittenValidator,
     expectedRevision: v.number(),
     guideId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
-    const draft = cleanDestinationGuide(args.content);
+    const { visa, ...content } = cleanDestinationGuide(args.content);
     const now = Date.now();
-    const written = { draft, updatedAt: now, updatedByName: access.name };
+    const written = { updatedAt: now, updatedByName: access.name };
     if (args.guideId) {
       const guide = await requireGuide(ctx, args.guideId);
       if (guide.revision !== args.expectedRevision) {
         throw new ConvexError(CHANGED_ELSEWHERE);
       }
       const revision = guide.revision + 1;
-      await patchWithE2eOwnership(ctx, "destinationGuides", guide._id, { ...written, revision });
+      const before = guide.draft.visa;
+      // A tab opened before the visa part existed says nothing about it, and must not take it away.
+      const kept =
+        args.content.visa === undefined
+          ? before
+          : withCheck(visa, { draft: before, published: guide.published?.visa }, access.name);
+      await patchWithE2eOwnership(ctx, "destinationGuides", guide._id, {
+        ...written,
+        draft: { ...content, visa: kept },
+        revision,
+      });
       return { id: guide._id, revision };
     }
+    const draft = { ...content, visa: withCheck(visa, {}, access.name) };
     const others = await ctx.db.query("destinationGuides").take(MAX_GUIDES);
     if (others.length === MAX_GUIDES) {
       throw new ConvexError(`The library holds ${MAX_GUIDES} destinations`);
@@ -229,6 +242,7 @@ export const saveDraft = mutation({
       ...written,
       createdAt: now,
       createdBy: access.authUserId ?? "unknown",
+      draft,
       revision: 1,
     });
     await createActivity(ctx, access, {
@@ -252,7 +266,11 @@ export const publish = mutation({
       throw new ConvexError(CHANGED_ELSEWHERE);
     }
     const { draft } = guide;
-    if (args.shown && !(draft.intro || draft.sections.length > 0)) {
+    const [missing] = args.shown ? visaPublishProblems(draft.visa) : [];
+    if (missing) {
+      throw new ConvexError(`Visa: ${missing.message}`);
+    }
+    if (args.shown && !(draft.intro || draft.sections.length > 0 || draft.visa)) {
       throw new ConvexError("Write an introduction or a section before publishing");
     }
     const now = Date.now();
@@ -408,4 +426,26 @@ export const setForTrip = mutation({
     return null;
   },
   returns: v.null(),
+});
+
+/**
+ * The visa part travellers of a trip read: the page it is on and the day it was last checked, or null
+ * when they read none. For one line beside the trip's visas.
+ */
+export const visaForTrip = query({
+  args: { jobCardId: v.string() },
+  handler: async (ctx, args) => {
+    const { job } = await requireWholeTrip(ctx, args.jobCardId);
+    const guide = job.destinationGuideId
+      ? await ctx.db.get("destinationGuides", job.destinationGuideId)
+      : null;
+    const visa = visaForTravellers(guide?.published?.visa);
+    return guide?.published && visa
+      ? { checkedOn: visa.checkedOn, guideId: guide._id, title: guide.published.title }
+      : null;
+  },
+  returns: v.union(
+    v.object({ checkedOn: v.string(), guideId: v.id("destinationGuides"), title: v.string() }),
+    v.null()
+  ),
 });
