@@ -55,7 +55,7 @@ export function getProposalAttention(
     return { label: "With Sales: awaiting Sales Decision", tone: "info" };
   }
   if (proposal.status === "Accepted") {
-    return { label: "Accepted: no open exception", tone: undefined };
+    return { label: "Accepted: the proposal was agreed", tone: undefined };
   }
   if (proposal.queriesToSend?.length === 0) {
     return { label: "Nothing to send: every linked query is confirmed or lost", tone: undefined };

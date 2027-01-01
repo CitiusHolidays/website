@@ -9,12 +9,7 @@ import type { PipelineMode } from "@/components/portal/pipeline/pipelineModel";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
 import { buttonVariants } from "@/components/ui/application-button-variants";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
-import {
-  canAssignTourManagers,
-  canHeadAssignQueryTeams,
-  canScanPassportNamesInWorkspace,
-  canViewPassportScansInWorkspace,
-} from "@/lib/portal/permissions";
+import { canHeadAssignQueryTeams } from "@/lib/portal/permissions";
 import { getHistoryEntryKey } from "@/lib/portal/portalHistoryEntry";
 import {
   getPortalRouteAccessibilityMetadata,
@@ -33,12 +28,10 @@ import {
   EventPhotoBoothView,
   ExpensesView,
   FinanceView,
-  HotelRoomingView,
   InboundLeadsView,
   JobCardsView,
   LeaveView,
   OfficeCheckInView,
-  PassportDocumentsView,
   PipelineView,
   PnrView,
   ProposalsView,
@@ -49,9 +42,6 @@ import {
   TeamView,
   TicketDashboardView,
   TicketsView,
-  TourManagersView,
-  TravellersView,
-  VisaTrackingView,
 } from "./portalLazyViews";
 import type { ActivityLogControls, PortalPaginationSlice } from "./portalViewTypes";
 
@@ -422,36 +412,6 @@ function selectPortalRouteContent(
           status={workspace.rowsRequest.listFilters.status}
         />
       );
-    case "HotelRoomingView":
-      return (
-        <HotelRoomingView
-          deleteItem={workspace.deleteItem}
-          deleteSelected={workspace.deleteSelected}
-          filtersActive={workspace.filtersActive}
-          has={workspace.has}
-          hotels={workspace.filteredHotels}
-          hotelsFiltered={partialFilters(workspace).hotels}
-          hotelsPagination={workspace.pagination.hotels}
-          jobCardFilter={workspace.rowsRequest.jobCardFilter}
-          jobCards={workspace.jobCards || NO_JOB_CARDS}
-          loading={
-            workspace.filteredHotels === undefined ||
-            workspace.filteredRoomingTravellers === undefined ||
-            workspace.roomCountSummary === undefined
-          }
-          openModal={workspace.openModal}
-          removeHotel={workspace.removeHotel}
-          removeManyHotels={workspace.removeManyHotels}
-          removeManyTravellers={workspace.removeManyTravellers}
-          removeTraveller={workspace.removeTraveller}
-          roomCountFiltered={partialFilters(workspace).datesAndJobCard}
-          roomCountPagination={workspace.pagination.jobCards}
-          roomCountSummary={workspace.roomCountSummary}
-          roomingPagination={workspace.pagination.travellers}
-          roomingRows={workspace.filteredRoomingTravellers}
-          setJobCardFilter={workspace.setJobCardFilterWithUrl}
-        />
-      );
     case "InboundLeadsView":
       return (
         <InboundLeadsView
@@ -486,24 +446,6 @@ function selectPortalRouteContent(
           removeJobCard={workspace.removeJobCard}
           rows={workspace.filteredJobCards}
           updateJobStatus={workspace.updateJobStatus}
-        />
-      );
-    case "PassportDocumentsView":
-      return (
-        <PassportDocumentsView
-          canScanPassportNames={canScanPassportNamesInWorkspace(workspace.access)}
-          canViewPassportScans={canViewPassportScansInWorkspace(workspace.access)}
-          deleteItem={workspace.deleteItem}
-          deleteSelected={workspace.deleteSelected}
-          encryptAndStorePassport={workspace.encryptAndStorePassport}
-          filtersActive={workspace.filtersActive}
-          generateUploadUrl={workspace.generateUploadUrl}
-          getPassportDocument={workspace.getPassportDocument}
-          has={workspace.has}
-          removeManyTravellers={workspace.removeManyTravellers}
-          removePassport={workspace.removePassport}
-          removeTraveller={workspace.removeTraveller}
-          travellers={workspace.filteredPassportTravellers}
         />
       );
     case "PipelineView":
@@ -610,55 +552,6 @@ function selectPortalRouteContent(
           removeManyTickets={workspace.removeManyTickets}
           removeTicket={workspace.removeTicket}
           rows={workspace.filteredAllTickets}
-        />
-      );
-    case "TourManagersView":
-      return (
-        <TourManagersView
-          assignments={workspace.periodFiltered.tourManagers}
-          callingBoard={workspace.callingBoard}
-          canAssign={canAssignTourManagers(workspace.access ?? {})}
-          deleteItem={workspace.deleteItem}
-          deleteSelected={workspace.deleteSelected}
-          filtersActive={workspace.filtersActive}
-          has={workspace.has}
-          loadedRowsFiltered={partialFilters(workspace).datesAndSearch}
-          openModal={workspace.openModal}
-          removeManyTourManagers={workspace.removeManyTourManagers}
-          removeTourManager={workspace.removeTourManager}
-          rows={workspace.filteredTourManagers}
-          updateCallingStatus={workspace.updateCallingStatus}
-        />
-      );
-    case "TravellersView":
-      return (
-        <TravellersView
-          countRows={workspace.travellerCountRows}
-          deleteItem={workspace.deleteItem}
-          deleteSelected={workspace.deleteSelected}
-          filtersActive={workspace.filtersActive}
-          has={workspace.has}
-          jobCardFilter={workspace.jobCardFilter}
-          jobCards={workspace.jobCards || NO_JOB_CARDS}
-          openModal={workspace.openModal}
-          removeManyTravellers={workspace.removeManyTravellers}
-          removeTraveller={workspace.removeTraveller}
-          rows={workspace.filteredTravellers}
-          setJobCardFilter={workspace.setJobCardFilterWithUrl}
-        />
-      );
-    case "VisaTrackingView":
-      return (
-        <VisaTrackingView
-          deleteItem={workspace.deleteItem}
-          deleteSelected={workspace.deleteSelected}
-          filtersActive={workspace.filtersActive}
-          has={workspace.has}
-          loading={workspace.filteredVisas === undefined}
-          openModal={workspace.openModal}
-          removeManyVisas={workspace.removeManyVisas}
-          removeVisa={workspace.removeVisa}
-          rows={workspace.filteredVisas}
         />
       );
     default:

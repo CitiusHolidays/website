@@ -7,8 +7,10 @@ import schema from "../schema";
 import { seedEarlier } from "../seedClock.fixture";
 import { modules } from "../test.setup";
 import {
+  OPERATIONAL_CONTROL_CATALOG,
   type OperationalControlKey,
   RETIRED_PAYMENT_CONTROL_KEYS,
+  resolveOperationalControl,
 } from "./lib/operationalControls";
 import { PRODUCTION_TEST_RECIPES, type ProductionTestRecipeId } from "./lib/productionTestRecipes";
 
@@ -210,14 +212,25 @@ const listOperationalControlAudit = makeFunctionReference<
 const migrateOperationalControlCatalog = makeFunctionReference<
   "mutation",
   {
+    addKeys: OperationalControlKey[];
     commandId: string;
     expectedTargetDeployment: string;
     expectedTargetEnvironment: string;
     expectedTargetRevision: string;
+    keepDisabled: OperationalControlKey[];
     reason: string;
   },
   { initializedControlKeys: string[]; replayed: boolean }
 >("crm/settings:migrateOperationalControlCatalog");
+const inspectOperationalControlCatalog = makeFunctionReference<
+  "query",
+  { at: number },
+  { missing: { key: OperationalControlKey; onAfter: boolean; onNow: boolean }[]; rows: number }
+>("crm/settings:inspectOperationalControlCatalog");
+const missingKeys = async (t: ReturnType<typeof createHarness>) =>
+  (await t.query(inspectOperationalControlCatalog, { at: Date.now() })).missing.map(
+    ({ key }) => key
+  );
 
 const listProductionTestRecipes = makeFunctionReference<"query", Record<string, never>, unknown[]>(
   "crm/productionTestLab:listRecipes"
@@ -695,10 +708,12 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const migrated = await t.mutation(migrateOperationalControlCatalog, {
       ...RELEASE_TARGET,
+      addKeys: await missingKeys(t),
       commandId: "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a",
+      keepDisabled: [],
       reason: "Retire coarse controls and initialize the precise catalog.",
     });
-    expect(migrated.initializedControlKeys).toHaveLength(51);
+    expect(migrated.initializedControlKeys).toHaveLength(53);
     const direct = await t.run(async (ctx) => ctx.db.query("operationalControlStates").collect());
     expect(direct.filter((row) => row.key === "email.auth.verification")).toHaveLength(1);
     expect(direct.find((row) => row.key === "email.auth.verification")).toMatchObject({
@@ -773,7 +788,7 @@ describe("registered exact-Admin Operational Controls", () => {
 
     const catalog = await asAdmin.query(listOperationalControls, { at: NOW.getTime() });
 
-    expect(catalog).toHaveLength(51);
+    expect(catalog).toHaveLength(53);
     expect(catalog.map((entry) => entry.key)).toEqual(
       expect.arrayContaining([
         "email.auth.verification",
@@ -1111,14 +1126,14 @@ describe("registered exact-Admin Operational Controls", () => {
       expectedRevision: 0,
       reason: "Initialize the exact local release target for source verification.",
     });
-    expect(activated.initializedControlKeys).toHaveLength(51);
+    expect(activated.initializedControlKeys).toHaveLength(53);
     const persisted = await t.run(async (ctx) => ({
       audits: await ctx.db.query("operationalControlAuditEvents").collect(),
       markers: await ctx.db.query("operationalControlPlaneState").collect(),
       states: await ctx.db.query("operationalControlStates").collect(),
     }));
     expect(persisted.markers).toHaveLength(1);
-    expect(persisted.states).toHaveLength(51);
+    expect(persisted.states).toHaveLength(53);
     expect(persisted.audits).toContainEqual(
       expect.objectContaining({ action: "plane_activated", actorName: "Release setup" })
     );
@@ -1362,7 +1377,9 @@ describe("registered exact-Admin Operational Controls", () => {
       expect(await resolvePayments(t)).toEqual(allOff);
       await t.mutation(migrateOperationalControlCatalog, {
         ...RELEASE_TARGET,
+        addKeys: await missingKeys(t),
         commandId: "41414141-1010-4010-8010-101010101010",
+        keepDisabled: [],
         reason: "Add the Cashfree switches beside the old rows.",
       });
       expect(await resolvePayments(t)).toEqual(allOff);
@@ -1593,4 +1610,223 @@ describe("registered exact-Admin Operational Controls", () => {
       executed: false,
     });
   });
+});
+
+describe("Trip passports and what deletes them", () => {
+  const PASSPORTS = "files.trip_passports";
+  const DELETION = "jobs.purge_passport_scans";
+  const DRIVE = "jobs.maintain_google_drive";
+  type State = "default" | "disabled" | "enabled";
+
+  async function admin() {
+    const t = createHarness();
+    await seedStaff(t);
+    const as = t.withIdentity(identity("auth_admin", "admin@citius.test"));
+    await as.mutation(activateOperationalControlPlane, {
+      ...RELEASE_TARGET,
+      commandId: crypto.randomUUID(),
+      expectedRevision: 0,
+      reason: "Prepare the local target.",
+    });
+    const stateOf = (key: string) =>
+      t.run((ctx) =>
+        ctx.db
+          .query("operationalControlStates")
+          .withIndex("by_key", (q) => q.eq("key", key))
+          .unique()
+      );
+    const set = async (
+      states: Partial<Record<OperationalControlKey, State>>,
+      restorationAfterMs: number | null = null
+    ) => {
+      // SAFETY: the keys of `states` are operational control keys by its type.
+      const entries = Object.entries(states) as [OperationalControlKey, State][];
+      return await as.mutation(applyOperationalChangeSet, {
+        ...RELEASE_TARGET,
+        changes: await Promise.all(
+          entries.map(async ([key, state]) => ({
+            expectedRevision: (await stateOf(key))?.revision ?? 0,
+            key,
+            state,
+          }))
+        ),
+        commandId: crypto.randomUUID(),
+        reason: "Trip passports.",
+        restorationAfterMs,
+      });
+    };
+    return { as, set, stateOf, t };
+  }
+
+  test("cannot be switched on without the deletion, nor the deletion off while they are on", async () => {
+    const { set, stateOf } = await admin();
+    await expect(set({ [PASSPORTS]: "enabled" })).rejects.toThrow("Passport scan retention");
+    await expect(
+      set({ [DELETION]: "enabled", [DRIVE]: "disabled", [PASSPORTS]: "enabled" })
+    ).rejects.toThrow("Google Drive cleanup");
+    expect((await stateOf(PASSPORTS))?.state).toBe("default");
+    // All in one change, as an Admin may do it.
+    await set({ [DELETION]: "enabled", [PASSPORTS]: "enabled" });
+    for (const off of [
+      { [DELETION]: "disabled" },
+      { [DELETION]: "default" },
+      { [DRIVE]: "disabled" },
+    ] satisfies Partial<Record<OperationalControlKey, State>>[]) {
+      await expect(set(off)).rejects.toThrow("switch Trip passports off first");
+    }
+    expect((await stateOf(DELETION))?.state).toBe("enabled");
+    await set({ [PASSPORTS]: "disabled" });
+    await set({ [DELETION]: "disabled" });
+  });
+
+  test("an undo or the end of a temporary change does not get around it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { as, set, stateOf, t } = await admin();
+      const halfAnHour = 30 * 60 * 1000;
+      const { changeSetId } = await set({ [DELETION]: "enabled" }, halfAnHour);
+      await set({ [PASSPORTS]: "enabled" });
+      vi.setSystemTime(Date.now() + halfAnHour + 1);
+      expect(await t.mutation(restoreOperationalChangeSet, { changeSetId })).toMatchObject({
+        status: "restoration_failed",
+      });
+      expect((await stateOf(DELETION))?.state).toBe("enabled");
+
+      await set({ [PASSPORTS]: "disabled" });
+      await set({ [DELETION]: "disabled" });
+      const off = await set({ [PASSPORTS]: "default" });
+      expect(off.replayed).toBe(false);
+      const both = await set({ [DELETION]: "enabled", [PASSPORTS]: "enabled" });
+      // Both go back together, so nothing is left on without the deletion.
+      await as.mutation(undoOperationalChangeSet, {
+        ...RELEASE_TARGET,
+        changeSetId: both.changeSetId,
+        commandId: crypto.randomUUID(),
+        reason: "Not yet.",
+      });
+      expect((await stateOf(PASSPORTS))?.state).toBe("default");
+      expect((await stateOf(DELETION))?.state).toBe("disabled");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("adding switches at a release", () => {
+  const NUDGES = "jobs.run_workflow_nudges";
+  const OURS = ["files.trip_passports", "operations.automatic_rooms"] as const;
+  /** The switches of the release before ours that live has no row for (read on 31 December 2026). */
+  const WAITING = [
+    "customer.arrival_pack",
+    "messages.customer_phone",
+    "messages.trip_reminders",
+    "payments.customer_invoice_payments",
+  ];
+
+  /** Live as it is: one row for every other switch, the nudges switched off by hand. */
+  async function live(
+    nudges: "absent" | "default" | "disabled" | "expiring" | "twice" = "disabled"
+  ) {
+    const t = createHarness();
+    const waiting = new Set<string>([...OURS, ...WAITING]);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("operationalControlPlaneState", {
+        activatedAt: 1,
+        activatedBy: "fixture",
+        activatedByName: "Fixture",
+        key: "global",
+        reason: "Fixture",
+        revision: 1,
+      });
+      const row = (key: string, state: "default" | "disabled", expiresAt?: number) =>
+        ctx.db.insert("operationalControlStates", {
+          expiresAt,
+          key,
+          reason: "As on live.",
+          revision: 3,
+          state,
+          updatedAt: 1,
+          updatedBy: "fixture",
+          updatedByName: "Fixture",
+        });
+      await Promise.all(
+        OPERATIONAL_CONTROL_CATALOG.filter(({ key }) => key !== NUDGES && !waiting.has(key)).map(
+          ({ key }) => row(key, "default")
+        )
+      );
+      if (nudges !== "absent") {
+        const end = nudges === "expiring" ? Date.now() + 60_000 : undefined;
+        await row(NUDGES, nudges === "default" ? "default" : "disabled", end);
+      }
+      if (nudges === "twice") {
+        await row(NUDGES, "disabled");
+      }
+    });
+    const rows = () => t.run((ctx) => ctx.db.query("operationalControlStates").collect());
+    const isOn = (key: OperationalControlKey) =>
+      t.run(async (ctx) => (await resolveOperationalControl(ctx, key, { at: Date.now() })).enabled);
+    const add = (
+      addKeys: OperationalControlKey[],
+      keepDisabled: OperationalControlKey[] = [NUDGES]
+    ) =>
+      t.mutation(migrateOperationalControlCatalog, {
+        ...RELEASE_TARGET,
+        addKeys,
+        commandId: crypto.randomUUID(),
+        keepDisabled,
+        reason: "Add the switches of this release.",
+      });
+    return { add, isOn, rows, t };
+  }
+
+  test("live's state: exactly the named ones are added, all off, and no other row changes", async () => {
+    const { add, isOn, rows, t } = await live();
+    const before = await rows();
+    const { missing } = await t.query(inspectOperationalControlCatalog, { at: Date.now() });
+    expect(missing.filter(({ onAfter, onNow }) => onAfter || onNow)).toEqual([]);
+    expect(missing.map(({ key }) => key)).toEqual(expect.arrayContaining([...OURS]));
+    expect(await rows()).toEqual(before);
+
+    const { initializedControlKeys } = await add(missing.map(({ key }) => key));
+    expect(initializedControlKeys).toHaveLength(missing.length);
+    for (const { key } of missing) {
+      expect(await isOn(key)).toBe(false);
+    }
+    expect(await isOn(NUDGES)).toBe(false);
+    const old = new Set(before.map(({ _id }) => _id));
+    expect((await rows()).filter(({ _id }) => old.has(_id))).toEqual(before);
+  });
+
+  test("a switch without a row that nobody named: refused by name, and still off", async () => {
+    const { add, isOn, rows, t } = await live("absent");
+    const before = await rows();
+    const { missing } = await t.query(inspectOperationalControlCatalog, { at: Date.now() });
+    // The trap: off without a row, on with one.
+    expect(missing).toContainEqual({ key: NUDGES, onAfter: true, onNow: false });
+    const others = missing.map(({ key }) => key).filter((key) => key !== NUDGES);
+    await expect(add(others, [])).rejects.toThrow(NUDGES);
+    // Naming it does not help while it has to stay off.
+    await expect(add([...others, NUDGES])).rejects.toThrow("have to be switched off");
+    expect(await rows()).toEqual(before);
+    expect(await isOn(NUDGES)).toBe(false);
+  });
+
+  test("a named switch that has a row already is refused by name", async () => {
+    const { add, rows, t } = await live();
+    const before = await rows();
+    await expect(add([...(await missingKeys(t)), "jobs.purge_activity_logs"])).rejects.toThrow(
+      "have a row already: jobs.purge_activity_logs"
+    );
+    expect(await rows()).toEqual(before);
+  });
+
+  test.each(["default", "expiring", "twice"] as const)(
+    "a switch that has to stay off, stored as %s: refused, nothing changes",
+    async (nudges) => {
+      const { add, rows, t } = await live(nudges);
+      const before = await rows();
+      await expect(add(await missingKeys(t))).rejects.toThrow(NUDGES);
+      expect(await rows()).toEqual(before);
+    }
+  );
 });

@@ -8,7 +8,7 @@ import { parseUrlFilterState, serializeUrlFilterState } from "@/lib/portal/urlFi
 
 const noop = () => undefined;
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  url: "https://citiusholidays.com/portal/hotels",
+  url: "https://citiusholidays.com/portal/flights",
 });
 
 let PortalFilterActionsProvider;
@@ -42,9 +42,9 @@ afterAll(() => dom.window.close());
 
 const FILTER_CONFIG = [{ field: "status" }];
 const TABS = [
-  { id: "hotels", label: "Hotels" },
-  { id: "rooming", label: "Rooming" },
-  { id: "room-count", label: "Room Count" },
+  { id: "schedule", label: "Schedule" },
+  { id: "pnrs", label: "PNRs" },
+  { id: "invoices", label: "Invoices" },
 ];
 const ROWS = [
   { due: "2026-08-01", id: "1", name: "Alpha", status: "Open" },
@@ -107,7 +107,7 @@ function RouteHarness() {
   const tab = resolveTabId(
     TABS.map((item) => item.id),
     searchParams.get("tab"),
-    "room-count"
+    "invoices"
   );
 
   useEffect(() => {
@@ -160,12 +160,7 @@ function RouteHarness() {
       <output data-testid="route">{currentRoute()}</output>
       <output data-testid="filters">{JSON.stringify(filters)}</output>
       <output data-testid="revision">{revision}</output>
-      <PortalTabs
-        ariaLabel="Hotel and rooming tabs"
-        items={TABS}
-        onValueChange={handleTabChange}
-        value={tab}
-      >
+      <PortalTabs ariaLabel="Flight tabs" items={TABS} onValueChange={handleTabChange} value={tab}>
         <p>{tab} workspace</p>
       </PortalTabs>
       <SelectableDataTable
@@ -221,14 +216,14 @@ describe("Mounted portal route boundary", () => {
     window.history.replaceState(
       {},
       "",
-      "/portal/hotels?q=missing&from=2026-07-01&to=2026-07-31&jc=jc1&f_status=Open&f_unknown=stale&tab=rooming&open=ticket&id=t1"
+      "/portal/flights?q=missing&from=2026-07-01&to=2026-07-31&jc=jc1&f_status=Open&f_unknown=stale&tab=pnrs&open=ticket&id=t1"
     );
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => root.render(<RouteHarness />));
     expect(container.textContent).toContain("No matches");
-    expect(container.querySelector('[data-tab-id="rooming"]')?.getAttribute("aria-selected")).toBe(
+    expect(container.querySelector('[data-tab-id="pnrs"]')?.getAttribute("aria-selected")).toBe(
       "true"
     );
 
@@ -239,7 +234,7 @@ describe("Mounted portal route boundary", () => {
     );
     expect(rowOrder(container).length).toBe(ROWS.length);
     const route = container.querySelector('[data-testid="route"]').textContent;
-    expect(route).toContain("tab=rooming");
+    expect(route).toContain("tab=pnrs");
     expect(route).toContain("open=ticket");
     expect(route).toContain("id=t1");
     expect(route).not.toContain("f_unknown");
@@ -251,7 +246,7 @@ describe("Mounted portal route boundary", () => {
   });
 
   test("Restores URL-backed search and tab state through browser history", async () => {
-    window.history.replaceState({}, "", "/portal/hotels?tab=hotels");
+    window.history.replaceState({}, "", "/portal/flights?tab=schedule");
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -262,14 +257,14 @@ describe("Mounted portal route boundary", () => {
         .find((button) => button.textContent === "Filter Alpha")
         ?.click()
     );
-    await act(async () => container.querySelector('[data-tab-id="room-count"]')?.click());
+    await act(async () => container.querySelector('[data-tab-id="invoices"]')?.click());
     expect(currentRoute()).toContain("q=Alpha");
-    expect(currentRoute()).toContain("tab=room-count");
+    expect(currentRoute()).toContain("tab=invoices");
 
     await act(async () => {
       await navigateHistoryBack();
     });
-    expect(container.querySelector('[data-tab-id="hotels"]')?.getAttribute("aria-selected")).toBe(
+    expect(container.querySelector('[data-tab-id="schedule"]')?.getAttribute("aria-selected")).toBe(
       "true"
     );
     expect(container.querySelector('[aria-label="Search rows"]').value).toBe("Alpha");
@@ -285,7 +280,7 @@ describe("Mounted portal route boundary", () => {
   });
 
   test("Renders stable loading geometry, semantic attention, selection announcements, and visible sort ownership", async () => {
-    window.history.replaceState({}, "", "/portal/hotels?tab=room-count");
+    window.history.replaceState({}, "", "/portal/flights?tab=invoices");
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);

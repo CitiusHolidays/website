@@ -293,14 +293,14 @@ describe("Mounted entity modal shell", () => {
     document.body.append(container);
     const root = createRoot(container);
     await renderHarness(root, {
-      form: { entityId: "hotels_1", hotelName: "Shinjuku Garden Hotel", jobCardId: "jobCards_1" },
-      modalType: "hotel",
+      form: { entityId: "invoices_1", invoiceNumber: "INV-2026-14", jobCardId: "jobCards_1" },
+      modalType: "invoice",
       onClose: doNothing,
       onSubmit: doNothing,
     });
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
     await until(dialogIsIn);
-    expect(document.activeElement.value).toBe("Shinjuku Garden Hotel");
+    expect(document.activeElement.value).toBe("INV-2026-14");
     await act(async () => root.unmount());
     container.remove();
   });

@@ -433,9 +433,189 @@ Changes saved while it runs are counted once. Each step handles one page: 200 st
 clears, 20 records while it counts, 100 while it checks. With 10,000 records of each of the 10 kinds
 that is 6,000 steps, 500 for their stored rows, and one for every 200 stored totals.
 
+## Releasing Operations
+
+**There is no way back to older code, only to the tested way back branch.** Once this version is used or
+recounted, Convex refuses any older code, on live and on the test server. Every Vercel preview deploys its branch
+to the test server. So bring every open pull request onto the new `main` before it deploys anything, or its
+preview fails.
+
+**The extras have to be right on live before this is merged.** With this deploy their own way back
+(`crm/personalHashWayBack`) ends: it leads to code that Convex then refuses. Never run it after the merge. It
+refuses by itself and changes nothing. Their rebuild can run again at any time; a second run changes nothing.
+
+**Two new fields need nothing.** `travellers.lastChanges` (which press changed a value last, and what was there
+before) and `roomFillRuns.undonePeople` (how many people the way back of a room press has taken out so far) are
+both optional and start empty. No command, no backfill: a row gets them with its next change. What was changed
+before this deploy has no mark, so its press cannot be taken back.
+
+To do, Trips, Calendar, trip passports and automatic rooms. The branch for the way back has to be ready
+before the merge. It is `work/citius-ops1/ops-auto-way-back-8`; take its newest commit. `docs/WAY_BACK.md`
+there says how to use it. `bun test
+config/release/way-back-schema.test.ts` has to pass first; it compares the two databases.
+
+After each step, what can come back:
+
+| After step | The version before | The way back branch |
+| --- | --- | --- |
+| 2, deploy | Only until somebody opens Operations or saves a guest | Yes |
+| 3, recount, and everything later | No, Convex refuses it | Yes |
+
+1. Take a Convex backup. The step for the switches `main` added before (its own
+   `migrateOperationalControlCatalog`, without `addKeys`) has to be done already, also for the three of
+   Recovery, Payment review and taking somebody off the traveller app.
+
+   The extras (keyed hashes, the check of a sheet) are live before this, and their rebuild of the
+   hashes is finished. This only counts:
+
+   ```bash
+   bunx convex run --prod crm/personalHashRebuild:dryRun '{"secret":"<MIGRATION_SECRET>"}'
+   ```
+
+   Good: every number under `wouldChange` is 0. "The version before" in the table means that version.
+2. Look once more whether the way back takes all this version writes, with the branch itself and not the list
+   kept of it. `<folder>` is a checkout of the way back with its packages installed.
+
+   ```bash
+   WAY_BACK=<folder> bun test config/release/opsCheckRealWayBack.test.ts
+   ```
+
+   Good: 4 pass, 0 skipped. Otherwise stop: Convex would refuse the way back, or a press from before it could take
+   away what somebody chose on it.
+
+   Then look whether live knows that it is live. This prints names and no value:
+
+   ```bash
+   bunx convex env list --prod | cut -d= -f1
+   ```
+
+   Good: `VERCEL_ENV`, `OPERATIONAL_CONTROL_TARGET_ID` and `OPERATIONAL_CONTROL_SOURCE_REVISION` are there, and
+   `CONVEX_SITE_URL` is not. Without one of the three, live deletes nothing in Drive that has no mark, and
+   Disconnect is refused. With `CONVEX_SITE_URL` set by hand, live would not know its own passports: stop.
+   (`env get CONVEX_SITE_URL` is no test, it always prints the built-in address.) Then merge.
+
+   The deploy itself changes no row, but the next person can. The first one who opens Operations, and the
+   first guest saved on a trip, start the count of that trip. It marks guests whose passport was typed
+   without a picture (`passportPictureMissing`) and turns a blank `passportCheckStatus` into "pending". From
+   then on Convex refuses the version before, and only the way back branch is left. So decide before the
+   merge, not after it.
+3. Right away, before anybody opens Operations if possible, count the people with a blank
+   `passportCheckStatus`. This only reads:
+
+   ```bash
+   bunx convex run --prod crm/tripCounts:countBlankPassportChecks '{}'
+   ```
+
+   Any number is good; write it down. `withDetails` and `withOnlyADate` are the people the recount sets to
+   "pending". A trip somebody has opened already is done and counts as 0. With `"isDone": false`, run it again
+   with `'{"cursor":"<the returned cursor>"}'` and add the numbers.
+
+   Then recount. It reads every trip, writes the numbers To do needs, and marks travellers whose
+   passport was typed without a picture. A blank `passportCheckStatus` becomes "pending". It changes nothing
+   else about them and tells nobody.
+
+   ```bash
+   bunx convex run --prod crm/tripCounts:rebuildAll '{}'
+   ```
+
+   It answers after the first trip, so `"checked": 1, "isDone": false` is good: it goes on by itself, trip by
+   trip. It is finished when the Convex log says `[trip-counts] rebuild finished`. A trip named under `tooLarge`
+   there is counted in pages beside it and logs its own end.
+
+   Then check one large trip. Good: `"matches": true`. With `false`, wait until the recount is finished and ask again.
+
+   ```bash
+   bunx convex run --prod crm/tripCounts:checkTrip '{"jobCardId":"<id>"}'
+   ```
+
+   Count the people who have the name of a hotel where a room stands. This only reads:
+
+   ```bash
+   bunx convex run --prod crm/hotelTexts:countHotelTexts '{}'
+   ```
+
+   Any number is good. These `people` count as without a room in To do; `peopleWithRoom` have a real one. It reads
+   five trips at a time: with `"isDone": false`, run it again with the returned `cursor` and add the numbers.
+4. Look at the switches. This only reads.
+
+   ```bash
+   bunx convex run --prod crm/settings:inspectOperationalControlCatalog '{"at":<now in ms>}'
+   ```
+
+   Good: `missing` names exactly two, `files.trip_passports` and `operations.automatic_rooms`, both
+   `"onAfter": false`. The order does not matter. If it names another one, stop: `main`'s own step has not run. If
+   one of the two is not named, stop too: it has a row already. `rows` proves nothing. Live has one row more than
+   the list of switches, left from an older version, so expect 52 there, and write the number down for step 5.
+5. Add the two. Both stay off. It refuses, and changes nothing, when another switch is missing, when one of
+   the two is there already, or when the daily nudges are not switched off by one row without an end.
+
+   ```bash
+   bunx convex run --prod crm/settings:migrateOperationalControlCatalog '{"addKeys":["files.trip_passports","operations.automatic_rooms"],"keepDisabled":["jobs.run_workflow_nudges"],"commandId":"<new id>","expectedTargetDeployment":"<target id>","expectedTargetEnvironment":"production","expectedTargetRevision":"<source revision>","reason":"Operations release"}'
+   ```
+
+   Good: `initializedControlKeys` names the two, and `"replayed": false`. Then run the command of step 4 again.
+   Good: `"missing": []`, and `rows` is two more than before.
+
+6. Count the folders, then ask for them. The first changes nothing. The second writes one row for each trip
+   that has not ended; Drive gets its folders after step 8. `"wanted"` has to be the same in both.
+
+   ```bash
+   bunx convex run --prod crm/tripPassportFolders:backfill '{"dryRun":true,"secret":"<MIGRATION_SECRET>"}'
+   bunx convex run --prod crm/tripPassportFolders:backfill '{"dryRun":false,"secret":"<MIGRATION_SECRET>"}'
+   ```
+
+7. **Passport scan retention**, which is off on live, has to be on before Trip passports can be. Read first
+   what it would delete. This changes nothing:
+
+   ```bash
+   bunx convex run --prod crm/retention/reports:summarize '{"job":"purge_passport_scans","secret":"<MIGRATION_SECRET>"}'
+   ```
+
+   `deleted` is the number of saved passports of trips that ended more than 90 days ago. With
+   `"isDone": false`, run it again with the returned `continueCursor` and the same `asOf`, and add the counts.
+   - Switching it on deletes nothing at that moment. The next night at 00:45 India time it deletes them for
+     good, and from then on every night the ones that have become due.
+   - What goes, for each: the picture and everything saved of the passport, also one that was only typed
+     or came from a sheet. The person stays on the trip, and still says that a passport was received.
+   - What stays: trips without dates, trips that ended less than 90 days ago, and for 14 days any trip whose
+     end somebody has just made earlier (`kept_dates_new`). For 14 days also any passport or picture that has
+     just arrived, and the passport of anybody whom staff have just changed, moved to another group or checked
+     (`kept_passport_new`). So a wrong year, a wrong group or a wrong correction can be put right first. Changing
+     somebody again starts the 14 days again.
+   - Somebody in no Travel Batch goes by the last batch of the Job Card.
+   - Files in Drive folders that staff shared for the old scan are not touched.
+   - It cannot be undone, except from the backup of step 1. So look at the number with the owner first.
+8. In **Settings, Live controls**, an Admin switches on **Trip passports**. Passport scan retention and
+   Google Drive cleanup have to be on first, and a Google account connected. The folders appear in Drive
+   within 15 minutes.
+
+   What the CRM cannot delete in Drive stands in **Settings, Integrations** from then on, and nowhere is such a
+   file forgotten without a word. Three kinds:
+   - A file somebody else put into a trip's folder. Google lets only them delete it. Ask them, then press
+     "I've deleted these in Drive".
+   - A file in a Google account that is no longer connected. Connect it again, or delete it there by hand.
+   - A file another server made, with its address. On live that can only be an address live had before: delete
+     it by hand. On any other server the line says to leave it in Drive, without a link and without the button.
+9. An Admin switches on **Automatic rooms**. A trip that has people already waits for its button; nobody is
+   put in a room by this step.
+
+To go back after step 3 or later, switch both off and deploy the way back branch,
+`work/citius-ops1/ops-auto-way-back-8`. To go forward again, deploy this version and do step 3 again, then 8
+and 9.
+
+Rehearsed with 608 made-up people on a local Convex, with these commands in this order: the deploy took 14
+seconds, the commands of steps 3 to 7 together 7 seconds, and the deploy of the way back 13. Live takes longer,
+because the site is built there too and it has more trips.
+
+**Passports that wait for staff.** Deleting a guest deletes only the passport that is on them. One that waits,
+because its number or name did not fit, stays on the trip for staff to decide. The way back does not know such
+passports: it does not show them, and neither deleting a guest there nor its nightly jobs delete them or their
+file in Drive. They stay encrypted and are in the list again after going forward. So do not stay on the way back
+for long; to be rid of them, go forward and delete them there.
+
 ## Rollback
 
-For the redesigned Staff Workspace, follow its own steps above instead of step 3 below.
+For the redesigned Staff Workspace and for Operations, follow their own steps above instead of step 3 below.
 
 1. Stop further promotion and record the failing frontend and Convex deployment identifiers.
 2. Roll the frontend back to the previous known-good Vercel deployment. Do not redeploy its commit:

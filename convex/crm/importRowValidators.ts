@@ -34,6 +34,7 @@ const paymentTypeValidator = v.optional(
 
 const visaStatusValidator = v.union(
   v.literal("Not Required"),
+  v.literal("Visa on Arrival"),
   v.literal("Not Started"),
   v.literal("Checklist Shared"),
   v.literal("Documents Pending"),
@@ -77,6 +78,8 @@ const guardianImportFields = {
   // Up to two Parent/Guardian names per row, each with an optional phone or email.
   guardians: v.optional(v.array(v.object({ contact: v.optional(v.string()), name: v.string() }))),
   minorStatus: minorStatusValidator,
+  // Our own traveller list says so. Decides only how a new guest starts: nobody saved is changed.
+  notTravelling: v.optional(v.boolean()),
   // Parental consent column: true records Operations' mark on a minor, false clears it, absent
   // leaves it unchanged.
   parentalConsentReceived: v.optional(v.boolean()),

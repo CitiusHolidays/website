@@ -1,9 +1,6 @@
 import type { Id } from "@convex/_generated/dataModel";
 import { formatCount } from "@/lib/countMessage";
-import type {
-  PassengerExportKind,
-  PassengerExportPassportCounts,
-} from "@/lib/portal/passengerExportContract";
+import type { PassengerExportPassportCounts } from "@/lib/portal/passengerExportContract";
 
 export interface PassengerExportOperation {
   commandId: string;
@@ -15,13 +12,8 @@ export interface PassengerExportOperation {
   rowsProcessed: number;
   stalled: boolean;
   status: "completed" | "expired" | "failed" | "running";
-  /** False too for the exceptions sheet, which has no choice, and for exports from before the choice. */
+  /** False too for exports from before the choice. */
   verifiedPassportsOnly: boolean;
-}
-
-/** The exceptions sheet prints no passport detail, so there is nothing to leave out of it. */
-export function hasPassportChoice(exportKind: PassengerExportKind) {
-  return exportKind !== "exceptions";
 }
 
 /** A line under a control. `attention` is for a file that may not be what the person expects. */
@@ -83,55 +75,15 @@ function everyDetailLine(counts: PassengerExportPassportCounts | null): ExportLi
   );
 }
 
-function exceptionsLine(counts: PassengerExportPassportCounts | null): ExportLine {
-  if (!counts) {
-    return plain("The sheet lists only guests whose passport still needs work, and why.");
-  }
-  if (counts.total === 0) {
-    return plain(counts.complete ? "There are no guests to list." : "No guests counted so far.");
-  }
-  const others = counts.total - counts.verified;
-  if (others > 0) {
-    if (!counts.complete) {
-      return plain(
-        `The sheet will list at least ${formatCount(others, "guest")} counted so far ${others === 1 ? "who is" : "who are"} not verified, and any verified passport with another problem.`
-      );
-    }
-    return plain(
-      `The sheet will list the ${formatCount(others, "guest")} not verified, and any verified passport with another problem.`
-    );
-  }
-  if (!counts.complete) {
-    return plain(
-      "The sheet will list any verified passport counted so far that still has a problem, and any guest not counted yet who needs work."
-    );
-  }
-  return plain("The sheet will list any verified passport that still has a problem.");
-}
-
 /** What the sheet will hold, from the choice and, once they are known, the counts. */
 export function sheetContentLine({
   counts,
-  exportKind,
   verifiedPassportsOnly,
 }: {
   counts: PassengerExportPassportCounts | null;
-  exportKind: PassengerExportKind;
   verifiedPassportsOnly: boolean;
 }): ExportLine {
-  if (!hasPassportChoice(exportKind)) {
-    return exceptionsLine(counts);
-  }
   return verifiedPassportsOnly ? verifiedOnlyLine(counts) : everyDetailLine(counts);
-}
-
-function completedWords({ exportKind, rowsProcessed }: PassengerExportOperation) {
-  if (exportKind !== "exceptions") {
-    return `${formatCount(rowsProcessed, "row")} ${rowsProcessed === 1 ? "is" : "are"} ready to download.`;
-  }
-  return rowsProcessed === 0
-    ? "Nobody on this Job Card needs passport work. The sheet says so."
-    : `${formatCount(rowsProcessed, "guest")} ${rowsProcessed === 1 ? "needs" : "need"} passport work. The sheet is ready to download.`;
 }
 
 /** What the last run is doing. A run is retried only with the choice it was started with. */
@@ -145,7 +97,8 @@ export function exportStatusMessage(operation: PassengerExportOperation, sameCho
     return `Processed ${formatCount(operation.rowsProcessed, "row")}. You can close this dialog; processing will continue.`;
   }
   if (operation.status === "completed") {
-    return completedWords(operation);
+    const { rowsProcessed } = operation;
+    return `${formatCount(rowsProcessed, "row")} ${rowsProcessed === 1 ? "is" : "are"} ready to download.`;
   }
   if (operation.status === "expired") {
     return "The previous download expired. Generate a fresh private export.";
@@ -157,8 +110,8 @@ export function exportStatusMessage(operation: PassengerExportOperation, sameCho
 
 /** Which choice the last run was made with, and how to get the other one; empty with no file to speak of. */
 export function exportChoiceMessage(operation: PassengerExportOperation, sameChoice: boolean) {
-  const { exportKind, stalled, status, verifiedPassportsOnly } = operation;
-  if (exportKind === "exceptions" || status === "expired") {
+  const { stalled, status, verifiedPassportsOnly } = operation;
+  if (status === "expired") {
     return "";
   }
   if (status === "running" && !stalled) {

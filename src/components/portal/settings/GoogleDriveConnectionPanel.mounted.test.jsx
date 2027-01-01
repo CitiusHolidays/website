@@ -30,6 +30,7 @@ mock.module("@convex/_generated/api", () => ({
         retryRevocations: "retryRevocations",
         startConnection: "startConnection",
       },
+      tripPassportCleanup: { clearDeletedByHand: "clearDeletedByHand" },
     },
   },
 }));
@@ -106,6 +107,7 @@ async function mountPanel() {
 }
 
 const NOTHING_PENDING = {
+  leftoverPassports: [],
   leftoverTempDocs: [],
   manualRevocations: [],
   pendingRevocations: 0,
@@ -121,7 +123,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     expect(view.container.textContent).toContain("Not set up");
     expect(view.container.textContent).toContain("not set up for this CRM yet");
-    expect(view.container.textContent).toContain("ENCRYPTION_KEY");
+    expect(view.container.textContent).toContain("Ask a developer to set it up.");
     expect(findButton(view.container, "Connect")).toBeUndefined();
     await view.unmount();
   });
@@ -183,13 +185,28 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     const text = view.container.textContent;
     expect(text).toContain("Disconnecting");
-    expect(text).toContain("Still finishing the disconnect from Google");
+    expect(text).toContain("Google has not confirmed yet that the CRM lost its access");
     expect(text).toContain("myaccount.google.com/permissions");
     expect(text).toContain("1 Google sign-in is waiting");
     expect(findButton(view.container, "Connect")).toBeUndefined();
     expect(findButton(view.container, "Disconnect")).toBeUndefined();
     await act(async () => findButton(view.container, "Retry removing access").click());
     expect(actionCalls).toEqual([{ args: {}, reference: "retryRevocations" }]);
+    await view.unmount();
+  });
+
+  test("a server that is not live says that it let go, not that Google confirmed anything", async () => {
+    connectionStatus = { ...NOTHING_PENDING, pendingRevocations: 1, state: "revoke_pending" };
+    actionResults.set("retryRevocations", { attempted: 1, letGo: 1, revoked: 0 });
+    const view = await mountPanel();
+    await act(async () => findButton(view.container, "Retry removing access").click());
+    await flush();
+    expect(document.body.textContent).toContain(
+      "This server has let go of Google Drive. Other servers keep their access."
+    );
+    expect(document.body.textContent).not.toContain(
+      "Google has not confirmed yet. The CRM keeps trying."
+    );
     await view.unmount();
   });
 
@@ -222,7 +239,7 @@ describe("GoogleDriveConnectionPanel", () => {
     };
     const view = await mountPanel();
     expect(view.container.textContent).toContain(
-      "3 temporary copies left in old-drive@citius.example — delete them in Drive"
+      "3 temporary copies left in old-drive@citius.example. Delete them in Google Drive (named citius-passport-name-scan-temp), then press the button below."
     );
     await view.unmount();
   });
@@ -243,7 +260,7 @@ describe("GoogleDriveConnectionPanel", () => {
     const view = await mountPanel();
     const text = view.container.textContent;
     expect(text).toContain(
-      "200 or more temporary copies in crm-drive@citius.example that Drive would not delete after repeated tries"
+      "200 or more temporary copies in crm-drive@citius.example could not be deleted. Delete them in Google Drive"
     );
     expect(text).toContain("1 temporary copy left in old-drive@citius.example");
     const buttons = [...view.container.querySelectorAll("button")].filter((item) =>
@@ -259,6 +276,95 @@ describe("GoogleDriveConnectionPanel", () => {
     expect(actionCalls).toEqual([
       { args: { accountEmail: "old-drive@citius.example" }, reference: "clearLeftoverTempDocs" },
     ]);
+    await view.unmount();
+  });
+
+  test("lists the passports only a person can delete, and clears them after a yes", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      leftoverPassports: [
+        {
+          accountEmail: "crm-drive@citius.example",
+          connected: true,
+          files: [
+            { driveFileId: "file/1", kind: "file" },
+            { driveFileId: "folder-1", kind: "folder" },
+          ],
+          more: false,
+        },
+      ],
+      state: "connected",
+    };
+    actionResults.set("clearDeletedByHand", { cleared: 2 });
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain("somebody else put them into a trip's folder");
+    const links = [...view.container.querySelectorAll("a")].map((link) => link.href);
+    expect(links).toEqual([
+      "https://drive.google.com/file/d/file%2F1/view",
+      "https://drive.google.com/drive/folders/folder-1",
+    ]);
+    await act(async () => findButton(view.container, "deleted these in Drive").click());
+    await flush();
+    expect(actionCalls).toEqual([]);
+    await act(async () => findButton(document.body, "Clear the records").click());
+    await flush();
+    expect(actionCalls).toEqual([
+      {
+        args: {
+          accountEmail: "crm-drive@citius.example",
+          driveFileIds: ["file/1", "folder-1"],
+        },
+        reference: "clearDeletedByHand",
+      },
+    ]);
+    await view.unmount();
+  });
+
+  test("tells an Admin which passports another server made, and to leave them if it still runs", async () => {
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      accountEmail: "crm-drive@citius.example",
+      leftoverPassports: ["live", "old-address.convex.site"].map((madeBy, index) => ({
+        accountEmail: "crm-drive@citius.example",
+        connected: true,
+        files: [{ driveFileId: `made-elsewhere-${index}`, kind: "folder" }],
+        madeBy,
+        more: false,
+      })),
+      state: "connected",
+    };
+    const view = await mountPanel();
+    const text = view.container.textContent;
+    expect(text).toContain("that the live server made, not this one");
+    expect(text).toContain("that the server at old-address.convex.site made, not this one");
+    expect(text).toContain("If that server still runs, leave them in Drive");
+    expect(text).not.toContain("somebody else put them");
+    await view.unmount();
+  });
+
+  test("not on live: only says to leave another server's passports, without a link or a button", async () => {
+    const leaveThem =
+      "This is not the live server. Leave these in Drive: they belong to another server.";
+    connectionStatus = {
+      ...NOTHING_PENDING,
+      accountEmail: "crm-drive@citius.example",
+      leftoverPassports: [
+        {
+          accountEmail: "crm-drive@citius.example",
+          connected: true,
+          files: [{ driveFileId: "of-live", kind: "file" }],
+          leaveThem,
+          madeBy: "live.convex.site",
+          more: true,
+        },
+      ],
+      state: "connected",
+    };
+    const view = await mountPanel();
+    expect(view.container.textContent).toContain(leaveThem);
+    expect(view.container.textContent).not.toContain("delete them in Drive");
+    expect(view.container.innerHTML).not.toContain("of-live");
+    expect(findButton(view.container, "I've deleted these in Drive")).toBeUndefined();
     await view.unmount();
   });
 

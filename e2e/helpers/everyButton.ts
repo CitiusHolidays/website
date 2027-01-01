@@ -2,13 +2,14 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { E2eRoleProfileKey } from "../fixtures/staffProfiles";
 import { followEveryLink, linksOf, withoutIds } from "./links";
-import { isPressedElsewhere } from "./savingButtons";
+import { isPressedElsewhere, placeOf } from "./savingButtons";
 import {
   hasRecordPages,
   openPage,
   openRow,
   recordDrawer,
   recordRows,
+  WAITING,
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
@@ -19,7 +20,7 @@ import {
  * what other journeys read, so each is left to the spec that savingButtons.ts names for it.
  */
 const WRITES =
-  /^(?:Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Done$|Enable|Finance approve|Mark |Move to|No response$|Pending$|Resend|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out)/i;
+  /^(?:A room of their own$|All applied for$|All granted$|Approve|Archive|Clear all|Clock|Convert|Disable|Dismiss|Enable|Finance approve|Give \d|Granted, |Mark |Move to|Not travelling$|Put them together$|Resend|Reset|Restore|Save|Send|Sign out|Start pilot|Stop pilot|Submit|Take out|Travelling after all$)/i;
 /** A menu's lines that only copy text, or say why something is not possible. */
 const QUIET_LINES = /^(?:Copy|Retained)/;
 
@@ -121,6 +122,13 @@ async function watchForChange(page: Page, button: Locator | null) {
         const isPressed = Boolean(element?.closest("[data-press-now]"));
         // The menu around the page keeps its own counts up to date.
         const isMenu = !element?.closest("#portal-main") && Boolean(element?.closest("aside, nav"));
+        // A picture that is drawn larger, smaller or turned changes nothing else. It answers only the
+        // buttons of its own frame: another one can still be on its way.
+        const isSize = ["height", "style", "width"].includes(attributeName ?? "");
+        const frame = document.querySelector("[data-press-now]")?.closest("section");
+        if (isSize && !(element?.matches("canvas, img") && frame?.contains(element))) {
+          return false;
+        }
         return (
           target !== body &&
           !isMenu &&
@@ -136,7 +144,10 @@ async function watchForChange(page: Page, button: Locator | null) {
         "aria-pressed",
         "aria-sort",
         "disabled",
+        "height",
         "src",
+        "style",
+        "width",
       ],
       attributes: true,
       characterData: true,
@@ -282,14 +293,41 @@ async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void
   return dead;
 }
 
-/** A part's own data can come after its frame, so it is read once its buttons have stopped changing. */
+/** A page of a PDF has this size until something is drawn on it. */
+const UNDRAWN = { height: 150, width: 300 };
+
+/** Whether every picture of a part that shows is drawn. */
+const isDrawn = (part: Locator) =>
+  part
+    .locator("canvas, img")
+    .evaluateAll(
+      (pictures, { height, width }) =>
+        pictures
+          .filter((picture) => picture.checkVisibility())
+          .every((picture) =>
+            picture instanceof HTMLCanvasElement
+              ? picture.width !== width || picture.height !== height
+              : !(picture instanceof HTMLImageElement) || picture.complete
+          ),
+      UNDRAWN
+    );
+
+/** Waits until every picture of a part is drawn, for one that comes late would answer for any button. */
+const waitUntilDrawn = (part: Locator) =>
+  expect.poll(() => isDrawn(part), { timeout: 15_000 }).toBe(true);
+
+/**
+ * A part's own data can come after its frame, and the buttons of a passport only with its picture. So it
+ * is read once nothing in it waits, its pictures are drawn and its buttons have stopped changing.
+ */
 async function waitUntilWhole(part: Locator) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 15_000;
   let last = "";
   let since = Date.now();
   while (Date.now() < deadline && Date.now() - since < 300) {
     const now = (await part.locator("button, a").allInnerTexts()).join("\n");
-    if (now !== last) {
+    const isWaiting = (await part.locator(WAITING).filter({ visible: true }).count()) > 0;
+    if (now !== last || isWaiting || !(await isDrawn(part))) {
       last = now;
       since = Date.now();
     }
@@ -315,6 +353,8 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
     let name = (await buttonsOf(part)).get(kind);
     if (name === undefined) {
       part = await open();
+      // While the page loads again a button can be away or have another name, and would be passed over.
+      await waitUntilWhole(part);
       name = (await buttonsOf(part)).get(kind);
     }
     return name === undefined ? null : part.locator(`[data-press=${JSON.stringify(name)}]`);
@@ -323,6 +363,7 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
   /** Presses it, once more when a window that an earlier press opened late lies over it. */
   const press = async (kind: string) => {
     const button = await find(kind);
+    await waitUntilDrawn(part);
     await watchForChange(page, button);
     try {
       await button?.click({ timeout: 1500 });
@@ -392,7 +433,8 @@ async function findDeadButtons({ open, page, skip }: Sweep) {
       part = await open();
     }
   }
-  const saves = seen.filter((name) => WRITES.test(name) && !isPressedElsewhere(name));
+  const place = placeOf(address);
+  const saves = seen.filter((name) => WRITES.test(name) && !isPressedElsewhere(name, place));
   return { dead, links, pressed, saves };
 }
 

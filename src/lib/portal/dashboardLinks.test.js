@@ -8,6 +8,7 @@ import {
   buildUrgentViewAllHref,
 } from "./dashboardLinks.js";
 import { getListFilterConfig } from "./listFilterConfig";
+import { PORTAL_ROUTES } from "./portalRouteManifest";
 
 function parsed(url) {
   return new URL(url, "https://portal.test");
@@ -39,7 +40,13 @@ describe("DashboardLinks", () => {
   });
 
   test("Every figure's page knows each filter its link sets, so none is dropped from the address", () => {
+    const oldPages = [];
     for (const { filters, view } of Object.values(FIGURES)) {
+      if (!Object.hasOwn(PORTAL_ROUTES, view)) {
+        // The old address reads `f_show` and goes on to People with a filter of its own.
+        oldPages.push(`${view} ${Object.entries(filters).flat().join(" ")}`);
+        continue;
+      }
       const config = getListFilterConfig(view);
       for (const [field, value] of Object.entries(filters)) {
         const options = config.find((definition) => definition.field === field)?.options ?? [];
@@ -50,6 +57,14 @@ describe("DashboardLinks", () => {
         ]);
       }
     }
+    expect(oldPages.sort()).toEqual([
+      "travellers show detailsMissing",
+      "travellers show visaNotReady",
+      "travellers show withoutHotel",
+      "travellers show withoutPassport",
+      "travellers show withoutTourManager",
+      "visa show pending",
+    ]);
   });
 
   test("Builds dashboard list urls with filters and deep-link params", () => {

@@ -12,7 +12,7 @@ anonymised until an Admin has reviewed that job's dry-run report and switched it
 | Customer accounts | Until deleted, or 3 years idle | `purge_inactive_customer_accounts`, `jobs.purge_inactive_customer_accounts` | Deletes the sign-in, sessions, live verification tokens, profile (and its archived duplicates), identity links and journey entitlements; detaches bookings and strips their identity documents; keeps trip feedback comments without the person and deletes their photos |
 | Bookings, invoices and payment links | 8 years | `retire_financial_records`, `jobs.retire_financial_records` | Anonymises website bookings; deletes CRM invoices with their payment links and what Cashfree notified about those; deletes the marks of Payment review and website payments that had no booking |
 | Traveller records | 3 years after the trip | `anonymise_past_travellers`, `jobs.anonymise_past_travellers` | Anonymises the traveller; keeps the row |
-| Passport scans | 90 days after the trip | `purge_passport_scans`, `jobs.purge_passport_scans` | Deletes the scan file and the encrypted passport details |
+| Passport scans | 90 days after the trip | `purge_passport_scans`, `jobs.purge_passport_scans` | Deletes the scan file and the encrypted passport details, and a trip's own passports with their Drive folder |
 | Traveller feedback | 3 years | `purge_old_feedback`, `jobs.purge_old_feedback` | Deletes the response and its photos in storage |
 | Field passport views (`fieldPassportAccessAudit`) | 1 year after the trip | `purge_field_passport_audit`, `jobs.purge_field_passport_audit` | Deletes the audit row (this job already existed and stays on) |
 | Customer app sign-in requests (`customerAppSignInLinks`) | 1 day | `purge_customer_app_sign_in_links`, `jobs.purge_customer_app_sign_in_links` | Deletes the request (address, device and link digests) and the link's Better Auth verification row, which holds the address; on by default |
@@ -52,7 +52,10 @@ panel.
   received" mark, unresolved guardian names, import key, the fingerprints of imported values and import names (dealer, RSO, SO,
   description), the marketing consent note, and the copies of the passport expiry and check. Passport details and scans
   still left are deleted, and so are the encrypted details of them in Passport Name Scan rows; meal preference rows are deleted; rooming, seat and visa notes and the
-  rooming "sharing with" text are cleared; the traveller's bell rows are deleted.
+  rooming "sharing with" text are cleared; the traveller's bell rows are deleted. The
+  marks of who changed a value last (`lastChanges`, with the value before it: group, room, food, visa state and
+  its dates and the like, never passport data or notes) are removed. Before that no screen, sheet or export shows them, and a mark older
+  than seven days, when its press can no longer be taken back, goes with the next change of that traveller.
   `foodPreference` and `roomType` are required fields that feed the Job Card's meal and room
   counts, so they stay. Tickets keep their number as a financial reference. A minor on a later
   Travel Batch keeps its link to an anonymised guardian until the minor's own trip is past the
@@ -152,9 +155,36 @@ panel.
   so that migration is a required release step (see the Google Drive runbook). Pausing it keeps
   scans until it is switched back on. A scan with more than 500 rows keeps its run row until a later daily run deletes the rest
   (`rows_deleted_run_kept`).
+- **A trip's end brought forward lately** (31 December 2026). When staff make a Job Card's or Travel
+  Batch's dates end earlier, or set them for the first time, the *Passport scans* job leaves the trip
+  alone for 14 days (`tripEndMovedAt`, reported as `kept_dates_new`): 2026 typed for 2027 would otherwise
+  delete every passport the next night. A trip whose dates stay, or move later, goes on day 90 as before.
+  The other jobs here do not wait.
+- **A passport that arrived lately** (31 December 2026). The *Passport scans* job deletes nothing that came
+  less than 14 days ago, whatever the trip's dates say: a passport, its picture, a sheet's values or
+  another file of it (`kept_passport_new`). The same 14 days follow after anybody changed that person or that
+  passport, or checked it (`updatedAt`, `checkedAt`): a wrong group or a correction may need putting right too.
+  No timer, count or automatic room moves those times, and a sheet that says nothing new does not either. The older ones of the same trip go on their day, and the
+  trip's Drive folder stays while it holds one that is new (`kept_passport_new_trip_files`,
+  `kept_passport_new_trip_folders`).
+- **Somebody in no Travel Batch** (31 December 2026). For the *Passport scans* job their trip ends when the
+  last batch of the Job Card does, since they may still travel with it; people in a batch keep that batch's
+  end. The other jobs go by the Job Card's own dates.
+- **Trip passports** ([ADR 0023](adr/0023-a-trips-passports-by-themselves.md)). They go with the
+  *Passport scans* job and its switch, 90 days after the trip: the encrypted copy, the details read,
+  the file rows and drops, the files in the Job Card's Drive folder and then the folder. The CRM's own
+  rows and copies go in that run. What is in Drive goes on a queue that `maintain_google_drive` works
+  off every 15 minutes, so that job has to be on as well. Deleting a passport, a traveller or a Job
+  Card does the same at once, for a passport and a traveller with what is on that traveller. A passport of
+  the trip that still waits for staff stays when a traveller is deleted, and goes with the trip. A file marked as not a passport keeps what was read, encrypted, for ten
+  minutes with its picture, so that the press can be taken back; then both go in one step. Google does not let the CRM delete a file that belongs to another
+  account. Such a file and its folder stay in Drive and are listed for an exact Admin in Settings,
+  Integrations, with the account, to delete by hand. A folder that staff linked for a Passport Name
+  Scan is never deleted, nor is anything in it.
 - **Passport Name Scan temporary copies.** Each temporary Google Doc the scan creates for OCR is
   recorded (`passportNameScanTempDocs`: Drive file id, the account and connection generation that
-  created it, the run, the time) before it is exported. The record is deleted only once Google
+  created it, the run, the time) before it is exported. When Google makes the Doc and its answer is
+  lost, the 15-minute job finds the Doc by a mark only the CRM can see, and records it then. The record is deleted only once Google
   confirms the Doc is gone (or answers 404), or an exact Admin confirms in Settings that they
   deleted it in Drive; never by retention, so a copy is never forgotten. A copy left in an account
   that is no longer connected, or one Drive refused to delete on 20 automatic tries, stays recorded
@@ -188,7 +218,7 @@ pages (default 50, at most 200). If `isDone` is false, run it again with the ret
 | `purge_inactive_customer_accounts` | `crm/retention/customerAccounts:dryRun` | 20 | `deleted_account`, `kept_active`, `kept_staff`, `kept_sacred_bharat`, `kept_archived_duplicate`, `kept_too_many_links` |
 | `retire_financial_records` | `crm/retention/financialRecords:dryRun` | 50 | `anonymised_booking`, `already_anonymised_booking`, `kept_booking_recent`, `kept_booking_undated`, `kept_booking_no_trip`, `deleted_invoice`, `kept_invoice_trip_recent`, `kept_invoice_undated`, `kept_invoice_no_job_card`, `kept_invoice_payment_link_recent`, `deleted_payment_link`, `payment_link_follows_invoice`, `kept_payment_link_recent`, `kept_payment_link_trip_recent`, `kept_payment_link_undated`, `kept_payment_link_no_job_card`, `deleted_payment_link_fact`, `payment_link_fact_follows_link`, `deleted_payment_review_check`, `deleted_unbooked_payment` |
 | `anonymise_past_travellers` | `crm/retention/travellers:dryRun` | 25 | `anonymised`, `already_anonymised`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card` |
-| `purge_passport_scans` | `crm/retention/passportScans:dryRun` | 50 | `deleted`, `kept_trip_recent`, `kept_undated`, `kept_no_job_card`, `kept_no_traveller` |
+| `purge_passport_scans` | `crm/retention/passportScans:dryRun` | 50 | `deleted`, `kept_trip_recent`, `kept_undated`, `kept_dates_new`, `kept_passport_new`, `kept_no_job_card`, `kept_no_traveller`; for a trip's own files and folder the same words with `_trip_files` or `_trip_folders` |
 | `purge_old_feedback` | `crm/retention/feedback:dryRun` | 50 | `deleted_traveller_feedback` |
 | `purge_field_passport_audit` | `crm/fieldPassportAuditRetention:dryRun` | 100 | `deleted`, `kept_trip_recent`, `kept_undated` |
 | `purge_customer_app_sign_in_links` | `crm/customerAppSignInRetention:dryRun` | 200 | `deleted` |

@@ -19,10 +19,12 @@ import {
   keyedHash,
   passportNumberFacts,
 } from "../lib/encryption";
+import { SET_BY_STAFF } from "../lib/keyedHashFormat";
 import { decryptText, hashPassportNumber, keyedHashOf } from "../lib/passportPayloadCrypto";
 import { preparePassengerRows, rowsAsBefore } from "./importRows";
 import { fingerprint } from "./importSavedValues";
 import { earlierImportBatchId, SAME_NAME_GUESTS_MESSAGE } from "./importWorkerPolicy";
+import { operationsData } from "./personalHashWayBack";
 
 /**
  * A copy of the database must not be enough to work out a passport number, and a number stored
@@ -173,6 +175,23 @@ describe("rebuilding the plain hashes", () => {
       expect(decryptPassportDetails(kept?.encryptedPayload ?? "")?.number).toBe("Y-7654321");
     }
   );
+
+  test("Leaves the mark of what staff set themselves, and is done", async () => {
+    const f = await setup(BOB);
+    const [guest] = f.ids;
+    await f.t.run((ctx) =>
+      ctx.db.patch("travellers", guest, {
+        importedValues: { foodPreference: "staff", roomType: "1-2" },
+      })
+    );
+    await rebuildAll(f);
+    const after = await f.t.run((ctx) => ctx.db.get("travellers", guest));
+    expect(after?.importedValues).toEqual({
+      foodPreference: "staff",
+      roomType: expect.stringMatching(/^k1:/),
+    });
+    expect((await rebuildAll(f)).changed).toBe(0);
+  });
 
   test("Two guests whose numbers differ by a dash both stay as they are, and are counted", async () => {
     const f = await setup(
@@ -559,6 +578,30 @@ describe("rebuilding the plain hashes", () => {
     }
   });
 
+  // The steps of the extras themselves are tested as they are without Operations.
+  beforeEach(() => {
+    operationsData.isInUse = false;
+  });
+  afterEach(() => {
+    operationsData.isInUse = true;
+  });
+
+  test("Is refused where Operations is live, and changes no row", async () => {
+    operationsData.isInUse = true;
+    const { f } = await savedBefore();
+    await rebuildAll(f);
+    const [rows, kept] = await Promise.all([everything(f), keptRows(f)]);
+    const { goBack: step, goBackAll: all, goBackDryRun: count } = internal.crm.personalHashWayBack;
+    const args = { secret: SECRET };
+    const words = "go back with the way back branch of Operations";
+    await expect(f.t.mutation(step, { ...args, limit: 1 })).rejects.toThrow(words);
+    await expect(f.t.action(all, args)).rejects.toThrow(words);
+    await expect(f.t.action(count, args)).rejects.toThrow(words);
+    expect(await everything(f)).toStrictEqual(rows);
+    expect(await keptRows(f)).toEqual(kept);
+    expect((await rebuildAll(f)).changed).toBe(0);
+  });
+
   type Back = FunctionReturnType<typeof internal.crm.personalHashWayBack.goBack>;
   /** Goes back one row a page, until it is done or for so many calls. */
   async function goBack(f: Harness, calls = 200) {
@@ -756,7 +799,15 @@ describe("rebuilding the plain hashes", () => {
     expect(after.travellers.find(({ _id }) => _id === meera._id)?.importKey).toBe(
       SHEET[0]?.importKey
     );
-    expect(JSON.stringify([after.passports, after.travellers])).not.toContain("k1:");
+    // A record with a mark of staff's is one the extras do not know. They leave it out as a whole, which
+    // nothing reads: with Operations live these steps are refused.
+    const unmarked = after.travellers.map(({ importedValues = {}, ...guest }) => ({
+      ...guest,
+      importedValues: Object.values(importedValues).some((mark) => mark === SET_BY_STAFF)
+        ? {}
+        : importedValues,
+    }));
+    expect(JSON.stringify([after.passports, unmarked])).not.toContain("k1:");
     expect(await keptRows(f)).toEqual([]);
   });
 

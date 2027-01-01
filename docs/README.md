@@ -36,6 +36,10 @@ provider or production proof.
 - [Customer phone messages](CUSTOMER_PHONE_MESSAGES.md) - WhatsApp and RCS through Sent.dm: channel, agreement, switch and set-up.
 - [Commercial File retention](COMMERCIAL_FILE_RETENTION.md) - bounded purge and retry operations.
 - [Data retention schedule](DATA_RETENTION.md) - the retention jobs (off by default), dry-run reports and how to switch each on.
+- [Operations: deadlines, to-do list, trips and rooms](OPERATIONS_TRIP_STEPS.md) - which read feeds each Operations screen, what can be undone, and every function with its answers.
+- [Jobs that run by themselves in Operations](OPERATIONS_TIMED_JOBS.md) - what starts each, what stops it, and that none writes to a traveller or client.
+- [Trip passports](TRIP_PASSPORTS.md) - what the screens call to take passports from a Job Card to its traveller list, with arguments and replies.
+- [Passport scan rules](passport-name-scan-invariants.md) - what reading, checking and deleting passports must always keep, each rule with its test.
 - [Google Drive for Passport Name Scan](GOOGLE_DRIVE_PASSPORT_NAME_SCAN.md) - connecting the CRM Google account, consent screen, redirect URI and env vars (ADR 0021, ADR 0022).
 - [Spreadsheet operations](SPREADSHEET_OPERATIONS.md) - bounded import/export states, replay, and cleanup.
 - [Portal operation-status UX](PORTAL_OPERATION_STATUS_UX.md) - visible state, retry, accessibility, privacy, and evidence matrix.

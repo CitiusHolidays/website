@@ -5,11 +5,14 @@ import { PortalDialogOpenings } from "@/components/portal/PortalDialogPresence";
 import { SPREADSHEET_MODALS, type SpreadsheetModalId } from "@/lib/portal/workspaceContract";
 import type { PortalSpreadsheetModalWorkspaceSlice } from "./portalSpreadsheetModalTypes";
 import {
-  PASSENGER_EXPORT_MODAL_CONFIGS,
+  PASSENGER_EXPORT_MODAL_CONFIG,
   PASSENGER_IMPORT_MODAL_CONFIGS,
 } from "./spreadsheetModalConfigs";
 
 export type { PortalSpreadsheetModalWorkspaceSlice } from "./portalSpreadsheetModalTypes";
+
+/** The other sheets are read in the Operations area. */
+const [TICKETING_LIST_IMPORT] = PASSENGER_IMPORT_MODAL_CONFIGS;
 
 const CommercialFilesModal = dynamic(
   () => import("./CommercialFilesModal").then((module) => module.CommercialFilesModal),
@@ -56,8 +59,6 @@ function entityModalCollections(workspace: PortalSpreadsheetModalWorkspaceSlice)
     queries: workspace.queries ?? [],
     team: workspace.dialogTeam ?? [],
     travellers: workspace.travellers ?? [],
-    travellersWithoutVisa: workspace.travellersWithoutVisa,
-    visas: workspace.visas ?? [],
   };
 }
 
@@ -88,20 +89,17 @@ function WorkspaceModal({ workspace }: { workspace: PortalSpreadsheetModalWorksp
       {shouldLoadEntityModalBridge(modal) ? (
         <TravelBatchEntityModalBridge workspace={{ ...workspace, ...collections }} />
       ) : null}
-      {PASSENGER_IMPORT_MODAL_CONFIGS.map((config) =>
-        modal === config.modal ? (
-          <PassengerImportModal
-            close={workspace.closeModal}
-            commitPassengerImport={workspace.commitPassengerImport}
-            jobCards={jobCards}
-            key={config.modal}
-            open
-            operations={workspace.passengerImportOperations}
-            previewPassengerImport={workspace.previewPassengerImport}
-            {...config}
-          />
-        ) : null
-      )}
+      {modal === "passengerImport" ? (
+        <PassengerImportModal
+          close={workspace.closeModal}
+          commitPassengerImport={workspace.commitPassengerImport}
+          jobCards={jobCards}
+          open
+          operations={workspace.passengerImportOperations}
+          previewPassengerImport={workspace.previewPassengerImport}
+          {...TICKETING_LIST_IMPORT}
+        />
+      ) : null}
       {modal === "flightImport" ? (
         <FlightImportModal
           close={workspace.closeModal}
@@ -110,20 +108,17 @@ function WorkspaceModal({ workspace }: { workspace: PortalSpreadsheetModalWorksp
           open
         />
       ) : null}
-      {PASSENGER_EXPORT_MODAL_CONFIGS.map((config) =>
-        modal === config.modal ? (
-          <PassengerExportModal
-            close={workspace.closeModal}
-            getPassengerExportDownload={workspace.getPassengerExportDownload}
-            jobCards={jobCards}
-            key={config.modal}
-            open
-            operations={workspace.passengerExportOperations}
-            startPassengerExport={workspace.startPassengerExport}
-            {...config}
-          />
-        ) : null
-      )}
+      {modal === "passengerExport" ? (
+        <PassengerExportModal
+          close={workspace.closeModal}
+          getPassengerExportDownload={workspace.getPassengerExportDownload}
+          jobCards={jobCards}
+          open
+          operations={workspace.passengerExportOperations}
+          startPassengerExport={workspace.startPassengerExport}
+          {...PASSENGER_EXPORT_MODAL_CONFIG}
+        />
+      ) : null}
       {modal === "flightExport" ? (
         <FlightExportModal
           close={workspace.closeModal}

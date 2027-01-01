@@ -111,7 +111,7 @@ function inferCrossCuttingPresentation(status: string): StatusPresentation | nul
     return presentation("warning", "Overdue: action required urgently");
   }
   if (lower === "blocked" || lower.startsWith("blocked ")) {
-    return presentation("danger", "Blocked: review required before proceeding");
+    return presentation("danger", "Blocked: cannot go on until somebody has checked it");
   }
   if (lower === "waiting" || lower.startsWith("waiting ")) {
     return presentation("warning", "Waiting: follow-up required");
@@ -127,7 +127,7 @@ const WITH_SALES_PRESENTATION = presentation("info", "With Sales: awaiting Sales
 
 const DOMAIN_STATUS_MAP = {
   approval: {
-    Approved: presentation("positive", "Approved: no open exception"),
+    Approved: presentation("positive", "Approved: the request was agreed"),
     "Needs Info": presentation("warning", "Needs info: additional details required"),
     Pending: presentation("warning", "Pending decision: approval required"),
     Rejected: presentation("danger", "Rejected: review required"),
@@ -146,19 +146,22 @@ const DOMAIN_STATUS_MAP = {
     Approved: presentation("positive", "Approved: reimbursement can proceed"),
     "Needs Info": presentation("warning", "Needs info: additional expense details required"),
     Pending: presentation("warning", "Pending decision: expense approval required"),
-    Rejected: presentation("danger", "Rejected: expense blocked"),
+    Rejected: presentation(
+      "danger",
+      "Rejected: it was not approved. The person who claimed it can change it and submit it again"
+    ),
   },
   invoice: {
     Draft: presentation("neutral", "Draft invoice: not generated yet"),
     Generated: presentation("progress", "Generated: payment not received"),
-    Overdue: presentation("warning", "Overdue: payment required urgently"),
-    Paid: presentation("positive", "Paid: invoice settled"),
+    Overdue: presentation("warning", "Overdue: the payment date has passed"),
+    Paid: presentation("positive", "Paid: nothing left to pay"),
     "Part Paid": presentation("progress", "Part paid: balance outstanding"),
   },
   jobCard: {
     Closed: presentation("neutral", "Closed: job card completed"),
     "In Operations": presentation("progress", "In operations: pre-departure work underway"),
-    "On Tour": presentation("positive", "On tour: travellers in market"),
+    "On Tour": presentation("positive", "On tour: the group is travelling"),
     Open: presentation("progress", "Open: job card work started"),
     "Ready for Departure": presentation("positive", "Ready for departure"),
   },
@@ -201,15 +204,21 @@ const DOMAIN_STATUS_MAP = {
     "Waiting for payment": presentation("info", "Waiting for payment: the customer can pay"),
   },
   proposal: {
-    Accepted: presentation("positive", "Accepted: no open exception"),
+    Accepted: presentation("positive", "Accepted: the proposal was agreed"),
     Draft: presentation("progress", "Draft: proposal not sent"),
-    Rejected: presentation("danger", "Rejected: proposal blocked"),
+    Rejected: presentation(
+      "danger",
+      "Rejected: this proposal is closed and cannot be sent to Sales"
+    ),
     Sent: WITH_SALES_PRESENTATION,
     "Sent to Client": presentation("positive", "Sent to client: delivery recorded"),
     "With Sales": WITH_SALES_PRESENTATION,
   },
   queryContracting: {
-    "Change in destination": presentation("danger", "Blocked: destination change required"),
+    "Change in destination": presentation(
+      "danger",
+      "Change in destination: the trip needs a different destination"
+    ),
     "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
     "Order Confirmed": presentation("positive", "Order confirmed: operations handoff"),
     "Order Lost": presentation("danger", "Order lost: no further work"),
@@ -219,13 +228,20 @@ const DOMAIN_STATUS_MAP = {
   },
   queryLeadStage: {
     Confirmation: presentation("positive", "Confirmation stage: order nearing completion"),
-    Inquiry: presentation("progress", "Inquiry stage: sales qualification in progress"),
+    Inquiry: presentation("progress", "Inquiry: Sales is finding out what the client needs"),
     Lost: presentation("danger", "Lost: query closed without order"),
-    Negotiation: presentation("progress", "Negotiation stage: terms under review", "purple"),
+    Negotiation: presentation(
+      "progress",
+      "Negotiation: Sales and the client are agreeing the terms",
+      "purple"
+    ),
     Proposal: presentation("progress", "Proposal stage: commercial work underway"),
   },
   querySales: {
-    "Change in destination": presentation("danger", "Blocked: destination change required"),
+    "Change in destination": presentation(
+      "danger",
+      "Change in destination: the trip needs a different destination"
+    ),
     "Date/Destination Change Required": presentation("danger", "Blocked: sales revision required"),
     "Order Confirmed": presentation("positive", "Order confirmed"),
     "Order Lost": presentation("danger", "Order lost: sales closed"),
@@ -238,12 +254,12 @@ const DOMAIN_STATUS_MAP = {
     Held: presentation("warning", "Held: seat reserved pending confirmation"),
   },
   ticketing: {
-    Cancelled: presentation("info", "Cancelled: review refund requirements"),
-    Issued: presentation("positive", "Issued: no open exception"),
+    Cancelled: presentation("info", "Cancelled: check whether a refund is due"),
+    Issued: presentation("positive", "Issued: the ticket is done"),
     "Name Change Required": presentation("danger", "Blocked: name change required", "purple"),
     "Pending Issue": presentation("warning", "Pending issue: ticket not issued"),
     "Refund Pending": presentation("warning", "Refund pending"),
-    Refunded: presentation("neutral", "Refunded: no open exception"),
+    Refunded: presentation("neutral", "Refunded: the money went back"),
     "Reissue Required": presentation("danger", "Blocked: reissue required", "purple"),
   },
   tourManager: {
@@ -263,6 +279,7 @@ const DOMAIN_STATUS_MAP = {
     "Re-applied": presentation("progress", "Re-applied: follow embassy outcome", "purple"),
     Rejected: presentation("danger", "Rejected: visa blocked"),
     Submitted: presentation("progress", "Submitted: awaiting embassy decision"),
+    "Visa on Arrival": presentation("positive", "Visa on arrival: nothing to apply for"),
   },
 } satisfies Record<StatusDomain, Record<string, StatusPresentation>>;
 
@@ -271,16 +288,20 @@ const LEGACY_STATUS_ALIASES = {
   Assigned: presentation("positive", "Assigned: owner allocated"),
   Available: presentation("positive", "Available"),
   Awaiting: presentation("warning", "Awaiting: follow-up required"),
-  Blocked: presentation("danger", "Blocked: review required before proceeding"),
+  Blocked: presentation("danger", "Blocked: cannot go on until somebody has checked it"),
   Cancelled: presentation("danger", "Cancelled: review required"),
   Closed: presentation("neutral", "Closed: no further work"),
   Confirmation: presentation("positive", "Confirmation stage: order nearing completion"),
   Done: presentation("positive", "Done: complete"),
   Held: presentation("warning", "Held: pending confirmation"),
   Inactive: presentation("danger", "Inactive: unavailable"),
-  Inquiry: presentation("progress", "Inquiry stage: sales qualification in progress"),
+  Inquiry: presentation("progress", "Inquiry: Sales is finding out what the client needs"),
   Lost: presentation("danger", "Lost: closed without success"),
-  Negotiation: presentation("progress", "Negotiation stage: terms under review", "purple"),
+  Negotiation: presentation(
+    "progress",
+    "Negotiation: Sales and the client are agreeing the terms",
+    "purple"
+  ),
   Open: presentation("progress", "Open: work started"),
   Overdue: presentation("warning", "Overdue: action required urgently"),
   Paid: presentation("positive", "Paid: settled"),

@@ -135,8 +135,8 @@ async function signal(elements, type) {
 test("Opening menu areas in data-saver mode downloads no view code", async () => {
   navigator.connection = { saveData: true };
   await signal(areas(), "mouseover");
-  await openArea("Operations");
-  await signal(linkTo("/portal/travellers"), "mouseover");
+  await openArea("Ticketing");
+  await signal(linkTo("/portal/tickets"), "mouseover");
   navigator.connection = undefined;
   expect([...loadedViews]).toEqual([]);
 });
@@ -144,8 +144,9 @@ test("Opening menu areas in data-saver mode downloads no view code", async () =>
 test("Pointing at, focusing or touching a menu link downloads that view's code before a click", async () => {
   expect([...loadedViews]).toEqual([]);
 
-  await signal(linkTo("/portal/travellers"), "mouseover");
-  expect([...loadedViews]).toEqual(["TravellersView"]);
+  await openArea("Ticketing");
+  await signal(linkTo("/portal/tickets"), "mouseover");
+  expect([...loadedViews]).toEqual(["TicketsView"]);
   navigator.connection = { saveData: true };
   await openArea("Job Cards");
   navigator.connection = undefined;

@@ -7,9 +7,11 @@ import type { ActionCtx } from "../_generated/server";
 import { action, internalAction } from "../_generated/server";
 import { EncryptionConfigurationError } from "../lib/encryption";
 import { googleDriveConfigured } from "./googleDriveConnection";
+import { serverKind } from "./lib/driveServer";
 import {
   buildAuthorizationUrl,
   exchangeAuthorizationCode,
+  findTempDocs,
   GOOGLE_DRIVE_CALLBACK_PATH,
   GoogleDriveError,
   getAccountEmail,
@@ -111,35 +113,76 @@ export async function driveAccessToken(
   }
 }
 
+/**
+ * Records the temporary Docs the CRM made and lost the answer for, so that cleanup, or an Admin once
+ * the account is left, can delete them. Drive being away stops nothing: a later look finds them.
+ */
+export async function recordLostTempDocs(ctx: ActionCtx, token: DriveToken, madeBefore: number) {
+  try {
+    const driveFileIds = await findTempDocs(fetch, token.token, madeBefore);
+    if (driveFileIds.length > 0) {
+      await ctx.runMutation(internal.crm.passportNameScans.recordFoundTempDocs, {
+        accountEmail: token.accountEmail,
+        driveFileIds,
+        generation: token.generation,
+      });
+    }
+  } catch {
+    console.error("Temporary Google Drive copies could not be looked for.");
+  }
+}
+
+const SERVER_UNKNOWN =
+  "This server cannot tell whether it is the live one, so it did not ask Google to remove the CRM's access. Nothing was changed. A developer sets OPERATIONAL_CONTROL_TARGET_ID, OPERATIONAL_CONTROL_SOURCE_REVISION and VERCEL_ENV first.";
+
+/** An Admin's press has to say so when Google would not be asked, instead of passing for done. */
+function assertServerKnown() {
+  if (serverKind() === "unknown") {
+    throw new ConvexError(SERVER_UNKNOWN);
+  }
+}
+
+/**
+ * The one place that asks Google to take a permission back. Google then takes back everything this client
+ * holds for the account, on every server. So only live asks; any other server lets go of its own token.
+ */
+async function takeBackAtGoogle(refreshToken: string) {
+  const server = serverKind();
+  if (server !== "live") {
+    return server === "other" ? "let_go" : "unknown_server";
+  }
+  return (await revokeToken(fetch, refreshToken)) ? "revoked" : "refused";
+}
+
 interface QueuedGrant {
   encryptedRefreshToken: string;
   revocationId: Id<"googleDriveRevocations">;
 }
 
 /**
- * One revoke attempt for one queued grant, recorded whatever Google says. Null when nothing was
- * attempted: without ENCRYPTION_KEY the grant cannot be read, nothing reaches Google, and the row
- * keeps its attempts and schedule.
+ * One attempt to be rid of one queued grant, recorded whatever Google says. Null when nothing was
+ * attempted, and the row keeps its attempts and schedule: without ENCRYPTION_KEY the grant cannot be
+ * read, and a server that does not know which one it is asks Google for nothing.
  */
 async function tryRevocation(ctx: ActionCtx, grant: QueuedGrant) {
-  let revoked = false;
+  let outcome: Awaited<ReturnType<typeof takeBackAtGoogle>> = "refused";
   try {
-    revoked = await revokeToken(fetch, decryptRefreshToken(grant.encryptedRefreshToken));
+    outcome = await takeBackAtGoogle(decryptRefreshToken(grant.encryptedRefreshToken));
   } catch (error) {
     if (error instanceof EncryptionConfigurationError) {
       return null;
     }
-    revoked = false;
+  }
+  if (outcome === "unknown_server") {
+    console.error("A Google Drive permission waits: this server does not know which one it is.");
+    return null;
   }
   await ctx.runMutation(internal.crm.googleDriveConnection.settleRevocation, {
     revocationId: grant.revocationId,
-    revoked,
+    // Let go here means forgotten here: the row and its token go.
+    revoked: outcome !== "refused",
   });
-  return revoked;
-}
-
-async function attemptRevocation(ctx: ActionCtx, grant: QueuedGrant) {
-  return (await tryRevocation(ctx, grant)) === true;
+  return outcome;
 }
 
 /**
@@ -155,8 +198,9 @@ export async function revokePendingGrants(ctx: ActionCtx, adminRetry: boolean) {
   const outcomes = await Promise.all(pending.map((grant) => tryRevocation(ctx, grant)));
   return {
     attempted: outcomes.filter((outcome) => outcome !== null).length,
+    letGo: outcomes.filter((outcome) => outcome === "let_go").length,
     notConfigured: outcomes.some((outcome) => outcome === null),
-    revoked: outcomes.filter((outcome) => outcome === true).length,
+    revoked: outcomes.filter((outcome) => outcome === "revoked").length,
   };
 }
 
@@ -294,7 +338,7 @@ export const completeConnection = internalAction({
       encryptedRefreshToken = encryptRefreshToken(grant.refreshToken);
     } catch {
       // Without the key the grant cannot be queued, so revoke it directly, best effort.
-      await revokeToken(fetch, grant.refreshToken);
+      await takeBackAtGoogle(grant.refreshToken);
       await release();
       return "not_configured";
     }
@@ -319,7 +363,7 @@ export const completeConnection = internalAction({
     if (settled.saved) {
       return "connected";
     }
-    await attemptRevocation(ctx, { encryptedRefreshToken, revocationId: settled.revocationId });
+    await tryRevocation(ctx, { encryptedRefreshToken, revocationId: settled.revocationId });
     return REFUSED_OUTCOME[settled.outcome];
   },
   returns: callbackOutcomeValidator,
@@ -337,32 +381,47 @@ async function requireAdmin(ctx: ActionCtx) {
 }
 
 /**
- * Disconnects the CRM account. Scans stop at once and the account is forgotten; its grant waits
+ * Disconnects the CRM account, after one look for temporary Docs nobody recorded: once the account
+ * is left, the CRM can no longer find them. Scans stop at once and the account is forgotten; its grant waits
  * in the revoke queue until Google confirms the revoke, and connecting waits for that.
  */
 export const disconnect = action({
   args: {},
-  handler: async (ctx): Promise<{ revoked: boolean }> => {
+  handler: async (ctx): Promise<{ letGo?: true; revoked: boolean }> => {
     await requireAdmin(ctx);
+    assertServerKnown();
+    const token = await driveAccessToken(ctx);
+    if (token.ok) {
+      await recordLostTempDocs(ctx, token, Date.now());
+    }
     const queued: QueuedGrant | null = await ctx.runMutation(
       internal.crm.googleDriveConnection.beginDisconnect,
       {}
     );
-    return { revoked: queued ? await attemptRevocation(ctx, queued) : true };
+    const outcome = queued ? await tryRevocation(ctx, queued) : "revoked";
+    return outcome === "let_go"
+      ? { letGo: true, revoked: false }
+      : { revoked: outcome === "revoked" };
   },
-  returns: v.object({ revoked: v.boolean() }),
+  /** `letGo`: not the live server, which forgot its own token and left Google's permission alone. */
+  returns: v.object({ letGo: v.optional(v.literal(true)), revoked: v.boolean() }),
 });
 
 /** An Admin's Retry: tries every grant still waiting for Google to confirm its revoke. */
 export const retryRevocations = action({
   args: {},
-  handler: async (ctx): Promise<{ attempted: number; revoked: number }> => {
+  handler: async (ctx): Promise<{ attempted: number; letGo?: number; revoked: number }> => {
     await requireAdmin(ctx);
-    const { attempted, notConfigured, revoked } = await revokePendingGrants(ctx, true);
+    assertServerKnown();
+    const { attempted, letGo, notConfigured, revoked } = await revokePendingGrants(ctx, true);
     if (notConfigured) {
       throw new ConvexError(NOT_CONFIGURED);
     }
-    return { attempted, revoked };
+    return letGo > 0 ? { attempted, letGo, revoked } : { attempted, revoked };
   },
-  returns: v.object({ attempted: v.number(), revoked: v.number() }),
+  returns: v.object({
+    attempted: v.number(),
+    letGo: v.optional(v.number()),
+    revoked: v.number(),
+  }),
 });

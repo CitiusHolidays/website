@@ -175,9 +175,14 @@ ANSWERS["customerTripInviteEmails:preview"] = {
 };
 const makeInvites = async ({ invites }) =>
   invites.map(({ travellerId }) => ({ expiresAt: 1, inviteId: "invite-1", travellerId }));
+const TRIP = { jobCardId: "jobCards_1" };
+const PASSPORT = [new File(["x"], "passport.jpg")];
+/** The server that has not answered yet, so the passports are still on their way. */
+const noAnswer = () => new Promise(() => undefined);
 const MUTATIONS = {
   "crm/dayPlans:saveDraft": refuse,
   "crm/destinationGuides:saveDraft": refuse,
+  "crm/tripPassports:startDrop": noAnswer,
   "customerTripInvites:createInvites": makeInvites,
 };
 const PAGES = {
@@ -278,8 +283,8 @@ beforeAll(async () => {
     import("./workspace/modals/FlightImportModal"),
     import("./workspace/modals/PassengerImportModal"),
     import("./workspace/officeCheckIn/OfficeCheckInParts"),
-    import("./workspace/operations/PassportUploadModal"),
-    import("./workspace/operations/PassportCheckDialog"),
+    import("./operations/OperationsProvider"),
+    import("./operations/useTripDrops"),
     import("@/lib/portal/pageLeave").catch(() => ({})),
     import("next/dist/shared/lib/hooks-client-context.shared-runtime"),
     import("next/dist/shared/lib/app-router-context.shared-runtime"),
@@ -482,64 +487,30 @@ function OfficeReason({ onChange, reason }) {
   );
 }
 
-function PassportForm() {
-  const [form, setForm] = useState({
-    dateOfBirth: "",
-    expiryDate: "",
-    nationality: "",
-    number: "",
-  });
+function TypedInOperations() {
   return (
-    <parts.PassportUploadModal
-      isUploading={false}
-      onClose={closed}
-      onSubmit={nothing}
-      passportForm={form}
-      setPassportForm={setForm}
-      uploadError=""
-      uploadTraveller={{ fullName: "Asha Rao", id: "traveller_1" }}
-    />
+    <parts.SearchParamsContext value={NO_PARAMS}>
+      <parts.OperationsProvider>
+        <OperationsReason />
+      </parts.OperationsProvider>
+    </parts.SearchParamsContext>
   );
 }
-
-const PASSPORT_CHECK_RUN = {
-  close: closed,
-  next: null,
-  opening: {
-    decided: null,
-    details: {
-      canDecide: true,
-      checkedAt: null,
-      checkedByName: "",
-      detailsUnreadable: false,
-      duplicateTraveller: null,
-      fields: {
-        dateOfBirth: "1974-08-12",
-        expiryDate: "2034-04-15",
-        issueDate: "2024-04-16",
-        nationality: "UTOPIAN",
-        number: "L898902C3",
-        placeOfBirth: "ZENITH",
-        placeOfIssue: "NORTHPORT",
-        sex: "F",
-      },
-      fullName: "Anna Maria Eriksson",
-      givenNames: "Anna Maria",
-      hasScan: false,
-      reason: null,
-      revision: 1,
-      status: "pending",
-      surname: "Eriksson",
-      travellerId: "traveller_1",
-      warnings: [],
-    },
-    error: "",
-    id: 1,
-    scan: { status: "none" },
-    traveller: { fullName: "Anna Maria Eriksson", id: "traveller_1" },
-  },
-  waitingCount: 0,
-};
+function PassportsOnTheirWay() {
+  const { add, of } = parts.useTripDrops();
+  return (
+    <>
+      <button onClick={() => add(TRIP, PASSPORT)} type="button">
+        Add passports
+      </button>
+      {of(TRIP)?.total ? <p>Sending passports</p> : null}
+    </>
+  );
+}
+function OperationsReason() {
+  const [reason, setReason] = useState("");
+  return <OfficeReason onChange={setReason} reason={reason} />;
+}
 
 const NO_PARAMS = new URLSearchParams();
 const NOTES_VIEW = new URLSearchParams("view=managers");
@@ -646,14 +617,18 @@ const GUARDED = [
     ),
   },
   {
-    change: () => type("Passport Number"),
-    file: "workspace/operations/PassportUploadModal.tsx",
-    show: () => <PassportForm />,
+    change: () => type(),
+    drop: "Leave",
+    file: "operations/OperationsProvider.tsx",
+    keep: "Stay",
+    show: () => <TypedInOperations />,
   },
   {
-    change: () => type("Passport number"),
-    file: "workspace/operations/PassportCheckDialog.tsx",
-    show: () => <parts.PassportCheckDialog run={PASSPORT_CHECK_RUN} />,
+    change: () => press("Add passports"),
+    drop: "Leave",
+    file: "operations/useTripDrops.ts",
+    keep: "Stay",
+    show: () => <PassportsOnTheirWay />,
   },
   {
     change: () => type(),
@@ -763,7 +738,7 @@ const GUARDED = [
 /** What `change` typed, chose or moved is still in the form. */
 const holdsWork = () =>
   [...document.querySelectorAll("input, textarea")].some((field) => field.value === "Typed") ||
-  ["guests.xlsx", "lake.jpg", "Save the point", "#token="].some((words) =>
+  ["guests.xlsx", "lake.jpg", "Save the point", "#token=", "Sending passports"].some((words) =>
     document.body.textContent.includes(words)
   );
 

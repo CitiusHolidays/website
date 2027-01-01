@@ -47,15 +47,12 @@ export interface LoadedRowOrder {
  */
 export function pageAfterRowsChange({
   advance,
-  keepsPage = false,
   next,
   pageIndex,
   pageSize,
   previous,
 }: {
   advance: boolean;
-  /** The rows were added by themselves: a sorted page may change, but stays the page it is. */
-  keepsPage?: boolean;
   next: LoadedRowOrder;
   pageIndex: number;
   pageSize: number;
@@ -64,7 +61,7 @@ export function pageAfterRowsChange({
   const seen = previous?.shown.slice(0, (pageIndex + 1) * pageSize) ?? null;
   if (
     shouldResetLoadedPage(previous?.loaded ?? null, next.loaded) ||
-    (!keepsPage && shouldResetLoadedPage(seen, next.shown))
+    shouldResetLoadedPage(seen, next.shown)
   ) {
     return 0;
   }

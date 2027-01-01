@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isInCode, isNamed, isPressedElsewhere } from "./savingButtons";
+import { isInCode, isNamed, isPressedElsewhere, placeOf } from "./savingButtons";
 
 describe("Buttons that save", () => {
   test("Match a whole name, and a code only where a * stands for it", () => {
@@ -21,11 +21,19 @@ describe("Buttons that save", () => {
     );
   });
 
+  test("Take a plain Save for pressed only in the panel whose spec presses it", () => {
+    const at = (thing: string) => placeOf(`https://x.test/portal/operations/people?thing=${thing}`);
+    expect(at("person.jobCards_1.travellers_1")).toBe("person");
+    expect(isPressedElsewhere("Save", at("person.jobCards_1.travellers_1"))).toBe(true);
+    expect(isPressedElsewhere("Save", at("children.jobCards_1"))).toBe(false);
+    expect(isPressedElsewhere("Save", "/portal/settings")).toBe(false);
+  });
+
   test("Know the made-up company's own, and nothing new", () => {
-    expect(isPressedElsewhere("Approve APR-0004")).toBe(true);
-    expect(isPressedElsewhere("Send to Sales for Q-0002")).toBe(true);
-    expect(isPressedElsewhere("Send to Sales")).toBe(false);
-    expect(isPressedElsewhere("Approve all requests")).toBe(false);
-    expect(isPressedElsewhere("Submit to the client")).toBe(false);
+    expect(isPressedElsewhere("Approve APR-0004", "/portal")).toBe(true);
+    expect(isPressedElsewhere("Send to Sales for Q-0002", "/portal")).toBe(true);
+    expect(isPressedElsewhere("Send to Sales", "/portal")).toBe(false);
+    expect(isPressedElsewhere("Approve all requests", "/portal")).toBe(false);
+    expect(isPressedElsewhere("Submit to the client", "/portal")).toBe(false);
   });
 });

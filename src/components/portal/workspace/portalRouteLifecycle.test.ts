@@ -15,7 +15,7 @@ describe("Portal route lifecycle manifest", () => {
     expect(families).toEqual(
       new Set(["administration", "core", "inbound", "operations", "pilot", "ticketing"])
     );
-    expect(Object.keys(PORTAL_ROUTES)).toHaveLength(27);
+    expect(Object.keys(PORTAL_ROUTES)).toHaveLength(22);
 
     for (const route of Object.values(PORTAL_ROUTES)) {
       expect(route.component).toBeTruthy();
@@ -74,7 +74,6 @@ describe("Portal route lifecycle manifest", () => {
       approvals: {},
       expenses: {},
       flightOperations: {},
-      hotelOperations: {},
       invoices: {},
       jobCards: {},
       leaves: { canLoadMore: true, loadedCount: 50 },
@@ -84,9 +83,6 @@ describe("Portal route lifecycle manifest", () => {
       staff: {},
       team: {},
       tickets: {},
-      tourManagers: {},
-      travellers: {},
-      visas: {},
     };
     expect(resolvePortalRoutePagination("employees-on-leave", pagination)).toBe(pagination.leaves);
     expect(resolvePortalRoutePagination("queries", pagination)).toBe(pagination.queries);

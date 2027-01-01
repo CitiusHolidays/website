@@ -64,8 +64,6 @@ const LISTS = {
     },
   ],
   travellers: [{ fullName: "Traveller one", id: ID, jobCardId: ID, jobCode: "JC-1" }],
-  travellersWithoutVisa: [{ fullName: "No visa one", id: ID, jobCardId: ID, jobCode: "JC-1" }],
-  visas: [{ id: ID, jobCode: "JC-1", status: "Pending", travellerName: "Visa one" }],
 };
 /** Balances come with the leave records; every other list but the people has its own name. */
 const DEPENDENCIES = { dialogTeam: "team", leaveBalances: "leaves" };

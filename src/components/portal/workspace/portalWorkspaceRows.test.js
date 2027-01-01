@@ -10,7 +10,6 @@ function workspaceRowsInput(overrides = {}) {
     dateRange: { from: null, to: null },
     expenses: [],
     flightItinerary: [],
-    hotels: [],
     invoices: [],
     jobCardFilter: "",
     jobCards: [],
@@ -27,10 +26,7 @@ function workspaceRowsInput(overrides = {}) {
     staff: [],
     team: [],
     tickets: [],
-    tourManagers: [],
-    travellersWithPassportExpiry: [],
     view: "queries",
-    visas: [],
     ...overrides,
   };
 }
@@ -51,32 +47,6 @@ describe("Portal workspace rows", () => {
       ["seat_1"],
       [],
     ]);
-  });
-
-  test("Filters passports by details check, and leaves the list whole for someone who may not", () => {
-    const passport = (id, passportCheckStatus) => ({
-      fullName: id,
-      id,
-      passportCheckStatus,
-    });
-    const listed = (travellersWithPassportExpiry, canViewPassportScans) =>
-      buildPortalWorkspaceRows(
-        workspaceRowsInput({
-          listFilterConfig: getListFilterConfig("passport", { canViewPassportScans }),
-          listFilters: { passportCheckStatus: "pending" },
-          travellersWithPassportExpiry,
-          view: "passport",
-        })
-      ).filteredPassportTravellers.map((row) => row.id);
-    const office = [
-      passport("came in", "pending"),
-      passport("nothing yet", "none"),
-      passport("done", "verified"),
-    ];
-    expect(listed(office, true)).toEqual(["came in"]);
-    // Their rows have no check at all, so a shared link must not empty the list.
-    const blank = [passport("a", ""), passport("b", "")];
-    expect(listed(blank, false)).toEqual(["a", "b"]);
   });
 
   test("Filters query rows by date, status, and search", () => {

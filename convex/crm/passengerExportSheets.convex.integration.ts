@@ -460,6 +460,7 @@ describe("the counts before exporting", () => {
       expiredOrTooClose: 2,
       noPassport: 1,
       notChecked: 3,
+      notTravelling: 0,
       total: 7,
       verified: 2,
     });

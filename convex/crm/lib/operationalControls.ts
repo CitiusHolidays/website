@@ -16,6 +16,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("email.customer_booking"),
   v.literal("email.customer_trip_invite"),
   v.literal("files.document_preview_preparation"),
+  v.literal("files.trip_passports"),
   v.literal("inbound.crm_intake"),
   v.literal("inbound.info_mailbox_email"),
   v.literal("inbound.sales_bell"),
@@ -49,6 +50,7 @@ export const operationalControlKeyValidator = v.union(
   v.literal("messages.customer_phone"),
   v.literal("messages.trip_reminders"),
   v.literal("notifications.crm_bell"),
+  v.literal("operations.automatic_rooms"),
   v.literal("payments.cashfree_new_order"),
   v.literal("payments.cashfree_payment_links"),
   v.literal("payments.customer_invoice_payments"),
@@ -70,6 +72,7 @@ export type OperationalControlKey =
   | "email.customer_booking"
   | "email.customer_trip_invite"
   | "files.document_preview_preparation"
+  | "files.trip_passports"
   | "inbound.crm_intake"
   | "inbound.info_mailbox_email"
   | "inbound.sales_bell"
@@ -103,6 +106,7 @@ export type OperationalControlKey =
   | "messages.customer_phone"
   | "messages.trip_reminders"
   | "notifications.crm_bell"
+  | "operations.automatic_rooms"
   | "payments.cashfree_new_order"
   | "payments.cashfree_payment_links"
   | "payments.customer_invoice_payments"
@@ -209,7 +213,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Public",
     dependencies: [],
     description:
-      "Publish Sacred Bharat / 001. Turning it off replaces the edition with a transparent review notice.",
+      "Show Sacred Bharat / 001 on the website. While it is off, visitors see a notice instead.",
     enforcement: "Sacred Bharat / 001 request-time page gate",
     key: "public.sacred_bharat_001",
     label: "Sacred Bharat / 001",
@@ -219,7 +223,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Contact",
     dependencies: [],
-    description: "Accept and durably store public enquiries in the CRM inbound queue.",
+    description: "Take in enquiries from the website and keep them under Inbound leads.",
     enforcement: "Inbound Query Intent transaction",
     key: "inbound.crm_intake",
     label: "CRM intake",
@@ -229,7 +233,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "CRM",
     dependencies: [],
-    description: "Create in-app bell rows for CRM workflow events.",
+    description: "Show CRM updates under the bell.",
     enforcement: "Workflow Notification publisher",
     key: "notifications.crm_bell",
     label: "CRM bell notifications",
@@ -240,7 +244,18 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "CRM",
     dependencies: [],
     description:
-      "Queue Resend email for CRM workflow events. Existing queued deliveries are unchanged.",
+      "Give travellers rooms automatically once a trip has a hotel: families first, then men with men and women with women. Rooms staff set stay as they are. Off until an Admin switches it on. While it is off, rooms already set stay and staff can still change them.",
+    enforcement: "Room fill request and its run",
+    key: "operations.automatic_rooms",
+    label: "Automatic rooms",
+    standardEnabled: false,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: [],
+    description:
+      "Email staff about CRM updates. An email still waiting when you pause this is not sent later.",
     enforcement: "Workflow Notification publisher",
     key: "email.crm_workflow",
     label: "CRM workflow email",
@@ -272,7 +287,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Contact",
     dependencies: ["notifications.crm_bell"],
-    description: "Create the Sales and Sales Head bell alert for a new inbound enquiry.",
+    description: "Tell Sales and the Sales Head about a new enquiry under the bell.",
     enforcement: "Inbound Query Intent notification plan",
     key: "inbound.sales_bell",
     label: "Inbound Sales bell",
@@ -282,7 +297,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Contact",
     dependencies: ["email.crm_workflow"],
-    description: "Queue the Sales workflow email for a new inbound enquiry.",
+    description: "Email Sales about a new enquiry.",
     enforcement: "Inbound Query Intent notification plan",
     key: "inbound.sales_email",
     label: "Inbound Sales email",
@@ -292,7 +307,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Contact",
     dependencies: ["email.crm_workflow"],
-    description: "Queue the retained info@citius.in copy for Website enquiries.",
+    description: "Send a copy of each website enquiry to info@citius.in.",
     enforcement: "Inbound Query Intent notification plan",
     key: "inbound.info_mailbox_email",
     label: "Inbound mailbox copy",
@@ -343,7 +358,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "AI",
     dependencies: [],
-    description: "Allow server-side Citius Concierge requests.",
+    description: "Let visitors ask the Citius Concierge.",
     enforcement: "Operational Control server gateway",
     key: "ai.concierge",
     label: "Citius Concierge",
@@ -353,7 +368,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "AI",
     dependencies: [],
-    description: "Allow server-side Sacred Bharat Journey Planner requests.",
+    description: "Let visitors use the Sacred Bharat Journey Planner.",
     enforcement: "Operational Control server gateway",
     key: "ai.journey_planner",
     label: "Journey Planner",
@@ -364,7 +379,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     category: "Payments",
     dependencies: [],
     description:
-      "Allow creation of new Cashfree checkout orders. Off until an Admin switches it on. Verification and webhooks continue for in-flight payments.",
+      "Allow creation of new Cashfree checkout orders. Off until an Admin switches it on. Payments already started are still checked and recorded.",
     enforcement: "New checkout order route through the Operational Control server gateway",
     key: "payments.cashfree_new_order",
     label: "New Cashfree orders",
@@ -472,7 +487,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Remove expired AI runtime records.",
+    description: "Delete old technical records of the Concierge and the Journey Planner.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.cleanup_ai_runtime",
     label: "AI runtime cleanup",
@@ -665,7 +680,8 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Reconcile CRM metrics with their source records.",
+    description:
+      "The CRM checks the totals on Home and Reports against the records and corrects them.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.reconcile_crm_metrics",
     label: "CRM metrics reconciliation",
@@ -675,7 +691,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Reconcile the CRM list-search projection.",
+    description: "The CRM checks that searching a list finds every record, and corrects it.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.reconcile_list_search",
     label: "List-search reconciliation",
@@ -685,7 +701,8 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Reconcile proposal document links.",
+    description:
+      "The CRM checks the links between proposals and their documents and corrects them.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.reconcile_proposal_links",
     label: "Proposal link reconciliation",
@@ -695,7 +712,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Reconcile proposal relationship projections.",
+    description: "The CRM checks the links between proposals and their queries and corrects them.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.reconcile_proposal_relations",
     label: "Proposal relationship reconciliation",
@@ -705,7 +722,8 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Reconcile query commercial summaries.",
+    description:
+      "The CRM checks the proposal, its cost and its file shown on each query, and corrects what is shown. The proposals themselves do not change.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.reconcile_query_commercial",
     label: "Query commercial reconciliation",
@@ -715,7 +733,7 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Run due CRM workflow nudges.",
+    description: "Send staff the daily reminders that are due.",
     enforcement: "Scheduled-job action gateway",
     key: "jobs.run_workflow_nudges",
     label: "Workflow nudges",
@@ -736,11 +754,22 @@ export const OPERATIONAL_CONTROL_CATALOG = [
     availability: "available",
     category: "Infrastructure",
     dependencies: [],
-    description: "Allow first-party document preview worker preparation.",
+    description: "Prepare files so that they can be read inside the CRM.",
     enforcement: "Document Preview preparation transaction plus existing rollout setting",
     key: "files.document_preview_preparation",
     label: "Document preview preparation",
     standardEnabled: true,
+  },
+  {
+    availability: "available",
+    category: "CRM",
+    dependencies: ["jobs.purge_passport_scans", "jobs.maintain_google_drive"],
+    description:
+      "Give each Job Card its own Google Drive folder, take in passports dropped on the trip or put into that folder, read them, and add clear ones to the traveller list. Off until an Admin switches it on. Switched off, nothing new is taken in or read; work under way goes on when it is on again. Deleting passports never waits for it.",
+    enforcement: "Trip passport upload, every step of the reading and the folder sweep",
+    key: "files.trip_passports",
+    label: "Trip passports",
+    standardEnabled: false,
   },
 ] as const satisfies readonly OperationalControlCatalogEntry[];
 

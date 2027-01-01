@@ -102,7 +102,6 @@ export interface PortalTableMoreRows {
   canLoadMore?: boolean;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
-  wholeList?: PortalPaginationControl["wholeList"];
 }
 
 /** A list's own paging as the table's props. */
@@ -112,7 +111,6 @@ export function moreRowsFrom(pagination: PortalPaginationControl | undefined): P
         canLoadMore: pagination.canLoadMore,
         isLoadingMore: pagination.isLoadingMore,
         onLoadMore: pagination.loadMore,
-        wholeList: pagination.wholeList,
       }
     : {};
 }
@@ -151,7 +149,6 @@ export interface PortalTanStackEquivalenceModel<Row extends PortalTanStackRow> {
   toggleSort: (columnId: string) => void;
   totalPages: number;
   visibleColumnIds: string[];
-  wholeList: PortalPaginationControl["wholeList"];
 }
 
 interface UsePortalTanStackTableEquivalenceInput<Row extends PortalTanStackRow> {
@@ -211,8 +208,6 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     state: columnVisibility ? { columnVisibility: columnVisibility.value } : undefined,
   });
   const getLatestTable = useEffectEvent(() => table);
-  const readsWholeList = moreRows?.wholeList !== undefined;
-  const readWholeListRef = useRef(false);
   const previousOrderRef = useRef<LoadedRowOrder | null>(null);
   const advanceRef = useRef(false);
   const [askedAt, setAskedAt] = useState<string | null>(null);
@@ -235,9 +230,6 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     const { pageIndex } = currentTable.atoms.pagination.get();
     const nextPageIndex = pageAfterRowsChange({
       advance: advanceRef.current,
-      // Rows that a list reads by itself must not send somebody back to its first page. The last of
-      // them end the reading, so it is the reading before these rows that counts.
-      keepsPage: readWholeListRef.current,
       next,
       pageIndex,
       pageSize: PORTAL_PAGE_SIZE,
@@ -258,10 +250,6 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
       currentTable.setRowSelection(nextSelection);
     }
   }, [rowIdentity, shownIdentity]);
-
-  useEffect(() => {
-    readWholeListRef.current = readsWholeList;
-  }, [readsWholeList]);
 
   const isLoadingMore = moreRows?.isLoadingMore === true;
   useEffect(() => {
@@ -357,6 +345,5 @@ export function usePortalTanStackTableEquivalence<Row extends PortalTanStackRow>
     },
     totalPages,
     visibleColumnIds: table.getVisibleLeafColumns().map((column) => column.id),
-    wholeList: moreRows?.wholeList,
   };
 }

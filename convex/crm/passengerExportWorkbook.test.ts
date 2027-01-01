@@ -201,6 +201,24 @@ describe("Server passenger export workbooks", () => {
     });
   });
 
+  test("Prints the room on the rooming list, and asks the hotel for the extra bed", () => {
+    const printed = buildPassengerExportRows(
+      "rooming",
+      [{ ...row, hotelAllocation: "Room 1 (extra bed)" }],
+      TODAY
+    );
+    const [headers, values] = printed;
+    expect(values[headers.indexOf("ROOM")]).toBe("Room 1 (extra bed)");
+    // What the guest asked for has its own cell, and a kind of room is not a room.
+    expect(values[headers.indexOf("REMARKS")]).toBe(row.specialRequests);
+    const [, unplaced] = buildPassengerExportRows(
+      "rooming",
+      [{ ...row, hotelAllocation: "Twin" }],
+      TODAY
+    );
+    expect(unplaced[headers.indexOf("ROOM")]).toBe("");
+  });
+
   test("Lists minor status and both guardians on the traveller master list and reads them back", () => {
     const minor = {
       ...row,

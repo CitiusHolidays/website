@@ -14,7 +14,7 @@ const MOBILE_QUICK_NAV_PRIORITY = [
   "/portal/accounts/job-cards",
   "/portal/job-cards",
   "/portal/ticketing",
-  "/portal/travellers",
+  "/portal/operations",
   "/portal/finance",
   "/portal/approvals",
   "/portal/expenses",
@@ -26,7 +26,7 @@ const BAR_LABELS = new Map([
   ["/portal/accounts/job-cards", "Accounts"],
   ["/portal/queries", "Queries"],
   ["/portal/ticketing", "Ticketing"],
-  ["/portal/travellers", "Travellers"],
+  ["/portal/operations", "Trips"],
 ]);
 
 export function getBarLabel({ href, label }: PortalNavigationItem): string {

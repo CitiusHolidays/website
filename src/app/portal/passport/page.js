@@ -1,9 +1,10 @@
-import { ListBodyLoading } from "@/components/portal/ListDetailLoadingPanel";
-import { LIST_BODIES } from "@/components/portal/listBodies";
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { Suspense } from "react";
+import { OldOperationsAddress } from "@/components/portal/operations/OldOperationsAddress";
 
-export default function PortalPassportPage() {
+export default function OldAddressPage() {
   return (
-    <PortalWorkspace bodyLoading={<ListBodyLoading {...LIST_BODIES.passport} />} view="passport" />
+    <Suspense fallback={null}>
+      <OldOperationsAddress page="passport" />
+    </Suspense>
   );
 }

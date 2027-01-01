@@ -22,6 +22,7 @@ import {
   CORRECTION_REASONS,
   changedWhileOpen,
   dateProblems,
+  doubtsAbout,
   draftOf,
   fieldsOf,
   fieldsToLookAt,
@@ -31,7 +32,9 @@ import {
   type PassportFieldName,
   passportFieldId,
   typedChanges,
+  withBlanksFilled,
 } from "./passportCheckPresentation";
+import type { PictureReading } from "./usePassportCheck";
 
 type Decision = "correction_required" | "verified";
 
@@ -183,7 +186,10 @@ function CheckFooter({
     setTimeout(() => correctionRef.current?.focus());
   };
   return (
-    <div className="shrink-0 space-y-3 border-brand-border border-t bg-white px-4 py-3 sm:px-6">
+    <div
+      className="shrink-0 space-y-3 border-brand-border border-t bg-white px-4 py-3 sm:px-6"
+      data-foot-bar="true"
+    >
       {refusal ? (
         <p className="portal-form-alert" role="alert">
           {refusal}
@@ -210,7 +216,7 @@ function CheckFooter({
             </div>
           ) : (
             <p className="hidden flex-1 text-[length:var(--portal-meta-size)] text-brand-muted lg:block">
-              Ctrl + Enter (⌘ + Enter on a Mac) marks it verified.
+              Ctrl + Enter (⌘ + Enter on a Mac) says it matches.
             </p>
           )}
           <DecisionButtons
@@ -244,7 +250,7 @@ function DecisionButtons({
       <Button className={SECONDARY} disabled={saving} onClick={onBack} type="button">
         Back
       </Button>
-      <SendButton label="Save as needs correction" saving={saving} />
+      <SendButton label="Send back" saving={saving} />
     </div>
   ) : (
     <div className="flex gap-2">
@@ -255,32 +261,62 @@ function DecisionButtons({
         ref={correctionRef}
         type="button"
       >
-        Needs correction
+        Needs a correction
       </Button>
-      <SendButton label="Mark verified" saving={saving} />
+      <SendButton label="It matches" saving={saving} />
     </div>
   );
+}
+
+const READING_WORDS = {
+  read: "The passport was read and the blank fields are filled in. Compare each one with the picture.",
+  reading: "Reading the passport… You can go on typing.",
+  unread: "The passport could not be read by itself. Type the details from the picture.",
+} as const satisfies Record<PictureReading["status"], string>;
+
+function ReadingNote({ reading }: { reading: PictureReading | null }) {
+  return reading ? (
+    <p className="mb-4 rounded-md bg-brand-light px-3 py-2 text-brand-dark text-sm" role="status">
+      {READING_WORDS[reading.status]}
+    </p>
+  ) : null;
 }
 
 /** Compares the details with the scan, and decides. What is typed lives here and goes with it. */
 export function PassportCheckForm({
   details,
   earlier,
+  hasPicture,
+  heading,
   onDecided,
   onOpenAgain,
+  reading,
   savingRef,
   scanPane,
 }: {
   details: PassportCheck;
   earlier?: Partial<PassportDraft>;
+  hasPicture: boolean;
+  heading?: ReactNode;
   onDecided: (decision: Decision) => void;
   onOpenAgain: (typed: Partial<PassportDraft>) => void;
+  reading: PictureReading | null;
   savingRef: { current: boolean };
   scanPane: ReactNode;
 }) {
   const formId = useId();
   const [opened] = useState(() => draftOf(details.fields));
   const [draft, setDraft] = useState(opened);
+  const [filledFrom, setFilledFrom] = useState<PictureReading | null>(null);
+  if (reading?.status === "read" && reading !== filledFrom) {
+    // A picture uploaded here was read: what is blank is filled in, what was typed stays.
+    setFilledFrom(reading);
+    setDraft((current) => withBlanksFilled(current, reading.fields));
+  }
+  const shown =
+    reading?.status === "read"
+      ? { ...details, warnings: [...details.warnings, ...doubtsAbout(draft, reading)] }
+      : details;
   const check = useDecision({ details, onDecided, savingRef });
   const changes = typedChanges(draft, opened);
   useReportUnsavedChanges(Object.keys(changes).length > 0);
@@ -312,11 +348,15 @@ export function PassportCheckForm({
       <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:overflow-hidden">
         {scanPane}
         <div className="p-4 sm:p-6 lg:min-h-0 lg:overflow-y-auto">
+          {heading}
+          <ReadingNote reading={reading} />
           <PassportCheckFields
-            details={details}
+            details={shown}
             draft={draft}
             earlier={earlier}
             formId={formId}
+            hasPicture={hasPicture}
+            isBeingRead={reading !== null && reading.status !== "unread"}
             onChange={change}
             verifying={!correcting}
           />

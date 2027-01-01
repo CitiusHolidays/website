@@ -49,6 +49,20 @@ requires the runtime-scoped names from `config/environment.registry.json`, and
 reports variable names only. It never prints secret values. Creating the
 evidence contacts a deployment and remains a separate target-approved step.
 
+## Never give Convex's HTTP address a domain of its own without a plan for the passports
+
+`CONVEX_SITE_URL` is built into each Convex deployment, and a custom domain for its HTTP actions changes it.
+The CRM marks every folder, passport file and temporary copy it makes in Google Drive with that address, and
+touches only what carries its own. After a change live no longer knows the ones of before: it reads and deletes
+none of them, gives open trips a new folder, and lists the old ones under Settings, Integrations as each trip is
+deleted. Before such a change, move the marks to the new address in the same release (`tripPassportFolders.server`,
+`tripPassportFiles.driveServer`, `tripPassportDriveDeletions.server`, `passportNameScanTempDocs.server`). Changing
+the website's address, as below, does not touch this.
+
+Never set `CONVEX_SITE_URL` by hand. To see whether somebody did, look at the names only:
+`bunx convex env list --prod | cut -d= -f1`. `bunx convex env get CONVEX_SITE_URL` shows nothing: it always prints
+the built-in address.
+
 ## Domain cutover checklist
 
 1. Create the new Preview or Production origin and confirm its HTTPS certificate.

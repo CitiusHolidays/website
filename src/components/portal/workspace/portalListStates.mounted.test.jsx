@@ -51,12 +51,6 @@ const LISTS = [
   ["proposals", "", "No proposals yet."],
   ["accounts-job-cards", "", "No confirmed orders waiting for Job Card creation."],
   ["job-cards", "", "No Job Cards yet."],
-  ["travellers", "", "No travellers yet."],
-  ["passport", "", "No travellers on record."],
-  ["visa", "", "No visa records yet."],
-  ["hotels", "tab=hotels", "No hotel records yet."],
-  ["hotels", "tab=rooming", "No rooming assignments yet."],
-  ["tour-managers", "", "No Tour Managers yet."],
   ["tickets", "", "No tickets yet."],
   ["seat-allocation", "", "No stored seat allocations yet."],
   ["flights", "", "No flight itinerary imported yet."],
@@ -162,11 +156,6 @@ async function mountPage(
         <main>
           <Suspense fallback="Loading route">{renderPortalRoute(model.route)}</Suspense>
         </main>
-        <button
-          aria-label="Open the tour manager dialog"
-          onClick={() => model.record.openModal("tourManager")}
-          type="button"
-        />
       </PortalFilterActionsProvider>
     );
   }
@@ -196,10 +185,6 @@ async function mountPage(
         [...main.querySelectorAll('[role="tab"]')]
           .find((tab) => tab.textContent.startsWith(label))
           .click()
-      ),
-    openTourManagerDialog: () =>
-      act(async () =>
-        container.querySelector('[aria-label="Open the tour manager dialog"]').click()
       ),
     text: () => main.textContent,
     unmount: async () => {
@@ -279,17 +264,14 @@ describe("Staff list states", () => {
 
   test("A list this viewer may not load says it is empty instead of loading for ever", async () => {
     const { PORTAL_PERMISSIONS: P } = await import("@/lib/portal/constants");
-    const page = await mountPage("passport", "", { permissions: [P.VIEW_VISA] });
-    expect(page.text()).toContain("No travellers on record.");
+    const page = await mountPage("tickets", "", { permissions: [P.VIEW_TICKETING] });
+    expect(page.text()).toContain("No tickets yet.");
     await page.unmount();
   });
 });
 
 describe("Tables beside a filtered list", () => {
   const cases = [
-    ["tour-managers", "q=Cedar", "No travellers to call yet.", 1],
-    // The rooming filters do not reach the hotel list.
-    ["hotels", "tab=hotels&f_roomType=Twin", "No hotel records yet.", 0],
     // The dashboard preview follows dates only.
     ["ticketing", "q=Cedar", "No tickets yet.", 0],
   ];
@@ -355,175 +337,6 @@ describe("Tables beside a filtered list", () => {
   });
 });
 
-describe("Tour Managers calling board", () => {
-  const BOARD = "crm/callingBoard:forTourManagers";
-  const NO_GUESTS = "No travellers to call yet.";
-  const COVERS = "These figures cover the travellers of the Tour Managers listed below.";
-  const assignment = (id, fields) => ({
-    callingStatus: "Pending",
-    createdAt: "2026-10-05T00:00:00.000Z",
-    id,
-    name: `Manager ${id}`,
-    status: "Assigned",
-    ...fields,
-  });
-  const managers = [
-    assignment("tm-1", { jobCardId: "job-1", jobCode: "JC-1" }),
-    assignment("tm-2", { jobCardId: "job-2", jobCode: "JC-2" }),
-    assignment("tm-free", { jobCardId: null, status: "Available" }),
-  ];
-  const rows = { "crm/ops:listTourManagers": managers };
-  const guests = (count, total, complete = true) => ({
-    complete,
-    rows: Array.from({ length: count }, (_, index) => ({
-      callingStatus: "Pending",
-      fullName: `Guest ${index + 1}`,
-      id: `guest-${index + 1}`,
-      jobCardId: "job-1",
-      jobCode: "JC-1",
-    })),
-    totals: { docsPending: 41, onboarded: 7, total },
-  });
-  /** A figure's label, then its value. */
-  const figure = (page, label) =>
-    [...page.main.querySelectorAll("dt")].find((node) => node.textContent === label).parentElement
-      .textContent;
-  const boardArgs = () => server.asked.filter((call) => call.name === BOARD).at(-1)?.args;
-  const buttonNamed = (page, label) =>
-    [...page.main.querySelectorAll("button")].find((button) => button.textContent === label);
-
-  test("shows the travellers and whole-group figures of the listed Tour Managers", async () => {
-    const page = await mountPage("tour-managers", "", {
-      queries: { [BOARD]: guests(2, 130) },
-      rows,
-    });
-    expect(boardArgs()).toEqual({ assignmentIds: ["tm-1", "tm-2"], rowLimit: 100 });
-    expect(page.text()).toContain("Guest 2");
-    expect(figure(page, "Total Pax")).toBe("Total Pax130");
-    expect(figure(page, "Onboarded")).toBe("Onboarded7");
-    expect(figure(page, "Docs Pending")).toBe("Docs Pending41");
-    expect(page.text()).toContain(COVERS);
-    expect(page.text()).not.toContain("Counting stops");
-    await page.unmount();
-  });
-
-  test("asks only for the Tour Managers a filter leaves on screen", async () => {
-    const page = await mountPage("tour-managers", "q=JC-2", {
-      queries: { [BOARD]: guests(1, 1) },
-      rows,
-    });
-    expect(boardArgs().assignmentIds).toEqual(["tm-2"]);
-    await page.unmount();
-  });
-
-  test("a board still loading reads as loading: no zero, no empty message", async () => {
-    const page = await mountPage("tour-managers", "", { rows });
-    expect(page.text()).toContain("Manager tm-1");
-    expect(page.text()).not.toContain(NO_GUESTS);
-    expect(page.main.querySelector('[aria-label="Loading records"]')).not.toBeNull();
-    for (const label of ["Total Pax", "Onboarded", "Docs Pending"]) {
-      expect(figure(page, label)).toBe(`${label}—`);
-    }
-    await page.unmount();
-  });
-
-  for (const [state, options] of [
-    ["the Tour Managers are loading", { loading: true }],
-    ["the browser is still signing in", { rows, signedIn: false }],
-  ]) {
-    test(`says nothing about travellers while ${state}`, async () => {
-      const page = await mountPage("tour-managers", "", options);
-      expect(boardArgs()).toBeUndefined();
-      expect(page.text()).not.toContain(NO_GUESTS);
-      expect(figure(page, "Total Pax")).toBe("Total Pax—");
-      await page.unmount();
-    });
-  }
-
-  test("Tour Managers without a Job Card have no travellers, and nothing is asked", async () => {
-    const page = await mountPage("tour-managers", "", {
-      rows: { "crm/ops:listTourManagers": [managers[2]] },
-    });
-    expect(boardArgs()).toBeUndefined();
-    expect(page.text()).toContain(NO_GUESTS);
-    expect(figure(page, "Total Pax")).toBe("Total Pax0");
-    await page.unmount();
-  });
-
-  test("at the limit the figures read as at least, and the page asks for one Job Card", async () => {
-    const page = await mountPage("tour-managers", "", {
-      queries: { [BOARD]: guests(100, 2000, false) },
-      rows,
-    });
-    expect(figure(page, "Total Pax")).toBe("Total Pax2,000+");
-    expect(figure(page, "Onboarded")).toBe("Onboarded7+");
-    expect(figure(page, "Docs Pending")).toBe("Docs Pending41+");
-    expect(page.text()).toContain(
-      "Counting stops at 2,000 travellers. Choose one Job Card to see its own figures."
-    );
-    await page.unmount();
-  });
-
-  test("more than 200 assigned Tour Managers are cut, and the figures say so", async () => {
-    const many = Array.from({ length: 201 }, (_, index) =>
-      assignment(`tm-${index}`, { jobCardId: `job-${index}` })
-    );
-    const page = await mountPage("tour-managers", "", {
-      queries: { [BOARD]: guests(1, 300) },
-      rows: { "crm/ops:listTourManagers": many },
-    });
-    expect(boardArgs().assignmentIds).toHaveLength(200);
-    expect(figure(page, "Total Pax")).toBe("Total Pax300+");
-    expect(page.text()).toContain("Only the first 200 Tour Managers with a Job Card are counted.");
-    await page.unmount();
-  });
-
-  test("showing more travellers keeps the ones on screen while the next rows load", async () => {
-    let wide;
-    const page = await mountPage("tour-managers", "", {
-      queries: { [BOARD]: ({ rowLimit }) => (rowLimit === 100 ? guests(100, 130) : wide) },
-      rows,
-    });
-    const nextPage = () =>
-      act(async () => page.main.querySelector('[aria-label="Next page"]').click());
-    await nextPage();
-    await nextPage();
-    await nextPage();
-    await nextPage();
-    expect(boardArgs().rowLimit).toBe(200);
-    expect(page.text()).toContain("Guest 100");
-    expect(figure(page, "Total Pax")).toBe("Total Pax130");
-    expect(buttonNamed(page, "Loading more…").getAttribute("aria-disabled")).toBe("true");
-    await page.unmount();
-
-    wide = guests(130, 130);
-    const all = await mountPage("tour-managers", "", { queries: { [BOARD]: wide }, rows });
-    expect(all.text()).toContain("1–25 of 130");
-    expect(buttonNamed(all, "Load more records")).toBeUndefined();
-    await all.unmount();
-  });
-
-  test("another page that loads the Tour Managers list still does not subscribe", async () => {
-    const page = await mountPage("job-cards", "", {
-      queries: { [BOARD]: guests(1, 1) },
-      rows,
-    });
-    await page.openTourManagerDialog();
-    expect(server.asked.some((call) => call.name === "crm/ops:listTourManagers")).toBe(true);
-    expect(boardArgs()).toBeUndefined();
-    await page.unmount();
-  });
-
-  for (const view of new Set(LISTS.map(([listView]) => listView))) {
-    const subscribes = view === "tour-managers";
-    test(`${view} ${subscribes ? "subscribes" : "does not subscribe"} to the calling board`, async () => {
-      const page = await mountPage(view, "", { queries: { [BOARD]: guests(1, 1) }, rows });
-      expect(boardArgs() !== undefined).toBe(subscribes);
-      await page.unmount();
-    });
-  }
-});
-
 describe("Page header", () => {
   test("Filter option counts use the current page's own search fields", async () => {
     const page = await mountPage("proposals", "q=Nisha", {
@@ -581,7 +394,7 @@ describe("Page header", () => {
   });
 
   test("The More menu is walked with the arrow keys, Home and End, and Enter runs its action", async () => {
-    const page = await mountPage("travellers");
+    const page = await mountPage("flights");
     const more = document.querySelector('header button[aria-haspopup="menu"]');
     // Every key here moves the focus.
     const press = async (key) => {
@@ -596,22 +409,22 @@ describe("Page header", () => {
     const at = () => document.activeElement.textContent;
     more.focus();
     await press("ArrowDown");
-    expect(at()).toBe("Export Traveller Master");
+    expect(at()).toBe("Export Flights");
     await press("ArrowDown");
-    expect(at()).toBe("Import Traveller Master");
+    expect(at()).toBe("Import Flights");
     await press("ArrowUp");
-    expect(at()).toBe("Export Traveller Master");
+    expect(at()).toBe("Export Flights");
     await press("End");
-    expect(at()).toBe("Import Traveller Master");
+    expect(at()).toBe("Import Flights");
     await press("Home");
-    expect(at()).toBe("Export Traveller Master");
+    expect(at()).toBe("Export Flights");
     await press("Escape");
     expect(more.getAttribute("aria-expanded")).toBe("false");
 
     await press("ArrowDown");
     await act(async () => document.activeElement.click());
     expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(page.container.querySelector("header").dataset.openWindow).toBe("travellerExport");
+    expect(page.container.querySelector("header").dataset.openWindow).toBe("flightExport");
     await page.unmount();
   });
 });

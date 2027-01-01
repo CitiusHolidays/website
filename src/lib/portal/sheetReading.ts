@@ -24,6 +24,14 @@ export interface SheetChoices {
 
 export const NO_HEADINGS = -1;
 
+const LETTERS = 26;
+
+/** The letters Excel shows above a column. */
+export function columnLetters(index: number): string {
+  const last = String.fromCharCode(65 + (index % LETTERS));
+  return index < LETTERS ? last : `${columnLetters(Math.floor(index / LETTERS) - 1)}${last}`;
+}
+
 export interface SheetColumn {
   /** Empty when the column is left out. */
   field: string;
@@ -48,6 +56,15 @@ export interface SheetTab {
   /** Why the tab is not read, or what to know about how it is. */
   why: string;
 }
+/** A cell that was not understood, so the import leaves it out. */
+export interface UnreadCell {
+  field: string;
+  /** The number Excel shows for its row. */
+  row: number;
+  sheet: string;
+  text: string;
+}
+
 export interface SheetReading {
   /** Two orders of day and month fit the dates, and nothing in the sheet says which. */
   dayOrderExample: string;
@@ -56,6 +73,8 @@ export interface SheetReading {
   /** Why nothing can be uploaded; empty when something can. */
   problem: string;
   tabs: SheetTab[];
+  /** Only known once the rows were read. */
+  unread?: UnreadCell[];
 }
 
 /** One tab ready for a row reader. */

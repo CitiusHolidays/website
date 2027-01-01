@@ -176,18 +176,18 @@ describe("Authenticated Staff Workspace performance budgets", () => {
 
   test("Keeps relative route and warm-transfer gates below their fixed ceilings", () => {
     const previewManifest = parseStaffWorkspacePerformanceBudgetManifest(staffWorkspaceBudgetJson);
-    const acceptedHotelsCold = {
+    const acceptedTicketsCold = {
       applicationPayloadBytes: 1034,
       duplicateSubscriptions: 0,
       firstContentMs: 1433,
       logicalSubscriptions: 8,
       routeReadyMs: 30,
       routeResourceTransferBytes: 52_165,
-      target: "hotels" as const,
+      target: "tickets" as const,
       warm: false,
     };
-    const acceptedHotelsWarm = {
-      ...acceptedHotelsCold,
+    const acceptedTicketsWarm = {
+      ...acceptedTicketsCold,
       firstContentMs: 1475,
       routeReadyMs: 16,
       routeResourceTransferBytes: 10_596,
@@ -197,34 +197,34 @@ describe("Authenticated Staff Workspace performance budgets", () => {
     expect(
       evaluateStaffWorkspaceRelativeRegression(
         previewManifest,
-        { ...acceptedHotelsCold, routeReadyMs: 490 },
-        acceptedHotelsCold
+        { ...acceptedTicketsCold, routeReadyMs: 490 },
+        acceptedTicketsCold
       )
     ).toEqual([expect.objectContaining({ baseline: 30, metric: "routeReadyMs" })]);
     expect(
       evaluateStaffWorkspaceRelativeRegression(
         previewManifest,
-        { ...acceptedHotelsWarm, routeResourceTransferBytes: 22_357 },
-        acceptedHotelsWarm
+        { ...acceptedTicketsWarm, routeResourceTransferBytes: 22_357 },
+        acceptedTicketsWarm
       )
     ).toEqual([
       expect.objectContaining({ baseline: 10_596, metric: "routeResourceTransferBytes" }),
     ]);
     expect(
       evaluateStaffWorkspacePerformanceBudget(previewManifest, {
-        ...acceptedHotelsCold,
+        ...acceptedTicketsCold,
         routeReadyMs: 1251,
       })
     ).toEqual([expect.objectContaining({ metric: "maxRouteReadyMs" })]);
     expect(
       evaluateStaffWorkspacePerformanceBudget(previewManifest, {
-        ...acceptedHotelsWarm,
+        ...acceptedTicketsWarm,
         routeResourceTransferBytes: 35_001,
       })
     ).toEqual([expect.objectContaining({ metric: "maxRouteResourceTransferBytes" })]);
 
     const acceptedContractingCold = {
-      ...acceptedHotelsCold,
+      ...acceptedTicketsCold,
       applicationPayloadBytes: 5243,
       logicalSubscriptions: 6,
       routeReadyMs: 24,

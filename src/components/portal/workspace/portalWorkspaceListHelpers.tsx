@@ -27,7 +27,7 @@ export function isQueryConfirmed(rowOrForm: PortalGridRow | null | undefined) {
   );
 }
 
-export function openPortalFile(url: string) {
+function openPortalFile(url: string) {
   return requestDocumentPreview({ sourceUrl: url });
 }
 

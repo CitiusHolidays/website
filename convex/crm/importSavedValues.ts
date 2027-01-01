@@ -315,6 +315,13 @@ const UNCOMPARED = [
 const says = (row: InternalPassengerImportRow, silence: readonly (keyof typeof row)[]) =>
   silence.some((field) => row[field] !== undefined);
 
+/** Empty for a value nobody has recorded (ADR 0023), like the kind of room of a guest made from a passport. */
+const unlessStandIn = (
+  { notRecordedFields = [] }: Doc<"travellers">,
+  field: string,
+  value: string
+) => (notRecordedFields.some((name) => name === field) ? "" : value);
+
 /** A fingerprint of every value of a guest that the row can write, for the upload to bring back. */
 export function shownOf(
   row: InternalPassengerImportRow,
@@ -324,7 +331,9 @@ export function shownOf(
   return {
     ...Object.fromEntries(
       FIELDS.flatMap(([field, { said, saved }]) =>
-        said(row, context) ? [[field, fingerprint(saved(guest, context))]] : []
+        said(row, context)
+          ? [[field, fingerprint(unlessStandIn(guest, field, saved(guest, context)))]]
+          : []
       )
     ),
     ...Object.fromEntries(
@@ -370,7 +379,7 @@ async function settleField(
   seen?: Record<string, string>
 ) {
   const sheet = said(row, context);
-  const value = saved(guest, context);
+  const value = unlessStandIn(guest, field, saved(guest, context));
   if (sheet === "" || sheet === value) {
     return null;
   }
@@ -528,17 +537,20 @@ export async function importedValuesAfter(
   };
 }
 
+/** A plain fingerprint of every value a guest has, to compare two states of them. Never stored. */
+export const printsOf = (guest: Doc<"travellers">) => ({
+  ...Object.fromEntries(
+    FIELDS.flatMap(([field, { saved }]) => {
+      const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
+      return value ? [[field, fingerprint(value)]] : [];
+    })
+  ),
+  [NAME]: fingerprint(nameText(guest)),
+});
+
 /** The record of a guest whose every value the last upload wrote. */
 export const everyValueOf = async (guest: Doc<"travellers">) =>
-  await keyedImportedValues({
-    ...Object.fromEntries(
-      FIELDS.flatMap(([field, { saved }]) => {
-        const value = saved(guest, { travelBatchReference: "", visaNotes: "" });
-        return value ? [[field, fingerprint(value)]] : [];
-      })
-    ),
-    [NAME]: fingerprint(nameText(guest)),
-  });
+  await keyedImportedValues(printsOf(guest));
 
 const labels = (differences: ValueDifference[]) =>
   differences

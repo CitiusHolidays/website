@@ -28,7 +28,10 @@ export interface PassengerExportException {
   status: string;
 }
 
-/** How ready a Job Card's passports are. The four groups add up to `total`. */
+/** Sheets made to be sent to somebody, and staff work lists, leave out who is not travelling. */
+export const leavesOutNotTravelling = (kind: PassengerExportKind) => kind !== "traveller";
+
+/** How ready a Job Card's passports are. The four groups add up to `total`, the people in the sheet. */
 export interface PassengerExportPassportCounts {
   /** False when the Job Card is too large to count whole; the numbers are then only so far. */
   complete: boolean;
@@ -37,6 +40,8 @@ export interface PassengerExportPassportCounts {
   expiredOrTooClose: number;
   noPassport: number;
   notChecked: number;
+  /** Not travelling: left out of the sheet and the other numbers, but in the traveller list and them. */
+  notTravelling: number;
   total: number;
   verified: number;
 }
@@ -67,10 +72,14 @@ export interface PassengerExportRow {
   guardianNames?: string[];
   hotelAllocation?: string;
   isMinor?: boolean | null;
+  /** Cancelled, or dropped out at the last minute. Only the traveller list still has them. */
+  notTravelling?: boolean;
   parentalConsentReceived?: boolean | null;
   passport?: PassengerExportPassport;
   paymentType?: string;
   roomType?: string;
+  /** False for a kind of room nobody told the CRM: a guess, and printed as one. */
+  roomTypeConfirmed?: boolean;
   sourceDealerCode?: string;
   sourceDealerName?: string;
   sourceDescription?: string;
@@ -93,7 +102,6 @@ export interface PassengerExportRow {
   visa?: PassengerExportVisa;
   visaRequired?: boolean;
   visaStatus?: string;
-  willingToGo?: string;
 }
 
 export type PassengerExportCell = string | number;

@@ -8,6 +8,7 @@ import {
   PORTAL_FILE_DOWNLOAD_LIMIT,
   PORTAL_FILE_DOWNLOAD_WINDOW_MS,
   POST_TOUR_MEDIA_READ_LIMIT,
+  SMALL_PASSPORT_PICTURE_LIMIT,
 } from "./lib/portalFileDownloadPolicy";
 
 const CLEANUP_BATCH_SIZE = 100;
@@ -111,6 +112,21 @@ export const consumePostTourMediaRead = internalMutation({
       ctx,
       actor ? `post-tour-thumbnail:${actor}` : "",
       POST_TOUR_MEDIA_READ_LIMIT,
+      { authUserId: actor }
+    );
+  },
+  returns: portalFileRateLimitResultValidator,
+});
+
+/** The wall of small passport pictures has a limit of its own, so it never uses up the full ones. */
+export const consumeSmallPassportPicture = internalMutation({
+  args: { authUserId: v.string() },
+  handler: (ctx, args) => {
+    const actor = args.authUserId.trim();
+    return consumeDownloadWindow(
+      ctx,
+      actor ? `small-passport-picture:${actor}` : "",
+      SMALL_PASSPORT_PICTURE_LIMIT,
       { authUserId: actor }
     );
   },

@@ -103,11 +103,11 @@
       "expectText": "Contracting"
     },
     {
-      "id": "operations-travellers",
-      "path": "/portal/travellers",
+      "id": "operations-people",
+      "path": "/portal/operations/people",
       "profile": "operations",
       "viewport": "desktop",
-      "expectText": "Traveller Master"
+      "expectText": "Everyone on a trip that has not ended"
     },
     {
       "id": "ticketing-list",

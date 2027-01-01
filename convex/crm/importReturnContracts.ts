@@ -172,6 +172,7 @@ export const passengerExportPassportCountsValidator = v.object({
   expiredOrTooClose: v.number(),
   noPassport: v.number(),
   notChecked: v.number(),
+  notTravelling: v.number(),
   total: v.number(),
   verified: v.number(),
 });

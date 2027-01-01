@@ -80,10 +80,8 @@ describe("UrlFilterState", () => {
     expect(lost).toEqual([]);
   });
 
-  test("Preserves recognized hotel tabs and entity deep links for every filter writer", () => {
-    const incoming = new URLSearchParams(
-      "tab=rooming&open=ticket&id=t1&q=old&f_unknownField=stale"
-    );
+  test("Preserves recognized Flights tabs and entity deep links for every filter writer", () => {
+    const incoming = new URLSearchParams("tab=pnrs&open=ticket&id=t1&q=old&f_unknownField=stale");
     const serialized = serializeUrlFilterState(
       {
         dateRange: { from: "2026-07-01", to: "2026-07-31" },
@@ -95,7 +93,7 @@ describe("UrlFilterState", () => {
       { preserveRouteContext: true, searchParams: incoming }
     );
 
-    expect(serialized.get("tab")).toBe("rooming");
+    expect(serialized.get("tab")).toBe("pnrs");
     expect(serialized.get("open")).toBe("ticket");
     expect(serialized.get("id")).toBe("t1");
     expect(serialized.get("q")).toBe("new");
@@ -121,13 +119,16 @@ describe("UrlFilterState", () => {
       "q=Kerala&tab=calendar&month=2027-03"
     );
     expect(write("tab=calendar&month=soon", { preserveTab: true })).toBe("q=Kerala&tab=calendar");
-    expect(write("tab=hotels&month=2027-03", { preserveTab: true })).toBe("q=Kerala&tab=hotels");
+    expect(write("tab=invoices&month=2027-03", { preserveTab: true })).toBe(
+      "q=Kerala&tab=invoices"
+    );
     expect(write("tab=pnrs", { preserveTab: true })).toBe("q=Kerala&tab=pnrs");
     expect(write("month=2027-03", { preserveTab: true })).toBe("q=Kerala");
+    expect(write("tab=rooming", { preserveTab: true })).toBe("q=Kerala");
   });
 
-  test("Drops unknown route context while retaining valid room count selection", () => {
-    const incoming = new URLSearchParams("tab=room-count&open=madeUp&id=x");
+  test("Drops unknown route context while retaining a valid tab", () => {
+    const incoming = new URLSearchParams("tab=schedule&open=madeUp&id=x");
     const serialized = serializeUrlFilterState(
       {
         dateRange: { from: "", to: "" },
@@ -139,7 +140,7 @@ describe("UrlFilterState", () => {
       { preserveRouteContext: true, searchParams: incoming }
     );
 
-    expect(serialized.get("tab")).toBe("room-count");
+    expect(serialized.get("tab")).toBe("schedule");
     expect(serialized.get("open")).toBeNull();
     expect(serialized.get("id")).toBeNull();
   });

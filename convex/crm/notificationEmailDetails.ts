@@ -248,11 +248,14 @@ async function travellerDetails(ctx: QueryCtx, entityId: string): Promise<Detail
   addRow(rows, "Job Card", job?.jobCode);
   addRow(rows, "Client", job?.clientName);
   addRow(rows, "Travel hub", traveller.travelHub);
-  addRow(rows, "Guest type", traveller.guestType);
-  addRow(rows, "Room type", traveller.roomType);
+  // Not as a fact what a traveller made from a passport only holds as a stand-in.
+  const isGuess = new Set(traveller.notRecordedFields);
+  addRow(rows, "Guest type", isGuess.has("guestType") ? undefined : traveller.guestType);
+  addRow(rows, "Room type", isGuess.has("roomType") ? undefined : traveller.roomType);
   addRow(rows, "Travel date", formatDate(traveller.travelDate));
   addRow(rows, "Passport status", traveller.passportStatus);
-  addRow(rows, "Visa status", traveller.visaStatus);
+  const isVisaGuess = isGuess.has("visaRequired") && traveller.visaStatus === "Not Started";
+  addRow(rows, "Visa status", isVisaGuess ? undefined : traveller.visaStatus);
   addRow(rows, "Ticket status", traveller.ticketStatus);
   addRow(rows, "Calling status", traveller.callingStatus);
   return { rows, title: "Traveller details" };

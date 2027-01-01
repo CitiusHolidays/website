@@ -1,10 +1,14 @@
+import type { NamedTableInfo, OrderedQuery } from "convex/server";
 import { v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
+import type { DataModel, Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "../_generated/server";
+import { ownMarks, serverKind } from "./lib/driveServer";
 import { checkOAuthState, OAUTH_STATE_TTL_MS } from "./lib/googleDriveOAuthState";
 import { requireOperationalAdmin } from "./lib/operationalAdminAccess";
 import { isExternalTourManagerStaff } from "./lib/staffAccess";
+import { passportsToDeleteByHand } from "./tripPassportByHand";
 
 /**
  * The CRM's one Google Drive connection (ADR 0021). Only an exact Admin sees or changes it. The
@@ -18,6 +22,8 @@ import { isExternalTourManagerStaff } from "./lib/staffAccess";
  * - Every grant the CRM will not keep, whether disconnected or refused after Google issued it,
  *   goes through one durable revoke queue and is deleted only once Google confirms the revoke.
  * So a revoke never targets a grant the CRM is using (Google revokes a user's whole grant).
+ * Only the live server asks Google for that at all: the others share its account and its Google client,
+ * and would take live's permission along (`takeBackAtGoogle`).
  */
 
 const CONNECTION_KEY = "crm" as const;
@@ -28,7 +34,9 @@ const CONNECTION_KEY = "crm" as const;
 export const SIGN_IN_IN_FLIGHT_MS = 10 * 60 * 1000;
 const SIGN_IN_ROWS_READ = 20;
 const REVOCATION_BATCH = 10;
-const REVOCATIONS_SHOWN = 50;
+/** Grants counted in Settings. Those to revoke by hand are read apart, so none hides behind others. */
+const REVOCATIONS_COUNTED = 1000;
+const MANUAL_REVOCATIONS_SHOWN = 200;
 /** Accounts with leftover temporary Docs listed in Settings, each read through the index. */
 const LEFTOVER_ACCOUNTS_SHOWN = 10;
 /** Leftover Docs counted per account; more show as "at least". Also the most cleared per press. */
@@ -38,15 +46,26 @@ export const MAX_AUTOMATIC_REVOKE_ATTEMPTS = 20;
 const REVOKE_BACKOFF_BASE_MS = 15 * 60 * 1000;
 const REVOKE_BACKOFF_MAX_MS = 24 * 60 * 60 * 1000;
 
+const ENCRYPTION_KEY_BYTES = 32;
+
+/** The key is there and is one AES-256 takes: 32 bytes as base64. */
+function encryptionKeyWorks() {
+  try {
+    return atob(process.env.ENCRYPTION_KEY?.trim() ?? "").length === ENCRYPTION_KEY_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Both OAuth client values, the key that encrypts the stored token, and the backend address
+ * Both OAuth client values, a working key that encrypts the stored token, and the backend address
  * Google returns the sign-in to must be set.
  */
 export function googleDriveConfigured() {
   return Boolean(
     process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() &&
       process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() &&
-      process.env.ENCRYPTION_KEY?.trim() &&
+      encryptionKeyWorks() &&
       process.env.CONVEX_SITE_URL?.trim()
   );
 }
@@ -103,18 +122,30 @@ function connectedAccount(connection: Doc<"googleDriveConnections"> | null) {
   return connection?.status === "connected" ? connection.accountEmail : undefined;
 }
 
+/** Only what this server made: another one's is not the CRM's here, whoever copied the row. */
+export const tempDocsMadeHere = (
+  rows: OrderedQuery<NamedTableInfo<DataModel, "passportNameScanTempDocs">>
+) => rows.filter((q) => q.or(...ownMarks().map((mark) => q.eq(q.field("server"), mark))));
+
 /**
  * One account's temporary Docs an Admin must delete by hand: every Doc of an account the CRM is
- * not connected as, and only those cleanup gave up on for the connected account. Bounded.
+ * not connected as, only those cleanup gave up on for the connected account, and on live also those
+ * with another mark, which are from an address live had before. Bounded.
  */
 function manualTempDocs(ctx: QueryCtx | MutationCtx, accountEmail: string, connected: boolean) {
+  const isLive = serverKind() === "live";
   return ctx.db
     .query("passportNameScanTempDocs")
     .withIndex("by_accountEmail_and_exhausted_and_nextAttemptAt", (q) =>
-      connected
-        ? q.eq("accountEmail", accountEmail).eq("exhausted", true)
-        : q.eq("accountEmail", accountEmail)
+      q.eq("accountEmail", accountEmail)
     )
+    .filter((q) => {
+      const isOwn = q.or(...ownMarks().map((mark) => q.eq(q.field("server"), mark)));
+      return q.or(
+        q.and(isOwn, q.or(!connected, q.eq(q.field("exhausted"), true))),
+        q.and(isLive, q.not(isOwn))
+      );
+    })
     .take(TEMP_DOCS_COUNTED);
 }
 
@@ -161,10 +192,14 @@ export const getConnectionStatus = query({
   args: {},
   handler: async (ctx) => {
     await requireOperationalAdmin(ctx);
-    const [state, connection, queued, signIns] = await Promise.all([
+    const [state, connection, queued, byHand, signIns] = await Promise.all([
       googleDriveConnectionState(ctx),
       loadGoogleDriveConnection(ctx),
-      ctx.db.query("googleDriveRevocations").take(REVOCATIONS_SHOWN),
+      ctx.db.query("googleDriveRevocations").take(REVOCATIONS_COUNTED),
+      ctx.db
+        .query("googleDriveRevocations")
+        .withIndex("by_exhausted_and_nextAttemptAt", (q) => q.eq("exhausted", true))
+        .take(MANUAL_REVOCATIONS_SHOWN),
       ctx.db.query("googleDriveOAuthStates").take(SIGN_IN_ROWS_READ),
     ]);
     const now = Date.now();
@@ -177,10 +212,9 @@ export const getConnectionStatus = query({
       accountEmail: account?.accountEmail,
       connectedAt: account?.connectedAt,
       connectedByName: connectedBy ? connectedBy.name || connectedBy.email : undefined,
+      leftoverPassports: await passportsToDeleteByHand(ctx, connection),
       leftoverTempDocs: await leftoverTempDocs(ctx, connection),
-      manualRevocations: queued
-        .filter((row) => row.exhausted)
-        .map((row) => ({ accountEmail: row.accountEmail, id: row._id })),
+      manualRevocations: byHand.map((row) => ({ accountEmail: row.accountEmail, id: row._id })),
       pendingRevocations: queued.length,
       scopes: account?.scopes,
       signInInProgress: signIns.some((row) => signInInFlight(row, now)),
@@ -191,6 +225,28 @@ export const getConnectionStatus = query({
     accountEmail: v.optional(v.string()),
     connectedAt: v.optional(v.number()),
     connectedByName: v.optional(v.string()),
+    /**
+     * Passport files and folders of trips the CRM is done with and may not delete itself (ADR 0023):
+     * somebody else put them there, or they are in an account that is no longer connected.
+     */
+    leftoverPassports: v.array(
+      v.object({
+        accountEmail: v.string(),
+        connected: v.boolean(),
+        files: v.array(
+          v.object({
+            driveFileId: v.string(),
+            kind: v.union(v.literal("file"), v.literal("folder")),
+          })
+        ),
+        /** Not on live: why nobody may delete these from here. The screen then offers nothing else. */
+        leaveThem: v.optional(v.string()),
+        /** Another server made these: its address, or "live". This one never deletes them. */
+        madeBy: v.optional(v.string()),
+        /** More are waiting than are listed. */
+        more: v.boolean(),
+      })
+    ),
     /**
      * Temporary OCR Docs an Admin deletes in Drive, per account: left in an account that is no
      * longer connected, or (`connected`) ones Drive refused to delete on every automatic try.
@@ -433,6 +489,10 @@ export const settleSignIn = internalMutation({
     } else {
       await ctx.db.insert("googleDriveConnections", fields);
     }
+    // Trips that have not ended get a folder in this account, and waiting work goes on.
+    await ctx.scheduler.runAfter(0, internal.crm.tripPassportFolders.moveToAccount, {
+      cursor: null,
+    });
     return { saved: true as const };
   },
   returns: v.union(

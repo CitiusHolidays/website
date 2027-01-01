@@ -134,42 +134,6 @@
         "maxRouteReadyMs": 750,
         "maxRouteResourceTransferBytes": 35000
       }
-    },
-    "hotels": {
-      "cold": {
-        "maxApplicationPayloadBytes": 180000,
-        "maxDuplicateSubscriptions": 0,
-        "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 10,
-        "maxRouteReadyMs": 1250,
-        "maxRouteResourceTransferBytes": 225000
-      },
-      "warm": {
-        "maxApplicationPayloadBytes": 180000,
-        "maxDuplicateSubscriptions": 0,
-        "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 10,
-        "maxRouteReadyMs": 750,
-        "maxRouteResourceTransferBytes": 35000
-      }
-    },
-    "visa": {
-      "cold": {
-        "maxApplicationPayloadBytes": 180000,
-        "maxDuplicateSubscriptions": 0,
-        "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 8,
-        "maxRouteReadyMs": 1250,
-        "maxRouteResourceTransferBytes": 225000
-      },
-      "warm": {
-        "maxApplicationPayloadBytes": 180000,
-        "maxDuplicateSubscriptions": 0,
-        "maxFirstContentMs": 2500,
-        "maxLogicalSubscriptions": 8,
-        "maxRouteReadyMs": 750,
-        "maxRouteResourceTransferBytes": 35000
-      }
     }
   }
 }

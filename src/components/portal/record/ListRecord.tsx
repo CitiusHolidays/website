@@ -1,17 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import {
-  type RecordAction,
-  RecordBody,
-  type RecordChip,
-  RecordHeader,
-  RecordLoading,
-  type RecordMenuAction,
-  RecordMissing,
-  RecordTitle,
-} from "./RecordDocument";
-import { type RecordFact, RecordSection } from "./RecordSection";
+import { RecordLoading, RecordMissing } from "./RecordDocument";
 import type { RecordWorkspace } from "./recordTypes";
 import { useSteadyRow } from "./useRecordRow";
 
@@ -41,53 +31,5 @@ export function RecordGate<Row>({
     children(steady)
   ) : (
     <RecordLoading area={area} noun={noun} />
-  );
-}
-
-/** A record that is its row's facts in groups, with the row's own actions. */
-export function FactsRecord({
-  actions = [],
-  area,
-  children,
-  chips,
-  code,
-  main,
-  noun,
-  sections,
-  state,
-  title,
-}: {
-  actions?: RecordMenuAction[];
-  area: string;
-  children?: ReactNode;
-  chips: { id: string; label?: string }[];
-  code: string;
-  main?: RecordAction | null;
-  noun: string;
-  sections: { facts: RecordFact[]; title: string }[];
-  state?: ReactNode;
-  title: string;
-}) {
-  const shownChips = chips.flatMap(({ id, label }): RecordChip[] => (label ? [{ id, label }] : []));
-  return (
-    <>
-      <RecordHeader
-        actions={actions}
-        area={area}
-        code={code}
-        main={main}
-        noun={noun}
-        state={state}
-      />
-      <RecordBody>
-        <RecordTitle chips={shownChips} title={title} />
-        <div className="mt-6">
-          {sections.map(({ facts, title: heading }) =>
-            facts.length > 0 ? <RecordSection facts={facts} key={heading} title={heading} /> : null
-          )}
-          {children}
-        </div>
-      </RecordBody>
-    </>
   );
 }

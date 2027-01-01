@@ -1,12 +1,10 @@
-import { ListBodyLoading } from "@/components/portal/ListDetailLoadingPanel";
-import { LIST_BODIES } from "@/components/portal/listBodies";
-import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { Suspense } from "react";
+import { OldOperationsAddress } from "@/components/portal/operations/OldOperationsAddress";
 
-export default function PortalTravellersPage() {
+export default function OldAddressPage() {
   return (
-    <PortalWorkspace
-      bodyLoading={<ListBodyLoading {...LIST_BODIES.travellers} />}
-      view="travellers"
-    />
+    <Suspense fallback={null}>
+      <OldOperationsAddress page="travellers" />
+    </Suspense>
   );
 }

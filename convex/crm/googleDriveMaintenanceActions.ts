@@ -5,8 +5,13 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { internalAction } from "../_generated/server";
-import { driveAccessToken, revokePendingGrants } from "./googleDriveConnectionActions";
+import {
+  driveAccessToken,
+  recordLostTempDocs,
+  revokePendingGrants,
+} from "./googleDriveConnectionActions";
 import { deleteTempDoc } from "./lib/googleDriveApi";
+import { TEMP_DOC_STALE_MS } from "./passportNameScans";
 
 /**
  * The Drive side of the Google Drive maintenance job (ADR 0021). Logs carry counts only.
@@ -19,7 +24,9 @@ import { deleteTempDoc } from "./lib/googleDriveApi";
 const TEMP_DOCS_PER_RUN = 25;
 
 /**
- * Deletes recorded temporary Docs, by id only, with the account that created them. A record is
+ * Records temporary Docs whose creation answer was lost, found by the app's private marks once no
+ * scan step can still be using them. Then deletes recorded Docs, by id only, with the account that
+ * created them. A record is
  * cleared only when Drive confirms the delete or says the Doc is gone, or when an Admin says they
  * deleted it by hand. Docs another account created stay recorded, as do Docs Drive refused to
  * delete on every automatic try; Settings tells an Admin to delete them in Drive.
@@ -29,6 +36,7 @@ async function cleanUpTempDocs(ctx: ActionCtx) {
   if (!token.ok) {
     return { deleted: 0, found: 0 };
   }
+  await recordLostTempDocs(ctx, token, Date.now() - TEMP_DOC_STALE_MS);
   const docs: Array<{ driveFileId: string; tempDocId: Id<"passportNameScanTempDocs"> }> =
     await ctx.runQuery(internal.crm.passportNameScans.leftoverTempDocsFor, {
       accountEmail: token.accountEmail,

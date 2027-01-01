@@ -121,13 +121,13 @@ describe("BuildPassengerImportReportRows", () => {
     expect(rows).toEqual([
       {
         disposition: "replayed",
-        message: "Completed before this resume",
+        message: "Already saved by an earlier upload",
         rowNumber: 1,
         travellerName: "Ada",
       },
       {
         disposition: "replayed",
-        message: "Completed before this resume",
+        message: "Already saved by an earlier upload",
         rowNumber: 2,
         travellerName: "Bob",
       },
@@ -139,6 +139,20 @@ describe("BuildPassengerImportReportRows", () => {
       },
     ]);
   });
+});
+
+test("Every line says the row of the file, also when the server names no row", () => {
+  const preview = [
+    { action: "create", id: "a", sourceRowNumber: 4, travellerName: "Asha" },
+    { action: "update", id: "b", sourceRowNumber: 6, travellerName: "Ravi" },
+  ];
+  const saved = [{ disposition: "created", fullName: "Asha", id: "a" }];
+  expect(buildPassengerImportReportRows(preview, [], saved).map((row) => row.rowNumber)).toEqual([
+    4, 6,
+  ]);
+  expect(buildPassengerImportReportRows(preview, [], []).map((row) => row.rowNumber)).toEqual([
+    4, 6,
+  ]);
 });
 
 describe("PassengerImportReportToCsv", () => {

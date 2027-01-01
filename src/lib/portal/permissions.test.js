@@ -481,25 +481,30 @@ describe("External tour manager logins", () => {
       ["Me", ["Notifications"]],
       ["Job Cards", ["Job Cards", "Post-tour feedback"]],
       ["Ticketing", ["Flights & PNR", "Seat Allocation", "All Tickets"]],
-      ["Operations", ["Traveller Master", "Visa Tracking"]],
+      ["Operations", ["Trips", "People"]],
       ["Finance", ["Expenses"]],
     ]);
   });
 
-  test("never open passport documents, the ticket dashboard or staff-wide pages", () => {
-    for (const page of ["passport", "ticketing", "travel-schedule", "dashboard", "team"]) {
+  test("never open hotels, tour managers, the ticket dashboard or staff-wide pages", () => {
+    for (const page of [
+      "operations-hotels",
+      "operations-managers",
+      "ticketing",
+      "travel-schedule",
+      "dashboard",
+      "team",
+    ]) {
       expect(canAccessPage(external, page), page).toBe(false);
     }
-    for (const page of ["job-cards", "activity", "post-tour-feedback", "visa", "tickets"]) {
+    for (const page of ["job-cards", "activity", "post-tour-feedback", "operations", "tickets"]) {
       expect(canAccessPage(external, page), page).toBe(true);
     }
     expect(canViewPassportScansInWorkspace(external)).toBe(false);
     expect(canViewPassportExpiryInWorkspace(external)).toBe(false);
     const has = (permission) => external.permissions.includes(permission);
     for (const [view, allowed] of [
-      ["passport", false],
       ["ticketing", false],
-      ["visa", true],
       ["tickets", true],
       ["job-cards", true],
     ]) {
@@ -517,8 +522,8 @@ describe("External tour manager logins", () => {
       roles: ["Tour Manager"],
     };
     expect(portalHomeHref(staffTourManager)).toBe("/portal");
-    // A staff Tour Manager keeps the staff-wide pages and the passport page.
+    // A staff Tour Manager keeps the staff-wide pages and the list of tour managers.
     expect(canAccessPage(staffTourManager, "travel-schedule")).toBe(true);
-    expect(canAccessPage(staffTourManager, "passport")).toBe(true);
+    expect(canAccessPage(staffTourManager, "operations-managers")).toBe(true);
   });
 });

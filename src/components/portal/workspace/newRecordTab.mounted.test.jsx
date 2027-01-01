@@ -29,7 +29,7 @@ afterAll(() => {
 });
 
 const PNR = { jobCardId: JOB.id, pnrCode: "ZZTEST" };
-const HOTEL = { hotelName: "Grand", jobCardId: JOB.id };
+const _HOTEL = { hotelName: "Grand", jobCardId: JOB.id };
 
 /** Saves the form on the page at `address` and returns the address the person is left on. */
 async function addressAfterSave({
@@ -77,19 +77,11 @@ async function addressAfterSave({
   return `${pathname}${search}`;
 }
 
-test("A new PNR or hotel leaves the person on the tab that lists it, with their filters", async () => {
+test("A new PNR leaves the person on the tab that lists it, with their filters", async () => {
   const flights = { modal: "pnr", view: "flights" };
-  const hotels = { modal: "hotel", view: "hotels" };
   expect(await addressAfterSave({ ...flights, address: "/portal/flights", form: PNR })).toBe(
     "/portal/flights?tab=pnrs"
   );
-  expect(
-    await addressAfterSave({
-      ...hotels,
-      address: "/portal/hotels?jc=job-one&tab=rooming",
-      form: HOTEL,
-    })
-  ).toBe("/portal/hotels?jc=job-one&tab=hotels");
 });
 
 test("Every other save leaves the person where they are", async () => {

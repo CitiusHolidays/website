@@ -4,11 +4,7 @@ import { createProductionModalCommandAdapter } from "@/lib/portal/modalCommandAd
 import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import { createInitialModalForm, JOB_CARD_MODALS } from "@/lib/portal/modalLifecycle";
 import { INITIAL_FORM } from "@/lib/portal/workspaceContract";
-import {
-  installPortalDom,
-  openDialog,
-  typeInto,
-} from "../workspace/officeCheckIn/officeCheckInTestHarness";
+import { installPortalDom, openDialog } from "../workspace/officeCheckIn/officeCheckInTestHarness";
 
 const dom = installPortalDom("https://citius.test/portal/travellers");
 const nothing = () => undefined;
@@ -17,14 +13,14 @@ const always = () => true;
 // The row `listTravellers`, `listTourManagers` and `listJobCards` send: a Job Card counts its
 // series and does not list them.
 const JOB = { clientName: "Harbourline", id: "job_1", jobCode: "JC/AB/084", travelBatchCount: 1 };
-const TRAVELLER = {
+const _TRAVELLER = {
   fullName: "Meera Iyer",
   id: "traveller_1",
   jobCardId: "job_1",
   travelBatchId: "batch_1",
   travelBatchReference: "JC/AB/084 / B01",
 };
-const TOUR_MANAGER = {
+const _TOUR_MANAGER = {
   availabilityDate: "2026-12-01",
   email: "ravi@citius.test",
   id: "tm_1",
@@ -45,7 +41,7 @@ const LOADED = {
   ],
   status: "Exhausted",
 };
-const PARTIAL = { results: LOADED.results.slice(1), status: "CanLoadMore" };
+const _PARTIAL = { results: LOADED.results.slice(1), status: "CanLoadMore" };
 const OTHER_JOB = { ...JOB, id: "job_2", jobCode: "JC/AB/085" };
 const LISTS = { jobCards: [JOB, OTHER_JOB] };
 let series = LOADING;
@@ -55,15 +51,12 @@ let createRoot;
 let EntityModal;
 let PortalConfirmProvider;
 let PortalToastProvider;
-let HotelsView;
 let JobCardTravelBatchesCell;
 let PnrRowMenu;
 let SeatRowMenu;
 let TicketRowMenu;
-let TourManagersView;
 let invoiceColumns;
 let leaveColumns;
-let travellerRowMenu;
 
 beforeAll(async () => {
   mock.module("convex/react", () => ({
@@ -85,9 +78,6 @@ beforeAll(async () => {
     { EntityModal },
     { PortalConfirmProvider },
     { PortalToastProvider },
-    { TourManagersView },
-    { travellerRowMenu },
-    { HotelsView },
     { JobCardTravelBatchesCell },
     { PnrRowMenu },
     { SeatRowMenu },
@@ -99,9 +89,6 @@ beforeAll(async () => {
     import("../EntityModal"),
     import("../PortalConfirmDialog"),
     import("../PortalToast"),
-    import("../workspace/operations/TourManagersView"),
-    import("../workspace/operations/travellerList/TravellerRowMenu"),
-    import("../workspace/operations/HotelsView"),
     import("../workspace/operations/JobCardTravelBatchesCell"),
     import("../workspace/ticketing/ticketList/PnrRowMenu"),
     import("../workspace/ticketing/ticketList/SeatRowMenu"),
@@ -187,19 +174,6 @@ async function openedByEdit(rowActions) {
   return opened[0];
 }
 
-const editTraveller = (openModal) =>
-  travellerRowMenu(TRAVELLER, { deleteItem: nothing, has: always, openModal });
-const editTourManager = (openModal) => (
-  <TourManagersView
-    canAssign
-    deleteItem={nothing}
-    has={always}
-    openModal={openModal}
-    removeTourManager={nothing}
-    rows={[TOUR_MANAGER]}
-  />
-);
-
 function field(label) {
   const { htmlFor } = [...document.querySelectorAll("label")].find((node) =>
     node.textContent.startsWith(label)
@@ -207,7 +181,7 @@ function field(label) {
   return document.getElementById(htmlFor);
 }
 
-async function choose(label, option) {
+async function _choose(label, option) {
   await act(async () =>
     field(label).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))
   );
@@ -219,7 +193,7 @@ async function choose(label, option) {
 }
 
 /** Opens the dialog, makes the change, saves, and returns the command the server is sent. */
-async function saveAfter(opened, change) {
+async function _saveAfter(opened, change) {
   const saved = [];
   const page = await render(<Dialog {...opened} lists={LISTS} saved={saved} />);
   await openDialog();
@@ -229,69 +203,7 @@ async function saveAfter(opened, change) {
   return saved[0];
 }
 
-for (const { command, name, note, row } of [
-  { command: "updateTraveller", name: "traveller", note: "Special Requests", row: editTraveller },
-  { command: "updateTourManager", name: "Tour Manager entry", note: "Notes", row: editTourManager },
-]) {
-  describe(`The Travel Batch of a ${name}`, () => {
-    for (const [state, list] of Object.entries({ LOADED, LOADING, PARTIAL })) {
-      test(`Stays when another field is saved, with the series list ${state}`, async () => {
-        series = list;
-        const opened = await openedByEdit(row);
-        const typeNote = () => act(async () => typeInto(dom, field(note), "Prefers aisle"));
-        const [sent, payload] = await saveAfter(opened, async () => {
-          expect(field("Travel in Series").textContent).not.toContain("Unbatched");
-          await typeNote();
-        });
-        expect(sent).toBe(command);
-        expect(payload.travelBatchId).toBe("batch_1");
-        expect(payload.specialRequests ?? payload.notes).toBe("Prefers aisle");
-      });
-    }
-
-    test("Changes only to what the person picks, or with a Job Card that can change", async () => {
-      series = LOADED;
-      const opened = await openedByEdit(row);
-      const [, moved] = await saveAfter(opened, () =>
-        choose("Travel in Series", "JC/AB/084 / B02")
-      );
-      expect(moved.travelBatchId).toBe("batch_2");
-      const [, removed] = await saveAfter(opened, () => choose("Travel in Series", "Unbatched"));
-      expect(removed.travelBatchId).toBe("");
-      if (command === "updateTraveller") {
-        const locked = await saveAfter(opened, () => {
-          expect(field("Job Card").readOnly).toBe(true);
-          expect(field("Job Card").value).toContain("JC/AB/084");
-        });
-        expect(locked[1].travelBatchId).toBe("batch_1");
-        return;
-      }
-      const [, sameJob] = await saveAfter(opened, () =>
-        choose("Job Card", "JC/AB/084 - Harbourline")
-      );
-      expect(sameJob.travelBatchId).toBe("batch_1");
-      const [, otherJob] = await saveAfter(opened, () =>
-        choose("Job Card", "JC/AB/085 - Harbourline")
-      );
-      expect(otherJob.travelBatchId).toBe("");
-    });
-  });
-}
-
-test("Series are read for the open dialog's Job Card, and not while no dialog is open", async () => {
-  series = LOADED;
-  const { initial } = await openedByEdit(editTraveller);
-  seriesReads.length = 0;
-  const closed = await render(<Dialog initial={initial} lists={LISTS} modal={null} saved={[]} />);
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  await closed.unmount();
-  expect(seriesReads).toEqual([]);
-  await saveAfter({ initial, modal: "traveller" }, nothing);
-  expect([...new Set(seriesReads)]).toEqual(["job_1"]);
-});
-
 const ON_A_JOB = { id: "row_1", jobCardId: "job_9", jobCode: "JC/AB/099" };
-const HOTEL = { ...ON_A_JOB, name: "Grand" };
 const INVOICE = { ...ON_A_JOB, expectedAmount: 10, invoiceNumber: "INV-1", receivedAmount: 0 };
 const LEAVE = {
   endDate: "2027-02-18",
@@ -306,9 +218,6 @@ const LEAVE = {
 const actionOf = (columns, row) => columns.find(({ id }) => id === "action").render(row);
 /** The row's Edit in each list whose dialog shows a link it cannot change. */
 const LOCKED_LINKS = {
-  hotel: (openModal) => (
-    <HotelsView deleteItem={nothing} has={always} openModal={openModal} rows={[HOTEL]} />
-  ),
   invoice: (openModal) => actionOf(invoiceColumns({ openModal }), INVOICE),
   pnr: (openModal) => <PnrRowMenu openModal={openModal} row={{ ...ON_A_JOB, pnrCode: "PNR1" }} />,
   seat: (openModal) => (
@@ -317,8 +226,6 @@ const LOCKED_LINKS = {
   ticket: (openModal) => (
     <TicketRowMenu openModal={openModal} row={{ ...ON_A_JOB, ticketNumber: "T-1" }} />
   ),
-  traveller: (openModal) =>
-    travellerRowMenu({ ...TRAVELLER, ...ON_A_JOB }, { has: always, openModal }),
 };
 
 describe("A link that Edit cannot change reads as its record, with no list loaded", () => {

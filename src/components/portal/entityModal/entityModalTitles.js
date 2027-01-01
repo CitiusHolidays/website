@@ -44,7 +44,6 @@ export function getEntityModalTitle(modal, form, has, access) {
       assignTicketingOwner: "Assign Ticketing SPOC",
       expense: editOrCreateTitle(form.entityId, "Edit Expense", "Add Expense"),
       expenseReject: "Reject expense",
-      hotel: editOrCreateTitle(form.entityId, "Edit Hotel", "Add Hotel"),
       invoice: editOrCreateTitle(form.entityId, "Edit Invoice", "Generate Invoice"),
       jobCard: editOrCreateTitle(form.entityId, "Edit Job Card", "Open Job Card"),
       leave_create: leaveTitle(form, has),
@@ -61,11 +60,8 @@ export function getEntityModalTitle(modal, form, has, access) {
       seat: editOrCreateTitle(form.entityId, "Edit Seat Allocation", "Save Seat Allocation"),
       staff: "Staff Allowlist Entry",
       ticket: editOrCreateTitle(form.entityId, "Edit Ticket", "Issue Ticket"),
-      tourManager: editOrCreateTitle(form.entityId, "Edit Tour Manager", "Add Tour Manager"),
       travelBatch: editOrCreateTitle(form.entityId, "Edit Series Details", "Add Series Details"),
       traveller: editOrCreateTitle(form.entityId, "Edit Traveller", "Add Traveller"),
-      visa: editOrCreateTitle(form.entityId, "Edit Visa Record", "Update Visa Status"),
-      visa_create: "Create Visa Record",
     }[modal] || ""
   );
 }

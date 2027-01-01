@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { createFakeGoogleDrive } from "../../test-helpers/fakeGoogleDrive";
+import { createFakeGoogleDrive, stubServer } from "../../test-helpers/fakeGoogleDrive";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -75,6 +75,7 @@ beforeEach(() => {
   vi.stubEnv("GOOGLE_DRIVE_CLIENT_ID", "synthetic-client-id");
   vi.stubEnv("GOOGLE_DRIVE_CLIENT_SECRET", "synthetic-client-secret");
   vi.stubEnv("CONVEX_SITE_URL", "https://synthetic.convex.site");
+  stubServer(vi.stubEnv);
   vi.stubEnv("SITE_URL", "https://crm.citius.test");
   fake = createFakeGoogleDrive();
   vi.stubGlobal("fetch", fake.fetch);
@@ -345,6 +346,7 @@ interface SignInObservation {
 }
 
 const NOTHING_PENDING = {
+  leftoverPassports: [],
   leftoverTempDocs: [],
   manualRevocations: [],
   pendingRevocations: 0,
@@ -463,9 +465,13 @@ describe("Google Drive connection", () => {
     ).toMatchObject({ connection: "not_configured" });
   });
 
-  test("reports not configured, and refuses to start, when ENCRYPTION_KEY is missing", async () => {
+  test.each([
+    ["is missing", ""],
+    ["is not base64", "not a key!"],
+    ["is too short to encrypt with", "c2hvcnQ="],
+  ])("reports not configured, and refuses to start, when ENCRYPTION_KEY %s", async (_what, key) => {
     const h = await seed();
-    vi.stubEnv("ENCRYPTION_KEY", "");
+    vi.stubEnv("ENCRYPTION_KEY", key);
     expect(await connectionStatus(h)).toEqual({ ...NOTHING_PENDING, state: "not_configured" });
     await expect(startOAuth(h)).rejects.toThrow("not set up");
     expect(
@@ -769,6 +775,28 @@ describe("Google Drive connection lifecycle", () => {
     expect(await revocations(h)).toMatchObject([
       { attempts: 1, exhausted: false, nextAttemptAt: before.nextAttemptAt },
     ]);
+  });
+
+  test("a grant to revoke by hand is listed however many others wait before it", async () => {
+    const h = await seed();
+    await h.t.run(async (ctx) => {
+      await Promise.all(
+        Array.from({ length: 60 }, (_, index) =>
+          ctx.db.insert("googleDriveRevocations", {
+            accountEmail: `drive-${index}@citius.example`,
+            attempts: index === 59 ? MAX_AUTOMATIC_REVOKE_ATTEMPTS : 1,
+            createdAt: index,
+            encryptedRefreshToken: "unused",
+            exhausted: index === 59,
+            nextAttemptAt: index,
+            reason: "disconnected",
+          })
+        )
+      );
+    });
+    const status = await connectionStatus(h);
+    expect(status.pendingRevocations).toBe(60);
+    expect(status.manualRevocations).toMatchObject([{ accountEmail: "drive-59@citius.example" }]);
   });
 
   test("the automatic retry selects due, unexhausted grants before taking its batch", async () => {
@@ -1779,6 +1807,90 @@ describe("temporary Doc cleanup", () => {
     expect((await latest(h)).run.cleanupPending).toBe(0);
   });
 
+  /** A scan whose temporary Doc Drive made while the answer never came. */
+  async function scanWithLostAnswer(h: Harness) {
+    fake.addFolder(FOLDER);
+    fake.addFile(FOLDER, {
+      id: "file-lost",
+      mimeType: "image/jpeg",
+      name: "lost.jpg",
+      ocrText: syntheticMrz("VERMA<<ASHA"),
+    });
+    fake.state.faults.push({ kind: "lost", match: ({ path }) => path.endsWith("/copy"), times: 1 });
+    await runScan(h);
+  }
+
+  test("a Doc whose creation answer was lost is found by its mark and deleted, and no other", async () => {
+    const h = await seed();
+    await connect(h);
+    await scanWithLostAnswer(h);
+    // Nobody knows its id: that is the fault.
+    expect(await tempDocRows(h)).toEqual([]);
+    const [lost] = fake.liveTempDocs();
+    // A person's copy of it takes its marks along; another Doc only looks like one of ours.
+    fake.addTempDoc("persons-copy", "file-lost", {
+      appProperties: fake.marksOf(lost),
+      isSomebodyElses: true,
+    });
+    fake.addTempDoc("unmarked", "file-lost");
+    // Too recent: whoever made it may be reading it.
+    await maintain(h);
+    expect(fake.liveTempDocs()).toEqual([lost, "persons-copy", "unmarked"]);
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+    await maintain(h);
+    expect(fake.liveTempDocs()).toEqual(["persons-copy", "unmarked"]);
+    expect(await tempDocRows(h)).toEqual([]);
+  });
+
+  test("a lost Doc of another server on the same Google account is left alone, also at a disconnect", async () => {
+    const h = await seed();
+    await connect(h);
+    vi.stubEnv("CONVEX_SITE_URL", "https://live.convex.site");
+    await scanWithLostAnswer(h);
+    const [live] = fake.liveTempDocs();
+    vi.stubEnv("CONVEX_SITE_URL", "https://synthetic.convex.site");
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+    await maintain(h);
+    expect(fake.liveTempDocs()).toEqual([live]);
+    await disconnect(h);
+    expect(await tempDocRows(h)).toEqual([]);
+    expect(fake.liveTempDocs()).toEqual([live]);
+  });
+
+  test("a lost Doc Drive will not delete is recorded once, and backs off like the others", async () => {
+    const h = await seed();
+    await connect(h);
+    await scanWithLostAnswer(h);
+    fake.updateFile("file-lost", { behavior: "delete_fails" });
+    vi.setSystemTime(Date.now() + 31 * 60 * 1000);
+    await maintain(h);
+    await maintain(h);
+    expect(await tempDocRows(h)).toMatchObject([
+      { attempts: 1, driveFileId: fake.liveTempDocs()[0], exhausted: false },
+    ]);
+  });
+
+  test("a disconnect records a lost Doc first, so an Admin sees it in the account left behind", async () => {
+    const h = await seed();
+    await connect(h);
+    await scanWithLostAnswer(h);
+    await disconnect(h);
+    expect((await connectionStatus(h)).leftoverTempDocs).toEqual([
+      { accountEmail: "crm-drive@citius.example", connected: false, count: 1, more: false },
+    ]);
+  });
+
+  test("a disconnect goes on when Drive cannot be asked for lost Docs", async () => {
+    const h = await seed();
+    await connect(h);
+    fake.state.faults.push({
+      kind: "refused",
+      match: ({ method, path }) => method === "GET" && path.endsWith("/files"),
+      times: 9,
+    });
+    expect(await disconnect(h)).toEqual({ revoked: true });
+  });
+
   test("a Doc left in an account that is no longer connected is kept and shown to Admins", async () => {
     const h = await seed();
     await connect(h);
@@ -1988,9 +2100,14 @@ describe("scheduled jobs on an already-active control plane", () => {
     expect(await h.t.action(internal.operationalScheduledJobs.maintainGoogleDrive, {})).toEqual({
       executed: false,
     });
+    const { missing } = await h.t.query(internal.crm.settings.inspectOperationalControlCatalog, {
+      at: Date.now(),
+    });
     const migrated = await h.t.mutation(internal.crm.settings.migrateOperationalControlCatalog, {
       ...RELEASE_TARGET,
+      addKeys: missing.map(({ key }) => key),
       commandId: "3c3c3c3c-1010-4010-8010-101010101010",
+      keepDisabled: [],
       reason: "Initialise controls added since activation.",
     });
     expect(migrated.initializedControlKeys).toEqual(

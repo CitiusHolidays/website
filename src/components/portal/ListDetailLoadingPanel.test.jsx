@@ -5,37 +5,26 @@ import AccountsJobCardsLoading from "@/app/portal/accounts/job-cards/loading";
 import ContractingLoading from "@/app/portal/contracting/loading";
 import DestinationPagesLoading from "@/app/portal/destination-pages/(list)/loading";
 import EmployeesOnLeaveLoading from "@/app/portal/employees-on-leave/loading";
-import ExternalTourManagersLoading from "@/app/portal/external-tour-managers/loading";
 import FlightsLoading from "@/app/portal/flights/loading";
-import HotelsLoading from "@/app/portal/hotels/loading";
 import InboundLeadsLoading from "@/app/portal/inbound-leads/loading";
 import JobCardsLoading from "@/app/portal/job-cards/(list)/loading";
-import PassportLoading from "@/app/portal/passport/loading";
 import ProposalsLoading from "@/app/portal/proposals/loading";
 import ReportsLoading from "@/app/portal/reports/loading";
 import SeatAllocationLoading from "@/app/portal/seat-allocation/loading";
 import TeamLoading from "@/app/portal/team/loading";
 import TicketDashboardLoading from "@/app/portal/ticketing/loading";
 import TicketsLoading from "@/app/portal/tickets/loading";
-import TourManagersLoading from "@/app/portal/tour-managers/loading";
 import TravelScheduleLoading from "@/app/portal/travel-schedule/loading";
-import TravellersLoading from "@/app/portal/travellers/loading";
-import VisaLoading from "@/app/portal/visa/loading";
 
 const LIST_ROUTES = [
   [ContractingLoading, "Contracting Dashboard", 9],
   [ProposalsLoading, "Proposals", 7],
   [JobCardsLoading, "Job Cards", 9],
-  [VisaLoading, "Visa Tracking", 8],
-  [PassportLoading, "Passport Documents", 7],
-  [TravellersLoading, "Traveller Master Sheet", 9],
-  [TourManagersLoading, "Tour Managers", 8],
   [SeatAllocationLoading, "Seat Allocation", 7],
   [TicketsLoading, "All Tickets", 8],
   [TeamLoading, "Team Directory", 7],
   [InboundLeadsLoading, "Inbound Leads", 4],
   [DestinationPagesLoading, "Destination pages", 6],
-  [ExternalTourManagersLoading, "External tour managers", 4],
   [TravelScheduleLoading, "Travel schedule", 5],
   [AccountsJobCardsLoading, "Accounts / Job Card Creation", 8],
 ];
@@ -58,7 +47,6 @@ test.each(LIST_ROUTES)(
 const OWN_PAGES = [
   [EmployeesOnLeaveLoading, "Leave", [26]],
   [TicketDashboardLoading, "Ticket Dashboard", [9]],
-  [HotelsLoading, "Hotel / Rooming List", [5]],
   [FlightsLoading, "Flights & PNR", [13]],
   [ReportsLoading, "Reports", [9, 5]],
 ];

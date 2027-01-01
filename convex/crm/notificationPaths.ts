@@ -133,7 +133,16 @@ function queryDestinations(id: string, title: string): RecordDestination[] {
     : [query];
 }
 
+/** The notice of a passport drop: "JC-1: 38 passports read, 2 need you". Its work is on the trip. */
+const PASSPORTS_READ = /: \d+ passports? read\b/;
+
 function jobCardDestinations(id: string, title: string): RecordDestination[] {
+  if (PASSPORTS_READ.test(title)) {
+    return [
+      { href: `/portal/operations/trip/${encodeURIComponent(id)}`, page: "travellers" },
+      ...jobCard(id, title),
+    ];
+  }
   const open = ASSIGN_OWNER_FORMS.get(title);
   return open ? [onPage("job-cards", ["open", open], ["id", id])] : jobCard(id, title);
 }

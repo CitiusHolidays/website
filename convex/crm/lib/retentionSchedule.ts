@@ -136,6 +136,38 @@ export function jobCardTripEndDate(job: Doc<"jobCards">, batches: Doc<"travelBat
   return latestDate(ends.filter((end): end is string => end !== null));
 }
 
+type DatePair = Pick<Doc<"jobCards">, "travelEndDate" | "travelStartDate">;
+
+/**
+ * The mark for a Job Card or Travel Batch whose dates were just written, when its end came earlier or
+ * was set for the first time: only that can bring a deletion forward, so only that may be the typing
+ * mistake that deletes a trip's passports. A later end needs none, so a trip whose dates nobody put
+ * back goes on its day.
+ */
+export function tripEndMark(before: DatePair | null, after: DatePair, now: number) {
+  // Without a start a batch goes by its Job Card's dates, which may end earlier.
+  const [old, next] = [before, after].map((dates) =>
+    dates?.travelStartDate ? tripEndDate(dates) : null
+  );
+  const isChanged =
+    (before?.travelEndDate ?? "") !== (after.travelEndDate ?? "") ||
+    (before?.travelStartDate ?? "") !== (after.travelStartDate ?? "");
+  return isChanged && !(old && next && next >= old) ? { tripEndMovedAt: now } : {};
+}
+
+/**
+ * A wrong date can be put right for this long before anything is deleted by it, and nothing that arrived
+ * more lately than this goes: the date may have been wrong for longer.
+ */
+const NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** What arrived before this may go. */
+export const noticeCutoff = (asOf: number) => asOf - NOTICE_MS;
+
+/** Whether the end of a trip was brought forward so lately that it may still be a typing mistake. */
+export const isTripEndNew = (row: Pick<Doc<"jobCards">, "tripEndMovedAt"> | null, asOf: number) =>
+  row?.tripEndMovedAt !== undefined && row.tripEndMovedAt > noticeCutoff(asOf);
+
 export type TripRetentionVerdict = "expired" | "kept_trip_recent" | "kept_undated";
 
 export function tripRetentionVerdict(

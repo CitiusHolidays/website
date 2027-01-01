@@ -26,6 +26,8 @@ import { buildTravellerListSearchText, markListSearchDirty } from "../listSearch
 import { forgetScannedDetails } from "../passportScanRowDetails";
 import { forgetKeptOf } from "../personalHashKept";
 import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
+import { syncTravellerCounts } from "../tripCounts";
+import { forgetTripPassports } from "../tripPassportErase";
 
 /**
  * Traveller records (director decision, 7 Nov 2026) are anonymised three years after the trip
@@ -107,6 +109,7 @@ async function stripDependents(ctx: MutationCtx, traveller: Doc<"travellers">) {
     }),
     forgetKeptOf(ctx, [traveller._id, ...passports.map(({ _id }) => _id)]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
+    forgetTripPassports(ctx, traveller._id),
     ...meals.map((meal) => ctx.db.delete("mealPreferences", meal._id)),
     ...rooming.map((entry) =>
       ctx.db.patch("roomingListEntries", entry._id, { notes: undefined, sharingWith: undefined })
@@ -147,9 +150,12 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     hotelAllocation: undefined,
     importedValues: undefined,
     importKey: undefined,
+    lastChanges: undefined,
     marketingConsentNote: undefined,
     passportCheckStatus: undefined,
+    passportDetailsOnly: undefined,
     passportExpiryDate: undefined,
+    passportPictureMissing: undefined,
     retentionAnonymisedAt: complete ? now : undefined,
     sourceDealerName: undefined,
     sourceDescription: undefined,
@@ -166,6 +172,7 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
       { jobCode: job?.jobCode, travelBatchReference: traveller.travelBatchReference }
     ),
   });
+  await syncTravellerCounts(ctx, traveller._id);
   await deleteEntityNotifications(ctx, "traveller", String(traveller._id));
   await markListSearchDirty(ctx, "travellers", String(traveller._id));
   await scheduleCrmMetricSync(ctx, "travellers", String(traveller._id));

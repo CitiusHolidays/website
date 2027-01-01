@@ -12,9 +12,9 @@ import {
 import { publishedPlanTitle } from "../lib/dayPlanChanges";
 import { announceDayPlan } from "../lib/dayPlanReminders";
 import { latestPublishedPlan, newestPlanVersion, planInUse } from "../lib/publishedPlan";
-import { isTravelling } from "./fieldSync";
 import { createActivity } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { isTravelling } from "./lib/travellerCounting";
 import { requireWholeTrip } from "./tourManagerGroupScope";
 
 /**

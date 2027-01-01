@@ -31,6 +31,13 @@ use different export shapes, and the graph legitimately contains Undici 7 and
 - Patch `unzipper@0.12.5` (`patches/`): its S3 reader requires
   `@aws-sdk/client-s3` without declaring it, which stops `next build` and the
   Convex bundle. The patched reader throws; nothing here uses it.
+- Patch `convex-test@0.0.76` (`patches/`), a test tool only: its database read a
+  whole table for every index lookup, so the test of a trip with 2,000 people
+  took about 110 of its 120 seconds. The patch finds the documents with a string
+  in one field directly, and still checks the range on each. It holds for
+  that version alone: at another one Bun warns, leaves the patch out, and tests
+  give the same answers, only slower. It goes once `convex-test` does this itself. `convex/fakeDatabaseIndex.convex.integration.ts`
+  compares its answers with the whole table.
 - Verify reproducibility with `bun install --frozen-lockfile` and enforce the
   result with `bun audit --audit-level=high`.
 - Keep the separate `citius-blog` Sanity Studio independent; this decision

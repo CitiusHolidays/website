@@ -14,7 +14,10 @@ import {
   TRAVELLER_MASTER_EXPORT_HEADERS,
   VISA_EXPORT_HEADERS,
 } from "../../src/lib/portal/passengerSpreadsheetHeaders";
+import { NOT_CONFIRMED } from "../../src/lib/portal/spreadsheetRoomTypes";
+import { NOT_TRAVELLING } from "../../src/lib/portal/spreadsheetTravelling";
 import { hasOwnKey, type RuntimeValue } from "../lib/runtimeValues";
+import { writtenRoom } from "./lib/roomText";
 import { passportTravelState } from "./passengerExportReadiness";
 import { isCalendarDate } from "./referenceTimePolicy";
 
@@ -165,7 +168,7 @@ function travellerRow(row: PassengerExportRow, index: number): PassengerExportRo
     row.guardianNames?.[0] || "",
     row.guardianNames?.[1] || "",
     parentalConsentLabel(row),
-    "",
+    row.notTravelling ? NOT_TRAVELLING : "",
   ];
 }
 
@@ -205,8 +208,12 @@ function roomingRow(row: PassengerExportRow, index: number): PassengerExportRowV
     item.gender,
     item.names.surname,
     item.names.givenName,
-    roomType(row.roomType),
-    row.hotelAllocation || item.remarks,
+    // A kind of room ("Twin") can stand in the same field, and is no room.
+    writtenRoom(row) ? (row.hotelAllocation?.trim() ?? "") : "",
+    row.roomTypeConfirmed === false
+      ? `${roomType(row.roomType)}${NOT_CONFIRMED}`
+      : roomType(row.roomType),
+    item.remarks,
     item.passport.number || "",
     date(item.passport.issueDate),
     date(item.passport.expiryDate),
@@ -219,7 +226,6 @@ function roomingRow(row: PassengerExportRow, index: number): PassengerExportRowV
     "",
     "",
     row.travelBatchReference || "",
-    "",
   ];
 }
 

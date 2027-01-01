@@ -15,8 +15,6 @@ export const PASSPORT_CHECKS = {
   verified: { label: "Verified", tone: "green" },
 } as const satisfies Record<PassportCheckStatus, { label: string; tone: BadgeTone }>;
 
-export const PASSPORT_CHECK_STATUSES = ["pending", "verified", "correction_required"] as const;
-
 export interface PassportCheckRow {
   /**
    * The server's answer for the row: a status, "none" where the CRM has no scan and no details to
@@ -30,23 +28,4 @@ export interface PassportCheckRow {
 export function shownPassportCheck(row: PassportCheckRow): PassportCheckStatus | null {
   const status = row.passportCheckStatus ?? "";
   return hasOwnKey(PASSPORT_CHECKS, status) ? status : null;
-}
-
-/**
- * Whether a row offers the check: also for a passport marked Received by hand or by a sheet, whose
- * details nobody has typed in yet.
- */
-export function mayOpenPassportCheck(row: PassportCheckRow) {
-  return Boolean(
-    shownPassportCheck(row) ||
-      (row.passportCheckStatus === "none" && row.passportStatus === "Received")
-  );
-}
-
-/** The rows that show this check, for the list's filter. */
-export function filterByPassportCheck<Row extends PassportCheckRow>(
-  rows: Row[] | undefined,
-  status: string
-): Row[] {
-  return (rows ?? []).filter((row) => !status || shownPassportCheck(row) === status);
 }

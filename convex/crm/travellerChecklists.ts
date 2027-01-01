@@ -15,9 +15,9 @@ import {
   storedState,
   storedStates,
 } from "../lib/travellerChecklist";
-import { isTravelling } from "./fieldSync";
 import { createActivity } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { isTravelling } from "./lib/travellerCounting";
 import { boundedPaginationOptions } from "./paginationPolicy";
 import { assertReferenceDate } from "./referenceTimePolicy";
 import { requireWholeTrip } from "./tourManagerGroupScope";

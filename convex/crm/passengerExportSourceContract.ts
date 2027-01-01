@@ -24,7 +24,6 @@ interface PassengerExportPassportCheck {
 }
 
 export interface PassengerExportSourceRow {
-  cancellation: boolean;
   contactNo: string;
   createdAt: number;
   encryptedPassportPayload: string;
@@ -35,11 +34,13 @@ export interface PassengerExportSourceRow {
   guardianNames: string[];
   hotelAllocation: string;
   isMinor: boolean | null;
-  lastMinuteDrop: boolean;
+  notTravelling: boolean;
   parentalConsentReceived: boolean | null;
   passportCheck: PassengerExportPassportCheck;
   paymentType: string;
   roomType: string;
+  /** Absent in an export that was under way before it was asked. */
+  roomTypeConfirmed?: boolean;
   sourceDealerCode: string;
   sourceDealerName: string;
   sourceDescription: string;
@@ -80,7 +81,6 @@ const passportCheckValidator = v.object({
 });
 
 export const passengerExportSourceRowValidator = v.object({
-  cancellation: v.boolean(),
   contactNo: v.string(),
   createdAt: v.number(),
   encryptedPassportPayload: v.string(),
@@ -91,11 +91,12 @@ export const passengerExportSourceRowValidator = v.object({
   guardianNames: v.array(v.string()),
   hotelAllocation: v.string(),
   isMinor: v.union(v.boolean(), v.null()),
-  lastMinuteDrop: v.boolean(),
+  notTravelling: v.boolean(),
   parentalConsentReceived: v.union(v.boolean(), v.null()),
   passportCheck: passportCheckValidator,
   paymentType: v.string(),
   roomType: v.string(),
+  roomTypeConfirmed: v.optional(v.boolean()),
   sourceDealerCode: v.string(),
   sourceDealerName: v.string(),
   sourceDescription: v.string(),
@@ -143,6 +144,7 @@ export const passengerExportSourcePageValidator = v.object({
 export const passengerExportPassportPageValidator = v.object({
   continueCursor: v.string(),
   isDone: v.boolean(),
+  notTravelling: v.number(),
   page: v.array(
     v.object({
       encryptedPassportPayload: v.string(),

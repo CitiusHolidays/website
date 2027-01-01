@@ -138,20 +138,6 @@ describe("ValidateModalForm", () => {
     expect(() => validateModalForm("seat", { jobCardId: "job_1", seatNumber: "" })).toThrow(
       "Seat number is required."
     );
-    expect(() => validateModalForm("tourManager", { jobCardId: "job_1", staffId: "" })).toThrow(
-      "Select a tour manager."
-    );
-    expect(() =>
-      validateModalForm("tourManager", {
-        jobCardId: "job_1",
-        staffId: "",
-        tourManagerName: "External TM",
-      })
-    ).not.toThrow();
-    expect(() => validateModalForm("visa", { visaRecordId: "" })).toThrow("Select a visa record.");
-    expect(() => validateModalForm("visa_create", { travellerId: "" })).toThrow(
-      "Select a traveller."
-    );
   });
 
   test("Rejects missing visible required fields across finance and approval modals", () => {

@@ -130,7 +130,7 @@ async function isOnAnotherGuest(
  * Where that would give two guests of a Job Card one hash, nobody is merged, renamed or refused: the
  * old hash is kept, keyed, and the passport check and the next sheet show the two as always.
  */
-async function rebuiltNumber(ctx: QueryCtx, details: Doc<"passportDetails">) {
+export async function rebuiltNumber(ctx: QueryCtx, details: Doc<"passportDetails">) {
   const kept = { passportNumberHash: await keyedHashOf(details.passportNumberHash ?? "") };
   const number = (await readPassportPayload(details.encryptedPayload))?.number;
   if (!number) {

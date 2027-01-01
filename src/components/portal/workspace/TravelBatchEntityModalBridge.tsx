@@ -53,9 +53,7 @@ export function TravelBatchEntityModalBridge({
       submit={workspace.submit}
       team={workspace.team}
       travellers={workspace.travellers}
-      travellersWithoutVisa={workspace.travellersWithoutVisa}
       updateForm={workspace.updateForm}
-      visas={workspace.visas}
     />
   );
 }

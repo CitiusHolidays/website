@@ -3,7 +3,6 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
 import { activeTravellerEntitlement } from "../customerTripInvites";
 import {
-  isTravelling,
   knownIds,
   loadOfficeReadableJobCard,
   loadScopedTravellers,
@@ -16,6 +15,7 @@ import {
 } from "./fieldSync";
 import { createActivity, PERMISSIONS, requireStaff } from "./lib";
 import { insertWithE2eOwnership } from "./lib/e2eOwnership";
+import { isTravelling } from "./lib/travellerCounting";
 import { loadRowsByIdInBatches } from "./paginationPolicy";
 
 /**

@@ -96,7 +96,7 @@ test.describe("@workflow Passenger import and export resume", () => {
     await uploadWorkbook(importDialog, workbook, fileName);
     await importDialog.getByRole("button", { name: "Upload Ticketing List" }).click();
 
-    const reconciliation = spreadsheetDialog(page, "Import reconciliation");
+    const reconciliation = spreadsheetDialog(page, "What the upload did");
     await expect(reconciliation).toContainText("Created 120, updated 0, failed 0 of 120", {
       timeout: 90_000,
     });

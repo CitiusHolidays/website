@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { marketingConsentValidator } from "../lib/guestContacts";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
 import { travellerPassportCheckValidator } from "./lib/passportCheckRules";
+import { travellerNotRecordedFieldValidator } from "./tripPassportTables";
 
 const isoDateTimeValidator = v.string();
 export const travellerLinkValidator = v.object({ fullName: v.string(), id: v.id("travellers") });
@@ -29,6 +30,8 @@ export const travellerOutputValidator = v.object({
   biometricAppointmentDate: v.string(),
   callingStatus: callingStatusValidator,
   cancellation: v.boolean(),
+  /** Which press changed a field last and can still be taken back on it. Ids only (`lib/changeMarks`). */
+  changedBy: v.record(v.string(), v.string()),
   clientName: v.string(),
   contactNo: v.string(),
   createdAt: isoDateTimeValidator,
@@ -55,6 +58,8 @@ export const travellerOutputValidator = v.object({
   marketingConsentNote: v.string(),
   marketingConsentRecordedAt: v.union(v.number(), v.null()),
   marketingConsentRecordedBy: v.string(),
+  /** Fields that hold a stand-in because nobody has recorded them (ADR 0023). */
+  notRecordedFields: v.array(travellerNotRecordedFieldValidator),
   // Operations' "Parental consent received" mark; null unless recorded on a minor (ADR 0018).
   parentalConsent: v.union(
     v.object({ note: v.string(), receivedAt: v.number(), recordedByName: v.string() }),
@@ -63,6 +68,7 @@ export const travellerOutputValidator = v.object({
   // Blank for a caller who may not open this traveller's passport; "none" where nothing is stored.
   passportCheckStatus: v.union(travellerPassportCheckValidator, v.literal("")),
   passportExpiryDate: v.string(),
+  passportPictureMissing: v.boolean(),
   passportStatus: v.string(),
   paymentType: paymentTypeValidator,
   roomType: roomTypeValidator,
@@ -80,8 +86,12 @@ export const travellerOutputValidator = v.object({
   visaStatus: v.string(),
 });
 
-export const travellerListPageResultValidator = paginationResultValidator(travellerOutputValidator);
-export const travellerListRowResultValidator = v.union(travellerOutputValidator, v.null());
+const travellerRowValidator = travellerOutputValidator.extend({
+  /** `hotelAllocation` when it is a room, and empty when it is a kind of room or a hotel's name. */
+  room: v.string(),
+});
+export const travellerListPageResultValidator = paginationResultValidator(travellerRowValidator);
+export const travellerListRowResultValidator = v.union(travellerRowValidator, v.null());
 /** The slim rows and figures behind the Tour Managers calling board. */
 export const callingBoardResultValidator = v.object({
   complete: v.boolean(),
@@ -117,6 +127,8 @@ export const roomCountSummaryResultValidator = v.object({
     v.object({
       assignments: v.number(),
       clientName: v.string(),
+      /** Children on an extra bed, now. The hotel has to be asked for them. */
+      extraBeds: v.number(),
       id: v.id("jobCards"),
       jobCode: v.string(),
       roomTypes: v.array(roomTypeCountValidator),
@@ -134,6 +146,7 @@ export const roomCountSummaryResultValidator = v.object({
 
 export const visaStatusOutputValidator = v.union(
   v.literal("Not Required"),
+  v.literal("Visa on Arrival"),
   v.literal("Not Started"),
   v.literal("Checklist Shared"),
   v.literal("Documents Pending"),

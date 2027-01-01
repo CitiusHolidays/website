@@ -3,8 +3,6 @@
  * For recordListChecks.jsx.
  */
 
-import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
-
 const FOR_QUERY = / for Q-.*$/;
 
 const JOB_CARD = {
@@ -201,7 +199,7 @@ const traveller = (id, fields) => ({
 });
 
 /** The specimen passport of the ICAO standard. */
-const PASSPORT_CHECK = {
+const _PASSPORT_CHECK = {
   canDecide: true,
   checkedAt: null,
   checkedByName: "",
@@ -220,7 +218,7 @@ const PASSPORT_CHECK = {
   warnings: [],
 };
 
-const TRAVELLERS = [
+const _TRAVELLERS = [
   traveller("tr-1"),
   traveller("tr-2", {
     email: "",
@@ -241,7 +239,7 @@ const TRAVELLERS = [
   }),
 ];
 
-const visa = (id, fields) => ({
+const _visa = (id, fields) => ({
   appointmentDate: "2027-01-12",
   id,
   jobCardId: "job-1",
@@ -255,7 +253,7 @@ const visa = (id, fields) => ({
   ...fields,
 });
 
-const hotel = (id, fields) => ({
+const _hotel = (id, fields) => ({
   checkInDate: "2027-03-04",
   checkOutDate: "2027-03-08",
   city: "Denpasar",
@@ -268,7 +266,7 @@ const hotel = (id, fields) => ({
   ...fields,
 });
 
-const tourManager = (id, fields) => ({
+const _tourManager = (id, fields) => ({
   availabilityDate: "2027-02-01",
   callingStatus: "Pending",
   currentTour: "Bali, Asha Mills, March",
@@ -303,7 +301,7 @@ const lead = (id, fields) => ({
   ...fields,
 });
 
-const profile = (id, fields) => ({
+const _profile = (id, fields) => ({
   active: true,
   appAccess: { onboarding: "not_started", status: "none" },
   canManage: true,
@@ -352,7 +350,7 @@ const tour = (id, fields) => ({
   ...fields,
 });
 
-const MANAGES_PROFILES = new Set(["Admin", "Director Cement", "Directors", "Operations Head"]);
+const _MANAGES_PROFILES = new Set(["Admin", "Director Cement", "Directors", "Operations Head"]);
 
 /**
  * One entry for each list whose row opens its record. To add a list, add an entry:
@@ -445,53 +443,6 @@ export const LISTS = [
     view: "expenses",
   },
   {
-    extra: ["Past tours", "Source and context", "Tour experience"],
-    kind: "externalTourManager",
-    noun: "profile",
-    onlyOpens: true,
-    ownPage: () => import("../travel/ExternalTourManagersWorkspace"),
-    path: "/portal/external-tour-managers",
-    places: { "App access": null, Name: null },
-    read: "crm/externalTourManagerProfiles:get",
-    readsFor: (role) => ({
-      "crm/externalTourManagerProfiles:getAccess": () => ({
-        canManage: MANAGES_PROFILES.has(role),
-      }),
-    }),
-    recordActions: (_row, role) => (MANAGES_PROFILES.has(role) ? ["Edit"] : []),
-    rowFor: (row, role) => ({ ...row, canManage: MANAGES_PROFILES.has(role) }),
-    rowName: (row) => row.name,
-    rows: [
-      profile("x-1", { appAccess: { onboarding: "ready", status: "enabled" } }),
-      profile("x-2", {
-        appAccess: { onboarding: "pending", status: "enabled" },
-        destinations: [],
-        experienceSummary: "",
-        experienceYears: null,
-        phone: "",
-        reportedPastTours: null,
-        reportedPastToursNote: "",
-      }),
-      profile("x-3", { active: false }),
-    ],
-    source: "crm/externalTourManagerProfiles:list",
-    title: (row) => row.name,
-    view: "external-tour-managers",
-  },
-  {
-    extra: [],
-    kind: "hotel",
-    noun: "hotel",
-    path: "/portal/hotels",
-    read: "crm/ops:getHotelListRow",
-    rowName: (row) => row.name,
-    rows: [hotel("h-1"), hotel("h-2", { checkOutDate: "", clientName: "" }), hotel("h-3")],
-    search: "tab=hotels",
-    source: "crm/ops:listHotels",
-    title: (row) => row.name,
-    view: "hotels",
-  },
-  {
     extra: ["Email", "Mobile", "Notes"],
     kind: "inboundIntent",
     noun: "lead",
@@ -513,68 +464,6 @@ export const LISTS = [
     source: "crm/inboundQueryIntents:list",
     title: (row) => row.clientName,
     view: "inbound-leads",
-  },
-  {
-    answers: { "crm/passportCheck:openPassportCheck": PASSPORT_CHECK },
-    extra: ["Scan"],
-    kind: "passport",
-    noun: "passport",
-    path: "/portal/passport",
-    read: "crm/travellers:getListRow",
-    // The server leaves the check blank for someone who may not open the passport.
-    rowFor: (row, role) =>
-      canViewPassportScansInWorkspace({ roles: [role] })
-        ? row
-        : { ...row, passportCheckStatus: "" },
-    rowName: (row) => row.fullName,
-    rows: TRAVELLERS,
-    source: "crm/travellers:listPage",
-    title: (row) => row.fullName,
-    view: "passport",
-  },
-  {
-    extra: [],
-    kind: "rooming",
-    noun: "rooming entry",
-    path: "/portal/hotels",
-    read: "crm/travellers:getListRow",
-    rowName: (row) => row.fullName,
-    // The Rooming tab lists only travellers with a room or a hotel.
-    rows: TRAVELLERS.with(2, traveller("tr-3", { hotelAllocation: "", roomType: "Single" })),
-    search: "tab=rooming",
-    source: "crm/travellers:listPage",
-    title: (row) => row.fullName,
-    view: "hotels",
-  },
-  {
-    extra: ["Email", "Notes", "Phone", "Reporting instructions"],
-    kind: "tourManager",
-    noun: "tour manager",
-    path: "/portal/tour-managers",
-    places: { Name: null },
-    read: "crm/ops:getTourManagerListRow",
-    rowName: (row) => row.name,
-    rows: [
-      tourManager("tm-1"),
-      tourManager("tm-2", { currentTour: "", jobCardId: "", jobCode: "", status: "Available" }),
-      tourManager("tm-3"),
-    ],
-    source: "crm/ops:listTourManagers",
-    title: (row) => row.name,
-    view: "tour-managers",
-  },
-  {
-    extra: [],
-    kind: "traveller",
-    noun: "traveller",
-    pages: { "crm/jobCards:list": [JOB_CARD] },
-    path: "/portal/travellers",
-    read: "crm/travellers:getListRow",
-    rowName: (row) => row.fullName,
-    rows: TRAVELLERS,
-    source: "crm/travellers:listPage",
-    title: (row) => row.fullName,
-    view: "travellers",
   },
   {
     extra: [],
@@ -615,18 +504,6 @@ export const LISTS = [
     source: "crm/staffTravel:list",
     title: (row) => row.personName,
     view: "travel-schedule",
-  },
-  {
-    extra: [],
-    kind: "visa",
-    noun: "visa record",
-    path: "/portal/visa",
-    read: "crm/visa:getListRow",
-    rowName: (row) => `${row.travellerName} visa`,
-    rows: [visa("v-1"), visa("v-2", { appointmentDate: "", notes: "" }), visa("v-3")],
-    source: "crm/visa:list",
-    title: (row) => row.travellerName,
-    view: "visa",
   },
   {
     extra: [
@@ -744,7 +621,7 @@ export const LISTS = [
  */
 export const SHARES = {
   first: ["expense", "tourFeedback", "trip"],
-  fourth: ["traveller", "passport", "pnr", "rooming"],
-  second: ["proposal", "externalTourManager", "seat", "visa"],
-  third: ["ticket", "approval", "hotel", "inboundIntent", "tourManager"],
+  fourth: ["pnr"],
+  second: ["proposal", "seat"],
+  third: ["ticket", "approval", "inboundIntent"],
 };

@@ -2,9 +2,11 @@ import type { Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type { notificationWorkKeyValidator } from "../lib/notificationEmailValidators";
+import { isVisaMissing } from "./lib/notRecordedFields";
 import { canSeeQueryRecord } from "./lib/recordScope";
 import { type PortalAccess, portalAccessForStaff } from "./lib/staffAccess";
-import { classifyPassportExpiryUrgency } from "./passportExpiry";
+import { isAddedUntouched, isExpiryUntouched } from "./lib/untouchedByStaff";
+import { blocksDeparture } from "./passportExpiry";
 import {
   resolveTravellerGroupScope,
   type TravellerGroupScope,
@@ -233,24 +235,24 @@ async function departureWorkPending(
     if (!travellerInGroupScope(scope, traveller)) {
       continue;
     }
-    if (
-      key === "departure_14d_visa_not_ready" &&
-      !["Approved", "Not Required"].includes(traveller.visaStatus)
-    ) {
+    if (key === "departure_14d_visa_not_ready" && isVisaMissing(traveller)) {
       return true;
     }
-    if (key === "departure_14d_ticket_not_ready" && traveller.ticketStatus !== "Issued") {
+    if (
+      key === "departure_14d_ticket_not_ready" &&
+      traveller.ticketStatus !== "Issued" &&
+      !isAddedUntouched(traveller)
+    ) {
       return true;
     }
     if (
       key === "passport_expiry_blocks_departure" &&
-      ["critical", "expired"].includes(
-        classifyPassportExpiryUrgency({
-          expiryDate: traveller.passportExpiryDate,
-          referenceDate: today,
-          travelDate: job.travelStartDate,
-        })
-      )
+      !isExpiryUntouched(traveller) &&
+      blocksDeparture({
+        expiryDate: traveller.passportExpiryDate,
+        referenceDate: today,
+        travelDate: job.travelStartDate,
+      })
     ) {
       return true;
     }

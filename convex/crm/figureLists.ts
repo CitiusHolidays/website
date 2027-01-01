@@ -31,7 +31,13 @@ export const PENDING_VISA_STATUSES = [
   "Awaiting",
 ] as const satisfies Doc<"visaRecords">["status"][];
 /** A traveller needs nothing more for their visa. The stored readiness total counts these. */
-export const READY_VISA_STATUSES = ["Approved", "Not Required"] as const;
+export const READY_VISA_STATUSES = [
+  "Approved",
+  "Not Required",
+  "Visa on Arrival",
+] as const satisfies Doc<"visaRecords">["status"][];
+/** Nobody in the office has anything left to do for the visa of somebody in one of these. */
+export const isVisaSettled = (status: string | undefined) => isOneOf(status, READY_VISA_STATUSES);
 export const TICKET_ATTENTION_STATUSES = [
   "Name Change Required",
   "Reissue Required",

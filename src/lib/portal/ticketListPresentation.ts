@@ -15,12 +15,12 @@ export interface TicketAttention {
 }
 
 const ATTENTION_BY_STATUS = {
-  Cancelled: { label: "Cancelled: review refund requirements", tone: "info" },
-  Issued: { label: "Issued: no open exception" },
+  Cancelled: { label: "Cancelled: check whether a refund is due", tone: "info" },
+  Issued: { label: "Issued: the ticket is done" },
   "Name Change Required": { label: "Blocked: name change required", tone: "danger" },
   "Pending Issue": { label: "Pending issue: ticket not issued", tone: "warning" },
   "Refund Pending": { label: "Refund pending", tone: "warning" },
-  Refunded: { label: "Refunded: no open exception" },
+  Refunded: { label: "Refunded: the money went back" },
   "Reissue Required": { label: "Blocked: reissue required", tone: "danger" },
 } satisfies Record<CanonicalTicketStatus, TicketAttention>;
 

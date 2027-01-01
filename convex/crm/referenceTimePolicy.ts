@@ -222,6 +222,11 @@ export function indiaCalendarDate(timestamp: number) {
   return new Date(timestamp + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** Midnight UTC of a real YYYY-MM-DD day, for counting days between two; null for anything else. */
+export function calendarDayMs(date: string) {
+  return isCalendarDate(date) ? Date.parse(`${date}T00:00:00.000Z`) : null;
+}
+
 /** Moves a valid YYYY-MM-DD day by whole days. */
 export function shiftCalendarDate(date: string, days: number) {
   const shifted = new Date(`${date}T00:00:00.000Z`);

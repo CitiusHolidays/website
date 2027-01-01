@@ -20,7 +20,6 @@ const initialForm = {
   travelEndDate: "",
   travellerId: "",
   travelStartDate: "",
-  visaRecordId: "",
 };
 
 describe("CreateInitialModalForm", () => {
@@ -30,7 +29,7 @@ describe("CreateInitialModalForm", () => {
   ];
 
   test("Prefills new operational work from an explicit available Job Card filter", () => {
-    for (const type of ["traveller", "pnr", "ticket", "seat", "hotel", "invoice", "expense"]) {
+    for (const type of ["traveller", "pnr", "ticket", "seat", "invoice", "expense"]) {
       const form = createInitialModalForm({
         initial: { expenseType: "jobCard" },
         initialForm,
@@ -106,9 +105,7 @@ describe("CreateInitialModalForm", () => {
         },
       ],
       travellers: [],
-      travellersWithoutVisa: [],
       type: "jobCard",
-      visas: [],
     });
 
     expect(form).toMatchObject({
@@ -133,9 +130,7 @@ describe("CreateInitialModalForm", () => {
       proposals: [],
       queries: [],
       travellers: [],
-      travellersWithoutVisa: [],
       type: "query",
-      visas: [],
     });
 
     expect(form.queryType).toBe("Cement");

@@ -16,6 +16,7 @@ export function toPassengerImportInput(row) {
     importKey: row.importKey,
     importKind: row.importKind,
     minorStatus: row.minorStatus,
+    notTravelling: row.notTravelling,
     parentalConsentReceived: row.parentalConsentReceived,
     passport: {
       dateOfBirth: row.passport?.dateOfBirth,

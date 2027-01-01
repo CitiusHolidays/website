@@ -3,12 +3,6 @@ import { allTogether } from "@/lib/portal/recordChanges";
 import { NOTHING_CHANGED, saveChanges, withoutBlankChoices } from "./saveChanges";
 import { withoutUndefinedValues } from "./shared";
 
-const STAY = allTogether("checkInDate", "checkOutDate");
-/** A series belongs to its Job Card, and a chosen tour manager brings their own contact details. */
-const TOUR_MANAGER_TOGETHER = {
-  jobCardId: ["travelBatchId"],
-  staffId: ["email", "name", "phone"],
-};
 const TRAVEL_BATCH_TOGETHER = {
   ...allTogether("contractingOwnerId", "contractingOwnerName"),
   ...allTogether("operationsOwnerId", "operationsOwnerName"),
@@ -84,14 +78,6 @@ function ticketingLinks(form) {
   return { pnrId: clearable(form, "pnrId"), travellerId: clearable(form, "travellerId") };
 }
 
-const hotelValues = (form) => ({
-  checkInDate: form.checkInDate,
-  checkOutDate: form.checkOutDate,
-  city: form.city,
-  name: form.hotelName,
-  specialInstructions: form.notes,
-});
-
 const pnrValues = (form) => ({
   airline: form.airline,
   fareType: form.fareType,
@@ -166,40 +152,10 @@ const travellerValues = (form) => ({
   ...travellerParentalConsentPayload(form),
 });
 
-const visaValues = (form) => ({
-  appointmentDate: form.appointmentDate,
-  notes: form.notes,
-  status: form.visaStatus,
-});
-
 const saved = (written) => (written ? undefined : NOTHING_CHANGED);
 
 export function createOperationsModalCommands(deps) {
-  const tourManagerValues = (form) => ({
-    availabilityDate: form.travelStartDate,
-    email: form.staffEmail,
-    jobCardId: form.jobCardId || undefined,
-    name: form.tourManagerName || deps.team.find((member) => member.id === form.staffId)?.name,
-    notes: form.notes,
-    phone: form.paidBy,
-    reportingInstructions: form.reportingInstructions,
-    staffId: form.staffId || undefined,
-    travelBatchId: form.travelBatchId || "",
-  });
   return {
-    hotel: async (form) => {
-      if (!form.entityId) {
-        await deps.createHotel({ jobCardId: form.jobCardId, ...hotelValues(form) });
-        return;
-      }
-      return saved(
-        await saveChanges(form, {
-          send: (values) => deps.updateHotel({ hotelId: form.entityId, ...values }),
-          together: STAY,
-          toValues: hotelValues,
-        })
-      );
-    },
     pnr: async (form) => {
       if (!form.entityId) {
         await deps.createPnr({ jobCardId: form.jobCardId, ...pnrValues(form) });
@@ -242,19 +198,6 @@ export function createOperationsModalCommands(deps) {
         })
       );
     },
-    tourManager: async (form) => {
-      if (!form.entityId) {
-        await deps.createTourManager(tourManagerValues(form));
-        return;
-      }
-      return saved(
-        await saveChanges(form, {
-          send: (values) => deps.updateTourManager({ ...values, tourManagerId: form.entityId }),
-          together: TOUR_MANAGER_TOGETHER,
-          toValues: tourManagerValues,
-        })
-      );
-    },
     travelBatch: async (form) => {
       if (!form.entityId) {
         await deps.createTravelBatch({ jobCardId: form.jobCardId, ...travelBatchValues(form) });
@@ -293,15 +236,5 @@ export function createOperationsModalCommands(deps) {
         })
       );
     },
-    visa: async (form) =>
-      saved(
-        await saveChanges(form, {
-          choices: ["status"],
-          send: (values) => deps.updateVisaRecord({ ...values, visaRecordId: form.visaRecordId }),
-          toValues: visaValues,
-        })
-      ),
-    visa_create: async (form) =>
-      await deps.createVisa({ status: form.visaStatus, travellerId: form.travellerId }),
   };
 }

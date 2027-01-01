@@ -3,6 +3,7 @@ import { openPortalAs } from "../helpers/auth";
 import { cancelEntityModal, entityModal, expectEntityModalOpen } from "../helpers/modal";
 import { screenshot } from "../helpers/picture";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
+import { recordDrawer, workspaceMain } from "../helpers/workspacePages";
 
 test.describe("@review signed-in screenshot gaps", () => {
   test.skip(!hasE2eCredentials(), E2E_SKIP_REASON);
@@ -57,25 +58,11 @@ test.describe("@review signed-in screenshot gaps", () => {
 
   for (const scenario of [
     {
-      action: "Add Hotel",
-      component: "HotelRoomingView",
-      id: "hotel",
-      path: "/portal/hotels",
-      role: "operations",
-    },
-    {
       action: "Add seat",
       component: "SeatView",
       id: "seat",
       path: "/portal/seat-allocation",
       role: "ticketing",
-    },
-    {
-      action: "Create Visa Record",
-      component: "VisaTrackingView",
-      id: "visa",
-      path: "/portal/visa",
-      role: "operations",
     },
   ] as const) {
     test(`${scenario.id} form remains explicit at desktop and phone widths`, async ({
@@ -100,6 +87,45 @@ test.describe("@review signed-in screenshot gaps", () => {
         await page.setViewportSize({ height: 844, width: 390 });
         await screenshot(page, testInfo, `${scenario.id}-form-phone`);
         await cancelEntityModal(page);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  for (const { heading, id, path } of [
+    { heading: "Add a hotel", id: "hotel", path: "/portal/operations/hotels" },
+    { heading: "Add a person", id: "person", path: "/portal/operations/trips" },
+  ]) {
+    test(`${id} form of a trip remains explicit at desktop and phone widths`, async ({
+      browser,
+    }, testInfo) => {
+      const { context, page } = await openPortalAs(browser, "operations");
+      try {
+        await page.setViewportSize({ height: 1000, width: 1440 });
+        await page.goto(path);
+        const main = workspaceMain(page);
+        const panel = recordDrawer(page);
+        if (id === "person") {
+          await main.locator('a[href^="/portal/operations/trip/"]').first().click();
+          await main.getByRole("button", { name: "Add a person" }).click();
+        } else {
+          await main
+            .getByRole("button", { name: /^(?:Open|Add a hotel for) / })
+            .first()
+            .click();
+          await expect(panel).toBeVisible();
+          const add = panel.getByRole("button", { exact: true, name: "Add a hotel" });
+          if (await add.isVisible()) {
+            await add.click();
+          }
+        }
+        await expect(panel.getByRole("heading", { exact: true, name: heading })).toBeVisible();
+        await screenshot(page, testInfo, `${id}-form-desktop`);
+        await page.setViewportSize({ height: 844, width: 390 });
+        await screenshot(page, testInfo, `${id}-form-phone`);
+        await page.keyboard.press("Escape");
+        await expect(panel).toHaveCount(0);
       } finally {
         await context.close();
       }

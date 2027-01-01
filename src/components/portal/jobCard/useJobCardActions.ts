@@ -1,4 +1,5 @@
 import { api } from "@convex/_generated/api";
+import { useConvex } from "convex/react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import type { RecordAction } from "@/components/portal/record/RecordDocument";
@@ -42,6 +43,7 @@ export function useJobCardActions({
 }: JobCardActionsInput) {
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
+  const convex = useConvex();
   const updateStatus = useDueSoonMutation(api.crm.jobCards.updateStatus);
   const removeJobCard = useDueSoonMutation(api.crm.jobCards.remove);
   const visibility = jobCardActionVisibility(access);
@@ -90,10 +92,13 @@ export function useJobCardActions({
       }
     );
   const remove = async () => {
+    const hasFolder = await convex
+      .query(api.crm.jobCards.hasTripFolder, { jobCardId })
+      .catch(() => false);
     await confirm({
       confirmLabel: "Delete",
       danger: true,
-      message: jobCardDeleteMessage(jobCode),
+      message: jobCardDeleteMessage(jobCode, hasFolder),
       onConfirm: () =>
         onDelete(async () => {
           await runMutation(

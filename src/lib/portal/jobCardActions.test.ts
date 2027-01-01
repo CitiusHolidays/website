@@ -73,6 +73,9 @@ const DELETED_WORDS = {
   postTourFeedback: "post-tour feedback",
   postTourFeedbackPhotos: "feedback photos",
   postTourReports: "post-tour report",
+  roomFillRequests: "rooming entries",
+  roomFillRuns: "rooming entries",
+  roomFillStarts: "rooming entries",
   roomingListEntries: "rooming entries",
   seatAllocations: "seats",
   tickets: "tickets",
@@ -83,9 +86,12 @@ const DELETED_WORDS = {
   travelerFeedbackResponses: "traveller feedback",
   travellerChecklistStates: "travellers' checklist",
   travellerChecklists: "travellers' checklist",
+  travellerCountMarks: "travellers",
   travellers: "travellers",
   tripContacts: "contacts",
+  tripCounts: "travellers",
   tripPhotos: "trip photos",
+  tripRoomTexts: "travellers",
   vendors: "vendors",
   visaRecords: "visa records",
 } satisfies Record<string, string>;
@@ -155,6 +161,12 @@ describe("The step a Job Card asks for", () => {
     const message = jobCardDeleteMessage("JC/AB/096/26-27");
     expect(message).toStartWith("Delete JC/AB/096/26-27?");
     expect(message).toEndWith("This cannot be undone.");
+  });
+
+  test("The delete question names the folder in Google Drive only when the trip has one", () => {
+    const words = "Google Drive: the trip's folder and the passports in it";
+    expect(jobCardDeleteMessage("JC/AB/096/26-27", true)).toContain(words);
+    expect(jobCardDeleteMessage("JC/AB/096/26-27", false)).not.toContain("Google Drive");
   });
 
   test("The delete question names everything the deletion removes", () => {

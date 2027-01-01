@@ -2,7 +2,7 @@ import { resolveSiteId } from "../../src/lib/sacredBharat/catalogue";
 import { parseVisitDate } from "../../src/lib/sacredBharat/passportDraft";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { isTravelling } from "../crm/fieldSync";
+import { isTravelling } from "../crm/lib/travellerCounting";
 import { indiaCalendarDate } from "../crm/referenceTimePolicy";
 import { isTakenAway } from "./customerTripAccessHolds";
 

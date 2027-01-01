@@ -18,7 +18,6 @@ const DUE_SOON_WRITES = [
   "jobCards.updateStatus",
   "jobCards.updateTravelBatch",
   "ops.createTourManager",
-  "ops.removeManyTourManagers",
   "ops.removeTourManager",
   "ops.updateTourManager",
   "queries.applySalesDecision",

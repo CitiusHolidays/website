@@ -9,29 +9,22 @@ import { isReturningToPage } from "./pageLeave";
 export const RECORD_KINDS = [
   "approval",
   "expense",
-  "externalTourManager",
-  "hotel",
   "inboundIntent",
   "invoice",
   "leave",
-  "passport",
   "pnr",
   "proposal",
   "query",
-  "rooming",
   "seat",
   "ticket",
   "tourFeedback",
-  "tourManager",
-  "traveller",
   "trip",
-  "visa",
 ] as const;
 
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
 /** Kinds that only one page shows, from a list it loads itself. */
-export type PageRecordKind = "externalTourManager" | "inboundIntent" | "tourFeedback" | "trip";
+export type PageRecordKind = "inboundIntent" | "tourFeedback" | "trip";
 
 /** The id in the address while a page's own form adds a record: `?open=trip&id=new`. */
 export const NEW_RECORD_ID = "new";

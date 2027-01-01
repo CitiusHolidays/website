@@ -82,7 +82,8 @@ it, and `Required quality` fails unless all six passed.
 ### In memory: `bun run test:crm-flows`
 
 A new spec file in `e2e/specs` runs here without being named anywhere. `src/flows/browser` stands in for
-`@playwright/test`: it mounts the app's own pages and layouts in `happy-dom`, calls the real Convex
+`@playwright/test`: it mounts the app's own pages and layouts in `happy-dom` (also the frame and style
+sheet of one area, such as `src/app/portal/operations/layout.tsx`), calls the real Convex
 functions through `convex-test` and the app's own `/api` handlers, and keeps the time itself, so waiting
 costs nothing. That time stands still while the app loads more of its code. What is visible is worked
 out from the compiled Tailwind styles for the window's width.
@@ -162,7 +163,7 @@ server beside it is safe. One run at a time per checkout.
 - **Any page error, logged error or server error** fails the spec that met it (`e2e/helpers/faults.ts`).
 - **A new button** needs nothing: the button specs find it, press it and fail with its name when
   nothing happens. They leave out buttons that save with one press, such as Approve (`WRITES` in
-  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` in
+  `e2e/helpers/everyButton.ts`), and fail on one until `SAVED_BY` or, for a plain "Save", `SAVED_IN` in
   `e2e/helpers/savingButtons.ts` names the spec that presses it.
 - **A spec** that is empty, holds its tests in a comment, or whose name does not end in `.spec.ts`, fails
   the run.
@@ -171,6 +172,10 @@ server beside it is safe. One run at a time per checkout.
   `serverPages.spec.ts` that says which list has one. In memory the page is opened and all its buttons
   pressed, and those of its first record. The sidebar spec then fails until the page has a record in
   `config/e2e/signed-in/company.ts` and a line in `e2e/helpers/companyRecords.ts`.
+- **The Operations area** has one menu line for three views and a page for each trip.
+  `journeys/tripButtons.spec.ts` presses those, and what each step of a trip opens, as every role and on a
+  phone. `serverPages.spec.ts` opens them by address, and sees that the pages from before Operations are in
+  no menu and lead on to the new ones.
 - **A new "New ..." button** needs a line in `e2e/helpers/newButtons.ts`, and a new line of a list's More
   menu one in `e2e/helpers/listMenus.ts`: they say what must open.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
@@ -280,16 +285,15 @@ until pricing is complete. These fixtures are forbidden in Production by the sha
 | View | Spec |
 |------|------|
 | `queries`, `proposals` | `e2e/specs/critical-path.spec.ts` |
-| `accounts-job-cards`, `travellers` | `e2e/specs/critical-path.spec.ts` |
+| `accounts-job-cards`, `operations-people` | `e2e/specs/critical-path.spec.ts` |
 | `tickets` | `e2e/specs/ticketing-row-edit.spec.ts` |
 | `expenses` | `e2e/specs/finance-expense.spec.ts` |
 | `employees-on-leave` | `e2e/specs/hr-leave.spec.ts` |
 | `settings` | `e2e/specs/admin-settings.spec.ts` |
-| `passport` | `e2e/specs/passport-modal.spec.ts` |
+| `operations-people`, a person without a passport | `e2e/specs/passport-modal.spec.ts` |
 
 The `@performance` spec covers Dashboard navigation to All Sales Queries, Proposals, Job Cards,
-Contracting, Finance, All Tickets, Hotel / Rooming, and Visa Tracking with least-privilege Staff
-roles. Each scenario records cold navigation and a warm navigation after its
+Contracting, Finance, and All Tickets with least-privilege Staff roles. Each scenario records cold navigation and a warm navigation after its
 tracked preload. The six budgeted metrics are application payload bytes, duplicate subscriptions,
 first-content time, logical subscriptions, route-ready time, and route-resource transfer bytes. It
 records only privacy-safe subscription names and aggregate numbers, attaches per-scenario JSON to

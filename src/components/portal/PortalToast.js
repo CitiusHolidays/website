@@ -8,7 +8,7 @@ import { PORTAL_Z, PORTAL_Z_INDEX } from "@/lib/portal/zIndex";
  * @typedef {object} PortalToastApi
  * @property {(message: string) => string} error
  * @property {(message: string) => string} info
- * @property {(message: string) => string} success
+ * @property {(message: string, action?: { label: string, onAction: () => void }) => string} success
  */
 
 /** @type {import("react").Context<PortalToastApi | null>} */
@@ -59,13 +59,15 @@ const PORTAL_TOAST_OPTIONS = {
 };
 
 const OPEN_WINDOW = ":is(.portal-dialog, .portal-record-drawer)[data-open]";
-const PAGE_BAR = ".portal-content-panel .sticky[class*='bottom-']";
+const PAGE_BAR = ".portal-content-panel :is(.sticky[class*='bottom-'], [data-foot-bar])";
 
 /** The bars that can be at the foot of the screen: each open window's last row of buttons, else the page's. */
 function barsAtTheFoot() {
   const dialogs = [...document.querySelectorAll(OPEN_WINDOW)];
   return dialogs.length > 0
-    ? dialogs.flatMap((dialog) => [...dialog.querySelectorAll(".border-t:has(button)")].slice(-1))
+    ? dialogs.flatMap((dialog) =>
+        [...dialog.querySelectorAll(":is(.border-t, [data-foot-bar]):has(button)")].slice(-1)
+      )
     : [...document.querySelectorAll(PAGE_BAR)];
 }
 
@@ -160,15 +162,29 @@ function dismissToast(id, activeToastIdsRef, pendingToastsRef) {
   sonnerToast.dismiss(id);
 }
 
-function showToast({ id, message, tone }, activeToastIdsRef, pendingToastsRef) {
+/** One press that belongs to what the notice says, such as Undo. The notice leaves with it. */
+function ToastAction({ action, onDismissToast, toastId }) {
+  const handleAction = () => {
+    onDismissToast(toastId);
+    action.onAction();
+  };
+  return (
+    <button className="portal-sonner-dismiss" onClick={handleAction} type="button">
+      {action.label}
+    </button>
+  );
+}
+
+function showToast({ action, id, message, tone }, activeToastIdsRef, pendingToastsRef) {
   activeToastIdsRef.current.push(id);
   const handleRemoval = () => retireToast(id, activeToastIdsRef, pendingToastsRef);
+  const dismiss = (toastId) => dismissToast(toastId, activeToastIdsRef, pendingToastsRef);
   SONNER_TOAST_BY_TONE[tone](<span>{message}</span>, {
     action: (
-      <ToastDismissButton
-        onDismissToast={(toastId) => dismissToast(toastId, activeToastIdsRef, pendingToastsRef)}
-        toastId={id}
-      />
+      <span className="flex shrink-0 gap-1">
+        {action ? <ToastAction action={action} onDismissToast={dismiss} toastId={id} /> : null}
+        <ToastDismissButton onDismissToast={dismiss} toastId={id} />
+      </span>
     ),
     duration: PORTAL_TOAST_DURATION[tone],
     id,
@@ -183,8 +199,8 @@ export function PortalToastProvider({ children }) {
   const activeToastIdsRef = useRef([]);
   const pendingToastsRef = useRef([]);
   const [api] = useState(() => {
-    const enqueueToast = (message, tone) => {
-      const toastEntry = { id: createToastId(), message, tone };
+    const enqueueToast = (message, tone, action) => {
+      const toastEntry = { action, id: createToastId(), message, tone };
       if (activeToastIdsRef.current.length >= MAX_VISIBLE_TOASTS) {
         pendingToastsRef.current.push(toastEntry);
         return toastEntry.id;
@@ -194,7 +210,7 @@ export function PortalToastProvider({ children }) {
     return {
       error: (message) => enqueueToast(message, "error"),
       info: (message) => enqueueToast(message, "info"),
-      success: (message) => enqueueToast(message, "success"),
+      success: (message, action) => enqueueToast(message, "success", action),
     };
   });
 

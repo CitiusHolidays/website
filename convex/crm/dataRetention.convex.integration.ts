@@ -442,6 +442,8 @@ async function withPassport(t: Harness, travellerId: Id<"travellers">) {
 
 describe("passport scan retention (90 days after the trip)", () => {
   async function seedTrips(t: Harness) {
+    // All of it came long ago, the pictures too: what came in the last 14 days is kept.
+    vi.setSystemTime(istMidnight("2026-01-01"));
     // 7 Nov 2026 minus 90 days is 9 Aug 2026: a trip ending that day is still kept.
     const jobCardId = await insertJobCard(t, "JC-PASSPORT", {
       travelEndDate: "2026-07-20",
@@ -475,6 +477,7 @@ describe("passport scan retention (90 days after the trip)", () => {
       startOnly: await withPassport(t, ids.startOnly),
       undated: await withPassport(t, ids.undated),
     };
+    vi.setSystemTime(NOW);
     return { ids, storage };
   }
 

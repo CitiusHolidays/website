@@ -73,7 +73,7 @@ describe("PortalRouteError", () => {
       "src/app/portal/error.js",
       "src/app/portal/destination-pages/error.tsx",
       "src/app/portal/travel-schedule/error.tsx",
-      "src/app/portal/external-tour-managers/error.tsx",
+      "src/app/portal/operations/error.tsx",
     ]) {
       const source = readFileSync(file, "utf8");
       expect(source, file).toContain("PortalRouteError");

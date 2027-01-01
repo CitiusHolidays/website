@@ -110,15 +110,6 @@ const COMPLETE = { aggregateCoverage: { complete: true }, fundProjections: {}, s
 /** Each list, the read behind it, the row it starts with, and each filter with what the new row has. */
 const LISTS = [
   {
-    filters: [statusFilter("Approved"), JOB_CARD_FILTER],
-    list: "Visa",
-    named: (name) => ({ travellerName: name }),
-    read: "crm/visa:list",
-    row: { status: "Submitted" },
-    selects: true,
-    view: "visa",
-  },
-  {
     filters: [
       ["ticket status", setFilter("ticketStatus", "Cancelled"), { ticketStatus: "Cancelled" }],
       JOB_CARD_FILTER,
@@ -157,59 +148,6 @@ const LISTS = [
     row: { seatNumber: "14C", status: "Assigned" },
     selects: true,
     view: "seat-allocation",
-  },
-  {
-    filters: [JOB_CARD_FILTER],
-    list: "Hotels",
-    named: (name) => ({ name }),
-    read: "crm/ops:listHotels",
-    row: { city: "Dubai" },
-    search: "?tab=hotels",
-    selects: true,
-    view: "hotels",
-  },
-  {
-    filters: [
-      ["room type", setFilter("roomType", "Single"), { roomType: "Single" }],
-      JOB_CARD_FILTER,
-    ],
-    list: "Rooming list",
-    named: (name) => ({ fullName: name }),
-    read: "crm/travellers:listPage",
-    row: { roomType: "Twin" },
-    search: "?tab=rooming",
-    selects: true,
-    view: "hotels",
-  },
-  {
-    filters: [
-      ["period", setPeriod, {}],
-      ["Job Card", setJobCard, {}],
-    ],
-    list: "Room count",
-    named: (name) => ({ name }),
-    read: "crm/travellers:getRoomCountSummary",
-    result: (row) => ({
-      complete: true,
-      roomTypes: row ? [{ assignments: 2, roomType: row.name }] : [],
-      totalAssignments: row ? 2 : 0,
-    }),
-    row: {},
-    single: true,
-    view: "hotels",
-  },
-  {
-    filters: [
-      statusFilter("Assigned"),
-      ["calling status", setFilter("callingStatus", "Done"), { callingStatus: "Done" }],
-      JOB_CARD_FILTER,
-    ],
-    list: "Tour Managers",
-    named: (name) => ({ name }),
-    read: "crm/ops:listTourManagers",
-    row: { callingStatus: "Pending", status: "Available" },
-    selects: true,
-    view: "tour-managers",
   },
   {
     filters: [
@@ -337,17 +275,11 @@ function serveList({ named, read, result = (built) => built, row, single }) {
     if (name === "crm/finance:getFinanceOverview") {
       return COMPLETE;
     }
-    if (name === "crm/travellers:getRoomCountSummary") {
-      return { complete: true, roomTypes: [], totalAssignments: 0 };
-    }
     return [];
   };
 }
 
-const SINGLE_READS = new Set([
-  "crm/finance:getFinanceOverview",
-  "crm/travellers:getRoomCountSummary",
-]);
+const SINGLE_READS = new Set(["crm/finance:getFinanceOverview"]);
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -444,7 +376,7 @@ async function openPage(spec) {
     import("@/components/portal/record/recordKinds"),
   ]);
   await Promise.all(
-    [view, "tickets", "visa"].map((name) =>
+    [view, "tickets", "team"].map((name) =>
       preloadPortalView(getPortalRouteDefinition(name).component)
     )
   );
@@ -620,7 +552,7 @@ describe("Rows kept for one person", () => {
     "%s: go at once when the view changes",
     async (_list, spec) => {
       const page = await openFiltered(spec);
-      const view = spec.view === "tickets" ? "visa" : "tickets";
+      const view = spec.view === "tickets" ? "team" : "tickets";
       window.history.pushState(null, "", `/portal/${view}`);
       await page.render({ params: "", view });
       expect(page.text()).not.toContain(OLD);
@@ -699,24 +631,24 @@ test("P&L stays, marked, while other dates load", async () => {
 describe("Reads that are not the page's own list", () => {
   const listed = (name) => LISTS.find(({ list }) => list === name);
 
-  test.each([
-    ["expense", "crm/finance:listExpenses"],
-    ["visa", "crm/travellers:listPage"],
-  ])("A list read for the open %s form does not mark the page", async (form, read) => {
-    const spec = listed("Visa");
-    const page = await openPage(spec);
-    await act(() => page.header().openModal(form));
-    server.holding = true;
-    await setJobCard(page);
-    await page.answer({ jobCardId: "jc-2" }, spec.read);
-    const waiting = [...server.waiting.values()].map(({ name }) => name);
-    expect(waiting).toContain(read);
-    expect(page.text()).toContain(NEW);
-    expect(page.header().rowsUpdating).toBe(false);
-  });
+  test.each([["expense", "crm/finance:listExpenses"]])(
+    "A list read for the open %s form does not mark the page",
+    async (form, read) => {
+      const spec = listed("Tickets");
+      const page = await openPage(spec);
+      await act(() => page.header().openModal(form));
+      server.holding = true;
+      await setJobCard(page);
+      await page.answer({ jobCardId: "jc-2" }, spec.read);
+      const waiting = [...server.waiting.values()].map(({ name }) => name);
+      expect(waiting).toContain(read);
+      expect(page.text()).toContain(NEW);
+      expect(page.header().rowsUpdating).toBe(false);
+    }
+  );
 
   test("Lists that share a page change together, so none is read with another's filters", async () => {
-    const spec = listed("Hotels");
+    const spec = { ...listed("PNRs"), filters: [JOB_CARD_FILTER] };
     const page = await openFiltered(spec);
     await page.answer({ jobCardId: "jc-2" }, spec.read);
     expect(page.text()).toContain(OLD);
@@ -792,7 +724,7 @@ test("Kept flights stay as they were: earlier ones wait behind their button unti
 });
 
 test("A list that has never loaded shows its placeholder", async () => {
-  const page = await openPage(LISTS[0]);
+  const page = await openPage(LISTS.find(({ list }) => list === "Seats"));
   server.holding = true;
   window.history.pushState(null, "", "/portal/tickets");
   await page.render({ params: "", view: "tickets" });

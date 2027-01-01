@@ -7,7 +7,7 @@ import {
   hashPassportNumber,
   plainTextHash,
 } from "../lib/passportPayloadCrypto";
-import type { RuntimeObject } from "../lib/runtimeValues";
+import { propertiesWhen, type RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   type E2eOwnershipActor,
@@ -29,6 +29,7 @@ import {
   passportLastFour,
   passportNumberWithDashes,
 } from "./lib/passportFields";
+import { holdsPassport, passportCopies } from "./lib/passportThere";
 import { sameTravellerName } from "./lib/travellerNames";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import { normalizePassportExpiryDate } from "./passportExpiry";
@@ -313,6 +314,24 @@ export async function endPassportCheckOnRename(
   return { passportCheckStatus: details ? ("pending" as const) : undefined };
 }
 
+const FILES_OF_ONE = 50;
+
+/**
+ * The details of this traveller are others now, or checked. Whoever still has the dropped file they
+ * came from on a screen looks at something old, so its revision moves on.
+ */
+async function filesChanged(ctx: MutationCtx, travellerId: Id<"travellers">) {
+  const files = await ctx.db
+    .query("tripPassportFiles")
+    .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+    .take(FILES_OF_ONE);
+  await Promise.all(
+    files.map(({ _id, revision }) =>
+      ctx.db.patch("tripPassportFiles", _id, { revision: revision + 1 })
+    )
+  );
+}
+
 /** Writes one traveller's details (and scan file, when given) and resets or records the check. */
 export async function savePassportDetails(
   ctx: MutationCtx,
@@ -353,11 +372,21 @@ export async function savePassportDetails(
       travellerId,
     }));
   await keepNumberBefore(ctx, passportId, existing, details);
+  const { isThere, marks } = await passportCopies({
+    ...details,
+    storageId: file?.storageId ?? existing?.storageId,
+  });
+  // Without one the word stays as somebody set it, unless the passport it spoke of is gone now.
+  const wasThere = existing !== null && (await holdsPassport(existing));
   await patchPassportTraveller(ctx, travellerId, {
     hasPassportScan: Boolean(file ?? existing?.storageId),
     passportCheckStatus: check.checkStatus ?? "pending",
+    ...marks,
     passportExpiryDate: details.expiryDate,
-    passportStatus: "Received",
+    ...propertiesWhen(isThere || wasThere, () => ({
+      passportStatus: isThere ? "Received" : "Pending",
+    })),
     updatedAt: now,
   });
+  await filesChanged(ctx, travellerId);
 }

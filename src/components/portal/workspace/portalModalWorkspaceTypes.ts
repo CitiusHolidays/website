@@ -51,7 +51,4 @@ export type PortalTravelBatchModalWorkspaceSlice = PortalTravelBatchModalWorkspa
   queries: NonNullable<PortalWorkspaceState["queries"]>;
   team: PortalWorkspaceState["dialogTeam"];
   travellers: NonNullable<PortalWorkspaceState["travellers"]>;
-  /** Undefined while the dialog's own query is still loading. */
-  travellersWithoutVisa: PortalWorkspaceState["travellersWithoutVisa"];
-  visas: NonNullable<PortalWorkspaceState["visas"]>;
 };

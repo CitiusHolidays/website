@@ -31,13 +31,18 @@ The catalog contains 44 independently recoverable controls:
   [Booking emails and invoices](BOOKING_EMAILS_AND_INVOICES.md);
 - customer app invite emails sent from the Job Card; invite links staff copy by hand still work
   while they are paused;
-- document-preview preparation; and
+- document-preview preparation;
+- trip passports: a Drive folder per Job Card, passports taken in and read by themselves
+  ([ADR 0023](adr/0023-a-trips-passports-by-themselves.md)), off by default; and
 - twenty-five individual scheduled jobs. The seven data retention jobs are off by default; see
   [the data retention schedule](DATA_RETENTION.md).
 
 A control added to the catalog after the control plane was activated has no stored state on that
 target, so it resolves Paused until an Admin sets it or `migrateOperationalControlCatalog`
-initialises it to Normal Behavior. Two controls are exempt and resolve Available whenever their
+initialises it to Normal Behavior. For many switches that means on, where the missing row meant paused. So
+that step adds only the switches named in `addKeys`, needs those in `keepDisabled` to be switched off, and
+changes nothing when it finds anything else. `inspectOperationalControlCatalog` lists what is missing and what
+each would become, without a change. Two controls are exempt and resolve Available whenever their
 state is missing, expired or corrupt: CRM intake, and the Pending booking invoices job, which only
 issues invoices the Billing policy already promises and does nothing until the company's invoice
 details are configured.

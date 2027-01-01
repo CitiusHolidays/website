@@ -25,7 +25,9 @@ import {
   requireStaff,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { tripEndMark } from "./lib/retentionSchedule";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
+import { wantTripFolder } from "./tripPassportFolders";
 
 interface CreateJobCardArgs {
   clientName?: string;
@@ -359,7 +361,10 @@ export async function handleCreateFromQuery(ctx: MutationCtx, args: CreateJobCar
     proposalId,
     queryId,
   });
-  const id = await insertWithE2eOwnership(ctx, "jobCards", jobCardPayload);
+  const id = await insertWithE2eOwnership(ctx, "jobCards", {
+    ...jobCardPayload,
+    ...tripEndMark(null, jobCardPayload, now),
+  });
   await markListSearchDirty(ctx, "jobCards", String(id));
   await scheduleCrmMetricSync(ctx, "jobCards", String(id));
   await patchWithE2eOwnership(ctx, "queries", queryId, {
@@ -373,6 +378,8 @@ export async function handleCreateFromQuery(ctx: MutationCtx, args: CreateJobCar
     access.authUserId ?? "unknown",
     now
   );
+
+  await wantTripFolder(ctx, id);
 
   await publishJobCardCreationNotifications(ctx, {
     access,

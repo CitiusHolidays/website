@@ -45,7 +45,12 @@ export const getPassengerExportPassportPageRef = makeFunctionReference<
     jobCardId: Id<"jobCards">;
     paginationOpts: { cursor: string | null; maximumRowsRead: number; numItems: number };
   },
-  { continueCursor: string; isDone: boolean; page: PassengerExportPassportRow[] }
+  {
+    continueCursor: string;
+    isDone: boolean;
+    notTravelling: number;
+    page: PassengerExportPassportRow[];
+  }
 >("crm/imports:getPassengerExportPassportPage");
 
 export const stagePassengerExportSourceChunkRef = makeFunctionReference<

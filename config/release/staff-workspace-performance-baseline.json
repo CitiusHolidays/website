@@ -35,7 +35,7 @@
   "environment": "authenticated explicit non-production browser target",
   "fixtureCardinality": {
     "customerProfiles": 1,
-    "routeTargets": 8,
+    "routeTargets": 6,
     "staffProfiles": 12
   },
   "measurementVersion": 2,
@@ -158,46 +158,6 @@
       "routeReadyMs": 12.5,
       "routeResourceTransferBytes": 23427,
       "target": "tickets",
-      "warm": true
-    },
-    {
-      "applicationPayloadBytes": 1034,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1553.2999999970198,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 42.29999999701977,
-      "routeResourceTransferBytes": 52496,
-      "target": "hotels",
-      "warm": false
-    },
-    {
-      "applicationPayloadBytes": 1034,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1511.7999999970198,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 16.200000002980232,
-      "routeResourceTransferBytes": 24846,
-      "target": "hotels",
-      "warm": true
-    },
-    {
-      "applicationPayloadBytes": 759,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1395,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 483.5,
-      "routeResourceTransferBytes": 45293,
-      "target": "visa",
-      "warm": false
-    },
-    {
-      "applicationPayloadBytes": 759,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1468.4000000059605,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 12.799999997019768,
-      "routeResourceTransferBytes": 21749,
-      "target": "visa",
       "warm": true
     }
   ],
@@ -322,46 +282,6 @@
       "routeReadyMs": 11.900000005960464,
       "routeResourceTransferBytes": 18956,
       "target": "tickets",
-      "warm": true
-    },
-    {
-      "applicationPayloadBytes": 1034,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1462.0999999940395,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 38.70000000298023,
-      "routeResourceTransferBytes": 50422,
-      "target": "hotels",
-      "warm": false
-    },
-    {
-      "applicationPayloadBytes": 1034,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1446.5999999940395,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 15.199999988079071,
-      "routeResourceTransferBytes": 18977,
-      "target": "hotels",
-      "warm": true
-    },
-    {
-      "applicationPayloadBytes": 759,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1353,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 34.19999998807907,
-      "routeResourceTransferBytes": 41129,
-      "target": "visa",
-      "warm": false
-    },
-    {
-      "applicationPayloadBytes": 759,
-      "duplicateSubscriptions": 0,
-      "firstContentMs": 1423.4000000059605,
-      "logicalSubscriptions": 8,
-      "routeReadyMs": 11.799999997019768,
-      "routeResourceTransferBytes": 18978,
-      "target": "visa",
       "warm": true
     }
   ],

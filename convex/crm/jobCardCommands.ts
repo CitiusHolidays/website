@@ -23,6 +23,7 @@ import {
   requireStaff,
 } from "./lib";
 import { patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { tripEndMark } from "./lib/retentionSchedule";
 import { buildJobCardListSearchText, markListSearchDirty } from "./listSearch";
 import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
@@ -30,6 +31,7 @@ import { notifyJobCardTripChange } from "./queryNotifications";
 import { tripDetailsChange } from "./queryStatusPolicy";
 import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
+import { wantTripFolder } from "./tripPassportFolders";
 
 interface JobCardTripDetails {
   clientName?: string;
@@ -116,6 +118,7 @@ export async function handleJobCardUpdate(
   );
 
   const patch: RuntimeObject = { ...editorPatch(access), ...enteredTripDetails(args) };
+  Object.assign(patch, tripEndMark(job, { ...job, ...patch }, Date.now()));
   patch.listSearchText = buildJobCardListSearchText({ ...job, ...patch });
 
   await patchWithE2eOwnership(ctx, "jobCards", id, patch);
@@ -134,6 +137,9 @@ export async function handleJobCardUpdate(
   });
   if (tripDetailsChange(job, args)) {
     await notifyJobCardTripChange(ctx, access, job, args);
+  }
+  if (patch.clientName !== undefined && patch.clientName !== job.clientName) {
+    await wantTripFolder(ctx, id);
   }
   return { id };
 }

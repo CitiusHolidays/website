@@ -179,23 +179,8 @@ function validateTraveller(form, problems) {
   requireText(problems, form, "fullName", "Traveller name is required.");
 }
 
-function validateVisa(form, problems) {
-  requireText(problems, form, "visaRecordId", "Select a visa record.");
-}
-
-function validateVisaCreate(form, problems) {
-  requireText(problems, form, "travellerId", "Select a traveller.");
-}
-
 function validateSeat(form, problems) {
   requireText(problems, form, "seatNumber", "Seat number is required.");
-}
-
-function validateTourManager(form, problems) {
-  requireText(problems, form, "jobCardId", "Select a job card.");
-  if (!text(form.tourManagerName)) {
-    requireText(problems, form, "staffId", "Select a tour manager.");
-  }
 }
 
 function validateInvoice(form, problems) {
@@ -226,14 +211,6 @@ function validateJobCardCollaborator(form, problems) {
     requireText(problems, form, "jobCardId", "Select a job card.");
   }
   requireText(problems, form, "staffId", "Select a collaborator.");
-}
-
-function validateHotel(form, problems) {
-  requireText(problems, form, "hotelName", "Hotel name is required.");
-  requireDateOrder(problems, form, "checkInDate", "checkOutDate", {
-    endLabel: "Check-out date",
-    startLabel: "Check-in date",
-  });
 }
 
 function validateLeaveCreate(form, problems) {
@@ -290,10 +267,10 @@ function validateSalesDecision(form, problems) {
     }
   }
   if (decision === "Order Confirmed") {
-    requireText(problems, form, "proposalId", "Select the handed-off Proposal revision.");
+    requireText(problems, form, "proposalId", "Choose the Proposal the client accepted.");
     const revision = Number(form.proposalRevision);
     if (!(Number.isSafeInteger(revision) && revision > 0)) {
-      problems.field("proposalId", "Select the exact handed-off Proposal revision.");
+      problems.field("proposalId", "Choose the Proposal the client accepted.");
     }
   }
   const confirmed = [decision, form.salesStatus, form.contractingStatus].includes(
@@ -396,7 +373,6 @@ const MODAL_VALIDATORS = {
   assignTicketingOwner: validateAssignJobCardOwner,
   expense: validateExpense,
   expenseReject: validateExpenseReject,
-  hotel: validateHotel,
   invoice: validateInvoice,
   jobCard: validateJobCard,
   leave_create: validateLeaveCreate,
@@ -410,11 +386,8 @@ const MODAL_VALIDATORS = {
   salesDecision: validateSalesDecision,
   seat: validateSeat,
   staff: validateStaff,
-  tourManager: validateTourManager,
   travelBatch: validateTravelBatch,
   traveller: validateTraveller,
-  visa: validateVisa,
-  visa_create: validateVisaCreate,
 };
 
 /**

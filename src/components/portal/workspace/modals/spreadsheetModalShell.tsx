@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type ChangeEvent, type ReactNode, use, useEffect, useId, useRef } from "react";
 import { useDialogPresence } from "@/components/portal/dialogPresence";
 import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { formatCount } from "@/lib/countMessage";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { SheetInPanelContext } from "./sheetInPanel";
 import type { SpreadsheetImportIssueRow } from "./spreadsheetModalRuntime";
 
 const SHEET_WIDTH = {
@@ -56,6 +57,7 @@ export function ImportModalShell({
   subtitle?: string;
   title: string;
 }) {
+  const isInPanel = use(SheetInPanelContext);
   const confirmActive = usePortalConfirmActive();
   const { gone, leaving } = useDialogPresence();
   const open = asked && !leaving;
@@ -75,6 +77,24 @@ export function ImportModalShell({
     }
   }, [error]);
 
+  if (isInPanel) {
+    return (
+      <div className="grid gap-4">
+        {error ? (
+          <div className="portal-form-alert" ref={errorRef} role="alert">
+            {error}
+          </div>
+        ) : null}
+        {children}
+        <div aria-live="polite" className="ops-small">
+          {status}
+          {busy ? <p>Keep this page open until the upload ends.</p> : null}
+        </div>
+        <div className="flex flex-wrap gap-2">{actions}</div>
+        {inFront}
+      </div>
+    );
+  }
   return (
     <ControlledDialog
       allowClose={handOverClose}

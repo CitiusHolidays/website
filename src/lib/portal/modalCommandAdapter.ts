@@ -16,7 +16,6 @@ export const MODAL_COMMAND_IDS = [
   "assignTicketingOwner",
   "expense",
   "expenseReject",
-  "hotel",
   "invoice",
   "jobCard",
   "leave_create",
@@ -30,11 +29,8 @@ export const MODAL_COMMAND_IDS = [
   "seat",
   "staff",
   "ticket",
-  "tourManager",
   "travelBatch",
   "traveller",
-  "visa",
-  "visa_create",
 ] as const;
 
 export type ModalCommandId = (typeof MODAL_COMMAND_IDS)[number];

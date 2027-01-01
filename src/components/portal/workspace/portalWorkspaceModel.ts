@@ -47,7 +47,6 @@ const HEADER_KEYS = [
   "periodFiltered",
   "pipelineFilters",
   "pipelineMode",
-  "roomCountSummary",
   "rowsUpdating",
   "search",
   "searchInput",
@@ -129,9 +128,7 @@ const MODAL_KEYS = [
   "setPendingQueryFiles",
   "submit",
   "travellers",
-  "travellersWithoutVisa",
   "updateForm",
-  "visas",
 ] as const satisfies readonly (keyof PortalWorkspaceImplementationState)[];
 
 function pickFields<Source extends object, const Keys extends readonly (keyof Source)[]>(

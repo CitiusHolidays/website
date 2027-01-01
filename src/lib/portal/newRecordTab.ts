@@ -1,8 +1,5 @@
 /** Pages with several tabs, and the one that lists the records each dialog adds there. */
-const LISTS_NEW = new Map([
-  ["hotel", { pathname: "/portal/hotels", tab: "hotels" }],
-  ["pnr", { pathname: "/portal/flights", tab: "pnrs" }],
-]);
+const LISTS_NEW = new Map([["pnr", { pathname: "/portal/flights", tab: "pnrs" }]]);
 
 /** After a save, opens the tab that lists the record just added. An edit stays on its own tab. */
 export function openNewRecordTab(modal: string | null, savedForm: { entityId?: string }) {

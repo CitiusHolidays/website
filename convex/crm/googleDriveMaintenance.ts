@@ -13,6 +13,9 @@ export const runMaintenance = internalMutation({
   args: {},
   handler: async (ctx) => {
     await ctx.scheduler.runAfter(0, internal.crm.googleDriveMaintenanceActions.maintain, {});
+    // The trips' own folders (ADR 0023). Deleting goes on whatever their switch says.
+    await ctx.scheduler.runAfter(0, internal.crm.tripPassportActions.cleanDrive, {});
+    await ctx.scheduler.runAfter(0, internal.crm.tripPassportActions.sweep, {});
     return null;
   },
   returns: v.null(),

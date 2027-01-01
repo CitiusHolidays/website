@@ -12,7 +12,6 @@ let EntityModal;
 let Input;
 let PortalForm;
 let InboundLeadTriage;
-let PassportUploadModal;
 let PortalConfirmProvider;
 let getEntityModalTitle;
 
@@ -67,7 +66,6 @@ beforeAll(async () => {
   ({ EntityModal } = await import("./EntityModal"));
   ({ getEntityModalTitle } = await import("./entityModal/entityModalTitles"));
   ({ InboundLeadTriage } = await import("./workspace/inboundLeads/InboundLeadTriage"));
-  ({ PassportUploadModal } = await import("./workspace/operations/PassportUploadModal"));
   ({ PortalConfirmProvider } = await import("./PortalConfirmDialog"));
   ({ PortalForm } = await import("./PortalForm"));
   ({ Input } = await import("./PortalModalForm"));
@@ -97,7 +95,6 @@ const STAFF_DIALOGS = [
   ["expense", {}],
   ["expense", { expenseType: "jobCard" }],
   ["expenseReject", {}],
-  ["hotel", {}],
   ["invoice", {}],
   ["jobCard", {}],
   ["leave_create", {}],
@@ -114,12 +111,9 @@ const STAFF_DIALOGS = [
   ["seat", {}],
   ["staff", {}],
   ["ticket", {}],
-  ["tourManager", {}],
   ["travelBatch", {}],
   ["traveller", {}],
   ["traveller", { marketingConsent: "granted" }],
-  ["visa", {}],
-  ["visa_create", {}],
 ];
 const VIEW_ONLY_DIALOGS = ["proposalAttachments", "proposalFinalizedPdf", "queryAttachments"];
 
@@ -257,20 +251,6 @@ async function typeInto(field, ...values) {
 const blankLead = { _id: "lead_1", clientName: "", paxCount: 1, status: "pending" };
 
 const OTHER_FORMS = [
-  [
-    "passport upload",
-    (onSubmit) => (
-      <PassportUploadModal
-        isUploading={false}
-        onClose={nothing}
-        onSubmit={onSubmit}
-        passportForm={{ dateOfBirth: "", expiryDate: "", nationality: "", number: "" }}
-        setPassportForm={nothing}
-        uploadError=""
-        uploadTraveller={{ fullName: "Asha Rao", id: "traveller_1" }}
-      />
-    ),
-  ],
   [
     "inbound lead",
     (onSubmit) => {
@@ -491,7 +471,7 @@ describe("A date that cannot be read", () => {
       await unmount();
     });
     expect(faults).toEqual([]);
-    expect(tried).toBeGreaterThan(20);
+    expect(tried).toBeGreaterThan(15);
   }, 60_000);
 });
 
@@ -540,9 +520,9 @@ describe("Every staff form says what each field needs", () => {
     const source = readFileSync(`${PORTAL_DIR}/entityModal/entityModalTitles.js`, "utf8");
     const titles = source.slice(source.indexOf("return (\n    {"), source.indexOf("}[modal]"));
     const modals = [...titles.matchAll(/^ {6}(\w+):/gm)].map(([, modal]) => modal);
-    expect(modals.length).toBeGreaterThan(30);
+    expect(modals.length).toBeGreaterThan(25);
     expect(modals.filter((modal) => !covered.has(modal))).toEqual([]);
-    expect(getEntityModalTitle("hotel", {}, allowed, {})).toBe("Add Hotel");
+    expect(getEntityModalTitle("pnr", {}, allowed, {})).toBe("Add PNR");
   });
 
   test("goes through PortalForm, never the browser's own bubbles", () => {

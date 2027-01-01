@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { jobCardTripEndDate, travellerTripEndDate } from "./retentionSchedule";
+import { isTripEndNew, jobCardTripEndDate, travellerTripEndDate } from "./retentionSchedule";
 
 /** A Job Card with more batches than this is treated as undated rather than read unbounded. */
 const MAX_BATCHES_PER_JOB_CARD = 200;
@@ -13,6 +13,7 @@ const MAX_BATCHES_PER_JOB_CARD = 200;
 export function tripEndLookup(ctx: QueryCtx) {
   const jobs = new Map<string, Promise<Doc<"jobCards"> | null>>();
   const batches = new Map<string, Promise<Doc<"travelBatches"> | null>>();
+  const batchLists = new Map<string, Promise<Doc<"travelBatches">[]>>();
   const jobEnds = new Map<string, Promise<string | null | "missing">>();
 
   const job = (id: Id<"jobCards">) => {
@@ -41,15 +42,24 @@ export function tripEndLookup(ctx: QueryCtx) {
     return travellerTripEndDate(jobCard, travelBatch);
   }
 
+  const batchesOf = (id: Id<"jobCards">) => {
+    let pending = batchLists.get(id);
+    if (!pending) {
+      pending = ctx.db
+        .query("travelBatches")
+        .withIndex("by_jobCardId", (q) => q.eq("jobCardId", id))
+        .take(MAX_BATCHES_PER_JOB_CARD + 1);
+      batchLists.set(id, pending);
+    }
+    return pending;
+  };
+
   async function loadJobCardEnd(id: Id<"jobCards">) {
     const jobCard = await job(id);
     if (!jobCard) {
       return "missing" as const;
     }
-    const rows = await ctx.db
-      .query("travelBatches")
-      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", id))
-      .take(MAX_BATCHES_PER_JOB_CARD + 1);
+    const rows = await batchesOf(id);
     return rows.length > MAX_BATCHES_PER_JOB_CARD ? null : jobCardTripEndDate(jobCard, rows);
   }
 
@@ -62,5 +72,28 @@ export function tripEndLookup(ctx: QueryCtx) {
     return pending;
   }
 
-  return { forJobCard, forTraveller };
+  /**
+   * The end that decides for this traveller's passport. Somebody in no group may travel with any of them,
+   * so theirs is the latest of the whole Job Card, and unknown while one of its groups has no dates.
+   */
+  async function forPassportOf(traveller: Doc<"travellers">) {
+    const travelBatch = traveller.travelBatchId ? await batch(traveller.travelBatchId) : null;
+    return travelBatch ? await forTraveller(traveller) : await forJobCard(traveller.jobCardId);
+  }
+
+  /** Whether one of the dates that decide was brought forward lately (`isTripEndNew`). */
+  async function isNewForPassportOf(traveller: Doc<"travellers">, asOf: number) {
+    const travelBatch = traveller.travelBatchId ? await batch(traveller.travelBatchId) : null;
+    return travelBatch
+      ? [await job(traveller.jobCardId), travelBatch].some((row) => isTripEndNew(row, asOf))
+      : await isNewForJobCard(traveller.jobCardId, asOf);
+  }
+
+  /** The same for a whole Job Card with all of its batches. */
+  async function isNewForJobCard(id: Id<"jobCards">, asOf: number) {
+    const [card, rows] = await Promise.all([job(id), batchesOf(id)]);
+    return [card, ...rows].some((row) => isTripEndNew(row, asOf));
+  }
+
+  return { forJobCard, forPassportOf, forTraveller, isNewForJobCard, isNewForPassportOf };
 }

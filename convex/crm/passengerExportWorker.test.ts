@@ -127,7 +127,7 @@ describe("Bounded passenger export worker", () => {
           fullName: "x".repeat(PASSENGER_EXPORT_MAX_ROW_BYTES + 1),
         },
       ])
-    ).toThrow("row above the safe worker byte budget");
+    ).toThrow("The details of one traveller are too long for the sheet");
   });
 
   test("Streams a representative 20,000-row workbook within the worker memory budget", async () => {

@@ -141,7 +141,6 @@ const SCENARIOS = {
   expenses: { view: "expenses" },
   finance: { view: "finance" },
   flights: { view: "flights" },
-  "hotels with room counts": { view: "hotels" },
   "job card creation from a query": {
     form: { queryId: "query-from-form" },
     modal: "jobCard",
@@ -165,12 +164,7 @@ const SCENARIOS = {
     modal: "leave_create",
     view: "employees-on-leave",
   },
-  "passenger import modal": { modal: "passengerImport", view: "travellers" },
-  "passport for a tour manager": {
-    access: { permissions: [], roles: ["Tour Manager"] },
-    view: "passport",
-  },
-  "passport for staff": { view: "passport" },
+  "passenger import modal": { modal: "passengerImport", view: "tickets" },
   pipeline: { view: "pipeline" },
   "proposal collaborator modal": {
     form: { entityId: "p-entity", proposalId: "p-form" },
@@ -210,13 +204,9 @@ const SCENARIOS = {
     has: only("view:queries"),
     view: "team",
   },
+  "ticket form": { modal: "ticket", view: "tickets" },
   ticketing: { view: "ticketing" },
   tickets: { view: "tickets" },
-  "tour managers": { listFilters: { ...FILTERS, status: "Assigned" }, view: "tour-managers" },
-  "traveller deep link": { deepLinkId: "t-1", deepLinkOpen: "traveller", view: "travellers" },
-  "travellers searching": { search: "anna", view: "travellers" },
-  "visa create": { modal: "visa_create", view: "visa" },
-  "visa tracking": { view: "visa" },
 };
 
 function summarizeReturn(data) {
@@ -305,38 +295,12 @@ test("a list without a row yet reads on by itself, in long pages, and still coun
   expect(lastPagination.expenses.awaitingRows).toBe(false);
 });
 
-test("every export window follows its runs, and no other window or page does", async () => {
-  const { PASSENGER_EXPORT_MODAL_CONFIGS } = await import("./modals/spreadsheetModalConfigs");
+test("the export window follows its runs, and no other window or page does", async () => {
   const followsRuns = async (modal) =>
-    (await record({ modal, view: "passport" }, "more")).subscriptions.some((subscription) =>
+    (await record({ modal, view: "ticketing" }, "more")).subscriptions.some((subscription) =>
       subscription.includes("crm/imports:listMyPassengerExportOperations")
     );
-  const following = {};
-  for (const { modal } of PASSENGER_EXPORT_MODAL_CONFIGS) {
-    // biome-ignore lint/performance/noAwaitInLoops: the recorder holds one mounted workspace at a time.
-    following[modal] = await followsRuns(modal);
-  }
-  expect(following).toEqual({
-    insuranceExport: true,
-    passengerExport: true,
-    passportExceptionsExport: true,
-    passportExport: true,
-    roomingExport: true,
-    travellerExport: true,
-    visaExport: true,
-  });
+  expect(await followsRuns("passengerExport")).toBe(true);
   expect(await followsRuns(null)).toBe(false);
-  expect(await followsRuns("passportImport")).toBe(false);
-});
-
-test("the passport expiry filter asks for India's day when the viewer's day differs", async () => {
-  Date.now = () => Date.parse("2026-12-26T19:00:00.000Z");
-  try {
-    const { subscriptions } = await record({ view: "passport" }, "more");
-    const listCall = subscriptions.find((line) => line.includes("crm/travellers:listPage"));
-    expect(listCall).toContain('"passportExpiryUrgency":"critical"');
-    expect(listCall).toContain('"passportReferenceDate":"2026-12-27"');
-  } finally {
-    Date.now = () => FIXED_NOW;
-  }
+  expect(await followsRuns("passengerImport")).toBe(false);
 });

@@ -1,7 +1,8 @@
 # ADR 0021: Passport Name Scan from a Google Drive folder
 
 - Status: Proposed (owner request, Dec 2026); "Names only" superseded by
-  [ADR 0022](0022-passport-details-from-the-scan-and-a-staff-check.md)
+  [ADR 0022](0022-passport-details-from-the-scan-and-a-staff-check.md); beside it, a trip's passports
+  go to the list by themselves since [ADR 0023](0023-a-trips-passports-by-themselves.md)
 - Scope: the Staff Workspace Passport Documents view, Settings, Integrations, and the Convex
   modules `crm/googleDriveConnection*`, `crm/googleDriveOAuthHttp`, `crm/passportNameScan*` and
   `crm/lib/{driveFolderLink,googleDriveApi,googleDriveOAuthState,googleDriveTokenCrypto,passportNameExtraction,passportNameMatching}`
@@ -29,7 +30,7 @@ state belongs to that Admin, the callback checks the Admin is still an active ex
 connection is recorded as theirs. The refresh token is encrypted with `ENCRYPTION_KEY` (AES-256-GCM,
 `convex/lib/encryption.ts`) in the `googleDriveConnections` singleton with the account email,
 granted scopes, time and Admin. Tokens never leave the server; the callback redirects back to
-Settings with a one-word outcome only. Disconnect revokes the grant at Google; the connection row
+Settings with a one-word outcome only. Disconnect revokes the grant at Google, on live alone ([ADR 0023](0023-a-trips-passports-by-themselves.md)); the connection row
 is kept and only forgets the account (see "Simplified after the second review" below). Google
 answering `invalid_grant` marks the connection `needs_reconnect`. Missing `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` or
 `ENCRYPTION_KEY` shows "not set up", offers no Connect button, and never fails a page.

@@ -60,12 +60,14 @@ import {
   travelBatchListPageResultValidator,
 } from "./returnContracts";
 import { seenArgs } from "./seenValues";
+import { assertWholeJobCard } from "./tourManagerGroupScope";
 import {
   buildTravelBatchReference as buildTravelBatchReferenceImplementation,
   formatTravelBatchCode as formatTravelBatchCodeImplementation,
   nextTravelBatchIdentity as nextTravelBatchIdentityImplementation,
   parseTravelBatchSequence as parseTravelBatchSequenceImplementation,
 } from "./travelBatchPolicy";
+import { hasOwnFolder } from "./tripPassportFolders";
 
 export const buildTravelBatchReference = buildTravelBatchReferenceImplementation;
 export const formatTravelBatchCode = formatTravelBatchCodeImplementation;
@@ -343,6 +345,23 @@ export const assignContractingOwner = mutation({
   },
   handler: handleAssignContractingOwner,
   returns: jobCardIdResultValidator,
+});
+
+/** For the question before a Job Card is deleted, and for whoever may delete it: a yes or a no. */
+export const hasTripFolder = query({
+  args: { jobCardId: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_JOB_CARDS);
+    const id = ctx.db.normalizeId("jobCards", args.jobCardId);
+    const job = id && (await ctx.db.get("jobCards", id));
+    if (!job) {
+      return false;
+    }
+    const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
+    await assertWholeJobCard(ctx, access, job, linkedQuery);
+    return await hasOwnFolder(ctx, job._id);
+  },
+  returns: v.boolean(),
 });
 
 export const remove = mutation({

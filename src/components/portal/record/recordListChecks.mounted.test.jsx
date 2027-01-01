@@ -90,18 +90,3 @@ test("A PNR shows its state as the flight schedule does", async () => {
   await click(page.button("Next PNR"));
   expect(badges()).toEqual([]);
 });
-
-test("An external tour manager's login never asks for a tour manager's row", async () => {
-  const asked = [];
-  server.pages = {};
-  server.reads = { "crm/ops:getTourManagerListRow": (args) => asked.push(args) };
-  const page = await openListPage({
-    access: { externalTourManager: true },
-    path: "/portal/visa",
-    roles: ["Tour Manager"],
-    search: "?open=tourManager&id=tm-1",
-    view: "visa",
-  });
-  expect(page.heading()).toBe("This tour manager is not available");
-  expect(asked).toEqual([]);
-});

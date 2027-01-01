@@ -109,19 +109,6 @@ const LISTS = {
     jobCardId: id("job1"),
     jobCode: "JC-1",
   })),
-  travellersWithoutVisa: pair((n) => ({
-    fullName: `Traveller ${n}`,
-    id: id(`traveller${n}`),
-    jobCardId: id("job1"),
-    jobCode: "JC-1",
-  })),
-  visas: pair((n) => ({
-    id: id(`visa${n}`),
-    jobCode: "JC-1",
-    notes: `Visa note ${n}`,
-    status: "Pending",
-    travellerName: `Traveller ${n}`,
-  })),
 };
 const NO_LISTS = Object.fromEntries(Object.keys(LISTS).map((list) => [list, []]));
 
@@ -178,15 +165,6 @@ const SAVED = {
     decisionNote: "The bill is for another trip.",
     expenseId: id("expense1"),
     rejectAs: "manager",
-  },
-  hotel: {
-    ...JOB_LINK,
-    checkInDate: "2027-03-02",
-    checkOutDate: "2027-03-08",
-    city: "Baku",
-    entityId: id("hotel1"),
-    hotelName: "Grand",
-    notes: "Late arrival",
   },
   invoice: {
     ...JOB_LINK,
@@ -326,18 +304,6 @@ const SAVED = {
     ticketType: "FIT Ticket",
     travellerId: id("traveller1"),
   },
-  tourManager: {
-    entityId: id("assignment1"),
-    jobCardId: id("job1"),
-    notes: "Speaks Russian",
-    paidBy: "901",
-    reportingInstructions: "Gate 4",
-    staffEmail: "1@citius.test",
-    staffId: id("staff1"),
-    tourManagerName: "Person 1",
-    travelBatchId: id("batch1"),
-    travelStartDate: "2027-03-01",
-  },
   travelBatch: buildTravelBatchModalInitial({
     batch: {
       batchReference: "JC-1 / B01",
@@ -384,14 +350,6 @@ const SAVED = {
     travelDate: "2027-03-02",
     travelHub: "Mumbai",
   },
-  visa: {
-    appointmentDate: "2027-01-25",
-    entityId: id("visa1"),
-    notes: "Bring originals",
-    visaRecordId: id("visa1"),
-    visaStatus: "Submitted",
-  },
-  visa_create: { travellerId: id("traveller1") },
 };
 const modalOf = (name) => name.split(",")[0];
 
@@ -757,7 +715,7 @@ const EDITS = Object.keys(SAVED).filter(
 );
 /** What goes unchecked: the record's own id, and the Sales Rep's, whose name is checked beside it. */
 const RECORD_ID =
-  /^(salesOwnerStaffId|(expense|hotel|invoice|jobCard|leave|pnr|proposal|query|seatAllocation|staff|ticket|tourManager|travelBatch|traveller|visaRecord)Id)$/;
+  /^(salesOwnerStaffId|(expense|invoice|jobCard|leave|pnr|proposal|query|seatAllocation|staff|ticket|travelBatch|traveller)Id)$/;
 
 describe("A saved record gets only what this person changed", () => {
   for (const name of EDITS) {
@@ -765,13 +723,11 @@ describe("A saved record gets only what this person changed", () => {
       const opened = await openWith(modalOf(name), { ...SAVED[name], _opened: {} }, LISTS);
       try {
         expect(await save(opened)).toEqual({ sent: [] });
-        // Another visa record brings its own values, so choosing one changes nothing yet.
         // Choosing another Query in Assign teams shows that Query's own team; only its team edits go.
         const edits = editsOf(opened.dialog).filter(
           (edit) =>
             !(
               edit.name.startsWith("add to") ||
-              edit.name === "change Visa Record" ||
               (name === "assignQueryTeams" && edit.name === "change Query")
             )
         );
@@ -926,12 +882,10 @@ const JOB_LISTS = { ...LISTS, jobCards: [FULL_JOB, LISTS.jobCards[1]] };
 /** What a person types into each new record that hangs on a Job Card. */
 const NEW_ON_A_JOB = {
   expense: { cardAmount: "100", category: "Transport", expenseDate: "2026-12-20", paidBy: "Me" },
-  hotel: { hotelName: "Grand" },
   invoice: { invoiceNumber: "INV-9" },
   pnr: { pnrCode: "PNR9" },
   seat: { seatNumber: "14C" },
   ticket: { ticketNumber: "T-9" },
-  tourManager: { staffId: id("staff2") },
   travelBatch: {},
   traveller: { fullName: "Traveller 9" },
 };
@@ -959,25 +913,9 @@ describe("A Job Card picked by mistake leaves nothing on the next one", () => {
   }
 
   test("What the person typed stays", async () => {
-    const { sent } = await savedAfterJobs("hotel", { city: "Ganja", hotelName: "Grand" }, [blank]);
-    expect(sent[0][1].city).toBe("Ganja");
-  });
-
-  test("A Tour Manager entry moved to another Job Card keeps its own person", async () => {
-    const outside = {
-      ...SAVED.tourManager,
-      jobCardId: blank,
-      staffId: "",
-      tourManagerName: "Ravi",
-    };
-    const { sent } = await savedAfterJobs("tourManager", outside, [full]);
-    expect(sent[0][1]).toMatchObject({ jobCardId: full, name: "Ravi" });
-  });
-
-  test("A new Tour Manager entry is refused until its person is chosen", async () => {
-    expect(await savedAfterJobs("tourManager", {}, [full])).toEqual({
-      refused: "Select a tour manager.",
-    });
+    const typed = { fullName: "Traveller 9", travelDate: "2027-04-01" };
+    const { sent } = await savedAfterJobs("traveller", typed, [blank]);
+    expect(sent[0][1].travelDate).toBe("2027-04-01");
   });
 });
 

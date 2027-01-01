@@ -62,7 +62,7 @@ export function getSalesPipelineStage(query) {
 }
 
 export function isVisaComplete(status) {
-  return status === "Approved" || status === "Not Required";
+  return ["Approved", "Not Required", "Visa on Arrival"].includes(status);
 }
 
 export function isTicketComplete(status) {

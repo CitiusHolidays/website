@@ -35,8 +35,9 @@ passport folders with it. A Google Workspace user is best (see step 3).
 3. Data access, add exactly these scopes:
    - `https://www.googleapis.com/auth/drive.readonly`: read files in folders shared with the
      account.
-   - `https://www.googleapis.com/auth/drive.file`: create, export and delete the CRM's own
-     temporary OCR copies.
+   - `https://www.googleapis.com/auth/drive.file`: make, export and delete the CRM's own
+     temporary OCR copies, and make, rename and delete each Job Card's own folder and the files the
+     CRM puts there.
 
 ## 4. OAuth client and redirect URI
 
@@ -70,7 +71,7 @@ in Vercel or the browser; they are listed under `convexRuntime` in
 refuses to start a scan.
 
 Deploy the backend that contains ADR 0021 to that deployment through the normal release path in
-`RELEASE.md`. The schema changes are additive (eight new tables).
+`RELEASE.md`. The schema changes are additive.
 
 ## 5a. Initialise the two new scheduled jobs (target-bound)
 
@@ -82,10 +83,18 @@ catalog migration on the same named deployment, with the expected target identit
 and source revision (see [Operational controls](OPERATIONAL_CONTROLS.md)):
 
 ```sh
-bunx convex run crm/settings:migrateOperationalControlCatalog '{"commandId":"<new id>","expectedTargetDeployment":"<target id>","expectedTargetEnvironment":"<environment>","expectedTargetRevision":"<source revision>","reason":"Initialise Passport Name Scan jobs"}'
+bunx convex run crm/settings:inspectOperationalControlCatalog '{"at":<Date.now()>}'
 ```
 
-It sets each missing key to Normal Behavior, which runs both jobs. An Admin can instead set them
+lists every switch without a row, with `onNow` and `onAfter`. Then name exactly those in `addKeys`:
+
+```sh
+bunx convex run crm/settings:migrateOperationalControlCatalog '{"addKeys":["<key>"],"keepDisabled":["jobs.run_workflow_nudges"],"commandId":"<new id>","expectedTargetDeployment":"<target id>","expectedTargetEnvironment":"<environment>","expectedTargetRevision":"<source revision>","reason":"Initialise Passport Name Scan jobs"}'
+```
+
+It sets the named keys to Normal Behavior, which runs both jobs. It changes nothing when another switch has
+no row, or when one in `keepDisabled` is not switched off by one plain row; leave that list empty where the
+daily nudges are meant to run. An Admin can instead set them
 in **Settings, Live Feature Controls** ("Passport Name Scan retention" and "Google Drive
 cleanup"). Until one of these happens, scans of trips that ended more than 90 days ago are kept and leftover temporary
 Docs are not cleaned up.
@@ -113,36 +122,41 @@ growing gaps (15 minutes up to a day, 20 tries). **Retry removing access** in Se
 at once. A grant whose automatic tries ran out is listed with its account: remove "Citius CRM" at
 myaccount.google.com/permissions, signed in as that account, then press Retry removing access.
 
+Google takes the permission back from every server that uses this account and client. So only the live
+server asks for it. On any other, **Disconnect** forgets that server's own token and says "This server has
+let go of Google Drive. Other servers keep their access." For the same reason, never remove "Citius CRM" at
+Google for the sake of a test server.
+
 ## 7. Staff use it
 
-1. Share the Job Card's passport folder with the CRM account (Viewer is enough).
-2. In **Passport Documents**, press **Read passports from Google Drive**, choose the Job Card, paste the
-   folder link and press **Read passports**. The first successful scan links that folder to the Job
-   Card. A folder can be linked to only one Job Card; moving a Job Card to a different folder needs
-   an Admin or Operations Head. Deleting a Job Card frees its folder. Later scans start with the
-   linked folder filled in.
-3. Review each row: accept or change the suggested traveller, correct the name, or dismiss the row.
-   Rows are labelled "Passport 12 of 42" in Drive-name order; the label opens the file in Drive for
-   staff the folder is shared with. File names are never stored. Names may hold letters in any
-   script, spaces, hyphens and apostrophes only.
-   A read that is missing a name part, may be cut short, or whose check digits did not prove it is
-   never ticked for you. Tick the rows to keep and press **Apply names and details**. Names are sent in
-   batches of 25; a batch that fails marks only its own rows "Not applied. Try again."
-4. The portal asks before it names a traveller that another row already named, or clears a
-   surname or given name the traveller already has.
-5. The number, nationality, sex, dates and places the scan read are saved with the name, encrypted
-   and unchecked, when the traveller has no passport details yet. Details the traveller already has
-   are kept. The scan's own copy goes once a row is applied or dismissed. Compare every field with the document before marking a passport verified. A field with a
-   warning can be wrong, and the place of birth and the place of issue can be wrong with no warning.
+Staff share and link nothing. They drop the passports on the trip in **Operations**, or put files into the
+trip's own folder, and the CRM reads them: see section 8 and [Trip passports](TRIP_PASSPORTS.md). The window
+that read a shared folder by hand is gone; scans made with it stay until their own deletion day.
 
-A scan whose background work stops for five minutes shows **Restart scan**. Scanning the folder
-again reads only new and changed files and hides files that left the folder; a changed file is
-read and reviewed again, and an Apply made against the earlier reading is refused with "This
-passport was re-read; review again." A listing Google answers only in part fails the scan rather
-than hiding files.
+## 8. Trip passports (target-bound)
 
-Only staff with `manage:visa` from an office role and office access to the Job Card see the button.
-Tour Managers and external tour managers never do.
+[ADR 0023](adr/0023-a-trips-passports-by-themselves.md) uses the same connection and scopes. On the
+named deployment, with approval for Production:
+
+1. Deploy, then run the catalog migration of step 5a again, with `files.trip_passports` and
+   `operations.automatic_rooms` in `addKeys`. Both are added off.
+2. In **Settings, Live Feature Controls**, check that **Google Drive cleanup** is on: it finds files
+   put into a folder and deletes in Drive. Switch on **Passport scan retention** for the 90
+   days; it is off until then, and it deletes the scans of every trip that ended longer ago.
+3. Switch on **Trip passports**; it is refused while one of those two is off. New Job Cards get their folder from now on.
+4. Job Cards from before get one from the backfill, for trips that have not ended. Count first:
+
+   ```sh
+   bunx convex run crm/tripPassportFolders:backfill '{"dryRun":true,"secret":"<MIGRATION_SECRET>"}'
+   ```
+
+   Then the same with `"dryRun":false`. It works in small steps, and running it again makes nothing
+   twice.
+5. Try one trip with made-up passports first: one dropped in the CRM, one put into the folder by
+   another Google account, and then delete that Job Card. The folder has to go, except when it holds
+   the other account's file. Settings then lists it.
+
+Whoever puts files into a trip's folder needs Editor access to it in Drive. Nobody pastes a link.
 
 ## Troubleshooting
 
@@ -152,6 +166,7 @@ Tour Managers and external tour managers never do.
 | No CRM Google account is connected | Nobody has connected yet, or it was disconnected | Step 6 |
 | Needs reconnecting | Google refused the saved token (`invalid_grant`): password change, revoked access, or the 7-day Testing expiry | Step 6 again; publish or make the app Internal (step 3) |
 | Being disconnected | A disconnect or refused sign-in is waiting for Google to confirm the revoke | Retry removing access in Settings; it also retries on its own |
+| This server cannot tell whether it is the live one | `OPERATIONAL_CONTROL_TARGET_ID`, `OPERATIONAL_CONTROL_SOURCE_REVISION` or `VERCEL_ENV` is missing, so it did not ask Google to remove the access. Nothing was changed | Set them ([Live controls](OPERATIONAL_CONTROLS.md)), then press again |
 | The listing was incomplete | A page of the folder listing was cut short or unreadable | Scan again |
 | Access changed | The person who started the scan lost passport authority, or the Job Card was deleted, before the folder was listed | Start it again with the right access |
 | Cannot see that folder | Folder not shared with the CRM account, or a wrong link | Share it, then scan again |
@@ -163,7 +178,8 @@ Tour Managers and external tour managers never do.
 | Reading this file stopped the scan, so it was skipped | The file was being read when the scan stalled; after a restart it is skipped so it cannot stop the scan again | Replace the file in Drive (a new version is read), then scan again |
 
 Every temporary OCR Doc is recorded (its Drive id, the account and connection generation that
-created it) before it is exported. When Drive will not delete one, the record stays and the portal
+created it) before it is exported. A Doc whose creation answer was lost is found by a private mark
+and recorded within about 45 minutes, or at once when the account is disconnected. When Drive will not delete one, the record stays and the portal
 shows "Temporary copy cleanup pending" apart from the names read. The `maintain_google_drive` job
 (every 15 minutes) deletes recorded Docs older than 30 minutes with the account that created them,
 and clears a record only once Google confirms the delete (or says the Doc is gone). A Doc left in

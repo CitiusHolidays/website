@@ -13,6 +13,7 @@ export interface PortalAccessSnapshot {
   paymentReview?: boolean;
   permissions?: string[];
   roles?: string[];
+  staffId?: string;
 }
 
 const PortalAccessContext = createContext<PortalAccessSnapshot | undefined>(undefined);

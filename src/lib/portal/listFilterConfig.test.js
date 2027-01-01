@@ -6,7 +6,6 @@ import {
   PROPOSAL_STATUSES,
   QUERY_TYPES,
   SALES_STATUSES,
-  VISA_STATUSES,
 } from "./constants.js";
 import {
   getListFilterConfig,
@@ -21,18 +20,6 @@ describe("ListFilterConfig", () => {
     for (const view of PORTAL_LIST_VIEWS) {
       expect(Array.isArray(LIST_FILTER_CONFIG[view])).toBe(true);
     }
-  });
-
-  test("The passport check filter says Not checked and still asks for pending", () => {
-    const [status, check] = LIST_FILTER_CONFIG.passport;
-    expect(check.options.map(({ label, value }) => [value, label])).toEqual([
-      ["", "All details checks"],
-      ["pending", "Not checked"],
-      ["verified", "Verified"],
-      ["correction_required", "Correction required"],
-    ]);
-    // Whether the passport came in keeps its own word.
-    expect(status.options.map(({ label }) => label)).toContain("Pending");
   });
 
   test("Option values align with constants for key views", () => {
@@ -51,12 +38,6 @@ describe("ListFilterConfig", () => {
         .options.map((o) => o.value)
         .filter(Boolean)
     ).toEqual(JOB_CARD_STATUSES);
-    expect(
-      LIST_FILTER_CONFIG.visa
-        .find((f) => f.field === "status")
-        .options.map((o) => o.value)
-        .filter(Boolean)
-    ).toEqual(VISA_STATUSES);
     expect(
       LIST_FILTER_CONFIG.queries
         .find((f) => f.field === "queryType")

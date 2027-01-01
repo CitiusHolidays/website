@@ -28,4 +28,4 @@ Server limits bound request creation, revocation, form reads, submissions, photo
 
 ## Separate contact and marketing workflow
 
-Traveller Master stores private guest name, cell number and email within existing traveller/JC roles. A one-recipient thank-you mailto draft is available for a valid email; the staff member reviews and sends it in their mail app. Promotional permission is separate: not recorded, explicitly granted with evidence, or withdrawn. The record includes actor/time. Changing an opted-in email resets permission. No bulk campaign, delivery provider or automatic enrollment is implemented.
+The person's panel in Operations stores private guest name, cell number and email within existing traveller/JC roles. A one-recipient thank-you mailto draft is available for a valid email; the staff member reviews and sends it in their mail app. Promotional permission is separate: not recorded, explicitly granted with evidence, or withdrawn. The record includes actor/time. Changing an opted-in email resets permission. No bulk campaign, delivery provider or automatic enrollment is implemented.

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { E2E_ROLE_PROFILE_KEYS } from "../../fixtures/staffProfiles";
-import { followLink, linksOf, withoutIds } from "../../helpers/links";
+import { type FoundLink, followLink, linksOf, withoutIds } from "../../helpers/links";
 import {
   expectLinkOpened,
   expectPageOpen,
@@ -10,15 +10,21 @@ import {
   openPage,
   openRow,
   recordDrawer,
+  recordRowNamed,
   recordRows,
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
 } from "../../helpers/workspacePages";
 
+/** Home's list of the five newest changes. Whoever works beside this journey moves it along. */
+const NEWEST_CHANGES = "What has changed";
+
 /**
  * Presses each different link and goes Back after each, as a person working down the page would. A form
- * that a link opened is left open, so one that comes back over a later link's page fails here.
+ * that a link opened is left open, so one that comes back over a later link's page fails here. The
+ * links found first must all stay, except in the newest changes: there it presses what stands there by
+ * then, until each was pressed.
  */
 async function pressEveryLink(page: Page, container: Locator, pages: readonly WorkspacePage[]) {
   await expect(
@@ -26,14 +32,28 @@ async function pressEveryLink(page: Page, container: Locator, pages: readonly Wo
   ).toBeVisible();
   const start = page.url();
   const links = (await linksOf(container)).filter(({ href }) => href.startsWith("/portal"));
-  for (const link of links) {
-    await test.step(`${withoutIds(link.href)} opens`, async () => {
-      await followLink(container, link, pages);
+  const pressed = new Set<string>();
+  const press = (part: Locator, link: FoundLink) =>
+    test.step(`${withoutIds(link.href)} opens`, async () => {
+      await followLink(part, link, pages);
       await page.goBack();
       await expect(page).toHaveURL(start);
+      pressed.add(link.href);
     });
+  for (const link of links.filter(({ section }) => section !== NEWEST_CHANGES)) {
+    await press(container, link);
   }
-  return links.map(({ href }) => withoutIds(href));
+  if (links.some(({ section }) => section === NEWEST_CHANGES)) {
+    const changes = container.getByRole("region", { name: NEWEST_CHANGES });
+    const nextChange = async () => {
+      await expect(changes.getByRole("link").first()).toBeVisible();
+      return (await linksOf(changes)).find(({ href }) => !pressed.has(href));
+    };
+    for (let link = await nextChange(); link; link = await nextChange()) {
+      await press(changes, link);
+    }
+  }
+  return [...pressed].map(withoutIds);
 }
 
 for (const role of E2E_ROLE_PROFILE_KEYS) {
@@ -72,8 +92,9 @@ test("admin: a form left open does not come back, and its own link opens it agai
 });
 
 const JOB_CARD = "/portal/job-cards/…";
+const TRIP = "/portal/operations/trip/…";
 const QUERY = "/portal/queries?open=query&id=…";
-/** What a Job Card sends its readers to, each narrowed to that Job Card. */
+/** The lists a Job Card sends its readers to, each narrowed to that Job Card. */
 const jobCardLists = (...lists: readonly string[]) =>
   lists.map((list) => `/portal/${list}${list.includes("?") ? "&" : "?"}jc=…`);
 
@@ -91,12 +112,11 @@ const LINKED_RECORDS = [
   },
   { href: "/portal/queries", reaches: [JOB_CARD], role: "contracting", row: "Open Q-0001" },
   {
-    href: "/portal/travellers",
-    reaches: [JOB_CARD],
+    href: "/portal/operations/people",
+    reaches: [TRIP],
     role: "operations",
     row: "Open Journey Traveller",
   },
-  { href: "/portal/visa", reaches: [JOB_CARD], role: "operations", row: "Open Journey Traveller" },
   {
     href: "/portal/tickets",
     reaches: [JOB_CARD],
@@ -105,14 +125,18 @@ const LINKED_RECORDS = [
   },
   { href: "/portal/seat-allocation", reaches: [JOB_CARD], role: "ticketing", row: "Open seat 12A" },
   {
-    href: "/portal/tour-managers",
-    reaches: [JOB_CARD],
+    href: "/portal/operations/hotels",
+    reaches: [TRIP],
     role: "leave-head",
-    row: "Open Journey Tour Manager",
+    row: "Open Journey Textiles",
   },
   {
     href: "/portal/job-cards",
-    reaches: jobCardLists("passport", "visa", "tickets", "finance"),
+    reaches: [
+      ...jobCardLists("tickets", "finance"),
+      `${TRIP}?thing=passports.…`,
+      `${TRIP}?thing=visas.…`,
+    ],
     role: "leave-head",
     row: "Open JC/ES/001/",
   },
@@ -123,13 +147,7 @@ for (const { href, reaches, role, row } of LINKED_RECORDS) {
     const page = await openAs(role, { saveData: true });
     const { pages } = workspaceOf(role);
     await openPage(page, pages.find((candidate) => candidate.href === href) ?? pages[0]);
-    await openRow(
-      page,
-      href,
-      recordRows(page)
-        .and(page.locator(`[aria-label^="${row}"]`))
-        .first()
-    );
+    await openRow(page, href, recordRowNamed(page, row));
     const record = hasRecordPages(href) ? workspaceMain(page) : recordDrawer(page);
     const pressed = await pressEveryLink(page, record, pages);
     expect(pressed, "where its links lead").toEqual(expect.arrayContaining([...reaches]));

@@ -1,5 +1,7 @@
 "use client";
 
+import { api } from "@convex/_generated/api";
+import { useConvex } from "convex/react";
 import {
   CircleCheck,
   ClipboardList,
@@ -119,6 +121,7 @@ export function JobCardRowActions({
 }: JobCardRowActionsInput & { job: PortalJobCardListRow }) {
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
+  const convex = useConvex();
   const jobCardId = String(job.id);
   const { canManage, canManageTravelBatches } = visibility;
   const may = jobCardHolderActions(job, visibility);
@@ -146,13 +149,16 @@ export function JobCardRowActions({
   };
   const moveOn = (to: NonNullable<typeof nextStatus>) =>
     to === "Closed" ? askToClose() : move(to).catch(() => undefined);
-  const remove = () => {
-    deleteItem(
+  const remove = async () => {
+    const hasFolder = await convex
+      .query(api.crm.jobCards.hasTripFolder, { jobCardId })
+      .catch(() => false);
+    await deleteItem(
       job.jobCode,
       removeJobCard,
       { jobCardId },
       {
-        confirmMessage: jobCardDeleteMessage(job.jobCode),
+        confirmMessage: jobCardDeleteMessage(job.jobCode, hasFolder),
       }
     );
   };

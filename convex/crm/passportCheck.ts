@@ -121,6 +121,25 @@ async function duplicateOnJobCard(
   return null;
 }
 
+/** Every guest of the Job Card whose stored passport has this number, whenever it was stored. */
+export async function jobCardRecordsWithNumber(
+  ctx: MutationCtx,
+  jobCardId: Id<"jobCards">,
+  number: string
+) {
+  const lastFour = passportLastFour(number);
+  const passportNumberHash = await hashPassportNumber(number);
+  const candidates =
+    (await recordsWithLastFour(ctx, lastFour)) ??
+    (await guestRecordsWithLastFour(ctx, jobCardId, lastFour));
+  const holding = await Promise.all(
+    candidates.map(async (details) =>
+      (await holdsNumber(details, passportNumberHash)) ? details : null
+    )
+  );
+  return holding.filter((details) => details !== null);
+}
+
 /**
  * What the duplicate search needs of a stored record. A word such as "NA" is nobody's number; one
  * that cannot be opened is searched by what is stored beside it.

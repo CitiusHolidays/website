@@ -483,7 +483,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
         "1 of 3 batches complete · 10 rows processed · 1 row failed"
       );
       expect(document.body.textContent).toContain(
-        "Progress paused. Re-select the same file to resume safely."
+        "The upload stopped. Choose the same file again to go on. Nobody is added twice."
       );
 
       const input = document.querySelector('input[type="file"]');

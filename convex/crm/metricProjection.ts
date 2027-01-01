@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { type FigureId, isCounted, isVisaReady } from "./figureLists";
+import { type FigureId, isCounted, isVisaReady, isVisaSettled } from "./figureLists";
 import { isCementQueryType } from "./lib";
 import type { AggregatePeriodType, MetricSourceType, MetricValues } from "./metricTypes";
 import { indiaCalendarDate } from "./referenceTimePolicy";
@@ -149,7 +149,7 @@ export function buildMetricValues(
     addValue(values, "pnrs.issuedSeats", Number(source.issuedSeats ?? 0));
     addValue(values, "pnrs.totalSeats", Number(source.totalSeats ?? 0));
   } else if (sourceType === "visaRecords") {
-    if (!["Approved", "Not Required"].some((status) => status === source.status)) {
+    if (!isVisaSettled(source.status)) {
       addValue(values, "visas.blockers", 1);
     }
     if (counts("visaPending")) {

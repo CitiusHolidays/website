@@ -76,9 +76,16 @@ const turn = () =>
     setImmediate(resolve);
   });
 
-/** A scheduled function has no caller to wait for, so the backend rests once many turns bring nothing. */
-async function backendRests() {
-  for (let turns = 0; turns < 40; turns += 1) {
+/** Turns a running function gets at most: one that waits for a clock of its own goes on when time does. */
+const MOST_TURNS = 4000;
+
+/**
+ * A scheduled function has no caller to wait for, so the backend rests once many turns bring nothing and
+ * none runs. On a busy computer one takes longer, and time that went on without it would pass over what
+ * it schedules: the company then lacked a total in some runs.
+ */
+async function backendRests(isRunning: () => boolean) {
+  for (let turns = 0; turns < 40 || (turns < MOST_TURNS && isRunning()); turns += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: one turn after another.
     await turn();
   }
@@ -89,6 +96,8 @@ type ProfileArgs = Parameters<CompanyOffice["runInternal"]>[1];
 type StoredDocuments = AnythingByName;
 interface Database {
   _documents: StoredDocuments;
+  /** What patches/convex-test looks rows up by. It is made anew from the rows when it is empty. */
+  _idsByString: Map<string, object>;
   _lastCreationTime: number;
   _nextDocId: number;
   _storage: Record<string, Blob>;
@@ -155,6 +164,7 @@ function keep(databases: readonly Database[]) {
         Object.assign(db, {
           ...copy,
           _documents: { ...copy._documents },
+          _idsByString: new Map(),
           _storage: { ...copy._storage },
           _tableIds: new Map([...copy._tableIds].map(([table, ids]) => [table, new Set(ids)])),
         });
@@ -253,7 +263,8 @@ export async function openCompany(onFailure: (line: string) => void): Promise<Fl
     });
   };
   // What a save leaves for the backend to do a moment later is part of the made-up data too.
-  const finishScheduled = () => passTime(SCHEDULED_MS, backendRests);
+  const finishScheduled = () =>
+    passTime(SCHEDULED_MS, () => backendRests(() => scheduler.anyFunctionsRunning()));
   await finishScheduled();
   const putBackFixtures = keep(databases);
 

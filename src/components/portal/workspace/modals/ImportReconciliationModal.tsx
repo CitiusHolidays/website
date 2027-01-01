@@ -1,10 +1,12 @@
 "use client";
 
 import { X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { formatCount } from "@/lib/countMessage";
 import { downloadPassengerImportReportCsv } from "@/lib/portal/importReconciliation";
 import { importCountsText } from "@/lib/portal/importResultMessages";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
@@ -16,6 +18,16 @@ function dispositionClass(disposition: PassengerImportReportDisposition) {
     return "font-medium text-portal-danger";
   }
   return disposition === "warning" ? "font-medium text-portal-attention" : "";
+}
+
+function ReportedPerson({ children, href }: { children: string; href: string | undefined }) {
+  return href ? (
+    <Link className="font-medium text-brand-dark underline" href={href} prefetch={false}>
+      {children}
+    </Link>
+  ) : (
+    children
+  );
 }
 
 export type PassengerImportReportDisposition =
@@ -33,6 +45,37 @@ export interface PassengerImportReportRow {
   travellerName: string;
 }
 
+/** Says up front that something of the sheet was left out, because the list can be long. */
+function NotTaken({ rows }: { rows: readonly PassengerImportReportRow[] }) {
+  const count = rows.filter(({ disposition }) => disposition === "warning").length;
+  return count > 0 ? (
+    <p className="mt-1 text-portal-attention">
+      {formatCount(count, "line")} below {count === 1 ? "needs" : "need"} a look: something in the
+      sheet was not saved.
+    </p>
+  ) : null;
+}
+
+function ReportLine({
+  personHref,
+  row,
+}: Pick<ImportReconciliationModalProps, "personHref"> & { row: PassengerImportReportRow }) {
+  return (
+    <tr className="border-brand-border border-t align-top">
+      <td className="py-2.5 pr-3 tabular-nums">{row.rowNumber}</td>
+      <td className="py-2.5 pr-3">
+        <ReportedPerson href={personHref?.(row.travellerName)}>
+          {row.travellerName || "—"}
+        </ReportedPerson>
+      </td>
+      <td className={`py-2.5 pr-3 capitalize ${dispositionClass(row.disposition)}`}>
+        {row.disposition}
+      </td>
+      <td className="py-2.5 text-brand-muted">{row.message || "—"}</td>
+    </tr>
+  );
+}
+
 export interface PassengerImportReportSummary {
   created?: number;
   failed?: number;
@@ -46,6 +89,8 @@ export interface ImportReconciliationModalProps {
   jobCode?: string;
   onClose: () => void;
   open: boolean;
+  /** Where a person can be corrected, for a name that has such a place. */
+  personHref?: (travellerName: string) => string | undefined;
   roomSummaryText?: string;
   rows?: PassengerImportReportRow[];
   summary?: PassengerImportReportSummary;
@@ -55,6 +100,7 @@ export function ImportReconciliationModal({
   open,
   onClose,
   jobCode,
+  personHref,
   roomSummaryText,
   rows = [],
   summary,
@@ -95,13 +141,14 @@ export function ImportReconciliationModal({
             <header className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
               <div className="min-w-0 pt-1 text-[length:var(--portal-meta-size)] text-brand-muted tabular-nums">
                 <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-                  Import reconciliation
+                  What the upload did
                 </ControlledDialogTitle>
                 <p className="mt-1">
                   {jobCode ? `${jobCode} · ` : ""}
                   {importCountsText(summary ?? {})}, failed {summary?.failed ?? 0} of{" "}
                   {summary?.total ?? rows.length}.
                 </p>
+                <NotTaken rows={rows} />
                 {roomSummaryText ? <p className="mt-1">Room summary: {roomSummaryText}</p> : null}
               </div>
               <Button
@@ -120,23 +167,17 @@ export function ImportReconciliationModal({
                   <tr className="h-10">
                     <th className="pr-3 font-medium">Row</th>
                     <th className="pr-3 font-medium">Traveller</th>
-                    <th className="pr-3 font-medium">Disposition</th>
+                    <th className="pr-3 font-medium">Result</th>
                     <th className="font-medium">Message</th>
                   </tr>
                 </thead>
                 <tbody className="text-brand-dark">
                   {pageRows.map((row) => (
-                    <tr
-                      className="border-brand-border border-t align-top"
-                      key={`${row.rowNumber}-${row.travellerName}-${row.disposition}`}
-                    >
-                      <td className="py-2.5 pr-3 tabular-nums">{row.rowNumber}</td>
-                      <td className="py-2.5 pr-3">{row.travellerName || "—"}</td>
-                      <td className={`py-2.5 pr-3 capitalize ${dispositionClass(row.disposition)}`}>
-                        {row.disposition}
-                      </td>
-                      <td className="py-2.5 text-brand-muted">{row.message || "—"}</td>
-                    </tr>
+                    <ReportLine
+                      key={`${row.rowNumber}-${row.travellerName}-${row.disposition}-${row.message}`}
+                      personHref={personHref}
+                      row={row}
+                    />
                   ))}
                 </tbody>
               </table>

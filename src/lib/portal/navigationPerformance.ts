@@ -6,8 +6,6 @@ export const PORTAL_PERFORMANCE_TARGETS = [
   "contracting",
   "finance",
   "tickets",
-  "hotels",
-  "visa",
 ] as const;
 
 export type PortalPerformanceTarget = (typeof PORTAL_PERFORMANCE_TARGETS)[number];
@@ -16,12 +14,10 @@ export type PortalFirstContent = "empty" | "row";
 const TARGET_BY_HREF = {
   "/portal/contracting": "contracting",
   "/portal/finance": "finance",
-  "/portal/hotels": "hotels",
   "/portal/job-cards": "job-cards",
   "/portal/proposals": "proposals",
   "/portal/queries": "queries",
   "/portal/tickets": "tickets",
-  "/portal/visa": "visa",
 } satisfies Record<string, PortalPerformanceTarget>;
 
 const NAVIGATION_MARKS = {

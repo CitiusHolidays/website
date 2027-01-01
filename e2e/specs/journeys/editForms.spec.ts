@@ -1,7 +1,14 @@
 import { expect, type Locator } from "@playwright/test";
 import { test } from "../../fixtures/portalTest";
 import { expectFormOpen } from "../../helpers/newButtons";
-import { openPage, workspaceMain, workspaceOf } from "../../helpers/workspacePages";
+import {
+  openPage,
+  openRow,
+  recordDrawer,
+  recordRowNamed,
+  workspaceMain,
+  workspaceOf,
+} from "../../helpers/workspacePages";
 
 /**
  * The Edit of each main list's rows: a button, or a line of the row's menu, its form's heading, and
@@ -38,31 +45,6 @@ const EDIT_FORMS = [
   { form: "Edit Ticket", href: "/portal/tickets", row: "JOURNEY-TICKET", shows: "JOURNEY-TICKET" },
   { form: "Edit PNR", href: "/portal/flights", row: "JRNY01", shows: "JRNY01", tab: "PNRs" },
   { form: "Edit Seat Allocation", href: "/portal/seat-allocation", row: "12A", shows: "12A" },
-  {
-    form: "Edit Traveller",
-    href: "/portal/travellers",
-    row: "Journey Traveller",
-    shows: "Journey Traveller",
-  },
-  {
-    form: "Edit Visa Record",
-    href: "/portal/visa",
-    row: "Journey Traveller",
-    shows: "Journey Traveller",
-  },
-  {
-    form: "Edit Hotel",
-    href: "/portal/hotels",
-    row: "Journey Hotel",
-    shows: "Journey Hotel",
-    tab: "Hotels",
-  },
-  {
-    form: "Edit Tour Manager",
-    href: "/portal/tour-managers",
-    row: "Journey Tour Manager",
-    shows: "Journey Tour Manager",
-  },
   {
     form: "Edit Invoice",
     href: "/portal/finance",
@@ -122,3 +104,30 @@ for (const { form, href, row, shows, ...where } of EDIT_FORMS) {
     await expect.poll(() => contentsOf(opened), `what ${form} holds`).toContain(shows);
   });
 }
+
+/** In Operations a person and a hotel are changed in the panel that their row opens. */
+test("admin: a person opens with their own name, visa and passport", async ({ openAs }) => {
+  const page = await openAs("admin", { saveData: true });
+  const { pages } = workspaceOf("admin");
+  const people = "/portal/operations/people";
+  await openPage(page, pages.find(({ href }) => href === people) ?? pages[0]);
+  await openRow(page, people, recordRowNamed(page, "Open Journey Traveller"));
+  const panel = recordDrawer(page);
+  await expect(panel.getByRole("combobox", { name: "Visa" })).toBeVisible();
+  await expect(panel.getByRole("combobox", { name: "Welcome call" })).toBeVisible();
+  await expect(panel).toContainText("Passport not compared");
+  await expect(panel).not.toContainText("Journey Companion");
+});
+
+test("admin: Change beside a hotel opens that hotel", async ({ openAs }) => {
+  const page = await openAs("admin", { saveData: true });
+  const { pages } = workspaceOf("admin");
+  const hotels = "/portal/operations/hotels";
+  await openPage(page, pages.find(({ href }) => href === hotels) ?? pages[0]);
+  await openRow(page, hotels, recordRowNamed(page, "Open Journey Textiles"));
+  const panel = recordDrawer(page);
+  await panel.getByRole("button", { exact: true, name: "Change Journey Lodge" }).click();
+  await expect(panel.getByRole("heading", { exact: true, name: "Change the hotel" })).toBeVisible();
+  await expect.poll(() => contentsOf(panel), "what the hotel's form holds").toContain("Sheki");
+  await expect(panel.getByRole("textbox", { name: /^Hotel\b/ })).toHaveValue("Journey Lodge");
+});

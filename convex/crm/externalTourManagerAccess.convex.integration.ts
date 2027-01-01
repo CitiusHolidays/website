@@ -919,6 +919,7 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
       ["hasPassportScan", false],
       ["passportCheckStatus", ""],
       ["passportExpiryDate", ""],
+      ["passportPictureMissing", false],
       ["passportStatus", "Received"],
     ]);
     await expect(

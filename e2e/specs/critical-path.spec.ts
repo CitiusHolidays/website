@@ -315,51 +315,41 @@ test.describe
     test("[crm-critical-09] Operations creates and edits traveller", async ({ browser }) => {
       const { context, page } = await openPortalAs(browser, "operations");
       const travellers = new TravellersPage(page);
-      await travellers.open();
-      await travellers.filterByJobCard(e2eChain.jobCode);
-      await travellers.createTraveller(e2eChain.jobCode, e2eChain.travellerName);
-      await expectEntityModalOpen(page);
-      await saveEntityModal(page);
+      await travellers.openTrip(e2eChain.jobCode);
+      await travellers.addPerson(e2eChain.travellerName);
 
       const updatedName = `${e2eChain.travellerName} Edited`;
-      const row = travellers.travellerRow(e2eChain.travellerName);
-      await expect(row).toBeVisible({ timeout: 15_000 });
-      await row.getByRole("button", { name: "Edit" }).click();
-      await expectEntityModalOpen(page);
-      await page.getByLabel("Full Name").fill(updatedName);
-      await saveEntityModal(page);
+      const panel = await travellers.openPerson(e2eChain.travellerName);
+      await panel.getByText("Name and guest details").click();
+      await panel.getByLabel("Given names").fill(updatedName);
+      await panel.getByRole("button", { exact: true, name: "Save" }).click();
+      await expect(panel).toHaveCount(0, { timeout: 15_000 });
       e2eChain.travellerName = updatedName;
-      await expect(travellers.travellerRow(updatedName)).toBeVisible({ timeout: 15_000 });
+      await expect(travellers.person(updatedName)).toBeVisible({ timeout: 15_000 });
       await context.close();
     });
 
     test("[crm-critical-10] Destructive delete requires hold-to-confirm", async ({ browser }) => {
       const { context, page } = await openPortalAs(browser, "operations");
       const travellers = new TravellersPage(page);
-      await travellers.open();
-      await travellers.search(e2eChain.travellerName);
-      const row = travellers.travellerRow(e2eChain.travellerName);
-      await expect(row).toBeVisible({ timeout: 15_000 });
-      const openDelete = async () => {
-        const menu = await openRowMenu(row, e2eChain.travellerName);
-        await menu
-          .getByRole("menuitem", { exact: true, name: `Delete ${e2eChain.travellerName}` })
-          .click();
-      };
+      await travellers.openTrip(e2eChain.jobCode);
+      const panel = await travellers.openPerson(e2eChain.travellerName);
+      const remove = panel.getByRole("button", { exact: true, name: "Delete from the trip" });
 
-      await openDelete();
+      await remove.click();
       await expectConfirmDialog(page);
 
       await page.getByTestId("portal-confirm-hold").click();
-      await expect(row).toBeVisible();
+      await expect(panel).toBeVisible();
 
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("portal-confirm-dialog")).toBeHidden();
 
-      await openDelete();
+      await remove.click();
       await expectConfirmDialog(page);
       await holdToConfirmDelete(page);
-      await expect(page.getByText(e2eChain.travellerName)).toHaveCount(0, { timeout: 15_000 });
+      await expect(panel).toHaveCount(0, { timeout: 15_000 });
+      await expect(travellers.person(e2eChain.travellerName)).toHaveCount(0, { timeout: 15_000 });
       await context.close();
     });
   });

@@ -42,7 +42,6 @@ import {
   useTrackedQuery as useQuery,
 } from "@/lib/portal/trackedConvexSubscriptions";
 import {
-  useActiveIndiaReferenceDate,
   useActiveLocalReferenceDate,
   useActiveOperationReferenceNow,
 } from "./usePortalReferenceClock";
@@ -60,7 +59,6 @@ import {
   queryListFilters,
   ticketListArguments,
   travellerListArguments,
-  visaListArguments,
 } from "./workspaceListArguments";
 import type { DateRangeState, ListFiltersState, PortalWorkspaceForm } from "./workspaceStateTypes";
 
@@ -97,35 +95,6 @@ const MAX_AUTOMATIC_CURSOR_LOADS = 2;
 const MAX_AUTOMATIC_SET_LOADS = 8;
 /** While nothing has been found the pages are as long as the server allows, so the end comes sooner. */
 const SEARCHING_PAGE_SIZE = 100;
-/** The people of one Job Card are read to the end by themselves, up to this many. */
-const WHOLE_LIST_LIMIT = 2000;
-const WHOLE_LIST_PAGE_SIZE = 100;
-const PASSENGER_IMPORT_MODALS = [
-  "passengerImport",
-  "passportImport",
-  "roomingImport",
-  "travellerImport",
-  "visaImport",
-];
-const PASSENGER_EXPORT_MODALS = [
-  "insuranceExport",
-  "passengerExport",
-  "passportExceptionsExport",
-  "passportExport",
-  "roomingExport",
-  "travellerExport",
-  "visaExport",
-];
-
-const TOUR_MANAGER_STATUSES = ["Available", "Assigned", "Inactive"] as const;
-
-/** Whether a list that reads itself to the end is still at it, or has stopped at the limit. */
-function wholeListState(hasMore: boolean, isReadingOn: boolean) {
-  if (!hasMore) {
-    return;
-  }
-  return isReadingOn ? ("loading" as const) : ("limited" as const);
-}
 
 function usePaginationControl(
   result: {
@@ -134,20 +103,13 @@ function usePaginationControl(
     status: CursorPaginationStatus;
   },
   signature: string,
-  maxAutomaticLoads = MAX_AUTOMATIC_CURSOR_LOADS,
-  readsWholeList = false
+  maxAutomaticLoads = MAX_AUTOMATIC_CURSOR_LOADS
 ) {
-  const firstTarget = readsWholeList ? WHOLE_LIST_LIMIT : PAGE_SIZE;
-  const [cursorTarget, setCursorTarget] = useState({ signature, targetCount: firstTarget });
+  const [cursorTarget, setCursorTarget] = useState({ signature, targetCount: PAGE_SIZE });
   const automaticLoadsRef = useRef({ count: 0, signature });
   const { loadMore: loadMorePage, results, status } = result;
   const sameSignature = cursorTarget.signature === signature;
-  const targetCount = sameSignature ? cursorTarget.targetCount : firstTarget;
-  const hasMoreOfAll = readsWholeList && (status === "CanLoadMore" || status === "LoadingMore");
-  // A list that ends exactly at its limit cannot say so, so one row past it is read, and kept back.
-  const readTo = readsWholeList ? targetCount + 1 : targetCount;
-  const isReadingOn = hasMoreOfAll && results.length < readTo;
-  const shownCount = hasMoreOfAll ? Math.min(results.length, targetCount) : results.length;
+  const targetCount = sameSignature ? cursorTarget.targetCount : PAGE_SIZE;
 
   useEffect(() => {
     const automaticLoads =
@@ -156,25 +118,21 @@ function usePaginationControl(
       shouldContinueCursorPage({
         automaticLoads,
         loadedCount: results.length,
-        maxAutomaticLoads: readsWholeList ? Number.POSITIVE_INFINITY : maxAutomaticLoads,
+        maxAutomaticLoads,
         status,
-        targetCount: readTo,
+        targetCount,
       })
     ) {
       automaticLoadsRef.current = { count: automaticLoads + 1, signature };
-      const pageSize = readsWholeList
-        ? Math.min(WHOLE_LIST_PAGE_SIZE, readTo - results.length)
-        : PAGE_SIZE;
-      loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : pageSize);
+      loadMorePage(results.length === 0 ? SEARCHING_PAGE_SIZE : PAGE_SIZE);
     }
-  }, [loadMorePage, maxAutomaticLoads, readsWholeList, results.length, signature, status, readTo]);
+  }, [loadMorePage, maxAutomaticLoads, results.length, signature, status, targetCount]);
 
   const loadMore = () => {
     automaticLoadsRef.current = { count: 0, signature };
     setCursorTarget((current) => ({
       signature,
-      targetCount:
-        (current.signature === signature ? current.targetCount : firstTarget) + PAGE_SIZE,
+      targetCount: (current.signature === signature ? current.targetCount : PAGE_SIZE) + PAGE_SIZE,
     }));
     if (status === "CanLoadMore") {
       loadMorePage(PAGE_SIZE);
@@ -184,12 +142,11 @@ function usePaginationControl(
   return {
     // With no row yet, a list that can load more is about to do so by itself.
     awaitingRows: status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted"),
-    canLoadMore: status === "CanLoadMore" && !isReadingOn,
-    isLoadingMore: status === "LoadingMore" || isReadingOn,
-    loadedCount: shownCount,
+    canLoadMore: status === "CanLoadMore",
+    isLoadingMore: status === "LoadingMore",
+    loadedCount: results.length,
     loadMore,
     status,
-    wholeList: wholeListState(hasMoreOfAll, isReadingOn),
   };
 }
 
@@ -265,7 +222,6 @@ interface WorkspaceRuntimeState {
   isJobCardSearchView: boolean;
   isProposalSearchView: boolean;
   isQueryListView: boolean;
-  isTravellerSearchView: boolean;
   jobCardSearchPreparing: boolean;
   navigationReferenceNow: number;
   needs: (dependency: PortalDataDependency) => boolean;
@@ -274,7 +230,6 @@ interface WorkspaceRuntimeState {
   pageNeedsTeam: boolean;
   passengerExportModalActive: boolean;
   passengerImportModalActive: boolean;
-  passportReferenceDate: string;
   portalSubscriptionSummary: ReturnType<typeof usePortalSubscriptionSummary>;
   proposalSearchPreparing: boolean;
   querySearchPreparing: boolean;
@@ -282,18 +237,9 @@ interface WorkspaceRuntimeState {
   searchPreparing: boolean;
   searchReadiness: (typeof api.crm.listSearch.getReadiness)["_returnType"] | undefined;
   shouldLoadSearchReadiness: boolean;
-  travellerSearchPreparing: boolean;
 }
 
 type WorkspaceQueryContext = UsePortalWorkspaceDataInput & WorkspaceRuntimeState;
-
-function isPassengerModalActive(
-  canFetch: boolean | undefined,
-  modal: null | string,
-  modals: string[]
-) {
-  return Boolean(canFetch && modals.includes(modal ?? ""));
-}
 
 function shouldActivateReferenceDate(
   input: UsePortalWorkspaceDataInput,
@@ -314,29 +260,17 @@ function shouldActivateReferenceDate(
   return false;
 }
 
-function shouldActivatePassportReferenceDate(input: UsePortalWorkspaceDataInput) {
-  return Boolean(
-    input.canFetch &&
-      input.view === "passport" &&
-      input.has(P.VIEW_TRAVELLERS) &&
-      input.listFilters.passportExpiryUrgency
-  );
-}
-
 function searchViewState(view: string) {
   const isQueryListView = ["accounts-job-cards", "contracting", "pipeline", "queries"].includes(
     view
   );
   const isJobCardSearchView = view === "job-cards";
   const isProposalSearchView = view === "proposals";
-  const isTravellerSearchView = ["hotels", "passport", "travellers"].includes(view);
   return {
     isJobCardSearchView,
     isProposalSearchView,
     isQueryListView,
-    isSearchableListView:
-      isQueryListView || isJobCardSearchView || isProposalSearchView || isTravellerSearchView,
-    isTravellerSearchView,
+    isSearchableListView: isQueryListView || isJobCardSearchView || isProposalSearchView,
   };
 }
 
@@ -344,14 +278,12 @@ function searchPreparationState({
   isJobCardSearchView,
   isProposalSearchView,
   isQueryListView,
-  isTravellerSearchView,
   searchReadiness,
   shouldLoadSearchReadiness,
 }: {
   isJobCardSearchView: boolean;
   isProposalSearchView: boolean;
   isQueryListView: boolean;
-  isTravellerSearchView: boolean;
   searchReadiness: WorkspaceRuntimeState["searchReadiness"];
   shouldLoadSearchReadiness: boolean;
 }) {
@@ -364,23 +296,13 @@ function searchPreparationState({
   const proposalSearchPreparing = Boolean(
     shouldLoadSearchReadiness && isProposalSearchView && searchReadiness?.tables.proposals !== true
   );
-  const travellerSearchPreparing = Boolean(
-    shouldLoadSearchReadiness &&
-      isTravellerSearchView &&
-      searchReadiness?.tables.travellers !== true
-  );
-  const searchBlocked =
-    querySearchPreparing ||
-    jobCardSearchPreparing ||
-    proposalSearchPreparing ||
-    travellerSearchPreparing;
+  const searchBlocked = querySearchPreparing || jobCardSearchPreparing || proposalSearchPreparing;
   return {
     jobCardSearchPreparing,
     proposalSearchPreparing,
     querySearchPreparing,
     // Lists wait for the answer, but staff are told only once the answer is "not ready".
     searchPreparing: searchBlocked && searchReadiness !== undefined,
-    travellerSearchPreparing,
   };
 }
 
@@ -394,16 +316,8 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
   const needs = (dependency: PortalDataDependency) => dependencies.has(dependency);
   const normalizedSearch = input.search.trim();
   const [navigationReferenceNow] = useState(() => Date.now());
-  const passengerImportModalActive = isPassengerModalActive(
-    input.canFetch,
-    input.modal,
-    PASSENGER_IMPORT_MODALS
-  );
-  const passengerExportModalActive = isPassengerModalActive(
-    input.canFetch,
-    input.modal,
-    PASSENGER_EXPORT_MODALS
-  );
+  const passengerImportModalActive = Boolean(input.canFetch && input.modal === "passengerImport");
+  const passengerExportModalActive = Boolean(input.canFetch && input.modal === "passengerExport");
   const jobCardDeletionClockActive = Boolean(
     input.canFetch && needs("jobCardDeletionOperations") && input.has(P.MANAGE_JOB_CARDS)
   );
@@ -411,9 +325,6 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
     passengerImportModalActive || passengerExportModalActive || jobCardDeletionClockActive
   );
   const referenceDate = useActiveLocalReferenceDate(shouldActivateReferenceDate(input, needs));
-  const passportReferenceDate = useActiveIndiaReferenceDate(
-    shouldActivatePassportReferenceDate(input)
-  );
   const views = searchViewState(input.view);
   const shouldLoadSearchReadiness = Boolean(
     input.canFetch && normalizedSearch && views.isSearchableListView
@@ -442,7 +353,6 @@ function useWorkspaceRuntimeState(input: UsePortalWorkspaceDataInput): Workspace
       (input.view !== "contracting" || canHeadAssignQueryTeams(input.access ?? {})),
     passengerExportModalActive,
     passengerImportModalActive,
-    passportReferenceDate,
     portalSubscriptionSummary,
     referenceDate,
     searchReadiness,
@@ -765,97 +675,21 @@ function useJobCardWorkspaceData(context: WorkspaceQueryContext) {
   };
 }
 
-function travellerPaginationSignature(context: WorkspaceQueryContext) {
-  return JSON.stringify({
-    dateBounds: context.dateBounds,
-    jobCardFilter: context.jobCardFilter,
-    listFilters: context.listFilters,
-    search: context.search,
-    view: context.view,
-  });
-}
-
-function focusedTravellerArguments(context: WorkspaceQueryContext, shouldLoad: boolean) {
-  if (!(shouldLoad && context.deepLinkOpen === "traveller" && context.deepLinkId)) {
-    return "skip" as const;
-  }
-  return { travellerId: context.deepLinkId ?? "" };
-}
-
-function roomCountSummaryArguments(
-  context: WorkspaceQueryContext,
-  shouldLoad: boolean,
-  jobCardData: ReturnType<typeof useJobCardWorkspaceData>
-) {
-  if (!(shouldLoad && context.view === "hotels")) {
-    return "skip" as const;
-  }
-  return {
-    dateRange: context.dateRangeArg,
-    jobCardId: context.jobCardFilter || undefined,
-    jobCardPageComplete:
-      jobCardData.pagination.status === "Exhausted" && (jobCardData.rows?.length ?? 0) <= 100,
-    visibleJobCardIds: (jobCardData.rows || []).slice(0, 100).map((jobCard) => jobCard.id),
-  };
-}
-
-function useTravellerWorkspaceData(
-  context: WorkspaceQueryContext,
-  jobCardData: ReturnType<typeof useJobCardWorkspaceData>
-) {
+function useTravellerWorkspaceData(context: WorkspaceQueryContext) {
   const shouldLoad = Boolean(
     context.canFetch && context.needs("travellers") && context.has(P.VIEW_TRAVELLERS)
   );
   const listArgs = travellerListArguments(context);
-  const page = usePaginatedQuery(
-    api.crm.travellers.listPage,
-    shouldLoad && !context.travellerSearchPreparing ? listArgs : "skip",
-    { initialNumItems: PAGE_SIZE }
-  );
-  const pagination = usePaginationControl(
-    page,
-    travellerPaginationSignature(context),
-    automaticLoadsFor(context),
-    context.isTravellerSearchView && Boolean(context.jobCardFilter)
-  );
-  const focused = useQuery(
-    api.crm.travellers.getListRow,
-    focusedTravellerArguments(context, shouldLoad)
-  );
-  const searchedRows = useRowsDuringSearch({
-    request: rowsRequestOf(context),
-    rows: loadedResults(page)?.slice(0, pagination.loadedCount),
-    // Hotels keeps its travellers together with its other lists.
-    scope: searchedRowsScope(
-      context,
-      context.isTravellerSearchView && context.view !== "hotels",
-      shouldLoad
-    ),
+  const page = usePaginatedQuery(api.crm.travellers.listPage, shouldLoad ? listArgs : "skip", {
+    initialNumItems: PAGE_SIZE,
   });
-  const rows = gatedFocusedRows(shouldLoad, searchedRows.rows, focused);
-  const roomCountSummary = useQuery(
-    api.crm.travellers.getRoomCountSummary,
-    roomCountSummaryArguments(context, shouldLoad, jobCardData)
-  );
-  return { focused, page, pagination, roomCountSummary, rows, searchedRows, shouldLoad };
-}
-
-function useVisaWorkspaceData(context: WorkspaceQueryContext) {
-  const shouldLoad = Boolean(
-    context.canFetch && context.needs("visas") && context.has(P.VIEW_VISA)
-  );
-  const page = usePaginatedQuery(
-    api.crm.visa.list,
-    shouldLoad ? visaListArguments(context) : "skip",
-    { initialNumItems: PAGE_SIZE }
-  );
-  const pagination = usePaginationControl(
+  // A short first page goes on by itself, so a form does not offer only the first few travellers.
+  usePaginationControl(
     page,
-    JSON.stringify({ args: visaListArguments(context), view: context.view }),
+    JSON.stringify({ args: listArgs, view: context.view }),
     automaticLoadsFor(context)
   );
-  const rows = page.status === "LoadingFirstPage" ? undefined : page.results;
-  return { page, pagination, rows, shouldLoad };
+  return { page, rows: shouldLoad ? loadedResults(page) : undefined, shouldLoad };
 }
 
 function dependencyArguments<Arguments>(
@@ -951,45 +785,10 @@ function useTravelOperationsWorkspaceData(context: WorkspaceQueryContext) {
     flightItineraryPage,
     context.jobCardFilter
   );
-  const hotelPage = usePaginatedQuery(
-    api.crm.ops.listHotels,
-    dependencyArguments(context, "hotels", P.VIEW_OPERATIONS, {
-      jobCardId: context.jobCardFilter || undefined,
-    }),
-    { initialNumItems: PAGE_SIZE }
-  );
-  const hotelPagination = usePaginationControl(hotelPage, context.jobCardFilter);
-  const tourManagerPage = usePaginatedQuery(
-    api.crm.ops.listTourManagers,
-    dependencyArguments(context, "tourManagers", P.VIEW_TOUR_MANAGERS, {
-      callingStatus: context.listFilters.callingStatus || undefined,
-      jobCardId: context.jobCardFilter || undefined,
-      // Another page may load this list for a form; its own status filter is not about it.
-      status:
-        context.view === "tour-managers"
-          ? matchingOption(context.listFilters.status, TOUR_MANAGER_STATUSES)
-          : undefined,
-    }),
-    { initialNumItems: PAGE_SIZE }
-  );
-  const tourManagerPagination = usePaginationControl(
-    tourManagerPage,
-    JSON.stringify({
-      jobCardFilter: context.jobCardFilter,
-      listFilters: context.listFilters,
-      view: context.view,
-    })
-  );
   return {
     flightItinerary: loadedResults(flightItineraryPage),
     flightItineraryPage,
     flightItineraryPagination,
-    hotelPage,
-    hotelPagination,
-    hotels: loadedResults(hotelPage),
-    tourManagerPage,
-    tourManagerPagination,
-    tourManagers: loadedResults(tourManagerPage),
   };
 }
 
@@ -1305,10 +1104,6 @@ function useStaffSupportWorkspaceData(context: WorkspaceQueryContext) {
     api.crm.leaveApprovers.listHeadApproverCandidates,
     dependencyArguments(context, "leaveHeadApproverCandidates", P.MANAGE_STAFF, {})
   );
-  const travellersWithoutVisa = useQuery(
-    api.crm.visa.listTravellersWithoutVisa,
-    dependencyArguments(context, "travellersWithoutVisa", P.VIEW_VISA, {})
-  );
   return {
     accountsJobCardCreators,
     dropdowns,
@@ -1317,7 +1112,6 @@ function useStaffSupportWorkspaceData(context: WorkspaceQueryContext) {
     staff: loadedResults(staffPage),
     staffPage,
     staffPagination,
-    travellersWithoutVisa,
   };
 }
 
@@ -1375,8 +1169,7 @@ function commercialPerformanceSubscriptions(
 function travellerPerformanceSubscriptions(
   context: WorkspaceQueryContext,
   jobCardData: ReturnType<typeof useJobCardWorkspaceData>,
-  travellerData: ReturnType<typeof useTravellerWorkspaceData>,
-  visaData: ReturnType<typeof useVisaWorkspaceData>
+  travellerData: ReturnType<typeof useTravellerWorkspaceData>
 ): PortalPerformanceSubscription[] {
   return [
     {
@@ -1398,30 +1191,17 @@ function travellerPerformanceSubscriptions(
       ready: jobCardData.deletionOperations !== undefined,
     },
     {
-      active: travellerData.shouldLoad && !context.travellerSearchPreparing,
+      active: travellerData.shouldLoad,
       name: "crm.travellers.listPage",
       payload: travellerData.page.results,
       ready: travellerData.page.status !== "LoadingFirstPage",
-    },
-    {
-      active: travellerData.shouldLoad && context.view === "hotels",
-      name: "crm.travellers.getRoomCountSummary",
-      payload: travellerData.roomCountSummary,
-      ready: travellerData.roomCountSummary !== undefined,
-    },
-    {
-      active: visaData.shouldLoad,
-      name: "crm.visa.list",
-      payload: visaData.page.results,
-      ready: visaData.page.status !== "LoadingFirstPage",
     },
   ];
 }
 
 function operationsPerformanceSubscriptions(
   context: WorkspaceQueryContext,
-  ticketData: ReturnType<typeof useTicketWorkspaceData>,
-  travelOperationsData: ReturnType<typeof useTravelOperationsWorkspaceData>
+  ticketData: ReturnType<typeof useTicketWorkspaceData>
 ): PortalPerformanceSubscription[] {
   return [
     {
@@ -1431,14 +1211,6 @@ function operationsPerformanceSubscriptions(
       name: "crm.ticketing.listTickets",
       payload: ticketData.ticketPage.results,
       ready: ticketData.ticketPage.status !== "LoadingFirstPage",
-    },
-    {
-      active: Boolean(
-        context.canFetch && context.needs("hotels") && context.has(P.VIEW_OPERATIONS)
-      ),
-      name: "crm.ops.listHotels",
-      payload: travelOperationsData.hotelPage.results,
-      ready: travelOperationsData.hotelPage.status !== "LoadingFirstPage",
     },
   ];
 }
@@ -1482,8 +1254,7 @@ function financePerformanceSubscriptions(
 
 function teamPerformanceSubscriptions(
   context: WorkspaceQueryContext,
-  teamData: ReturnType<typeof useTeamWorkspaceData>,
-  staffSupportData: ReturnType<typeof useStaffSupportWorkspaceData>
+  teamData: ReturnType<typeof useTeamWorkspaceData>
 ): PortalPerformanceSubscription[] {
   return [
     {
@@ -1498,14 +1269,6 @@ function teamPerformanceSubscriptions(
       payload: teamData.options,
       ready: teamData.options !== undefined,
     },
-    {
-      active: Boolean(
-        context.canFetch && context.has(P.VIEW_VISA) && context.needs("travellersWithoutVisa")
-      ),
-      name: "crm.visa.listTravellersWithoutVisa",
-      payload: staffSupportData.travellersWithoutVisa,
-      ready: staffSupportData.travellersWithoutVisa !== undefined,
-    },
   ];
 }
 
@@ -1515,21 +1278,18 @@ interface WorkspacePerformanceData {
   jobCard: ReturnType<typeof useJobCardWorkspaceData>;
   proposal: ReturnType<typeof useProposalWorkspaceData>;
   query: ReturnType<typeof useQueryWorkspaceData>;
-  staffSupport: ReturnType<typeof useStaffSupportWorkspaceData>;
   team: ReturnType<typeof useTeamWorkspaceData>;
   ticket: ReturnType<typeof useTicketWorkspaceData>;
   traveller: ReturnType<typeof useTravellerWorkspaceData>;
-  travelOperations: ReturnType<typeof useTravelOperationsWorkspaceData>;
-  visa: ReturnType<typeof useVisaWorkspaceData>;
 }
 
 function measureWorkspaceWorkload(context: WorkspaceQueryContext, data: WorkspacePerformanceData) {
   return measurePortalNavigationWorkload([
     ...commercialPerformanceSubscriptions(context, data.query, data.proposal),
-    ...travellerPerformanceSubscriptions(context, data.jobCard, data.traveller, data.visa),
-    ...operationsPerformanceSubscriptions(context, data.ticket, data.travelOperations),
+    ...travellerPerformanceSubscriptions(context, data.jobCard, data.traveller),
+    ...operationsPerformanceSubscriptions(context, data.ticket),
     ...financePerformanceSubscriptions(context, data.invoiceExpense, data.finance),
-    ...teamPerformanceSubscriptions(context, data.team, data.staffSupport),
+    ...teamPerformanceSubscriptions(context, data.team),
   ]);
 }
 
@@ -1560,25 +1320,19 @@ interface PageLists {
   approvals: ReturnType<typeof useApprovalReportWorkspaceData>["approvals"];
   expenses: ReturnType<typeof useInvoiceExpenseWorkspaceData>["expenses"];
   flightItinerary: ReturnType<typeof useTravelOperationsWorkspaceData>["flightItinerary"];
-  hotels: ReturnType<typeof useTravelOperationsWorkspaceData>["hotels"];
   invoices: ReturnType<typeof useInvoiceExpenseWorkspaceData>["invoices"];
-  jobCards: ReturnType<typeof useJobCardWorkspaceData>["rows"];
   leaves: ReturnType<typeof useLeaveWorkspaceData>["leaves"];
   pnrs: ReturnType<typeof useTicketWorkspaceData>["pnrs"];
-  roomCountSummary: ReturnType<typeof useTravellerWorkspaceData>["roomCountSummary"];
   seats: ReturnType<typeof useTicketWorkspaceData>["seats"];
   team: ReturnType<typeof useTeamWorkspaceData>["team"];
   tickets: ReturnType<typeof useTicketWorkspaceData>["tickets"];
-  tourManagers: ReturnType<typeof useTravelOperationsWorkspaceData>["tourManagers"];
-  travellers: ReturnType<typeof useTravellerWorkspaceData>["rows"];
-  visas: ReturnType<typeof useVisaWorkspaceData>["rows"];
 }
 
 /** A list, and the permission its read needs. */
 type KeptList = [name: keyof PageLists, permission: string];
 
 /**
- * The lists each page shows that a filter reads again, with the permission that read needs. The four
+ * The lists each page shows that a filter reads again, with the permission that read needs. The three
  * lists the server searches keep their own rows. Another page may read one of these lists for a form;
  * it keeps nothing there.
  */
@@ -1592,17 +1346,9 @@ const KEPT_PAGE_LISTS = {
     ["flightItinerary", P.VIEW_TICKETING],
     ["pnrs", P.VIEW_TICKETING],
   ],
-  hotels: [
-    ["hotels", P.VIEW_OPERATIONS],
-    ["jobCards", P.VIEW_JOB_CARDS],
-    ["roomCountSummary", P.VIEW_TRAVELLERS],
-    ["travellers", P.VIEW_TRAVELLERS],
-  ],
   "seat-allocation": [["seats", P.VIEW_TICKETING]],
   team: [["team", P.VIEW_TEAM]],
   tickets: [["tickets", P.VIEW_TICKETING]],
-  "tour-managers": [["tourManagers", P.VIEW_TOUR_MANAGERS]],
-  visa: [["visas", P.VIEW_VISA]],
 } satisfies Partial<Record<string, KeptList[]>>;
 
 /**
@@ -1632,11 +1378,6 @@ function useKeptPageLists(context: WorkspaceQueryContext, lists: PageLists) {
   return { lists: updating ? rows?.[0] : undefined, request, updating };
 }
 
-/** The rows, once their first page is in. A focused record alone is not the list. */
-function rowsOfLoaded<Rows>(page: { status: CursorPaginationStatus }, rows: Rows) {
-  return page.status === "LoadingFirstPage" ? undefined : rows;
-}
-
 export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
   const context = { ...input, ...useWorkspaceRuntimeState(input) };
   const queryData = useQueryWorkspaceData(context);
@@ -1659,10 +1400,7 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     pagination: jobCardPagination,
     rows: jobCards,
   } = jobCardData;
-  const travellerData = useTravellerWorkspaceData(context, jobCardData);
-  const { pagination: travellerPagination, roomCountSummary, rows: travellers } = travellerData;
-  const visaData = useVisaWorkspaceData(context);
-  const { pagination: visaPagination, rows: visas } = visaData;
+  const travellerData = useTravellerWorkspaceData(context);
   const ticketData = useTicketWorkspaceData(context);
   const {
     dashboard: ticketDashboard,
@@ -1674,19 +1412,11 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     tickets,
   } = ticketData;
   const travelOperationsData = useTravelOperationsWorkspaceData(context);
-  const {
-    flightItinerary,
-    flightItineraryPagination,
-    hotelPagination,
-    hotels,
-    tourManagerPagination,
-    tourManagers,
-  } = travelOperationsData;
+  const { flightItinerary, flightItineraryPagination } = travelOperationsData;
   // The schedule stands on both lists, so nothing counts as loaded before its flights are here.
   const flightOperationsPagination = flightItineraryPagination.awaitingRows
     ? combinePaginationControls()
     : combinePaginationControls(pnrPagination, flightItineraryPagination);
-  const hotelOperationsPagination = combinePaginationControls(hotelPagination, travellerPagination);
   const invoiceExpenseData = useInvoiceExpenseWorkspaceData(context);
   const { expensePagination, expenses, invoicePagination, invoices } = invoiceExpenseData;
   const financeOverviewData = useFinanceOverviewWorkspaceData(context);
@@ -1712,7 +1442,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     notifications,
     staff,
     staffPagination,
-    travellersWithoutVisa,
   } = staffSupportData;
   usePortalWorkspacePerformance(context, {
     finance: financeOverviewData,
@@ -1720,12 +1449,9 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     jobCard: jobCardData,
     proposal: proposalData,
     query: queryData,
-    staffSupport: staffSupportData,
     team: teamData,
     ticket: ticketData,
     traveller: travellerData,
-    travelOperations: travelOperationsData,
-    visa: visaData,
   });
 
   const pageLists = {
@@ -1733,24 +1459,14 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     approvals,
     expenses,
     flightItinerary,
-    hotels,
     invoices,
-    jobCards,
     leaves,
     pnrs,
-    roomCountSummary,
     seats,
     team,
     tickets,
-    tourManagers,
-    travellers,
-    visas,
   };
-  const keptPage = useKeptPageLists(context, {
-    ...pageLists,
-    jobCards: rowsOfLoaded(jobCardData.page, jobCards),
-    travellers: rowsOfLoaded(travellerData.page, travellers),
-  });
+  const keptPage = useKeptPageLists(context, pageLists);
   const shownLists = { ...pageLists, ...keptPage.lists };
 
   // The kept rows are filtered with the request that loaded them, not with the one on its way.
@@ -1758,7 +1474,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     queryData.searchedRows,
     proposalData.searchedRows,
     jobCardData.searchedRows,
-    travellerData.searchedRows,
     keptPage,
   ].find((list) => list.updating);
 
@@ -1775,10 +1490,9 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     focusedJobCard,
     focusedProposal: hydratedFocusedProposal,
     focusedQuery,
-    hotels: shownLists.hotels,
     invoices: shownLists.invoices,
     jobCardDeletionOperations,
-    jobCards: shownLists.jobCards,
+    jobCards,
     leaveBalances,
     leaveHeadApproverCandidates,
     leaves: shownLists.leaves,
@@ -1789,8 +1503,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
       expenses: expensePagination,
       flightItinerary: flightItineraryPagination,
       flightOperations: flightOperationsPagination,
-      hotelOperations: hotelOperationsPagination,
-      hotels: hotelPagination,
       invoices: invoicePagination,
       jobCards: jobCardPagination,
       leaves: leavePagination,
@@ -1801,14 +1513,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
       staff: staffPagination,
       team: { ...teamPagination, awaitingRows: teamData.loading },
       tickets: ticketPagination,
-      tourManagers: tourManagerPagination,
-      travellers: {
-        ...travellerPagination,
-        // Passport opens for staff who may not load travellers; for them no page is on its way.
-        // Asked by permission, not by `shouldLoad`, which is also false while the browser signs in.
-        awaitingRows: context.has(P.VIEW_TRAVELLERS) && travellerPagination.awaitingRows,
-      },
-      visas: visaPagination,
     },
     passengerExportOperations,
     passengerImportOperations,
@@ -1819,7 +1523,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     queryCalendarFilters: queryData.calendarFilters,
     queryDeepLinkDetail,
     reports,
-    roomCountSummary: shownLists.roomCountSummary,
     rowsRequest: updatingList?.request ?? rowsRequestOf(input),
     rowsUpdating: updatingList !== undefined,
     searchPreparing: context.searchPreparing,
@@ -1828,9 +1531,6 @@ export function usePortalWorkspaceData(input: UsePortalWorkspaceDataInput) {
     team: shownLists.team ?? [],
     ticketDashboard,
     tickets: shownLists.tickets,
-    tourManagers: shownLists.tourManagers,
-    travellers: shownLists.travellers,
-    travellersWithoutVisa,
-    visas: shownLists.visas,
+    travellers: travellerData.rows,
   };
 }

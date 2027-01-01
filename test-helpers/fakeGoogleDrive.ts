@@ -12,24 +12,68 @@ export type FakeFileBehavior =
   | "rate_limited"
   | "too_large";
 
+/** A made-up scan: a JPEG by its first bytes, and the text the fake reader finds on it. */
+export function passportBytes(ocrText: string, kind: "jpeg" | "pdf" | "png" = "jpeg") {
+  const start = { jpeg: "\u00ff\u00d8\u00ff", pdf: "%PDF-1.7", png: "\u0089PNG" }[kind];
+  return new Uint8Array([
+    ...Array.from(start, (character) => character.charCodeAt(0)),
+    ...new TextEncoder().encode(`${OCR_MARK}${ocrText}`),
+  ]);
+}
+
+/** One call to Drive the test makes go wrong. */
+export interface FakeFault {
+  /** `lost`: Drive did it and the reply never came. `refused`: it did nothing and said so. */
+  kind: "lost" | "refused";
+  /** Which calls, by method and path. */
+  match: (call: { method: string; path: string }) => boolean;
+  times: number;
+}
+
 interface FakeFile {
   behavior: FakeFileBehavior;
+  bytes?: Uint8Array<ArrayBuffer>;
+  /** Bumps when the content is replaced, not when the file is renamed. */
+  contentVersion?: number;
   /** When set, the download streams this many bytes with no Content-Length header. */
   downloadSize?: number;
   id: string;
+  /** The CRM's account owns it, so the app may rename and delete it. */
+  isOurs: boolean;
   mimeType: string;
   modifiedTime: string;
   name: string;
   ocrText: string;
   parent: string;
   size: number;
+  trashed?: boolean;
   version: number;
+}
+
+interface FakeFolder {
+  accountEmail: string;
+  isOurs: boolean;
+  name: string;
+  trashed: boolean;
+}
+
+interface FakeUpload {
+  appProperties?: Record<string, string>;
+  id?: string;
+  isDoc: boolean;
+  mimeType: string;
+  name: string;
+  parent: string;
 }
 
 interface FakeDoc {
   /** The account the CRM was connected as when the Doc was created. */
   accountEmail: string;
+  /** Marks only the app that made the Doc can see and search for. */
+  appProperties?: Record<string, string>;
   createdTime: number;
+  /** A person's own Doc in the account's reach, for one the CRM must leave alone. */
+  isSomebodyElses?: boolean;
   sourceId: string;
 }
 
@@ -40,12 +84,29 @@ export interface FakeListingFault {
 }
 
 const AUTH = "Bearer fake-access-token";
+const GOOGLE_DOC = "application/vnd.google-apps.document";
 const FOLDER = "application/vnd.google-apps.folder";
-const LIST_PARENT = /^'([^']+)' in parents/;
+const LIST_MARKED = /appProperties has \{ key='([^']+)' and value='([^']+)' \}/;
+const LIST_PARENTS = /'([^']+)' in parents/g;
+/** Bytes made by `passportBytes` carry the text Google's reader would find on the page. */
+const OCR_MARK = "\nOCR:";
 const COPY_PATH = /^\/files\/([^/]+)\/copy$/;
 const EXPORT_PATH = /^\/files\/([^/]+)\/export$/;
 const FILE_PATH = /^\/files\/([^/]+)$/;
 const DOWNLOAD_CHUNK = 1024 * 1024;
+
+const checksumOf = (file: FakeFile) =>
+  `md5-${file.id}-${file.ocrText.length}-${file.contentVersion ?? 1}`;
+
+/** The settings that tell a server which one it is; revoking at Google is for live alone. */
+export function stubServer(
+  stub: (name: string, value: string) => void,
+  kind: "development" | "production" = "production"
+) {
+  stub("OPERATIONAL_CONTROL_TARGET_ID", `synthetic-${kind}`);
+  stub("OPERATIONAL_CONTROL_SOURCE_REVISION", "synthetic");
+  stub("VERCEL_ENV", kind);
+}
 
 /** A JSON response body as Google would send it. */
 type FakeJsonValue = boolean | number | string | null | FakeJsonValue[] | FakeJsonObject;
@@ -98,6 +159,8 @@ interface FakeDriveState {
    * state while a request is in flight.
    */
   beforeRequest?: (url: string) => Promise<void> | void;
+  /** Folder, upload and listing calls answered with an error, or done and their reply lost. */
+  faults: FakeFault[];
   grantedScope: string;
   invalidGrant: boolean;
   listingFault?: FakeListingFault;
@@ -112,7 +175,11 @@ interface FakeDriveState {
 }
 
 export function createFakeGoogleDrive() {
-  const folders = new Set<string>();
+  const folders = new Map<string, FakeFolder>();
+  const sessions = new Map<string, FakeUpload>();
+  let reserved = 0;
+  /** The bytes of a temporary Doc that was imported rather than copied. */
+  const docText = new Map<string, string>();
   const files = new Map<string, FakeFile>();
   const removed = new Map<string, FakeFile>();
   const docs = new Map<string, FakeDoc>();
@@ -127,6 +194,7 @@ export function createFakeGoogleDrive() {
   const state: FakeDriveState = {
     accountEmail: "crm-drive@citius.example",
     accountLookupFails: false,
+    faults: [],
     grantedScope:
       "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file",
     invalidGrant: false,
@@ -134,10 +202,15 @@ export function createFakeGoogleDrive() {
     revokeFails: false,
   };
 
-  function newDoc(sourceId: string) {
+  function newDoc(sourceId: string, appProperties?: Record<string, string>) {
     docCounter += 1;
     const id = `temp-doc-${docCounter}`;
-    docs.set(id, { accountEmail: state.accountEmail, createdTime: Date.now(), sourceId });
+    docs.set(id, {
+      accountEmail: state.accountEmail,
+      appProperties,
+      createdTime: Date.now(),
+      sourceId,
+    });
     state.onCopy?.();
     return id;
   }
@@ -178,11 +251,12 @@ export function createFakeGoogleDrive() {
     }
     const value = form.get("token") ?? "";
     state.revoked.push(value);
-    issued.delete(value);
+    // As the real one: everything this client holds for the account goes, whichever server has it.
+    issued.clear();
     return new Response(null, { status: 200 });
   }
 
-  function copy(fileId: string) {
+  function copy(fileId: string, init: RequestInit | undefined) {
     const file = files.get(fileId);
     if (!file) {
       return driveError(404, "notFound");
@@ -196,11 +270,17 @@ export function createFakeGoogleDrive() {
     if (file.behavior === "copy_denied") {
       return driveError(403, "appNotAuthorizedToFile");
     }
-    return json(200, { id: newDoc(fileId) });
+    const metadata: Pick<FakeDoc, "appProperties"> = JSON.parse(String(init?.body));
+    return json(200, { id: newDoc(fileId, metadata.appProperties) });
   }
 
   function exportDoc(docId: string) {
     const doc = docs.get(docId);
+    const imported = docText.get(docId);
+    if (doc && imported !== undefined) {
+      state.onExport?.();
+      return new Response(imported, { headers: { "Content-Type": "text/plain" }, status: 200 });
+    }
     const file = doc ? files.get(doc.sourceId) : undefined;
     if (!(doc && file)) {
       return driveError(404, "notFound");
@@ -212,10 +292,40 @@ export function createFakeGoogleDrive() {
     return new Response(file.ocrText, { headers: { "Content-Type": "text/plain" }, status: 200 });
   }
 
+  function deleteFolder(folderId: string) {
+    folders.delete(folderId);
+    // Google takes along what this account owns, and leaves the rest without a parent.
+    for (const file of files.values()) {
+      if (file.parent === folderId) {
+        if (file.isOurs) {
+          files.delete(file.id);
+        } else {
+          file.parent = "";
+        }
+      }
+    }
+    return new Response(null, { status: 204 });
+  }
+
   function deleteDoc(docId: string) {
     const doc = docs.get(docId);
+    const folder = folders.get(docId);
+    if (folder?.isOurs && folder.accountEmail === state.accountEmail) {
+      return deleteFolder(docId);
+    }
+    const file = files.get(docId);
+    if (file) {
+      if (!file.isOurs) {
+        return driveError(403, "insufficientFilePermissions");
+      }
+      files.delete(docId);
+      return new Response(null, { status: 204 });
+    }
     if (!doc) {
       return driveError(404, "notFound");
+    }
+    if (doc.isSomebodyElses) {
+      return driveError(403, "insufficientFilePermissions");
     }
     if (files.get(doc.sourceId)?.behavior === "delete_fails") {
       return driveError(500, "backendError");
@@ -237,20 +347,50 @@ export function createFakeGoogleDrive() {
     }
   }
 
+  /** Docs by the app's own mark, in the account the CRM is connected as. */
+  function listMarked(key: string, value: string, query: string) {
+    return json(200, {
+      files: [...docs.entries()]
+        .filter(
+          ([, doc]) =>
+            doc.accountEmail === state.accountEmail &&
+            doc.appProperties?.[key] === value &&
+            !(doc.isSomebodyElses && query.includes("'me' in owners"))
+        )
+        .map(([id, doc]) => ({
+          appProperties: doc.appProperties,
+          id,
+          mimeType: GOOGLE_DOC,
+          ownedByMe: !doc.isSomebodyElses,
+        })),
+    });
+  }
+
   function list(url: URL) {
     const query = url.searchParams.get("q") ?? "";
-    const folderId = LIST_PARENT.exec(query)?.[1] ?? "";
-    const all = [...files.values()].filter((file) => file.parent === folderId);
+    const marked = LIST_MARKED.exec(query);
+    if (marked) {
+      return listMarked(marked[1], marked[2], query);
+    }
+    const asked = new Set([...query.matchAll(LIST_PARENTS)].map((match) => match[1]));
+    const isBinned = (file: FakeFile) =>
+      file.trashed === true || folders.get(file.parent)?.trashed === true;
+    const all = [...files.values()].filter(
+      (file) => asked.has(file.parent) && !(query.includes("trashed = false") && isBinned(file))
+    );
     const pageSize = Number(url.searchParams.get("pageSize") ?? "100");
     const start = Number(url.searchParams.get("pageToken") ?? "0");
     const from = state.listingOverlap && start > 0 ? start - 1 : start;
     const page = all.slice(from, start + pageSize);
     const body: FakeJsonObject = {
       files: page.map((file) => ({
+        explicitlyTrashed: file.trashed === true,
         id: file.id,
+        md5Checksum: checksumOf(file),
         mimeType: file.mimeType,
         modifiedTime: file.modifiedTime,
         name: file.name,
+        parents: [file.parent],
         size: String(file.size),
         version: String(file.version),
       })),
@@ -266,8 +406,11 @@ export function createFakeGoogleDrive() {
   }
 
   function getFile(id: string, url: URL) {
-    if (folders.has(id)) {
-      return json(200, { id, mimeType: FOLDER, trashed: false });
+    const folder = folders.get(id);
+    if (folder) {
+      return folder.accountEmail === state.accountEmail || !folder.isOurs
+        ? json(200, { id, mimeType: FOLDER, trashed: folder.trashed })
+        : driveError(404, "notFound");
     }
     const file = files.get(id);
     if (!file) {
@@ -277,14 +420,19 @@ export function createFakeGoogleDrive() {
       if (file.downloadSize !== undefined) {
         return new Response(streamOf(file.downloadSize), { status: 200 });
       }
-      return new Response(`bytes-of-${id}`, { status: 200 });
+      return new Response(file.bytes ?? `bytes-of-${id}`, { status: 200 });
     }
-    return json(200, { id, mimeType: file.mimeType, trashed: false });
+    return json(200, {
+      id,
+      md5Checksum: checksumOf(file),
+      mimeType: file.mimeType,
+      parents: [file.parent],
+      trashed: file.trashed === true,
+    });
   }
 
-  function drive(url: URL, init: RequestInit | undefined) {
-    const method = init?.method ?? "GET";
-    const path = url.pathname.replace("/drive/v3", "");
+  /** The calls that name no file yet. */
+  function collection(url: URL, method: string, path: string, init: RequestInit | undefined) {
     if (path === "/about") {
       return state.accountLookupFails
         ? driveError(500, "backendError")
@@ -293,9 +441,26 @@ export function createFakeGoogleDrive() {
     if (path === "/files" && method === "GET") {
       return list(url);
     }
+    if (path === "/files/generateIds") {
+      reserved += 1;
+      return json(200, { ids: [`reserved-${reserved}`] });
+    }
+    if (path === "/files" && method === "POST") {
+      return makeFolder(JSON.parse(String(init?.body)));
+    }
+    return null;
+  }
+
+  function drive(url: URL, init: RequestInit | undefined) {
+    const method = init?.method ?? "GET";
+    const path = url.pathname.replace("/drive/v3", "");
+    const answer = collection(url, method, path, init);
+    if (answer) {
+      return answer;
+    }
     const copyMatch = COPY_PATH.exec(path);
     if (copyMatch && method === "POST") {
-      return copy(decodeURIComponent(copyMatch[1]));
+      return copy(decodeURIComponent(copyMatch[1]), init);
     }
     const exportMatch = EXPORT_PATH.exec(path);
     if (exportMatch) {
@@ -305,7 +470,36 @@ export function createFakeGoogleDrive() {
     if (!fileId) {
       return driveError(400, "badRequest");
     }
+    if (method === "PATCH") {
+      return change(fileId, JSON.parse(String(init?.body)));
+    }
     return method === "DELETE" ? deleteDoc(fileId) : getFile(fileId, url);
+  }
+
+  function makeFolder(body: { id: string; name: string }) {
+    if (folders.has(body.id)) {
+      return driveError(409, "conflict");
+    }
+    folders.set(body.id, {
+      accountEmail: state.accountEmail,
+      isOurs: true,
+      name: body.name,
+      trashed: false,
+    });
+    return json(200, { id: body.id });
+  }
+
+  function change(id: string, { name, trashed }: { name?: string; trashed?: boolean }) {
+    const target = folders.get(id) ?? files.get(id);
+    if (!target) {
+      return driveError(404, "notFound");
+    }
+    if (!target.isOurs) {
+      return driveError(403, "insufficientFilePermissions");
+    }
+    target.name = name ?? target.name;
+    target.trashed = trashed ?? target.trashed ?? false;
+    return json(200, { id });
   }
 
   function oauth(url: URL, init: RequestInit | undefined) {
@@ -322,6 +516,23 @@ export function createFakeGoogleDrive() {
     }
     uploads += 1;
     const sessionId = `session-${uploads}`;
+    const metadata = JSON.parse(String(init?.body));
+    const parent = metadata.parents?.[0] ?? "";
+    const wanted: FakeUpload = {
+      appProperties: metadata.appProperties,
+      id: metadata.id,
+      isDoc: metadata.mimeType === GOOGLE_DOC,
+      mimeType: metadata.mimeType,
+      name: metadata.name,
+      parent,
+    };
+    if (wanted.id && (files.has(wanted.id) || removed.has(wanted.id))) {
+      return driveError(409, "conflict");
+    }
+    if (!(wanted.isDoc || folders.get(parent)?.accountEmail === state.accountEmail)) {
+      return driveError(404, "notFound");
+    }
+    sessions.set(sessionId, wanted);
     return new Response(null, {
       headers: {
         Location: `https://www.googleapis.com/upload/drive/v3/files/session/${sessionId}`,
@@ -330,9 +541,39 @@ export function createFakeGoogleDrive() {
     });
   }
 
-  function uploadBytes(init: RequestInit | undefined) {
-    const sourceId = bodyText(init?.body).replace("bytes-of-", "");
-    return json(200, { id: newDoc(sourceId) });
+  function uploadBytes(url: URL, init: RequestInit | undefined) {
+    const wanted = sessions.get(url.pathname.split("/").pop() ?? "");
+    const text = bodyText(init?.body);
+    const page = text.includes(OCR_MARK) ? text.slice(text.indexOf(OCR_MARK) + 5) : "";
+    if (wanted?.id && !wanted.isDoc) {
+      if (files.has(wanted.id)) {
+        return driveError(409, "conflict");
+      }
+      const trashed = folders.get(wanted.parent)?.trashed === true;
+      // SAFETY: the code under test uploads a Uint8Array it made itself.
+      const bytes = init?.body as Uint8Array<ArrayBuffer>;
+      const file: FakeFile = {
+        behavior: "ok",
+        bytes,
+        id: wanted.id,
+        isOurs: true,
+        mimeType: wanted.mimeType,
+        modifiedTime: new Date(Date.now()).toISOString(),
+        name: wanted.name,
+        ocrText: page,
+        parent: wanted.parent,
+        size: bytes.byteLength,
+        trashed,
+        version: 1,
+      };
+      files.set(wanted.id, file);
+      return json(200, { id: wanted.id, md5Checksum: checksumOf(file), trashed });
+    }
+    const id = newDoc(text.replace("bytes-of-", ""), wanted?.appProperties);
+    if (!text.startsWith("bytes-of-")) {
+      docText.set(id, page);
+    }
+    return json(200, { id });
   }
 
   // The code under test always passes a URL string.
@@ -351,7 +592,7 @@ export function createFakeGoogleDrive() {
       return driveError(401, "authError");
     }
     if (url.pathname.startsWith("/upload/drive/v3/files/session/")) {
-      return uploadBytes(init);
+      return uploadBytes(url, init);
     }
     if (url.pathname.startsWith("/upload/drive/v3/files")) {
       return upload(url, init);
@@ -366,6 +607,16 @@ export function createFakeGoogleDrive() {
       await revokeGate;
     }
     await state.beforeRequest?.(input);
+    const call = { method: init?.method ?? "GET", path: new URL(input).pathname };
+    const fault = state.faults.find(({ match, times }) => times > 0 && match(call));
+    if (fault) {
+      fault.times -= 1;
+      if (fault.kind === "refused") {
+        return driveError(503, "backendError");
+      }
+      route(input, init);
+      throw new TypeError("fake Google Drive: the reply was lost");
+    }
     return route(input, init);
   };
 
@@ -374,8 +625,11 @@ export function createFakeGoogleDrive() {
       folderId: string,
       file: {
         behavior?: FakeFileBehavior;
+        bytes?: Uint8Array<ArrayBuffer>;
         downloadSize?: number;
         id: string;
+        /** The connected account owns it. By default a person does, as in a shared folder. */
+        isOurs?: boolean;
         mimeType: string;
         name: string;
         ocrText?: string;
@@ -384,8 +638,10 @@ export function createFakeGoogleDrive() {
     ) {
       files.set(file.id, {
         behavior: file.behavior ?? "ok",
+        bytes: file.bytes,
         downloadSize: file.downloadSize,
         id: file.id,
+        isOurs: file.isOurs ?? false,
         mimeType: file.mimeType,
         modifiedTime: new Date(Date.now()).toISOString(),
         name: file.name,
@@ -396,18 +652,51 @@ export function createFakeGoogleDrive() {
       });
     },
     addFolder(folderId: string) {
-      folders.add(folderId);
+      folders.set(folderId, {
+        accountEmail: state.accountEmail,
+        isOurs: false,
+        name: folderId,
+        trashed: false,
+      });
     },
     /** A temporary Doc already in the account, copied from `sourceId` (whose behavior applies). */
-    addTempDoc(docId: string, sourceId: string) {
-      docs.set(docId, { accountEmail: state.accountEmail, createdTime: Date.now(), sourceId });
+    addTempDoc(
+      docId: string,
+      sourceId: string,
+      more: Pick<FakeDoc, "appProperties" | "isSomebodyElses"> = {}
+    ) {
+      docs.set(docId, {
+        accountEmail: state.accountEmail,
+        createdTime: Date.now(),
+        sourceId,
+        ...more,
+      });
+    },
+    /** Puts a folder in the bin, as a person would. */
+    binFolder(folderId: string) {
+      const folder = folders.get(folderId);
+      if (folder) {
+        folder.trashed = true;
+      }
     },
     calls,
     fetch: fetchImpl,
+    /** Every file as a person would see it in a folder. */
+    filesIn: (folderId: string) =>
+      [...files.values()]
+        .filter((file) => file.parent === folderId)
+        .map(({ id, isOurs, mimeType, name }) => ({ id, isOurs, mimeType, name })),
+    /** The folders the CRM made. */
+    folders: () =>
+      [...folders.entries()].flatMap(([id, { accountEmail, isOurs, name, trashed }]) =>
+        isOurs ? [{ accountEmail, id, name, trashed }] : []
+      ),
     /** Each live temporary Doc and the account it was created in. */
     liveTempDocAccounts: () =>
       [...docs.entries()].map(([id, doc]) => ({ accountEmail: doc.accountEmail, id })),
     liveTempDocs: () => [...docs.keys()],
+    /** The app's own marks on a Doc. */
+    marksOf: (docId: string) => docs.get(docId)?.appProperties,
     /** A listed file's Drive name, which the CRM never stores; tests use it to find rows. */
     nameOf: (fileId: string) => files.get(fileId)?.name ?? fileId,
     /** Holds every revoke request until the returned function is called. */
@@ -438,12 +727,21 @@ export function createFakeGoogleDrive() {
     signals,
     state,
     /** Replaces a file's content, as editing or re-uploading it in Drive would. */
-    updateFile(fileId: string, changes: { behavior?: FakeFileBehavior; ocrText?: string }) {
+    updateFile(
+      fileId: string,
+      changes: {
+        behavior?: FakeFileBehavior;
+        bytes?: Uint8Array<ArrayBuffer>;
+        ocrText?: string;
+      }
+    ) {
       const file = files.get(fileId);
       if (file) {
         files.set(fileId, {
           ...file,
           behavior: changes.behavior ?? file.behavior,
+          bytes: changes.bytes ?? file.bytes,
+          contentVersion: (file.contentVersion ?? 1) + 1,
           modifiedTime: new Date(Date.now()).toISOString(),
           ocrText: changes.ocrText ?? file.ocrText,
           version: file.version + 1,

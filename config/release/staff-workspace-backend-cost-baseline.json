@@ -117,42 +117,6 @@
       "occRetries": 0,
       "target": "tickets",
       "warm": true
-    },
-    {
-      "databaseIoReadBytes": 8503,
-      "databaseReadBytes": 8503,
-      "documentsRead": 23,
-      "executionMs": 139.794,
-      "occRetries": 0,
-      "target": "hotels",
-      "warm": false
-    },
-    {
-      "databaseIoReadBytes": 0,
-      "databaseReadBytes": 0,
-      "documentsRead": 0,
-      "executionMs": 0.658,
-      "occRetries": 0,
-      "target": "hotels",
-      "warm": true
-    },
-    {
-      "databaseIoReadBytes": 2241,
-      "databaseReadBytes": 2241,
-      "documentsRead": 6,
-      "executionMs": 51.686,
-      "occRetries": 0,
-      "target": "visa",
-      "warm": false
-    },
-    {
-      "databaseIoReadBytes": 0,
-      "databaseReadBytes": 0,
-      "documentsRead": 0,
-      "executionMs": 0.435,
-      "occRetries": 0,
-      "target": "visa",
-      "warm": true
     }
   ],
   "provider": {
@@ -278,42 +242,6 @@
       "executionMs": 0.231,
       "occRetries": 0,
       "target": "tickets",
-      "warm": true
-    },
-    {
-      "databaseIoReadBytes": 4413,
-      "databaseReadBytes": 4413,
-      "documentsRead": 12,
-      "executionMs": 85.673,
-      "occRetries": 0,
-      "target": "hotels",
-      "warm": false
-    },
-    {
-      "databaseIoReadBytes": 0,
-      "databaseReadBytes": 0,
-      "documentsRead": 0,
-      "executionMs": 0.421,
-      "occRetries": 0,
-      "target": "hotels",
-      "warm": true
-    },
-    {
-      "databaseIoReadBytes": 2241,
-      "databaseReadBytes": 2241,
-      "documentsRead": 6,
-      "executionMs": 40.211,
-      "occRetries": 0,
-      "target": "visa",
-      "warm": false
-    },
-    {
-      "databaseIoReadBytes": 0,
-      "databaseReadBytes": 0,
-      "documentsRead": 0,
-      "executionMs": 0.316,
-      "occRetries": 0,
-      "target": "visa",
       "warm": true
     }
   ],

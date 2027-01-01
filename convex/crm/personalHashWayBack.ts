@@ -350,7 +350,18 @@ const UNTIL_OLD_CODE_MS = 30 * 60_000;
 const manualArgs = { limit: v.optional(v.number()), secret: v.string() };
 const nextValidator = v.union(rebuildPlaceValidator, v.null());
 
+/**
+ * With Operations live nothing can use the values of before: Convex refuses the code from before the
+ * extras, because the data holds fields it does not know. Only the tests of these steps switch it off.
+ */
+export const operationsData = { isInUse: true };
+const OPERATIONS_LIVE =
+  "Nothing was changed. Operations is live, so the code from before the keyed hashes cannot be deployed any more: go back with the way back branch of Operations.";
+
 async function assertWayBack(ctx: QueryCtx) {
+  if (operationsData.isInUse) {
+    throw new ConvexError(OPERATIONS_LIVE);
+  }
   if (await isForgotten(ctx)) {
     throw new ConvexError(FORGOTTEN_MESSAGE);
   }

@@ -7,22 +7,16 @@ import { Button } from "@/components/ui/application-button";
 import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
 import { formatCount } from "@/lib/countMessage";
-import type {
-  SheetChoices,
-  SheetColumn,
-  SheetReading,
-  SheetTab,
-  SheetTabChoice,
+import {
+  columnLetters,
+  type SheetChoices,
+  type SheetColumn,
+  type SheetReading,
+  type SheetTab,
+  type SheetTabChoice,
 } from "@/lib/portal/sheetReading";
 
 const META = "text-[length:var(--portal-meta-size)] text-brand-muted";
-const LETTERS = 26;
-
-/** The letters Excel shows above a column. */
-function columnLetters(index: number): string {
-  const last = String.fromCharCode(65 + (index % LETTERS));
-  return index < LETTERS ? last : `${columnLetters(Math.floor(index / LETTERS) - 1)}${last}`;
-}
 const columnName = ({ heading, index }: SheetColumn) => heading || `Column ${columnLetters(index)}`;
 
 const SAMPLE_LENGTH = 24;

@@ -42,6 +42,7 @@ function migrationContext(initial: Record<string, Row[]>) {
       query: (table: string) => {
         let rows = [...(tables[table] ?? [])];
         const builder = {
+          collect: () => Promise.resolve([...rows]),
           order: (direction: "asc" | "desc") => {
             rows.sort((left, right) =>
               direction === "asc"
@@ -60,6 +61,7 @@ function migrationContext(initial: Record<string, Row[]>) {
               page,
             });
           },
+          take: (count: number) => Promise.resolve(rows.slice(0, count)),
           unique: async () => rows[0] ?? null,
           withIndex: (_name: string, callback?: (query: any) => RuntimeValue) => {
             if (callback) {
@@ -81,6 +83,8 @@ function migrationContext(initial: Record<string, Row[]>) {
         return builder;
       },
     },
+    // The migration reads nothing of what a change of a traveller schedules.
+    scheduler: { runAfter: () => Promise.resolve("scheduled") },
   };
   return { ctx, tables };
 }

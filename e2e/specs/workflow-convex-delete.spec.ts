@@ -3,14 +3,6 @@ import { openPortalAs } from "../helpers/auth";
 import { travellerExists } from "../helpers/backend";
 import { uniqueE2eLabel } from "../helpers/chainState";
 import { expectConfirmDialog, holdToConfirmDelete } from "../helpers/confirm";
-import {
-  expectEntityModalOpen,
-  modalCombobox,
-  modalField,
-  saveEntityModal,
-} from "../helpers/modal";
-import { openRowMenu } from "../helpers/records";
-import { selectOptionByMatchingLabel } from "../helpers/select";
 import { E2E_SKIP_REASON, hasE2eCredentials } from "../helpers/skip";
 import { portalPages } from "../pages";
 
@@ -24,25 +16,15 @@ test.describe("@workflow Convex delete assertion", () => {
     const travellerName = uniqueE2eLabel("E2E Convex Delete");
     const { context, page } = await openPortalAs(browser, "operations");
     const travellers = new TravellersPage(page);
-    await travellers.open();
-
-    await travellers.toolbarAction("Add Traveller").click();
-    await expectEntityModalOpen(page);
-    const jobCardField = modalCombobox(page, "Job Card");
-    await selectOptionByMatchingLabel(jobCardField, "JC-E2E-WORKFLOW-EO");
-    await modalField(page, "Full Name").fill(travellerName);
-    await saveEntityModal(page);
-    await travellers.search(travellerName);
-    const row = travellers.travellerRow(travellerName);
-    await expect(row).toBeVisible({ timeout: 15_000 });
+    await travellers.openTrip("JC-E2E-WORKFLOW-EO");
+    await travellers.addPerson(travellerName);
     expect(await travellerExists(travellerName)).toBe(true);
 
-    // Exact names: this traveller's own name contains "Delete".
-    const menu = await openRowMenu(row, travellerName);
-    await menu.getByRole("menuitem", { exact: true, name: `Delete ${travellerName}` }).click();
+    const panel = await travellers.openPerson(travellerName);
+    await panel.getByRole("button", { exact: true, name: "Delete from the trip" }).click();
     await expectConfirmDialog(page);
     await holdToConfirmDelete(page);
-    await expect(page.getByText(travellerName)).toHaveCount(0, { timeout: 15_000 });
+    await expect(travellers.person(travellerName)).toHaveCount(0, { timeout: 15_000 });
     expect(await travellerExists(travellerName)).toBe(false);
     await context.close();
   });

@@ -16,6 +16,7 @@ import {
 import { ALL_ROLES, type StaffRole } from "./lib/rolePolicy";
 import { METRIC_VERSION } from "./metricAggregates";
 import { proposalLinkProjection } from "./proposalLinkProjection";
+import { NO_COUNTS } from "./tripPassportState";
 
 /**
  * Every paged list, opened by every staff role, over records that belong to somebody else. A list
@@ -157,6 +158,29 @@ async function addWork(
     category: "Meals",
     paidBy: "Someone Else",
     reimbursementStatus: "Not Submitted",
+  });
+  const dropId = await ctx.db.insert("tripPassportDrops", {
+    arrived: 1,
+    counts: NO_COUNTS,
+    createdAt: NOW,
+    expected: 1,
+    jobCardId,
+    lastActivityAt: NOW,
+  });
+  await ctx.db.insert("tripPassportFiles", {
+    attempts: 0,
+    claim: 0,
+    createdAt: NOW,
+    dropId,
+    inDrive: true,
+    jobCardId,
+    mimeType: "image/jpeg",
+    outcome: "created",
+    revision: 1,
+    size: 1,
+    status: "done",
+    travellerId,
+    updatedAt: NOW,
   });
   const requestId = await ctx.db.insert("travelerFeedbackRequests", {
     createdAt: NOW,
@@ -601,6 +625,8 @@ const RECORD_LISTS = {
     actor.query(crm.travelerFeedback.listRequests, { jobCardId, paginationOpts }),
   "crm/travellerChecklists:grid": (actor, { jobCardId }) =>
     actor.query(crm.travellerChecklists.grid, { jobCardId, paginationOpts, today: TODAY }),
+  "crm/tripPassports:listFiles": (actor, { jobCardId }) =>
+    actor.query(crm.tripPassports.listFiles, { jobCardId, paginationOpts }),
 } satisfies Record<string, (actor: Actor, work: Work) => Promise<Page>>;
 
 /** Lists of the person's own records, empty here for everybody. */

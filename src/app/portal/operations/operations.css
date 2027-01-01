@@ -1,0 +1,1069 @@
+/* The Operations area: one switch over three views, one trip page, one panel. Tokens are the portal's own. */
+.ops {
+  min-width: 0;
+  /* The area draws its own lines to the edge of the panel. */
+  margin: -1rem;
+  font-size: var(--portal-body-size);
+  color: var(--portal-ink);
+}
+@media (min-width: 640px) {
+  .ops {
+    margin: -1.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  .ops {
+    margin: -1.25rem -1.5rem -2rem;
+  }
+}
+.ops b {
+  font-weight: 500;
+}
+.ops-small {
+  font-size: var(--portal-meta-size);
+  font-weight: 400;
+  color: var(--portal-ink-muted);
+}
+:is(
+    .ops-trip-who,
+    .ops-trip-date,
+    .ops-need,
+    .ops-names,
+    .ops-lines,
+    .ops-todo-row,
+    .ops-cal-name,
+    .ops-cal-words,
+    .ops-facts
+  )
+  .ops-small {
+  display: block;
+}
+.ops-late {
+  font-size: var(--portal-meta-size);
+  font-weight: 600;
+  color: var(--portal-attention);
+  white-space: nowrap;
+}
+.ops-link {
+  min-height: 2rem;
+  font-weight: 600;
+  color: var(--portal-accent);
+}
+.ops-link-bad {
+  color: var(--portal-danger);
+}
+.ops-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.75rem;
+  padding: 0.5rem 1.5rem;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-switch {
+  display: grid;
+  grid-auto-columns: minmax(6.5rem, 1fr);
+  grid-auto-flow: column;
+  height: 2.75rem;
+  padding: 3px;
+  background: var(--portal-canvas);
+  border-radius: 0.5625rem;
+}
+.ops-switch a {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
+  color: var(--portal-ink-muted);
+  border-radius: 0.4375rem;
+}
+.ops-switch a[aria-current] {
+  font-weight: 600;
+  color: var(--portal-accent);
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--portal-line);
+}
+.ops-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.75rem 1.5rem;
+  color: var(--portal-attention);
+  background: var(--portal-attention-soft);
+  border-bottom: 1px solid var(--portal-attention-line);
+}
+.ops-notice[data-quiet] {
+  align-items: center;
+  color: var(--portal-ink);
+  background: var(--portal-accent-soft);
+  border-color: var(--portal-line);
+}
+p.ops-notice {
+  flex-wrap: nowrap;
+}
+.ops-page {
+  max-width: 71.5rem;
+  padding: 1.75rem 2rem 3rem;
+}
+.ops-page-wide {
+  max-width: none;
+}
+.ops-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 1.25rem;
+}
+.ops :is(.ops-head, .ops-calm) h1,
+.ops-list-title {
+  font-family: var(--font-heading);
+  font-size: var(--portal-record-title-size);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ops-list-title {
+  padding: 0 0.75rem;
+  font-size: var(--portal-page-title-size);
+}
+.ops-head p,
+.ops-why,
+.ops-calm p,
+.ops-more {
+  color: var(--portal-ink-muted);
+}
+.ops-sub {
+  margin: 2rem 0 0.5rem;
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.ops-more {
+  padding: 1rem 0;
+}
+/* Tall enough to come into view before the last line is reached. */
+.ops-list-end {
+  height: 60vh;
+}
+.ops-count {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  color: var(--portal-ink-muted);
+}
+.ops-count .ops-link {
+  margin-left: -1rem;
+}
+.ops-count span:not(:empty) + .ops-link {
+  margin-left: 0;
+}
+.ops-count:not(:has(button, span:not(:empty))) {
+  display: none;
+}
+.ops-back {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2.25rem;
+  color: var(--portal-ink-muted);
+}
+.ops-calm {
+  display: grid;
+  gap: 0.5rem;
+  align-content: center;
+  justify-items: center;
+  min-height: min(26rem, 60dvh);
+  padding: 2rem;
+  text-align: center;
+}
+.ops-calm p {
+  max-width: 46ch;
+}
+.ops-ghost-head,
+.ops-ghost {
+  background:
+    linear-gradient(var(--portal-canvas), var(--portal-canvas)) 0 50% / 40%
+    0.9rem no-repeat;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-ghost-head {
+  height: 5rem;
+}
+.ops-ghost {
+  height: 4.5rem;
+}
+/* Marks: a diamond needs a person, a ring is for when there is time. */
+.ops-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  color: #fff;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+.ops-mark-act {
+  background: var(--portal-attention-mark);
+  border: 0;
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.66);
+}
+.ops-mark-todo {
+  border-color: var(--portal-accent);
+}
+.ops-mark-move {
+  border-color: color-mix(in oklab, var(--portal-accent) 25%, transparent);
+  border-top-color: var(--portal-accent);
+  animation: ops-turn 1.6s linear infinite;
+}
+.ops-mark-done {
+  background: var(--portal-success);
+}
+.ops-mark-wait {
+  border-color: var(--portal-line);
+}
+@keyframes ops-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-mark-move {
+    animation: none;
+  }
+}
+/* To do */
+.ops-duo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ops-todo-list {
+  padding: 1.375rem 0.75rem;
+}
+.ops-todo-list h2 {
+  padding: 1.125rem 0.75rem 0.375rem;
+  font-size: var(--portal-meta-size);
+  font-weight: 500;
+  color: var(--portal-ink-muted);
+}
+.ops-todo-row {
+  display: flex;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  border-radius: 0.5rem;
+}
+.ops-todo-row .ops-mark {
+  margin-top: 0.125rem;
+}
+.ops-todo-text {
+  display: block;
+  font-weight: 500;
+}
+.ops-todo-row[aria-current] {
+  background: var(--portal-accent-soft);
+}
+.ops-todo-row[aria-current] .ops-todo-text {
+  font-weight: 600;
+  color: var(--portal-accent);
+}
+.ops-beside {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--portal-line);
+}
+@media (min-width: 1024px) {
+  .ops-duo {
+    grid-template-columns: 20rem minmax(0, 1fr);
+    height: calc(100dvh - 5rem);
+  }
+  .ops-todo-list {
+    overflow-y: auto;
+  }
+}
+/* Trips */
+.ops-trips li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1.25rem;
+  align-items: center;
+  min-height: 4.5rem;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-trips li:last-child {
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-trip-who {
+  min-width: 0;
+  padding: 0.75rem 0;
+}
+.ops-need {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  min-height: 2.75rem;
+  padding: 0.625rem;
+  color: var(--portal-ink-muted);
+  text-align: left;
+  border-radius: 0.5rem;
+}
+.ops-need[data-mark="act"] {
+  font-weight: 600;
+  color: var(--portal-ink);
+}
+.ops-need[data-mark="act"] .ops-small {
+  color: var(--portal-attention);
+}
+/* Calendar */
+.ops-cal {
+  --ops-cal-name: 13rem;
+
+  position: relative;
+  padding-bottom: 1.5rem;
+}
+.ops-cal ul {
+  position: relative;
+}
+.ops-cal-today {
+  position: absolute;
+  top: 1.625rem;
+  right: 0;
+  bottom: 0;
+  left: var(--ops-cal-name);
+}
+.ops-cal-today i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--x);
+  display: flex;
+  align-items: flex-end;
+  width: 0;
+  font-size: var(--portal-meta-size);
+  font-style: normal;
+  font-weight: 600;
+  color: var(--portal-accent);
+}
+.ops-cal-today i::before {
+  position: absolute;
+  top: 0;
+  bottom: 1.25rem;
+  width: 1px;
+  content: "";
+  background: var(--portal-accent);
+  opacity: 0.45;
+}
+.ops-cal-away {
+  position: absolute;
+  top: 1.2rem;
+  left: var(--x);
+  height: 0.5rem;
+  background: var(--portal-accent-soft);
+  border: 1px solid var(--portal-accent);
+  border-radius: 999px;
+}
+.ops-cal-weeks {
+  position: relative;
+  height: 1.625rem;
+  margin-left: var(--ops-cal-name);
+  font-size: var(--portal-meta-size);
+  color: var(--portal-ink-muted);
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-cal-weeks span {
+  position: absolute;
+  left: var(--x);
+  white-space: nowrap;
+}
+.ops-cal li {
+  display: grid;
+  grid-template-columns: var(--ops-cal-name) minmax(0, 1fr);
+  align-items: center;
+  height: 5.375rem;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-cal[data-tight] li {
+  height: 4.25rem;
+}
+.ops-cal-name {
+  min-width: 0;
+  padding-right: 0.75rem;
+}
+.ops-cal-track {
+  position: relative;
+  height: 100%;
+}
+.ops-cal-line {
+  position: absolute;
+  top: 1.4rem;
+  left: var(--x);
+  height: 2px;
+  background: var(--portal-line);
+}
+.ops-cal-mark,
+.ops-cal-plane {
+  position: absolute;
+  top: 0.9rem;
+  left: var(--x);
+  display: flex;
+  background: #fff;
+}
+.ops-cal-plane {
+  gap: 0.25rem;
+  color: var(--portal-ink-muted);
+  white-space: nowrap;
+}
+/* The words start at their day. Longer ones start earlier, so that they end on the page. */
+.ops-cal-say {
+  position: absolute;
+  top: 2.2rem;
+  right: 0;
+  left: 0;
+  display: flex;
+}
+.ops-cal-say::before {
+  flex: 0 1 var(--x);
+  content: "";
+}
+.ops-cal-words {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: baseline;
+  min-height: 1.5rem;
+  color: var(--portal-ink-muted);
+  white-space: nowrap;
+  background: #fff;
+}
+.ops-cal-words[data-mark="act"] {
+  font-weight: 600;
+  color: var(--portal-ink);
+}
+.ops-cal-words[data-mark="act"] .ops-small {
+  color: var(--portal-attention);
+}
+.ops-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  padding-top: 1rem;
+  font-size: var(--portal-meta-size);
+  color: var(--portal-ink-muted);
+}
+.ops-legend span {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+/* The trip */
+.ops-steps li {
+  display: flex;
+  gap: 0.875rem;
+  align-items: center;
+  min-height: 3.375rem;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-steps li:last-child {
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-step {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1.125rem 8.25rem minmax(0, 1fr);
+  gap: 0.875rem;
+  align-items: center;
+  min-height: 2.75rem;
+  text-align: left;
+}
+.ops-step-text {
+  grid-column: var(--ops-step-column, 3);
+}
+.ops-step b {
+  font-weight: 400;
+  color: var(--portal-ink-muted);
+}
+.ops-steps li[data-mark="act"] .ops-step-text {
+  font-weight: 600;
+}
+.ops-steps
+  li:is([data-mark="wait"], [data-mark="done"], [data-mark="other"])
+  .ops-step {
+  color: var(--portal-ink-muted);
+}
+.ops-ready {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.875rem 0;
+}
+.ops-reading {
+  padding: 0.75rem 0 1rem;
+}
+.ops-reading progress {
+  width: 100%;
+  height: 0.375rem;
+  overflow: hidden;
+  appearance: none;
+  background: var(--portal-canvas);
+  border: 0;
+  border-radius: 999px;
+}
+.ops-reading progress::-webkit-progress-bar {
+  background: var(--portal-canvas);
+}
+.ops-reading progress::-webkit-progress-value {
+  background: var(--portal-accent);
+}
+.ops-reading progress::-moz-progress-bar {
+  background: var(--portal-accent);
+}
+/* People */
+/* Shift and a click chooses a range; the text between must not be marked as well. */
+.ops-people .ops-check {
+  user-select: none;
+}
+.ops-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+/* Stays in sight while the list scrolls, so what was chosen can be acted on from anywhere. */
+.ops-tools-stay {
+  position: sticky;
+  top: var(--portal-chrome-height);
+  z-index: 5;
+  padding: 0.5rem 0;
+  margin: 0.25rem 0;
+  background: var(--portal-surface, white);
+}
+.ops-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.ops-chips + .ops-notice {
+  margin-top: 0.75rem;
+}
+.ops-chips button {
+  min-height: 2.25rem;
+  padding: 0 0.8rem;
+  font-size: var(--portal-meta-size);
+  font-weight: 500;
+  color: var(--portal-ink-muted);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-chip-radius);
+}
+.ops-chips button[aria-pressed="true"] {
+  color: var(--portal-accent);
+  background: var(--portal-accent-soft);
+  border-color: var(--portal-accent);
+}
+.ops-people {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ops-people :is(th, td) {
+  height: 2.875rem;
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  font-weight: 400;
+  text-align: left;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-people thead button {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  min-height: 2rem;
+  font-size: var(--portal-meta-size);
+  color: var(--portal-ink-muted);
+}
+.ops-people .ops-check {
+  width: 2.25rem;
+}
+.ops-people tr[data-off] {
+  color: var(--portal-ink-muted);
+}
+.ops-people td[data-tone="act"] {
+  font-weight: 500;
+  color: var(--portal-attention);
+}
+.ops-people td[data-tone="ok"] {
+  color: var(--portal-success);
+}
+.ops-people td[data-tone="go"] {
+  color: var(--portal-accent);
+}
+.ops-free {
+  color: var(--portal-success);
+}
+.ops-name {
+  min-height: 1.75rem;
+  font-weight: 500;
+  text-align: left;
+}
+.ops-lines li {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+  min-height: 4rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-lines li > span {
+  flex: 1;
+}
+.ops-lines li > .ops-line-when {
+  flex: 0 0 4.5rem;
+}
+/* The panel. It stands beside the to-do list, over a page, or as a sheet. */
+.ops-panel-head {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.75rem 0.375rem 1.5rem;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-panel-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.ops-panel-body,
+.ops-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ops-panel-scroll > .ops-panel-body {
+  overflow: visible;
+}
+.ops-panel-body {
+  padding: 1.5rem 1.75rem 2rem;
+}
+.ops-panel-say {
+  font-family: var(--font-heading);
+  font-size: var(--portal-page-title-size);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.ops-panel-say + :not(.ops-why) {
+  margin-top: 1rem;
+}
+.ops-why {
+  margin-bottom: 1rem;
+}
+.ops-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.ops-names li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.25rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-doubt {
+  padding: 0.625rem 0.75rem;
+  margin: 0.5rem 0 1rem;
+  color: var(--portal-attention);
+  background: var(--portal-attention-soft);
+  border-radius: var(--portal-control-radius);
+}
+.ops-split,
+.ops-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.ops-split {
+  overflow-y: auto;
+}
+.ops-form-fields {
+  padding: 1.25rem 1.5rem;
+}
+/* A form with a part below it that saves by itself. They scroll together. */
+.ops-side .ops-form {
+  flex: none;
+}
+.ops-side-more {
+  padding: 0 1.5rem 1.25rem;
+}
+.ops-side-more:empty {
+  display: none;
+}
+.ops-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem max(0.75rem, var(--safe-area-inset-bottom));
+  margin-top: auto;
+  background: #fff;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 1rem;
+}
+.ops-fold {
+  margin-top: 1rem;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-fold summary {
+  min-height: 2.75rem;
+  padding-top: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ops-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.375rem;
+  padding-top: 0.75rem;
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--portal-line);
+}
+.ops-field {
+  display: grid;
+  gap: 0.375rem;
+  width: min(100%, 24rem);
+  font-weight: 500;
+  text-align: left;
+}
+.ops-tick {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  min-height: 2.75rem;
+  padding: 0.625rem 0;
+}
+.ops-children li {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-facts > div {
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--portal-line);
+}
+.ops-facts dt {
+  font-size: var(--portal-meta-size);
+  color: var(--portal-ink-muted);
+}
+.ops-drop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.875rem 1rem;
+  margin-top: 1.5rem;
+  border: 1.5px dashed var(--portal-control-line);
+  border-radius: var(--portal-surface-radius);
+}
+.ops-drop > p {
+  flex: 1 1 16rem;
+}
+.ops-drop[data-over] {
+  background: var(--portal-accent-soft);
+  border-color: var(--portal-accent);
+}
+.ops-drop[data-big] {
+  display: grid;
+  align-content: center;
+  justify-content: center;
+  justify-items: center;
+  min-height: 22rem;
+  margin-top: 0;
+  text-align: center;
+}
+.ops-drop h2 {
+  font-family: var(--font-heading);
+  font-size: var(--portal-record-title-size);
+  font-weight: 600;
+}
+.ops-head-do {
+  display: flex;
+  gap: 0.5rem;
+}
+@media (max-width: 639px) {
+  .ops-head-do {
+    width: 100%;
+  }
+  .ops-head-do button {
+    flex: 1 1 auto;
+    padding-inline: 0.375rem;
+    font-size: var(--portal-meta-size);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 359px) {
+  .ops-head-do svg {
+    display: none;
+  }
+}
+.ops-room[data-waiting] {
+  background: var(--portal-attention-soft);
+  border-color: var(--portal-attention);
+}
+.ops-room[data-look] {
+  border-color: var(--portal-attention);
+}
+.ops-room[data-waiting] b {
+  font-size: var(--portal-meta-size);
+  color: var(--portal-attention);
+}
+.ops-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr));
+  gap: 1rem 0.75rem;
+  margin-top: 1.25rem;
+}
+.ops-picture {
+  display: block;
+  width: 100%;
+  font-size: var(--portal-meta-size);
+  text-align: left;
+}
+.ops-picture b {
+  display: block;
+  margin-top: 0.375rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.ops-picture-box {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 10 / 7;
+  overflow: hidden;
+  color: var(--portal-ink-muted);
+  background: var(--portal-canvas);
+  border-radius: 0.5rem;
+}
+.ops-picture-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ops-picture[data-doubt] .ops-picture-box {
+  outline: 2px solid var(--portal-attention);
+  outline-offset: 1px;
+}
+.ops-picture[data-doubt] .ops-small {
+  font-weight: 600;
+  color: var(--portal-attention);
+}
+.ops-failed {
+  margin-top: 1.5rem;
+}
+.ops-rooms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.ops-rooms li {
+  min-width: 0;
+}
+:is(.ops-room, .ops-room-target) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 0.75rem;
+  text-align: left;
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-control-radius);
+}
+.ops-room-target {
+  border-color: var(--portal-accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ops-room-target:hover,
+  button.ops-need:hover,
+  .ops-todo-row:not([aria-current]):hover {
+    background: var(--portal-accent-soft);
+  }
+  :is(
+    .ops-name,
+    .ops-link,
+    .ops-step,
+    .ops-trip-who,
+    .ops-cal-name,
+    .ops-cal-words[data-mark]
+  ):hover {
+    color: var(--portal-accent);
+  }
+}
+@media (min-width: 1024px) {
+  .portal-record-drawer[data-wide] {
+    width: min(66rem, calc(100vw - 6rem));
+  }
+  .ops-split {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .ops-split .ops-form,
+  .ops-side {
+    overflow-y: auto;
+  }
+  .ops-side .ops-form {
+    overflow-y: visible;
+  }
+}
+@media (max-width: 1023px) {
+  .ops-cal {
+    --ops-cal-name: 0;
+  }
+  .ops-cal-weeks,
+  .ops-cal-today,
+  .ops-cal-away,
+  .ops-cal-line {
+    display: none;
+  }
+  .ops-cal li,
+  .ops-cal[data-tight] li {
+    display: block;
+    height: auto;
+    padding: 0.75rem 0;
+  }
+  .ops-cal-track {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding-top: 0.5rem;
+  }
+  .ops-cal-mark,
+  .ops-cal-plane,
+  .ops-cal-say {
+    position: static;
+  }
+  .ops-cal-say {
+    flex-basis: 100%;
+  }
+  .ops-cal-say::before {
+    display: none;
+  }
+  .ops-cal-words {
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 2.75rem;
+    white-space: normal;
+  }
+}
+@media (max-width: 767px) {
+  .ops-strip {
+    padding: 0.5rem 1rem;
+  }
+  .ops-switch {
+    grid-auto-columns: 1fr;
+    width: 100%;
+  }
+  .ops-page {
+    padding: 1.25rem 1rem 2rem;
+  }
+  .ops-trips li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    padding: 0.625rem 0;
+  }
+  .ops-trip-date {
+    order: 1;
+    text-align: right;
+  }
+  .ops-need {
+    grid-column: 1 / -1;
+    order: 2;
+    padding-inline: 0;
+  }
+  .ops-steps li {
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    padding: 0.5rem 0;
+  }
+  .ops-step {
+    --ops-step-column: 2;
+    flex-basis: 100%;
+    grid-template-columns: 1.125rem minmax(0, 1fr);
+    gap: 0 0.75rem;
+  }
+  .ops-steps li > :not(.ops-step) {
+    margin-left: 1.875rem;
+  }
+  .ops-steps li > .ops-step ~ button {
+    flex: 1 1 100%;
+    margin-top: 0.5rem;
+  }
+  .ops-rooms {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  }
+  .ops-people,
+  .ops-people :is(tbody, tr, td, th) {
+    display: block;
+  }
+  .ops-people thead {
+    display: none;
+  }
+  .ops-people tr {
+    position: relative;
+    padding: 0.625rem 0 0.625rem 2.5rem;
+    border-bottom: 1px solid var(--portal-line);
+  }
+  .ops-people tbody :is(td, th) {
+    width: auto;
+    height: auto;
+    padding: 0.125rem 0;
+    border: 0;
+  }
+  .ops-people td:empty {
+    display: none;
+  }
+  .ops-people td[data-label]::before {
+    font-weight: 400;
+    color: var(--portal-ink-muted);
+    content: attr(data-label) ": ";
+  }
+  .ops-people .ops-check {
+    position: absolute;
+    top: 0.5rem;
+    left: 0;
+  }
+  .ops-lines li {
+    flex-wrap: wrap;
+  }
+  .ops-panel-head {
+    padding-left: 1rem;
+  }
+  .ops-panel-body,
+  .ops-form-fields,
+  .ops-side-more {
+    padding-inline: 1rem;
+  }
+}

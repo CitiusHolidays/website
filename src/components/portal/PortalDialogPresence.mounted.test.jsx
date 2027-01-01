@@ -8,11 +8,10 @@ import {
   typeInto,
 } from "./workspace/officeCheckIn/officeCheckInTestHarness";
 
-const dom = installPortalDom("https://citius.test/portal/travellers?jc=job-one");
+const dom = installPortalDom("https://citius.test/portal/tickets?jc=job-one");
 const nothing = () => undefined;
 const router = { prefetch: nothing, push: nothing, replace: nothing };
 const JOBS = [{ clientName: "Alpha", id: "job-one", jobCode: "JC-001" }];
-const SCAN = { fullName: "Mira Shah", id: "traveller-1" };
 
 let createRoot;
 let finishSave;
@@ -39,7 +38,7 @@ beforeAll(async () => {
     return exit && this.hasAttribute("data-ending-style") ? [exit] : [];
   };
   mock.module("next/navigation", () => ({
-    usePathname: () => "/portal/travellers",
+    usePathname: () => "/portal/tickets",
     useRouter: () => router,
   }));
   mock.module("next/dynamic", () => ({
@@ -76,7 +75,6 @@ beforeAll(async () => {
     import("./PortalToast"),
     import("./usePortalWorkspaceState"),
     import("./workspace/modals/PortalWorkspaceSpreadsheetModals"),
-    import("./workspace/operations/PassportUpload"),
     import("./workspace/modals/spreadsheetModalShell"),
     import("./workspace/modals/ImportReconciliationModal"),
     import("@/lib/portal/pageLeave"),
@@ -94,7 +92,7 @@ afterAll(() => {
   dom.window.close();
 });
 
-/** The workspace's own state and dialogs, as the Travellers page has them. */
+/** The workspace's own state and dialogs, as the Tickets page has them. */
 async function openPage(extra = null) {
   const {
     domAnimation,
@@ -106,7 +104,7 @@ async function openPage(extra = null) {
     usePortalWorkspaceState,
   } = modules;
   function Workspace() {
-    model = usePortalWorkspaceState("travellers", new URLSearchParams(window.location.search));
+    model = usePortalWorkspaceState("tickets", new URLSearchParams(window.location.search));
     return <PortalWorkspaceSpreadsheetModals workspace={model.modal} />;
   }
   const container = document.createElement("div");
@@ -245,41 +243,6 @@ test("a form whose changes were thrown away does not ask again on its way out", 
   expect(mayLeave()).toBe(true);
   await finishExit();
   await until(dialogIsGone);
-});
-
-test("the next traveller's passport form starts without the last one's typed details or messages", async () => {
-  const { PassportUpload } = modules;
-  const upload = (traveller) => (
-    <PassportUpload
-      encryptAndStorePassport={nothing}
-      generateUploadUrl={nothing}
-      onClose={nothing}
-      traveller={traveller}
-    />
-  );
-  const show = await openPage(upload(SCAN));
-  await until(dialogIsIn);
-  const [first] = dialogs();
-  await act(async () => typeInto(dom, first.querySelector("#passport-number"), "Z1234567"));
-  await press(first, "Encrypt & Upload");
-  await until(() => first.querySelector('[role="alert"]'));
-
-  const finishExit = holdExits();
-  await show(upload(null));
-  await until(() => first.hasAttribute("data-ending-style"));
-  expect(first.textContent).toContain("Mira Shah");
-  expect(first.querySelector("#passport-number").value).toBe("Z1234567");
-
-  await show(upload({ fullName: "Ravi Kumar", id: "traveller-2" }));
-  await until(() => dialogs().length === 2);
-  const second = dialogs().find((dialog) => dialog !== first);
-  expect(second.textContent).toContain("Ravi Kumar");
-  expect(second.querySelector("#passport-number").value).toBe("");
-  expect(second.querySelector('[role="alert"]')).toBeNull();
-  await finishExit();
-  await until(() => !first.isConnected);
-  expect(dialogs()).toHaveLength(1);
-  expect(dialogs()[0]).toBe(second);
 });
 
 test("an import and the report in front of it leave together, each with its contents", async () => {

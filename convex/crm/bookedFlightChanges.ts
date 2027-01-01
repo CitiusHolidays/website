@@ -9,11 +9,11 @@ import {
   flightsValidator,
 } from "../lib/customerTripDetails";
 import { journeyOf, MAX_FLIGHTS, MAX_LEGS, minutesOf } from "../lib/travellerFlights";
-import { isTravelling } from "./fieldSync";
 import { type ImportGroup, importedFlight, importedLegs, replacedLegs } from "./flightImportRows";
 import type { CommitFlightImportArgs } from "./flightImports";
 import { resolveImportTravelBatchId } from "./importProcessor";
 import { PERMISSIONS, requireStaff } from "./lib";
+import { isTravelling } from "./lib/travellerCounting";
 import { mapInBoundedBatches } from "./paginationPolicy";
 import {
   loadWritableJob,

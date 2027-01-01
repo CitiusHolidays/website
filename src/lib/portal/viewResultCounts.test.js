@@ -19,14 +19,7 @@ describe("ViewResultCounts", () => {
     });
     expect(getViewResultCount("proposals", map)).toBe(0);
     expect(getViewResultCount("queries", map)).toBeNull();
-    for (const view of [
-      "accounts-job-cards",
-      "finance",
-      "flights",
-      "hotels",
-      "ticketing",
-      "tour-managers",
-    ]) {
+    for (const view of ["accounts-job-cards", "finance", "flights", "ticketing"]) {
       expect(getViewResultCount(view, map)).toBeNull();
     }
   });

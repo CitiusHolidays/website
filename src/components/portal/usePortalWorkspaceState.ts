@@ -25,10 +25,6 @@ import { usePatchReducer } from "@/lib/portal/patchReducer";
 import { closedLinksNews, closeOutdatedLinks } from "@/lib/portal/paymentLinkRequests";
 import { dateRangeQueryArg } from "@/lib/portal/periodFilter";
 import {
-  canViewPassportExpiryInWorkspace,
-  canViewPassportScansInWorkspace,
-} from "@/lib/portal/permissions";
-import {
   canMoveContractingPipelineForAccess,
   canMoveSalesPipelineForAccess,
 } from "@/lib/portal/pipelineMovementAccess";
@@ -55,7 +51,6 @@ import {
 } from "./workspace/portalWorkspaceFilters";
 import { createPortalWorkspaceModel } from "./workspace/portalWorkspaceModel";
 import { buildPortalWorkspaceRows } from "./workspace/portalWorkspaceRows";
-import { useCallingBoard } from "./workspace/useCallingBoard";
 import { useDashboardSummary } from "./workspace/usePortalDashboardSummary";
 import { usePortalWorkspaceData } from "./workspace/usePortalWorkspaceData";
 import { usePortalWorkspaceMutations } from "./workspace/usePortalWorkspaceMutations";
@@ -108,9 +103,7 @@ interface InitialWorkspaceModalFormInput {
   proposals: object[];
   queries: object[];
   travellers: object[];
-  travellersWithoutVisa: object[];
   type: string;
-  visas: object[];
 }
 
 interface SubmissionCheck {
@@ -344,11 +337,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
   const liveAccess = useQuery(api.crm.staff.getMyPortalAccess, isAuthenticated ? {} : "skip");
   const access = liveAccess ?? serverAccess;
   const has = (permission: string) => Boolean(access?.permissions?.includes(permission));
-  const listFilterConfig = getListFilterConfig(view, {
-    canViewPassportExpiry: canViewPassportExpiryInWorkspace(access),
-    canViewPassportScans: canViewPassportScansInWorkspace(access),
-    pipelineMode,
-  });
+  const listFilterConfig = getListFilterConfig(view, { pipelineMode });
   const meta = getPortalRouteDefinition(view);
   const allowed = canAccessPortalRoute({
     access,
@@ -387,7 +376,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     focusedProposal,
     focusedQuery,
     queryDeepLinkDetail,
-    hotels,
     invoices,
     jobCardDeletionOperations,
     jobCards,
@@ -404,7 +392,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     queries,
     queryCalendarFilters,
     reports,
-    roomCountSummary,
     rowsRequest,
     rowsUpdating,
     searchPreparing,
@@ -413,10 +400,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     team,
     ticketDashboard,
     tickets,
-    tourManagers,
     travellers,
-    travellersWithoutVisa,
-    visas,
   } = usePortalWorkspaceData({
     access,
     calendarOpen,
@@ -453,7 +437,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     commitFlightImport,
     commitPassengerImport,
     createExpense,
-    createHotel,
     createInvoice,
     createJobCard,
     createLeave,
@@ -461,24 +444,19 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     createProposal,
     createQuery,
     createTicket,
-    createTourManager,
     createTravelBatch,
     createTraveller,
-    createVisa,
     decideApproval,
     decideExpenseFinance,
     decideExpenseManager,
     decideLeave,
-    encryptAndStorePassport,
     generateExpenseUploadUrl,
     generateFinalizedPdfUploadUrl,
     generateProposalUploadUrl,
     generateQueryUploadUrl,
-    generateUploadUrl,
     getExpenseAttachmentUrl,
     getFinalizedPdfUrl,
     getPassengerExportDownload,
-    getPassportDocument,
     getProposalAttachmentUrl,
     getQueryAttachmentUrl,
     markNotificationRead,
@@ -489,20 +467,14 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     removeExpense,
     removeExpenseProof,
     removeFinalizedPdf,
-    removeHotel,
     removeInvoice,
     removeJobCard,
     removeJobCardCollaborator,
     removeLeave,
-    removeManyHotels,
     removeManyPnrs,
     removeManySeatAllocations,
     removeManyTickets,
-    removeManyTourManagers,
-    removeManyTravellers,
-    removeManyVisas,
     removeNotification,
-    removePassport,
     removePnr,
     removeProposal,
     removeProposalAttachment,
@@ -512,9 +484,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     removeSeatAllocation,
     removeStaff,
     removeTicket,
-    removeTourManager,
-    removeTraveller,
-    removeVisa,
     saveSeat,
     sendProposalToSales: sendProposalToSalesMutation,
     setJobCardCreatorAccess,
@@ -522,9 +491,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     startPassengerExport,
     submitExpenseForApproval,
     submitToContractingMutation,
-    updateCallingStatus,
     updateExpense,
-    updateHotel,
     updateInvoice,
     updateJobCard,
     updateJobStatus,
@@ -535,10 +502,8 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     updateContractingProgress,
     updateSeatAllocation,
     updateTicket,
-    updateTourManager,
     updateTravelBatch,
     updateTraveller,
-    updateVisaRecord,
     upsertStaff,
   } = usePortalWorkspaceMutations();
 
@@ -551,8 +516,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
   );
   const moveContractingPipelineStage = moveContractingPipelineStageMutation;
   const moveSalesPipelineStage = moveSalesPipelineStageMutation;
-  const travellerRows = compactRows(travellers);
-  const travellersWithPassportExpiry = travellerRows;
   const {
     filteredAccountsQueries,
     filteredActivity,
@@ -560,25 +523,18 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     filteredApprovals,
     filteredContractingQueries,
     filteredExpenses,
-    filteredHotels,
     filteredInvoices,
     filteredJobCards,
     filteredLeaves,
-    filteredPassportTravellers,
     filteredPnrs,
     filteredProposals,
     filteredQueries,
-    filteredRoomingTravellers,
     filteredSeats,
     filteredStaff,
     filteredTeam,
     filteredTickets,
-    filteredTourManagers,
-    filteredTravellers,
-    filteredVisas,
     itineraryRows,
     periodFiltered,
-    travellerCountRows,
     viewResultCount,
   } = buildPortalWorkspaceRows({
     ...rowsRequest,
@@ -586,7 +542,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     approvals,
     expenses,
     flightItinerary,
-    hotels,
     invoices,
     jobCards,
     leaves,
@@ -600,15 +555,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     staff,
     team,
     tickets,
-    tourManagers,
-    travellersWithPassportExpiry,
-    view,
-    visas,
-  });
-  const callingBoard = useCallingBoard({
-    allowed,
-    canFetch,
-    tourManagers: filteredTourManagers,
     view,
   });
 
@@ -676,9 +622,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
           proposals: compactRows(proposals),
           queries: compactRows(queries),
           travellers: compactRows(travellers),
-          travellersWithoutVisa: compactRows(travellersWithoutVisa),
           type,
-          visas: compactRows(visas),
         });
     // An edit form names what its fields held, so that saving sends only what this person changed.
     setForm({ ...next, _opened: {} });
@@ -1020,23 +964,16 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
                 uploadQueryFiles: submission.uploadQueryFiles,
               },
               operations: {
-                createHotel,
                 createPnr,
                 createTicket,
-                createTourManager,
                 createTravelBatch,
                 createTraveller,
-                createVisa,
                 saveSeat,
-                team: dialogTeam,
-                updateHotel,
                 updatePnr,
                 updateSeatAllocation,
                 updateTicket,
-                updateTourManager,
                 updateTravelBatch,
                 updateTraveller,
-                updateVisaRecord,
               },
               policy: {
                 access,
@@ -1093,7 +1030,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     attachProposalFile,
     attachQueryFile,
     calendarOpen,
-    callingBoard,
     canFetch,
     canMoveContractingPipeline,
     canMoveSalesPipeline,
@@ -1103,7 +1039,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     commitFlightImport,
     commitPassengerImport,
     createExpense,
-    createHotel,
     createInvoice,
     createJobCard,
     createLeave,
@@ -1111,9 +1046,7 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     createProposal,
     createQuery,
     createTicket,
-    createTourManager,
     createTraveller,
-    createVisa,
     dateRange,
     decideApproval,
     decideExpenseFinance,
@@ -1126,7 +1059,6 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     dialogTeam,
     dropdowns,
     emailDeliverySummaries,
-    encryptAndStorePassport,
     error,
     expenses,
     fieldErrors,
@@ -1136,22 +1068,16 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     filteredApprovals,
     filteredContractingQueries,
     filteredExpenses,
-    filteredHotels,
     filteredInvoices,
     filteredJobCards,
     filteredLeaves,
-    filteredPassportTravellers,
     filteredPnrs,
     filteredProposals,
     filteredQueries,
-    filteredRoomingTravellers,
     filteredSeats,
     filteredStaff,
     filteredTeam,
     filteredTickets,
-    filteredTourManagers,
-    filteredTravellers,
-    filteredVisas,
     filtersActive,
     financeOverview,
     flightItinerary,
@@ -1161,15 +1087,12 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     generateFinalizedPdfUploadUrl,
     generateProposalUploadUrl,
     generateQueryUploadUrl,
-    generateUploadUrl,
     getExpenseAttachmentUrl,
     getFinalizedPdfUrl,
     getPassengerExportDownload,
-    getPassportDocument,
     getProposalAttachmentUrl,
     getQueryAttachmentUrl,
     has,
-    hotels,
     invoices,
     isSaving,
     itineraryRows,
@@ -1209,20 +1132,14 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     removeExpense,
     removeExpenseProof,
     removeFinalizedPdf,
-    removeHotel,
     removeInvoice,
     removeJobCard,
     removeJobCardCollaborator,
     removeLeave,
-    removeManyHotels,
     removeManyPnrs,
     removeManySeatAllocations,
     removeManyTickets,
-    removeManyTourManagers,
-    removeManyTravellers,
-    removeManyVisas,
     removeNotification,
-    removePassport,
     removePnr,
     removeProposal,
     removeProposalAttachment,
@@ -1232,12 +1149,8 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     removeSeatAllocation,
     removeStaff,
     removeTicket,
-    removeTourManager,
-    removeTraveller,
-    removeVisa,
     replaceFilterUrl,
     reports,
-    roomCountSummary,
     rowsRequest,
     rowsUpdating,
     saveCurrentView,
@@ -1273,17 +1186,10 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     toast,
     toggleSavedViewFavorite,
     toggleSavedViewPinned,
-    tourManagers,
-    travellerCountRows,
-    travellerRows,
     travellers,
-    travellersWithoutVisa,
-    travellersWithPassportExpiry,
-    updateCallingStatus,
     updateContractingProgress,
     updateExpense,
     updateForm,
-    updateHotel,
     updateInvoice,
     updateJobCard,
     updateJobStatus,
@@ -1293,13 +1199,10 @@ function usePortalWorkspaceImplementation(view: string, searchParams: URLSearchP
     updateQuery,
     updateSeatAllocation,
     updateTicket,
-    updateTourManager,
     updateTraveller,
-    updateVisaRecord,
     upsertStaff,
     view,
     viewResultCount,
-    visas,
   };
 }
 

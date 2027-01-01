@@ -3,11 +3,7 @@ import {
   classifyPassportExpiryUrgency,
   normalizePassportExpiryDate,
 } from "../../../convex/crm/passportExpiry";
-import {
-  attachPassportExpiryUrgency,
-  filterByPassportExpiryUrgency,
-  getPassportExpiryInfo,
-} from "./passportExpiry.js";
+import { getPassportExpiryInfo } from "./passportExpiry.js";
 import { normalizeImportedDate } from "./spreadsheetImports";
 
 const PARITY_FIXTURES = [
@@ -61,21 +57,6 @@ describe("Passport expiry parity (portal vs Convex)", () => {
       expect(portalInfo.level).toBe(convexUrgency);
     });
   }
-
-  test("Filter count matches badge urgency for fixture rows", () => {
-    const rows = attachPassportExpiryUrgency(
-      PARITY_FIXTURES.filter((fixture) => fixture.expiryDate).map((fixture, index) => ({
-        id: String(index),
-        passportExpiryDate: fixture.expiryDate,
-        travelStartDate: fixture.travelDate,
-      })),
-      today
-    );
-    for (const urgency of ["critical", "warning", "ok", "expired"]) {
-      const filtered = filterByPassportExpiryUrgency(rows, urgency);
-      expect(filtered.every((row) => row._passportExpiryUrgency === urgency)).toBe(true);
-    }
-  });
 
   test("Both treat a malformed stored expiry as unknown", () => {
     const expiryDate = "2031-02-31";

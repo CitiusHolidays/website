@@ -34,9 +34,7 @@ export async function openRuns(page: Page) {
 export async function openInbox(page: Page) {
   await page.goto("/portal/activity");
   await expectInboxLoaded(page);
-  await expect(page.getByText(/^0 authorized records loaded; all available records/)).toHaveCount(
-    0
-  );
+  await expect(page.getByText(/^0 shown\. That is all of them\./)).toHaveCount(0);
 }
 
 /**

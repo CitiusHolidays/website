@@ -3,7 +3,6 @@ import type { CurrencyAmount } from "@convex/lib/money";
 import type { Key } from "react";
 import type { PortalWorkspaceImplementationState } from "@/components/portal/usePortalWorkspaceState";
 import type { PortalPermission } from "@/lib/portal/workspaceContract";
-import type { CallingBoard } from "./useCallingBoard";
 
 type PortalWorkspaceState = PortalWorkspaceImplementationState;
 
@@ -338,47 +337,6 @@ export interface PortalPassportTravellerRow extends PortalTravellerListRow {
   passportCheckStatus?: string;
 }
 
-export interface PortalVisaListRow {
-  appointmentDate?: string;
-  id: Key;
-  jobCardId?: string;
-  jobCode?: string;
-  notes?: string;
-  status?: string;
-  travelBatchCode?: string;
-  travelBatchId?: string;
-  travelBatchReference?: string;
-  travelHub?: string;
-  travellerName: string;
-}
-
-export interface PortalHotelListRow {
-  checkInDate?: string;
-  checkOutDate?: string;
-  city?: string;
-  clientName?: string;
-  id: Key;
-  jobCardId?: string;
-  jobCode?: string;
-  name: string;
-  specialInstructions?: string;
-}
-
-export interface PortalRoomCountSummary {
-  breakdownComplete?: boolean;
-  complete?: boolean;
-  jobBreakdown?: Array<{
-    assignments: number;
-    clientName?: string;
-    id: Key;
-    jobCode: string;
-    roomTypes: Array<{ assignments: number; roomType: string }>;
-  }>;
-  roomTypes?: Array<{ assignments: number; roomType: string }>;
-  scope?: string;
-  totalAssignments?: number;
-}
-
 export interface PortalPaginationSlice {
   /** The first page has not arrived, so no rows does not mean none exist. */
   awaitingRows?: boolean;
@@ -386,31 +344,6 @@ export interface PortalPaginationSlice {
   isLoadingMore?: boolean;
   loadedCount?: number;
   loadMore?: () => void;
-  /** Set for a list that reads itself to the end: still at it, or stopped at its limit. */
-  wholeList?: "limited" | "loading";
-}
-
-export interface PortalTourManagerListRow {
-  availabilityDate?: string;
-  callingStatus?: string;
-  currentTour?: string;
-  email?: string;
-  id: Key;
-  jobCardId?: null | string;
-  jobCode?: string;
-  name: string;
-  notes?: string;
-  phone?: string;
-  reportingInstructions?: string;
-  staffId?: null | string;
-  status?: string;
-  travelBatchId?: null | string;
-}
-
-export interface PortalTourManagerAssignmentRow {
-  jobCardId?: Key;
-  name: string;
-  travelBatchId?: string;
 }
 
 export type PortalBulkDeleteHandler = PortalWorkspaceState["deleteSelected"];
@@ -445,100 +378,12 @@ export interface JobCardsViewProps {
   updateJobStatus: PortalWorkspaceState["updateJobStatus"];
 }
 
-export interface TravellersViewProps {
-  countRows: PortalTravellerListRow[] | undefined;
-  deleteItem: PortalDeleteHandler;
-  deleteSelected: PortalBulkDeleteHandler;
-  filtersActive?: boolean;
-  has: PortalPermissionChecker;
-  jobCardFilter: string;
-  jobCards: PortalJobCardOption[];
-  openModal: PortalModalOpener;
-  removeManyTravellers: PortalWorkspaceState["removeManyTravellers"];
-  removeTraveller: PortalWorkspaceState["removeTraveller"];
-  rows: PortalTravellerListRow[] | undefined;
-  setJobCardFilter: (value: string) => void;
-}
-
 export interface PortalJobCardOption {
   clientName?: string;
   id: string;
   jobCode: string;
   tourManagerName?: string;
   travelStartDate?: string;
-}
-
-export interface PassportDocumentsViewProps {
-  /** Office manage:visa holders read passport names from a Drive folder (ADR 0021). */
-  canScanPassportNames?: boolean;
-  /** False for Tour Manager-only users: scans open in the tour manager app during the trip instead. */
-  canViewPassportScans: boolean;
-  deleteItem: PortalDeleteHandler;
-  deleteSelected: PortalBulkDeleteHandler;
-  encryptAndStorePassport: PortalWorkspaceState["encryptAndStorePassport"];
-  filtersActive?: boolean;
-  generateUploadUrl: PortalWorkspaceState["generateUploadUrl"];
-  getPassportDocument: PortalWorkspaceState["getPassportDocument"];
-  has: PortalPermissionChecker;
-  removeManyTravellers: PortalWorkspaceState["removeManyTravellers"];
-  removePassport: PortalWorkspaceState["removePassport"];
-  removeTraveller: PortalWorkspaceState["removeTraveller"];
-  travellers: PortalPassportTravellerRow[] | undefined;
-}
-
-export interface VisaTrackingViewProps {
-  deleteItem: PortalDeleteHandler;
-  deleteSelected: PortalBulkDeleteHandler;
-  filtersActive?: boolean;
-  has: PortalPermissionChecker;
-  loading?: boolean;
-  openModal: PortalModalOpener;
-  removeManyVisas: PortalWorkspaceState["removeManyVisas"];
-  removeVisa: PortalWorkspaceState["removeVisa"];
-  rows: PortalVisaListRow[] | undefined;
-}
-
-export interface HotelRoomingViewProps {
-  deleteItem: PortalDeleteHandler;
-  deleteSelected: PortalBulkDeleteHandler;
-  filtersActive?: boolean;
-  has: PortalPermissionChecker;
-  hotels: PortalHotelListRow[] | undefined;
-  /** Search, dates or Job Card; the rooming filters do not apply to hotels. */
-  hotelsFiltered?: boolean;
-  hotelsPagination?: PortalPaginationSlice;
-  jobCardFilter: string;
-  jobCards: PortalJobCardOption[];
-  loading?: boolean;
-  openModal: PortalModalOpener;
-  removeHotel: PortalWorkspaceState["removeHotel"];
-  removeManyHotels: PortalWorkspaceState["removeManyHotels"];
-  removeManyTravellers: PortalWorkspaceState["removeManyTravellers"];
-  removeTraveller: PortalWorkspaceState["removeTraveller"];
-  roomCountFiltered?: boolean;
-  roomCountPagination?: PortalPaginationSlice;
-  roomCountSummary?: PortalRoomCountSummary;
-  roomingPagination?: PortalPaginationSlice;
-  roomingRows: PortalTravellerListRow[] | undefined;
-  setJobCardFilter: (value: string) => void;
-}
-
-export interface TourManagersViewProps {
-  assignments: PortalTourManagerAssignmentRow[];
-  /** Undefined while the travellers are loading. */
-  callingBoard: CallingBoard | undefined;
-  canAssign: boolean;
-  deleteItem: PortalDeleteHandler;
-  deleteSelected: PortalBulkDeleteHandler;
-  filtersActive?: boolean;
-  has: PortalPermissionChecker;
-  /** Search or dates are on; the server knows neither, so they narrow only what has loaded. */
-  loadedRowsFiltered?: boolean;
-  openModal: PortalModalOpener;
-  removeManyTourManagers: PortalWorkspaceState["removeManyTourManagers"];
-  removeTourManager: PortalWorkspaceState["removeTourManager"];
-  rows: PortalTourManagerListRow[] | undefined;
-  updateCallingStatus: PortalWorkspaceState["updateCallingStatus"];
 }
 
 export interface PortalTicketDashboardSummary {

@@ -39,9 +39,13 @@ import {
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
+import { chooseWhatIsSaidAgain } from "./lib/changeMarks";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
+import { stillNotRecorded } from "./lib/notRecordedFields";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
 import { passportFieldNames, passportFieldWords } from "./lib/passportFields";
+import { passportCopies } from "./lib/passportThere";
+import { writtenRoom } from "./lib/roomText";
 import { normalizeEmail } from "./lib/staffAccess";
 import {
   fullNameKey,
@@ -51,6 +55,7 @@ import {
   storedNameKeys,
   type TravellerNames,
 } from "./lib/travellerNames";
+import { withoutIdleTime } from "./lib/unchangedRow";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
@@ -63,6 +68,7 @@ import {
 import { keepOldValue, oldValue } from "./personalHashKept";
 import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
 import { assertNewSeatsAreFree, seatClaim } from "./pnrSeatRules";
+import { leaveRoomOfGroup } from "./roomPlaces";
 import { syncTravellerTicketStatus } from "./ticketStatusPolicy";
 import {
   isPnrInGroup,
@@ -74,10 +80,10 @@ import { minorReferenceDate, resolveMinorStatus } from "./travellerGuardianPolic
 
 /** Shown on the import row when the sheet says consent was received for a non-minor. */
 const CONSENT_IGNORED_MESSAGE =
-  "Parental consent ignored: the traveller is not recorded as a minor.";
+  "Parental consent was not saved, because this traveller is not recorded as a minor.";
 /** Shown when the importer may not edit travellers, so the consent column cannot apply. */
 const CONSENT_NOT_PERMITTED_MESSAGE =
-  "Parental consent ignored: only staff who can edit travellers can record or clear it.";
+  "Parental consent was not saved. Only staff who can edit travellers can change it.";
 
 /** The row is saved; the PNR is not this group's to change, so its blank details were not filled. */
 export const PNR_LEFT_MESSAGE = "The PNR details were left as they were.";
@@ -104,8 +110,10 @@ export interface TravellerDoc {
   _id: Id<"travellers">;
   email?: string;
   fullName: string;
+  hotelAllocation?: string;
   importKey?: string;
   jobCardId: Id<"jobCards">;
+  notRecordedFields?: Doc<"travellers">["notRecordedFields"];
   travelBatchId?: Id<"travelBatches">;
   visaStatus?: string;
   [key: string]: RuntimeValue;
@@ -927,7 +935,11 @@ function addPassengerFields(patch: RuntimeObject, row: InternalPassengerImportRo
   }
 }
 
-function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
+function addRoomingFields(
+  patch: RuntimeObject,
+  row: InternalPassengerImportRow,
+  match: TravellerDoc | null
+) {
   const resolved = resolveTravellerRoomFields(row.roomType, row.hotelAllocation ?? row.roomType);
   if (resolved.roomType) {
     patch.roomType = resolved.roomType;
@@ -938,7 +950,13 @@ function addRoomingFields(patch: RuntimeObject, row: InternalPassengerImportRow)
   if (includeText(row.specialRequests)) {
     patch.specialRequests = row.specialRequests.trim();
   }
-  if (resolved.hotelAllocation !== undefined) {
+  const keepsRoom =
+    match !== null &&
+    writtenRoom(match) !== null &&
+    writtenRoom({ hotelAllocation: resolved.hotelAllocation }) === null;
+  if (keepsRoom) {
+    // The sheet names a kind of room. That takes nobody out of the room they have.
+  } else if (resolved.hotelAllocation !== undefined) {
     patch.hotelAllocation = resolved.hotelAllocation;
   } else if (includeText(row.hotelAllocation)) {
     patch.hotelAllocation = row.hotelAllocation.trim();
@@ -973,14 +991,15 @@ function addVisaFields(patch: RuntimeObject, row: InternalPassengerImportRow) {
 function addKindSpecificTravellerFields(
   patch: RuntimeObject,
   row: InternalPassengerImportRow,
-  importKind: string
+  importKind: string,
+  match: TravellerDoc | null
 ) {
   if (importKind === "passenger" || importKind === "traveller") {
     addPassengerFields(patch, row);
     return;
   }
   if (importKind === "rooming") {
-    addRoomingFields(patch, row);
+    addRoomingFields(patch, row, match);
     return;
   }
   if (importKind === "passport") {
@@ -1086,6 +1105,19 @@ function importedEmail(
   }));
 }
 
+/** A value the sheet says is the sheet's, also when a press had just given the same. */
+function keepWhatTheSheetSays(
+  ctx: MutationCtx,
+  guest: Doc<"travellers">,
+  { visaStatus }: InternalPassengerImportRow,
+  patch: RuntimeObject
+) {
+  // The visa state also follows from "visa needed", which says nothing about the state itself.
+  const { visaStatus: _follows, ...others } = patch;
+  // SAFETY: the patch holds traveller fields under the names of the schema.
+  chooseWhatIsSaidAgain(ctx, guest, (visaStatus ? patch : others) as Partial<Doc<"travellers">>);
+}
+
 function travellerPatchForImport(
   row: InternalPassengerImportRow,
   match: TravellerDoc | null,
@@ -1113,20 +1145,22 @@ function travellerPatchForImport(
     patch.travelBatchReference = travelBatch?.batchReference ?? "";
   }
   addImportSourceFields(patch, row);
-  addKindSpecificTravellerFields(patch, row, importKind);
-  // A rooming sheet gives its room type as the allocation, which is no reason to lose a hotel's name.
-  if (
-    match?.hotelAllocation &&
-    !resolveRoomCategory(match.hotelAllocation) &&
-    resolveRoomCategory(String(patch.hotelAllocation ?? ""))
-  ) {
-    patch.hotelAllocation = match.hotelAllocation;
-  }
+  addKindSpecificTravellerFields(patch, row, importKind, match);
   Object.assign(patch, importedEmail(row, match?.email));
   if (match && (importKind === "passenger" || (importKind === "visa" && !row.visaStatus))) {
     patch.visaStatus = nextTravellerVisaStatus(row, match.visaStatus);
   }
   Object.assign(patch, guardianFieldsForImport(row, job, now, travelBatch));
+  if (match?.notRecordedFields) {
+    // What the sheet says is recorded now (ADR 0023).
+    patch.notRecordedFields = stillNotRecorded(match, {
+      foodPreference: row.foodPreference,
+      guestType: row.guestType,
+      paymentType: row.paymentType,
+      roomType: row.roomType,
+      visaRequired: row.visaStatus ? true : undefined,
+    });
+  }
   const saved: RuntimeObject = { ...match, ...patch };
   patch.listSearchText = buildTravellerListSearchText(saved, {
     jobCode: job.jobCode,
@@ -1156,7 +1190,8 @@ function travellerCreateDefaults(
     arrivingEarly: false,
     biometricAppointmentDate: trimmed(row.biometricAppointmentDate),
     callingStatus: "Pending" as const,
-    cancellation: false,
+    // Somebody marked so on our own traveller list, who is not on this Job Card any more.
+    cancellation: row.notTravelling ?? false,
     contactNo: savedPhone(row.contactNo ?? ""),
     createdAt: now,
     createdBy: access.authUserId ?? "unknown",
@@ -1535,21 +1570,28 @@ async function saveImportedPassport(
     );
     await keepNumberBefore(ctx, existing._id, existing, plan.details);
   }
+  // What the saved details say. Details that stay as they are keep their picture and its scan.
+  const copies =
+    "details" in plan
+      ? await passportCopies({ ...plan.details, storageId: existing?.storageId })
+      : null;
+  const guest = await ctx.db.get("travellers", travellerId);
   await patchWithE2eOwnership(
     ctx,
     "travellers",
     travellerId,
-    {
+    withoutIdleTime(guest ?? {}, {
       ...propertiesWhen(saved, () => ({
         passportCheckStatus: "pending",
+        ...copies?.marks,
         passportExpiryDate: saved?.expiryDate,
       })),
       // Details without a number are no passport yet, so the status stays.
-      ...propertiesWhen(!("details" in plan) || plan.details.passportNumberHash, () => ({
+      ...propertiesWhen(copies?.isThere ?? true, () => ({
         passportStatus: "Received",
       })),
       updatedAt: now,
-    },
+    }),
     actor
   );
 }
@@ -1728,19 +1770,33 @@ async function saveImportedTraveller(
     // SAFETY: the patch holds traveller fields under the names of the schema.
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
     const values = await valuesAfter(after);
+    // SAFETY: the patch holds traveller fields under the names of the schema.
+    const left = await leaveRoomOfGroup(
+      ctx,
+      guest ?? after,
+      travellerPatch as Partial<Doc<"travellers">>
+    );
     const patch = {
       ...travellerPatch,
+      ...left,
+      ...propertiesWhen("hotelAllocation" in left, () => ({
+        listSearchText: buildTravellerListSearchText(
+          { ...after, ...left },
+          { jobCode: job.jobCode, travelBatchReference: after.travelBatchReference }
+        ),
+      })),
       importedValues: values.importedValues,
       ...(await endPassportCheckOnRename(ctx, match._id, travellerPatch, {
         authUserId: access.authUserId,
       })),
     };
+    keepWhatTheSheetSays(ctx, guest ?? after, row, travellerPatch);
     await endInviteOnPhoneChange(ctx, access, {
       job,
       nextPhone: includeText(row.contactNo) ? row.contactNo : undefined,
       traveller: match,
     });
-    await patchWithE2eOwnership(ctx, "travellers", match._id, patch, {
+    await patchWithE2eOwnership(ctx, "travellers", match._id, withoutIdleTime(match, patch), {
       authUserId: access.authUserId,
     });
     travellerId = match._id;

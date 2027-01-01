@@ -249,6 +249,9 @@ export const passportNameScanTables = {
     generation: v.number(),
     /** When the cleanup job may next try deleting it. */
     nextAttemptAt: v.number(),
-    runId: v.id("passportNameScanRuns"),
+    /** The scan it belongs to; absent for a Doc of a trip's own passports (ADR 0023). */
+    runId: v.optional(v.id("passportNameScanRuns")),
+    /** The server that made it (`lib/driveServer`); no other one deletes it. */
+    server: v.optional(v.string()),
   },
 };

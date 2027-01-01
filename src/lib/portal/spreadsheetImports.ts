@@ -38,8 +38,11 @@ import {
   type SheetReading,
   type SheetRules,
   type TabPlan,
+  type UnreadCell,
   withDayFirst,
 } from "./sheetReading";
+import { NOT_CONFIRMED } from "./spreadsheetRoomTypes";
+import { NOT_TRAVELLING } from "./spreadsheetTravelling";
 import { normalizeTravellerGender } from "./travellerSummary";
 
 export const FLIGHT_EXPORT_HEADER = flightExportHeader;
@@ -118,6 +121,7 @@ export interface ImportedTravellerRow {
   importKey: string;
   importKind: ImportKind;
   minorStatus?: "adult" | "minor";
+  notTravelling?: boolean;
   parentalConsentReceived?: boolean;
   passport: ImportedPassportDetails;
   passportStatus?: string;
@@ -225,6 +229,8 @@ const TICKETING_TEMPLATE_REQUIRED_HEADERS = [
   "Name As per Govt. ID Proof",
   "Passport no ",
 ];
+const VISA_NOT_NEEDED_RE = /not(required|needed)|novisa|noneed/;
+const VISA_ON_ARRIVAL_RE = /onarrival|^voa$/;
 const VISA_DOCS_PENDING_RE = /doc(ument)?s?pending/;
 const VISA_DOCS_VERIFIED_RE = /doc(ument)?s?verified/;
 const MINUTE_MS = 60_000;
@@ -340,7 +346,7 @@ export function normalizeFoodPreference(value: WorkbookCellValue): string {
 
 export function normalizeRoomType(value: WorkbookCellValue, fallback = "Twin"): string {
   const key = headerKey(value);
-  if (!key) {
+  if (!key || key.endsWith(headerKey(NOT_CONFIRMED))) {
     return fallback;
   }
   if (key.includes("single") || key === "sgl") {
@@ -403,8 +409,11 @@ export function normalizeVisaStatus(value: WorkbookCellValue): string {
   if (word) {
     return word;
   }
-  if (key.includes("notrequired")) {
+  if (VISA_NOT_NEEDED_RE.test(key)) {
     return "Not Required";
+  }
+  if (VISA_ON_ARRIVAL_RE.test(key)) {
+    return "Visa on Arrival";
   }
   if (key.includes("checklist")) {
     return "Checklist Shared";
@@ -862,6 +871,9 @@ function templateRowBase({
     id: `${sheetName}:${sourceRowNumber}`,
     importKey: templateImportKey({ contactNo, dateOfBirth, fullName, passportNumber }),
     importKind,
+    notTravelling:
+      headerKey(getByHeader(row, headers, ["Travelling"])) === headerKey(NOT_TRAVELLING) ||
+      undefined,
     passport: {
       dateOfBirth,
       expiryDate: passportExpiryDate,
@@ -1014,6 +1026,9 @@ class UnreadCells {
 
   private readonly byField = new Map<string, Map<string, { places: string[]; text: string }>>();
 
+  /** Every one of them, in the order they were read. */
+  readonly all: UnreadCell[] = [];
+
   constructor(outcome = "not understood and left out") {
     this.outcome = outcome;
   }
@@ -1021,6 +1036,7 @@ class UnreadCells {
   add(field: string, sheet: string, sourceRowNumber: number, cell: WorkbookCellValue) {
     const values = this.byField.get(field) ?? new Map<string, { places: string[]; text: string }>();
     const text = cellText(cell);
+    this.all.push({ field, row: sourceRowNumber, sheet, text });
     const key = text.toLowerCase().replaceAll(" ", "");
     const value = values.get(key) ?? { places: [], text };
     value.places.push(`${sheet} row ${sourceRowNumber}`);
@@ -1188,8 +1204,13 @@ const BOOKING_HEADING_RE = /visa|ticket|pnr|flight|hotel|room|payment|passport|i
 const TOTAL_RE = /^((grand|sub|net|overall)[\s-]*)?totals?\b/i;
 
 /** Why a row of the list is not a person; empty when it may be one. */
-function notAPerson({ plan }: SheetToRead, { raw }: SheetRow) {
-  const texts = raw.map(cellText).filter(Boolean);
+function notAPerson({ headers, plan }: SheetToRead, { raw }: SheetRow) {
+  // Our own traveller list marks who is not travelling and keeps them: they come back as they were.
+  const ownMark = plan.isTemplate ? firstHeaderIndex(headers, ["Travelling"]) : undefined;
+  const texts = raw
+    .filter((_, index) => index !== ownMark)
+    .map(cellText)
+    .filter(Boolean);
   const notGoing =
     texts.find((text) => NOT_GOING_RE.test(text)) ??
     plan.columns
@@ -1473,6 +1494,7 @@ function finishedReading(
     ...reading,
     notes: [...reading.notes, ...unread.notes(fields), ...mealNote, ...oddDates.notes(fields)],
     problem,
+    unread: unread.all,
   };
 }
 
