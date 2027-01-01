@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
@@ -52,24 +52,25 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const save = useSave();
   const [before] = useState(() => draftFrom(hotel, trip));
   const [draft, setDraft] = useState(before);
+  /** The hotel as the server has it. A new one is here once it is made, so that it is made once. */
+  const keptRef = useRef(hotel && { draft: before, id: String(hotel.id) });
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const rooms = tripThing("rooms", trip);
   const send = async () => {
     const isSaved = await save.run(async () => {
-      if (!hotel) {
-        const { earlyCheckIn, lateCheckout, ...texts } = asSaved(draft);
+      if (!keptRef.current) {
+        // The server makes every hotel without early check in and late check out.
+        const { earlyCheckIn: _early, lateCheckout: _late, ...texts } = asSaved(draft);
         const { id } = await create({ ...texts, jobCardId: trip.jobCardId });
-        if (earlyCheckIn || lateCheckout) {
-          await update({ earlyCheckIn, hotelId: id, lateCheckout });
-        }
-        return;
+        keptRef.current = { draft: { ...draft, earlyCheckIn: "no", lateCheckout: "no" }, id };
       }
+      const { draft: kept, id: hotelId } = keptRef.current;
       // Every field of the form is compared here, so a new one is never sent without what was seen.
-      const changes = changedFields({ current: asSaved(draft), opened: asSaved(before) });
+      const changes = changedFields({ current: asSaved(draft), opened: asSaved(kept) });
       if (changes) {
-        await update({ ...changes.fields, hotelId: hotel.id, seen: changes.seen });
+        await update({ ...changes.fields, hotelId, seen: changes.seen });
       }
     });
     if (isSaved) {
