@@ -2,10 +2,18 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { loadOrElse } from "@/lib/loadOrElse";
 
-const Chatbot = dynamic(() => import("./Chatbot"), {
-  ssr: false,
-});
+const Nothing = () => null;
+
+const Chatbot = dynamic(
+  loadOrElse(
+    "the Concierge button",
+    () => import("./Chatbot").then((module) => module.default),
+    Nothing
+  ),
+  { ssr: false }
+);
 
 export default function DeferredChatbot() {
   const [isReady, setIsReady] = useState(false);

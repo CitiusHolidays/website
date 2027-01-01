@@ -1,15 +1,24 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { createElement, useSyncExternalStore } from "react";
+import { type ComponentType, createElement, useSyncExternalStore } from "react";
+import { loadOrElse } from "@/lib/loadOrElse";
 import { HeaderGlassFallback } from "./HeaderGlassFallback";
 
 // The liquid glass engine is a sizeable client chunk, so it loads the first time
 // the header turns to glass, never during the first paint.
-const LiquidGlass = dynamic(() => import("./HeaderLiquidGlass"), {
-  loading: () => createElement(HeaderGlassFallback),
-  ssr: false,
-});
+// Without it the header wears the pane that touch devices have.
+const LiquidGlass = dynamic(
+  loadOrElse<{ default: ComponentType<{ visible: boolean }> }>(
+    "the header's glass",
+    () => import("./HeaderLiquidGlass"),
+    { default: HeaderGlassFallback }
+  ),
+  {
+    loading: () => createElement(HeaderGlassFallback),
+    ssr: false,
+  }
+);
 
 // Liquid glass refracts through an SVG displacement backdrop filter, which Chromium
 // renders on the CPU every scrolled frame. On a 4x-throttled phone profile it
