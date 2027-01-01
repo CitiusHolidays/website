@@ -72,6 +72,24 @@ describe("hotels", () => {
     });
   });
 
+  test("A hotel is made with its early check-in and late check-out, and without them by an older page", async () => {
+    const f = await setup();
+    const make = async (args: { earlyCheckIn?: boolean; lateCheckout?: boolean; name: string }) => {
+      const { id } = await f.ops.mutation(api.crm.ops.createHotel, {
+        ...args,
+        jobCardId: f.jobCardId,
+      });
+      const row = await f.ops.query(api.crm.ops.getHotelListRow, { hotelId: id });
+      return [row?.earlyCheckIn, row?.lateCheckout];
+    };
+    expect(await make({ earlyCheckIn: true, lateCheckout: false, name: "Early" })).toEqual([
+      true,
+      false,
+    ]);
+    expect(await make({ lateCheckout: true, name: "Late" })).toEqual([false, true]);
+    expect(await make({ name: "From an older page" })).toEqual([false, false]);
+  });
+
   test("A hotel saved before these fields still shows, and a batch of another trip is refused", async () => {
     const f = await setup();
     await f.t.run((ctx) =>

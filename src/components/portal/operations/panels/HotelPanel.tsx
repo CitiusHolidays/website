@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
@@ -62,26 +62,21 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
     setBefore(shown.before);
     setDraft(shown.draft);
   }
-  /** A new hotel once the server has made it, so that it is made once. */
-  const madeRef = useRef<{ draft: Draft; id: string } | null>(null);
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const rooms = tripThing("rooms", trip);
   const send = async () => {
     const isSaved = await save.run(async () => {
-      let kept = hotel ? { draft: before, id: String(hotel.id) } : madeRef.current;
-      if (!kept) {
-        // The server makes every hotel without early check in and late check out.
-        const { earlyCheckIn: _early, lateCheckout: _late, ...texts } = asSaved(draft);
-        const { id } = await create({ ...texts, jobCardId: trip.jobCardId });
-        kept = { draft: { ...draft, earlyCheckIn: "no", lateCheckout: "no" }, id };
-        madeRef.current = kept;
+      if (!hotel) {
+        // All in one call: with a second one that is refused, the next Save would make another hotel.
+        await create({ ...asSaved(draft), jobCardId: trip.jobCardId });
+        return;
       }
       // Every field of the form is compared here, so a new one is never sent without what was seen.
-      const changes = changedFields({ current: asSaved(draft), opened: asSaved(kept.draft) });
+      const changes = changedFields({ current: asSaved(draft), opened: asSaved(before) });
       if (changes) {
-        await update({ ...changes.fields, hotelId: kept.id, seen: changes.seen });
+        await update({ ...changes.fields, hotelId: hotel.id, seen: changes.seen });
       }
     });
     if (isSaved) {

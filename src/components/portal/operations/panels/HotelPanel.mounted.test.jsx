@@ -22,25 +22,18 @@ let root;
 const SERVER = {
   "crm/ops:createHotel": (args) => {
     const id = `hotels_${hotels.size + 1}`;
-    hotels.set(id, { ...args, earlyCheckIn: false, lateCheckout: false });
+    hotels.set(id, args);
     return { id };
-  },
-  "crm/ops:updateHotel": ({ hotelId, seen = {}, ...args }) => {
-    if (refusals > 0) {
-      refusals -= 1;
-      throw new Error("The connection was lost.");
-    }
-    for (const [name, value] of Object.entries(seen)) {
-      expect(hotels.get(hotelId)[name]).toBe(value);
-    }
-    hotels.set(hotelId, { ...hotels.get(hotelId), ...args });
-    return { id: hotelId };
   },
 };
 mock.module("convex/react", () => ({
   useMutation: (reference) => async (args) => {
     const name = getFunctionName(reference);
     calls.push([name, args]);
+    if (refusals > 0) {
+      refusals -= 1;
+      throw new Error("The connection was lost.");
+    }
     return await SERVER[name](args);
   },
   useQuery: nothing,
@@ -113,17 +106,17 @@ const choose = async (key, words) => {
   const button = control.matches("button") ? control : control.querySelector("button");
   await act(async () => button.click());
   const option = () =>
-    [...document.querySelectorAll('[role="option"]')].find((one) => one.textContent === words);
+    [
+      ...(document
+        .getElementById(button.getAttribute("aria-controls"))
+        ?.querySelectorAll('[role="option"]') ?? []),
+    ].find((one) => one.textContent === words);
   await until(option);
   await act(async () => option().click());
 };
 const save = async () => {
   const before = calls.length;
-  await act(async () =>
-    container
-      .querySelector("form")
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-  );
+  await act(async () => submit());
   await until(
     () =>
       finished.length > 0 ||
@@ -131,61 +124,42 @@ const save = async () => {
   );
 };
 
-test("A new hotel whose early check in was refused is made once, and saved by the next Save", async () => {
+const submit = () =>
+  container
+    .querySelector("form")
+    .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+test("A new hotel goes out whole in one call, so no refusal leaves half of one behind", async () => {
   await type("name", "Hotel Meera");
   await choose("earlyCheckIn", "Yes");
-  refusals = 1;
+  refusals = 2;
   await save();
+  await save();
+  expect(hotels.size).toBe(0);
   expect(container.querySelector('[role="alert"]').textContent).not.toBe("");
   expect(finished).toEqual([]);
 
   await type("name", "Hotel Meera Palace");
-  await save();
+  await choose("lateCheckout", "Yes");
+  await act(() => {
+    submit();
+    submit();
+  });
+  await until(() => finished.length > 0);
   expect([...hotels.values()]).toMatchObject([
-    { earlyCheckIn: true, lateCheckout: false, name: "Hotel Meera Palace" },
+    { earlyCheckIn: true, lateCheckout: true, name: "Hotel Meera Palace" },
   ]);
-  expect(calls.filter(([name]) => name === "crm/ops:createHotel")).toHaveLength(1);
+  expect(calls.map(([name]) => name)).toEqual([
+    "crm/ops:createHotel",
+    "crm/ops:createHotel",
+    "crm/ops:createHotel",
+  ]);
   expect(finished).toEqual(["Hotel Meera Palace is saved."]);
 });
 
-test("Early check in that is taken back after a refusal is not kept, and nothing else is made", async () => {
-  await type("name", "Hotel Meera");
-  await choose("lateCheckout", "Yes");
-  refusals = 2;
-  await save();
-  await save();
-  await choose("lateCheckout", "No");
-  await save();
-  expect([...hotels.values()]).toMatchObject([{ lateCheckout: false, name: "Hotel Meera" }]);
-  expect(finished).toEqual(["Hotel Meera is saved."]);
-});
-
-test("Save pressed twice at once after a refusal changes the one hotel, by what was changed", async () => {
-  await type("name", "Hotel Meera");
-  await choose("earlyCheckIn", "Yes");
-  refusals = 1;
-  await save();
-  const send = () =>
-    container
-      .querySelector("form")
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await act(() => {
-    send();
-    send();
-  });
-  await until(() => finished.length > 0);
-  expect(calls.map(([name]) => name)).toEqual([
-    "crm/ops:createHotel",
-    "crm/ops:updateHotel",
-    "crm/ops:updateHotel",
-  ]);
-  expect(calls[2][1]).toMatchObject({ earlyCheckIn: true, seen: { earlyCheckIn: false } });
-  expect(calls[2][1]).not.toHaveProperty("name");
-  expect([...hotels.values()]).toMatchObject([{ earlyCheckIn: true, name: "Hotel Meera" }]);
-});
-
-test("A plain new hotel takes one call", async () => {
+test("A plain new hotel has no early check in and no late check out", async () => {
   await type("name", "Hotel Meera");
   await save();
-  expect(calls.map(([name]) => name)).toEqual(["crm/ops:createHotel"]);
+  expect([...hotels.values()]).toMatchObject([{ earlyCheckIn: false, lateCheckout: false }]);
+  expect(calls).toHaveLength(1);
 });
