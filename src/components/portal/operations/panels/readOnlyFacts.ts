@@ -1,6 +1,6 @@
 import { fullDay, personName, type TripReader } from "@/lib/portal/tripNeeds";
 import type { Profile } from "../../travel/externalTourManagers/profileTypes";
-import { callWord, recorded, visaWord } from "../people/peopleWords";
+import { callWord, kindOfRoom, recorded, visaWord } from "../people/peopleWords";
 import type { Manager } from "../useManagers";
 import type { Person } from "../useTrip";
 import type { useVisaRecord } from "./usePerson";
@@ -44,12 +44,7 @@ export function lookFacts(
     ...(visa?.notes ? [["Visa notes", visa.notes] as const] : []),
     ["Ticket", person.ticketStatus],
     ["Welcome call", callWord(person.callingStatus)],
-    [
-      "Kind of room",
-      person.notRecordedFields.includes("roomType")
-        ? `${person.roomType}, not confirmed`
-        : person.roomType,
-    ],
+    ["Kind of room", kindOfRoom(person)],
     ["Food", recorded(person, "foodPreference", person.foodPreference)],
     ["Leaves from", person.travelHub],
     ["Sex", person.gender],

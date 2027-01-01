@@ -76,3 +76,7 @@ export const recorded = (
   field: Person["notRecordedFields"][number],
   value: string
 ) => (person.notRecordedFields.includes(field) ? "Not recorded" : value);
+
+/** "Twin", or "Twin, not confirmed" while nobody has said it. */
+export const kindOfRoom = ({ notRecordedFields, roomType }: Person) =>
+  notRecordedFields.includes("roomType") ? `${roomType}, not confirmed` : roomType;

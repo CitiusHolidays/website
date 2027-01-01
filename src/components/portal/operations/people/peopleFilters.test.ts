@@ -109,3 +109,16 @@ test("The expiry filter goes by the travel day and six months after it, for who 
   expect(by("Long enough")).toEqual(["enough"]);
   expect(by("Not known")).toEqual(["nothing"]);
 });
+
+test("The kind of room is a column for everybody, there from the start for who only looks", () => {
+  for (const reader of [OFFICE, TICKETING, TOUR_MANAGER]) {
+    const kind = allowedColumns(reader, true).find(({ id }) => id === "kind");
+    expect(kind?.text(line("sure", { roomType: "Double" }))).toBe("Double");
+    expect(kind?.text(line("guess", { notRecordedFields: ["roomType"], roomType: "Twin" }))).toBe(
+      "Twin, not confirmed"
+    );
+    expect(shownColumns(reader, true, null, false).some(({ id }) => id === "kind")).toBe(
+      reader !== OFFICE
+    );
+  }
+});

@@ -4,7 +4,14 @@ import { getPassportExpiryInfo } from "@/lib/portal/passportExpiry";
 import { type Departure, groupLabel, type TripReader } from "@/lib/portal/tripNeeds";
 import { lookUp } from "../lookUp";
 import { isGoing, type Person } from "../useTrip";
-import { callWord, FOOD_CHOICES, passportWord, recorded, visaWord } from "./peopleWords";
+import {
+  callWord,
+  FOOD_CHOICES,
+  kindOfRoom,
+  passportWord,
+  recorded,
+  visaWord,
+} from "./peopleWords";
 
 /** What a table of people shows: a trip's own, or "people" for everybody. */
 export interface PeopleView {
@@ -116,7 +123,7 @@ const visaText = ({ person }: PersonLine) =>
  * against the date (owner's decision, 7 November 2026) and sees nothing else of a passport. "received"
  * is for those alone, because the passport's own state says more to the others.
  */
-type Need = "expiry" | "kind" | "passports" | "payment" | "received" | "rooming";
+type Need = "expiry" | "passports" | "payment" | "received" | "rooming";
 type TableReader = Pick<
   TripReader,
   "readsExpiry" | "readsPassports" | "seesPayment" | "seesRooming"
@@ -130,9 +137,6 @@ function isMet(
       return seesPayment;
     case "rooming":
       return seesRooming;
-    case "kind":
-      // Whoever may not know the room itself is told the kind, as before Operations.
-      return !seesRooming;
     case "passports":
       return readsPassports;
     case "expiry":
@@ -194,8 +198,7 @@ const PEOPLE_COLUMNS: readonly PeopleColumn[] = [
   {
     id: "kind",
     label: "Kind of room",
-    needs: "kind",
-    text: ({ person }) => recorded(person, "roomType", person.roomType),
+    text: ({ person }) => kindOfRoom(person),
   },
   { id: "call", label: "Welcome call", text: ({ person }) => callWord(person.callingStatus) },
   {

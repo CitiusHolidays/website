@@ -35,8 +35,6 @@ const RIGHTS = {
   expiry: canViewPassportExpiryInWorkspace,
   "expiry and no scans": (access: Access) =>
     canViewPassportExpiryInWorkspace(access) && !canViewPassportScansInWorkspace(access),
-  "no rooming": (access: Access) =>
-    !(may(access, P.VIEW_OPERATIONS) || may(access, P.MANAGE_TRAVELLERS)),
   payment: (access: Access) => may(access, P.MANAGE_TRAVELLERS),
   rooming: (access: Access) => may(access, P.VIEW_OPERATIONS) || may(access, P.MANAGE_TRAVELLERS),
   scans: canViewPassportScansInWorkspace,
@@ -53,7 +51,7 @@ const COLUMNS = {
   group: "anybody",
   guest: "anybody",
   hub: "anybody",
-  kind: "no rooming",
+  kind: "anybody",
   mail: "anybody",
   note: "rooming",
   passport: "scans",
