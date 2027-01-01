@@ -556,7 +556,7 @@ describe("checking a link", () => {
       expiresAt: OVER,
       status: "active",
     });
-    expect((await paid.result).body.message).toContain("Do not type the payment in");
+    expect((await paid.result).body.message).toContain("Do not add the payment yourself");
   });
 
   test.each<[string, Answer, Convex]>([

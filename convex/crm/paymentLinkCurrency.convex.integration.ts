@@ -481,7 +481,7 @@ describe("deleting an invoice with a link paid in dollars", () => {
       await payment(c, "USD");
       await back(c, 900, "r1", "p1");
       await expect(remove(c)).rejects.toThrow(
-        "A payment link of this invoice was paid in another currency, and that money has not been refunded. Refund it in Cashfree first, then delete the invoice"
+        "A payment link of this invoice was paid in another currency, and not all of it is refunded. Refund it in Cashfree first, then delete the invoice"
       );
       const jobCardId = await c.t.run(
         async (ctx) => (await ctx.db.get("invoices", c.mice.invoiceId))?.jobCardId

@@ -40,6 +40,19 @@ test("every kind says what happened, with its amount, and what to do", () => {
   }
 });
 
+test("a payment not in rupees says what is left of it, and to look at Received before adding it", () => {
+  const paid = { currency: "USD", kind: "other_currency", subject: "INV-7" } as const;
+  expect(paymentWords(row(paid))).toEqual({
+    advice:
+      "If Received on INV-7 already includes it, mark this as checked. If not, refund it in Cashfree, or add its value in rupees to Received and mark this as checked.",
+    what: "USD 50 came in on a payment link of INV-7. Only rupees are added automatically, so this was not.",
+  });
+  const part = paymentWords(row({ ...paid, refundedMinor: 2000 }));
+  expect(part.what).toContain("INV-7, and USD 20 was refunded.");
+  expect(part.advice).toContain("already includes the USD 30 left, mark");
+  expect(part.advice).toContain("refund the rest in Cashfree");
+});
+
 test("an amount shows its paise only when it has some", () => {
   expect([money(12_500_000, "INR"), money(1_249_990, "INR"), money(9900, "USD")]).toEqual([
     "INR 1,25,000",

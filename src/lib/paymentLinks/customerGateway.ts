@@ -324,7 +324,7 @@ const PAYMENT_MESSAGES = {
 
 /** The page was paid in another currency than the invoice's. */
 const OTHER_CURRENCY_MESSAGES = {
-  held: "Your payment came in, but not in Indian rupees, so it was not added to your invoice by itself. Please do not pay again. Contact us and we will settle it with you.",
+  held: "Your payment came in, but not in Indian rupees, so it was not added to your invoice automatically. Please do not pay again. Contact us and we will settle it with you.",
   refunded: "Your payment was not in Indian rupees, and it has been refunded.",
 } as const;
 

@@ -29,7 +29,7 @@ async function assertNoLinkMoney(
   }
   if (links.some(({ paidInOtherCurrency }) => (paidInOtherCurrency?.leftMinor ?? 0) > 0)) {
     throw new ConvexError(
-      `A payment link of this ${what} was paid in another currency, and that money has not been refunded. Refund it in Cashfree first, then delete the ${what}`
+      `A payment link of this ${what} was paid in another currency, and not all of it is refunded. Refund it in Cashfree first, then delete the ${what}`
     );
   }
   // Nobody can pay or cancel one that was paid in another currency.

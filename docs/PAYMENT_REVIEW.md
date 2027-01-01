@@ -23,7 +23,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 | Paid, no booking found | `unbookedPayments`: a payment for a website order (`cit_bk_`) that no booking has | a booking is paid with it or holds it as a case, or all of it is refunded |
 | Paid, not on its booking | the same, when a booking with that order was saved after the notice and does not have the payment | the same |
 | Unknown payment | `paymentLinkFacts` that lead to no payment link here | it is refunded, or a later notice names our link |
-| Not in rupees | a payment on one of our links in another currency. The payment link has added none of it to the invoice; staff may have typed it in, so check the received amount first | it is refunded |
+| Not in rupees | a payment on one of our links in another currency. Only rupees are added automatically. Staff may have added it to Received already, so look there first | it is refunded |
 | Added as rupees | the same, from before the ledger knew better: the bare number was added to the invoice as rupees | it is refunded, which also takes the wrong amount off. Part of it refunded: the wrong amount comes off, and the rest is **Not in rupees** |
 | More received than asked | an invoice with a paid link | the invoice is corrected or the difference refunded |
 | Link paid too much | a link that brought more than its own amount, whatever its invoice asks for | the extra is refunded |
@@ -33,7 +33,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 
 - The extra on a link has no row of its own when the invoice's row already covers all of it.
 - A refund that names only its order comes off that order's payments one after another, by payment id. With two payments of the same amount nobody can say which one went back, so look at the whole order in Cashfree.
-- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). Nothing repairs them by itself, and a notice that only comes again leaves the invoice and the mark alone. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
+- **Added as rupees** is how staff find invoices that were counted wrongly before the rule in [Payment links](PAYMENT_LINKS.md#a-payment-in-another-currency). They are not repaired automatically, and a notice that only comes again leaves the invoice and the mark alone. Correct the received amount by hand, or refund the payment, whose notice takes the wrong amount off. Do only one of the two.
 
 ### What is not on it
 
@@ -48,7 +48,7 @@ It moves no money and sends nothing. Refunds are made in Cashfree, and only Cash
 1. `confirmBookingByOrderId` finds no booking for a `cit_bk_` order. It answers as it always did, and schedules `unbookedPayments.record` for 2 minutes, 1 hour and 1 day later. Nothing else in the booking code changed, and a payment that has its booking never gets there.
 2. The first look waits because a second notice can put the payment on its booking a moment later. The other two do nothing when the row is there, and write it when the first one failed. They do not depend on Cashfree, which was answered 200 and does not send the notice again. If all three fail within the day, only the server log has the payment until Cashfree sends another notice.
 3. There is one row for each Cashfree payment id. It holds the order id, payment id, amount, currency and two times, and nothing about the customer. The first amount stands.
-4. A booking with the same order does not end the row: it has to carry this payment (`carriesPayment`), as the payment behind it or as an open case with a row of its own. A booking that was saved after the notice does not get the money by itself. Only another notice of that payment, or `POST /api/verify-payment` by the customer, brings it there; no page of the site calls that route today, and nothing asks Cashfree on a schedule.
+4. A booking with the same order does not end the row: it has to carry this payment (`carriesPayment`), as the payment behind it or as an open case with a row of its own. A booking that was saved after the notice does not get the money automatically. Only another notice of that payment, or `POST /api/verify-payment` by the customer, brings it there; no page of the site calls that route today, and nothing asks Cashfree on a schedule.
 5. Refunds are read from `bookingPaymentEvents`, which keeps them by payment id also without a booking, in any order of arrival.
 6. It is recorded while Payment review is off. It moves no money, books nothing and tells nobody.
 

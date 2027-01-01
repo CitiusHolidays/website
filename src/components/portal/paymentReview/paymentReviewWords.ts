@@ -47,6 +47,11 @@ export function paymentWords(row: PaymentRow) {
   const amount = row.amountMinor === null ? "A payment" : money(row.amountMinor, row.currency);
   const expected = row.expectedMinor === null ? "" : money(row.expectedMinor, row.currency);
   const invoice = row.subject ?? "the invoice";
+  /** What is left of it, once part of it was refunded. */
+  const left =
+    row.amountMinor !== null && row.refundedMinor > 0
+      ? money(row.amountMinor - row.refundedMinor, row.currency)
+      : "";
   switch (row.kind) {
     case "booking_amount":
       return {
@@ -71,7 +76,7 @@ export function paymentWords(row: PaymentRow) {
       };
     case "booking_without_payment":
       return {
-        advice: `${IN_CASHFREE}, or ask whoever looks after this site to put it on the booking. Nothing does that by itself.`,
+        advice: `${IN_CASHFREE}, or ask whoever looks after this site to put it on the booking. That does not happen automatically.`,
         what: `${amount} came in for a website order. Its booking of ${expected} was saved later and does not show this payment.`,
       };
     case "booking_paid_twice":
@@ -91,13 +96,13 @@ export function paymentWords(row: PaymentRow) {
       };
     case "invoice_gone":
       return {
-        advice: `${IN_CASHFREE}, or make the invoice again and type the amount in.`,
+        advice: `${IN_CASHFREE}, or make the invoice again and add the amount to Received.`,
         what: `${amount} came in on a payment link whose invoice was deleted.`,
       };
     case "invoice_overpaid":
       return {
         advice:
-          "Look for a payment that was typed in by hand as well, and correct the received amount. If the customer paid too much, refund the difference in Cashfree.",
+          "Staff may have added a link payment by hand as well. If so, correct Received. If the customer paid too much, refund the difference in Cashfree.",
         what: `${invoice} asks for ${expected} and shows ${amount} as received.`,
       };
     case "link_not_checked":
@@ -118,18 +123,18 @@ export function paymentWords(row: PaymentRow) {
       };
     case "other_currency":
       return {
-        advice: `Check the received amount of ${invoice} first: somebody may have typed the payment in already. If not, refund it in Cashfree, or type its value in rupees in as received. Then mark this as checked.`,
-        what: `${amount} came in on a payment link, and invoices are in rupees. The payment link has added none of it to ${invoice}.`,
+        advice: `If Received on ${invoice} already includes ${left ? `the ${left} left` : "it"}, mark this as checked. If not, refund ${left ? "the rest" : "it"} in Cashfree, or add its value in rupees to Received and mark this as checked.`,
+        what: `${amount} came in on a payment link of ${invoice}${left ? `, and ${money(row.refundedMinor, row.currency)} was refunded` : ""}. Only rupees are added automatically, so this was not.`,
       };
     case "other_currency_added":
       return {
-        advice: `Correct the received amount of ${invoice} to the value in rupees and mark this as checked, or refund the payment in Cashfree: its notice takes the wrong amount off by itself. Do only one of the two.`,
-        what: `${amount} came in on a payment link, and the same number was added to ${invoice} as rupees.`,
+        advice: `Do one of these, not both. Correct Received on ${invoice} to the value in rupees and mark this as checked. Or refund the payment in Cashfree, which takes the wrong amount off automatically.`,
+        what: `${amount} came in on a payment link, and the same number was added to ${invoice} as if it were rupees.`,
       };
     case "refund_not_applied":
       return {
-        advice: "Check the received amount on the invoice, then mark this as checked.",
-        what: `${amount} was refunded and could not be taken off ${invoice}, because its received amount was lower.`,
+        advice: "Check Received on the invoice, then mark this as checked.",
+        what: `${amount} was refunded and could not be taken off ${invoice}, because Received was lower.`,
       };
     case "unknown_payment":
       return {
