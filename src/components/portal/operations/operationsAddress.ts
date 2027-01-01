@@ -107,10 +107,6 @@ export function panelIsShown(key: string | null) {
   }
 }
 
-/** What a person fills in or chooses. A list opens outside its panel, so it is known by its role. */
-const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
-export const isChoice = (target: EventTarget | null) =>
-  target instanceof Element && target.closest(CHOICES) !== null;
 /** The person goes on working in the panel, so it stays after all. */
 export function goOnWorking() {
   goingAway = null;

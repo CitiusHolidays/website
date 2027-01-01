@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type SyntheticEvent,
   useId,
@@ -12,10 +13,11 @@ import {
 import { PortalForm } from "@/components/portal/PortalForm";
 import { useOffline } from "@/components/portal/travellerApp/useOffline";
 import { Button } from "@/components/ui/application-button";
+import { isChoosing } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
-import { goOnWorking, isChoice, leavesInsteadOfSaving } from "../operationsAddress";
+import { goOnWorking, leavesInsteadOfSaving } from "../operationsAddress";
 import { problemWords } from "../problemWords";
 
 export interface TripPanelProps {
@@ -105,15 +107,9 @@ export type Save = ReturnType<typeof useSave>;
 
 /** Goes round a panel. What a person does in it counts, also in a list that it draws elsewhere. */
 export function PanelWork({ children }: { children: ReactNode }) {
-  const choose = ({ target }: SyntheticEvent) => {
-    if (isChoice(target)) {
+  const choose = (event: KeyboardEvent | MouseEvent) => {
+    if (isChoosing(event)) {
       goOnWorking();
-    }
-  };
-  // A list takes a choice by the keyboard without a click. Tab only passes by.
-  const chooseByKey = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") {
-      choose(event);
     }
   };
   return (
@@ -121,7 +117,7 @@ export function PanelWork({ children }: { children: ReactNode }) {
       className="contents"
       onClickCapture={choose}
       onInputCapture={goOnWorking}
-      onKeyDownCapture={chooseByKey}
+      onKeyDownCapture={choose}
     >
       {children}
     </div>

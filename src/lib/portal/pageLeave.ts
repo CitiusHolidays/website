@@ -29,8 +29,8 @@ type WindowWithNavigation = Window & {
   };
 };
 
-/** Long enough for the move the person agreed to: a full page load, or a step through history. */
-const AGREED_MS = 2000;
+/** Long enough for a file to start downloading. */
+const DOWNLOAD_MS = 2000;
 /** A traversal that never arrives must not leave the address held. */
 const RETURN_TIMEOUT_MS = 500;
 
@@ -47,7 +47,11 @@ interface OpenLayer {
 const layers: OpenLayer[] = [];
 /** What to do once a panel has closed, while it asks whether it may. */
 let afterPanel: { layer: OpenLayer; move: () => void } | null = null;
-let agreedUntil = 0;
+/**
+ * The address the person agreed to leave for, until they are there. It ends with the next step through
+ * history, wherever that leads, when the address is reached, and when the person works on.
+ */
+let agreed: URL | null = null;
 let downloadUntil = 0;
 let clickingAgain = false;
 /** Set while the browser goes back to the entry that Back or Forward left. */
@@ -62,6 +66,24 @@ function browserNavigation() {
 }
 
 const entryIndex = () => browserNavigation()?.currentEntry?.index ?? null;
+
+/** Null: the page itself goes away, which a browser does not say the address of. */
+const isAgreed = (to: URL | null) => agreed !== null && (!to || to.href === agreed.href);
+const endAgreement = () => {
+  agreed = null;
+};
+
+/** What a person fills in or chooses. A list opens outside its form, so it is known by its role. */
+const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
+
+/** A list takes a choice by the keyboard without a click. Tab only passes by. */
+export const isChoosing = ({ key, target }: { key?: string; target: EventTarget | null }) =>
+  key !== "Tab" && target instanceof window.Element && target.closest(CHOICES) !== null;
+const endOnChoice = (event: Event) => {
+  if (isChoosing(event)) {
+    endAgreement();
+  }
+};
 
 const guardsAgainst = (to: URL | null) =>
   [...guards].reverse().filter((guard) => guard.check(to) !== "go");
@@ -80,7 +102,7 @@ function guardAgainstStep(to: URL): LeaveGuard | undefined {
 function askFirst(guard: LeaveGuard, to: URL | null, move: () => void) {
   if (guard.check(to) === "ask") {
     guard.ask(() => {
-      agreedUntil = Date.now() + AGREED_MS;
+      agreed = to;
       for (const { discard } of guardsAgainst(to)) {
         discard();
       }
@@ -102,7 +124,7 @@ export function leavePageFor(href: string, move: () => void) {
 
 /** A file is about to download through the address bar: the page stays, so nothing is asked. */
 export function expectDownload() {
-  downloadUntil = Date.now() + AGREED_MS;
+  downloadUntil = Date.now() + DOWNLOAD_MS;
 }
 
 /** True while the address bar briefly shows where Back would have gone. */
@@ -165,7 +187,7 @@ function holdTraversal(event: Event) {
     return;
   }
   const to = new URL(url);
-  const guard = Date.now() < agreedUntil ? undefined : guardAgainstStep(to);
+  const guard = isAgreed(to) ? undefined : guardAgainstStep(to);
   if (guard) {
     event.preventDefault();
     askFirst(guard, to, () => browserNavigation()?.traverseTo?.(key));
@@ -185,12 +207,9 @@ function holdHistory(event: PopStateEvent) {
     return;
   }
   undoing = false;
-  if (Date.now() < agreedUntil) {
-    agreedUntil = 0;
-    return;
-  }
   const to = new URL(window.location.href);
-  const guard = guardAgainstStep(to);
+  const guard = isAgreed(to) ? undefined : guardAgainstStep(to);
+  endAgreement();
   if (!guard) {
     return;
   }
@@ -214,12 +233,15 @@ function noteEntry(event: Event) {
   if (navigationType === "traverse" && !returning) {
     leftIndex = from?.index ?? null;
     // The router may render before `popstate` gets here; the record must stay open meanwhile.
-    undoing = Date.now() >= agreedUntil && Boolean(guardAgainstStep(new URL(window.location.href)));
+    const to = new URL(window.location.href);
+    undoing = !isAgreed(to) && Boolean(guardAgainstStep(to));
+  } else if (navigationType === "push" && isAgreed(new URL(window.location.href))) {
+    endAgreement();
   }
 }
 
 function holdUnload(event: BeforeUnloadEvent) {
-  if (Date.now() > Math.max(agreedUntil, downloadUntil) && guardAgainst(null)) {
+  if (!isAgreed(null) && Date.now() > downloadUntil && guardAgainst(null)) {
     event.preventDefault();
   }
 }
@@ -233,6 +255,9 @@ function watchAddress() {
     window.addEventListener("beforeunload", holdUnload);
     browserNavigation()?.addEventListener("navigate", holdTraversal);
     browserNavigation()?.addEventListener("currententrychange", noteEntry);
+    window.document.addEventListener("input", endAgreement, true);
+    window.document.addEventListener("click", endOnChoice, true);
+    window.document.addEventListener("keydown", endOnChoice, true);
   }
 }
 
@@ -243,6 +268,10 @@ function stopWatchingAddress() {
     window.removeEventListener("beforeunload", holdUnload);
     browserNavigation()?.removeEventListener("navigate", holdTraversal);
     browserNavigation()?.removeEventListener("currententrychange", noteEntry);
+    window.document.removeEventListener("input", endAgreement, true);
+    window.document.removeEventListener("click", endOnChoice, true);
+    window.document.removeEventListener("keydown", endOnChoice, true);
+    endAgreement();
     undoing = false;
   }
 }
