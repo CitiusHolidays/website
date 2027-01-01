@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import known from "../layout/known-faults.json";
+import knownFaults from "../layout/known-faults.json";
 import { findLayoutFaults } from "./layoutRules";
 
 /** The accessibility standard's smallest target (WCAG 2.2, 2.5.8). The design asks for 44. */
@@ -56,6 +56,14 @@ export async function comeToRest(page: Page) {
     [QUIET_MS, QUIET_PATIENCE_MS]
   );
 }
+
+interface KnownFault {
+  fault: string;
+  screen: string;
+  why: string;
+}
+/** An empty list says nothing of what belongs in it. */
+export const known: readonly KnownFault[] = knownFaults;
 
 /** What is wrong on this screen now, by the name it has in known-faults.json. */
 async function faultsNow(page: Page, isPhone: boolean) {
