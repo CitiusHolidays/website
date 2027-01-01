@@ -21,6 +21,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citius.test/portal/finance",
 });
 const noop = () => undefined;
+/** For what leads to another page; none of these tests goes there. */
+const NO_ROUTER = { replace: noop };
 const LISTED = ["i-1", "i-2"];
 const JOB_CARDS = [{ id: "job-1" }];
 const { pushState: originalPush, replaceState: originalReplace } = dom.window.History.prototype;
@@ -80,9 +82,10 @@ const control = (name) =>
 
 /** The parts of Next's router that these pages meet, around `children` that never draw again by themselves. */
 async function loadRouter() {
-  const { SearchParamsContext } = await import(
-    "next/dist/shared/lib/hooks-client-context.shared-runtime"
-  );
+  const [{ SearchParamsContext }, { AppRouterContext }] = await Promise.all([
+    import("next/dist/shared/lib/hooks-client-context.shared-runtime"),
+    import("next/dist/shared/lib/app-router-context.shared-runtime"),
+  ]);
   return function Router({ children, links }) {
     const [{ push, search }, navigate] = useState({ push: false, search: address() });
     const params = useMemo(() => new URLSearchParams(search), [search]);
@@ -118,7 +121,7 @@ async function loadRouter() {
     }, []);
     return (
       <SearchParamsContext value={params}>
-        {children}
+        <AppRouterContext value={NO_ROUTER}>{children}</AppRouterContext>
         {Object.entries(links).map(([name, href]) => (
           <a
             href={href}
