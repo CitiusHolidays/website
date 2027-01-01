@@ -3,14 +3,20 @@
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import { loadOrElse } from "@/lib/loadOrElse";
+
+const Nothing = () => null;
 
 const Analytics = dynamic(
-  () => import("@vercel/analytics/next").then((module) => module.Analytics),
+  loadOrElse(() => import("@vercel/analytics/next").then((module) => module.Analytics), Nothing),
   { ssr: false }
 );
 
 const SpeedInsights = dynamic(
-  () => import("@vercel/speed-insights/next").then((module) => module.SpeedInsights),
+  loadOrElse(
+    () => import("@vercel/speed-insights/next").then((module) => module.SpeedInsights),
+    Nothing
+  ),
   { ssr: false }
 );
 
