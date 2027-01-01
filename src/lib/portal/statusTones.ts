@@ -58,7 +58,7 @@ export const CANONICAL_STATUSES_BY_DOMAIN = {
   leave: LEAVE_STATUSES,
   leaveReview: LEAVE_STATUSES,
   paymentLink: [...Object.values(PAYMENT_LINK_STAGE_WORDS), BEING_CREATED],
-  proposal: [...PROPOSAL_STATUSES, "With Sales", "Sent to Client"],
+  proposal: [...PROPOSAL_STATUSES, "With Sales", "Sent to Client", "Confirmed", "Lost"],
   queryContracting: CONTRACTING_STATUSES,
   queryLeadStage: LEAD_STAGES,
   querySales: SALES_STATUSES,
@@ -205,7 +205,9 @@ const DOMAIN_STATUS_MAP = {
   },
   proposal: {
     Accepted: presentation("positive", "Accepted: the proposal was agreed"),
+    Confirmed: presentation("positive", "Confirmed: the order is confirmed"),
     Draft: presentation("progress", "Draft: proposal not sent"),
+    Lost: presentation("danger", "Lost: the order is lost"),
     Rejected: presentation(
       "danger",
       "Rejected: this proposal is closed and cannot be sent to Sales"

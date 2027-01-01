@@ -89,6 +89,8 @@ export interface PortalProposalListRow {
   clientName?: string;
   costPrice?: number;
   createdAt?: string;
+  /** Of the linked queries: how many orders are confirmed, how many lost. */
+  decisions?: { confirmed: number; lost: number; total: number };
   finalizedPdf?: {
     fileName: string;
     uploadedAt?: string | null;

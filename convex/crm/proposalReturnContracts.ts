@@ -56,6 +56,13 @@ const finalizedPdfOutputValidator = v.union(
   v.object({ fileName: v.string(), uploadedAt: nullableString })
 );
 
+/** Linked Queries whose order is confirmed or lost, out of those the caller sees. */
+const decisionsValidator = v.object({
+  confirmed: v.number(),
+  lost: v.number(),
+  total: v.number(),
+});
+
 const queriesToSendValidator = v.array(v.object({ id: v.id("queries"), queryCode: v.string() }));
 
 export const proposalDetailOutputValidator = v.object({
@@ -68,6 +75,7 @@ export const proposalDetailOutputValidator = v.object({
   collaboratorStaffIds: v.array(v.id("staffUsers")),
   costPrice: v.number(),
   createdAt: v.string(),
+  decisions: decisionsValidator,
   finalizedPdf: finalizedPdfOutputValidator,
   id: v.id("proposals"),
   itinerarySummary: v.string(),
@@ -115,6 +123,7 @@ export const proposalListOutputValidator = v.object({
   clientName: v.string(),
   costPrice: v.number(),
   createdAt: v.string(),
+  decisions: decisionsValidator,
   finalizedPdf: finalizedPdfOutputValidator,
   hasCollaborators: v.boolean(),
   id: v.id("proposals"),
