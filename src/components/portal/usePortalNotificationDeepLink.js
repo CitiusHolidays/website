@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useEffectEvent } from "react";
 import { syncNotificationDeepLink } from "@/lib/portal/syncNotificationDeepLink";
 
 /** Runs notification `?open=` deep links after portal workspace data is available. */
@@ -26,6 +27,8 @@ export function usePortalNotificationDeepLink({
   listFilters,
   listFilterConfig,
 }) {
+  const router = useRouter();
+  const openPage = useEffectEvent((href) => router.replace(href));
   useEffect(() => {
     syncNotificationDeepLink({
       allowed,
@@ -40,6 +43,7 @@ export function usePortalNotificationDeepLink({
       listFilterConfig,
       listFilters,
       openModal,
+      openPage,
       pathname,
       proposals,
       queries,

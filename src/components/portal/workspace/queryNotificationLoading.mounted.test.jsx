@@ -3,6 +3,8 @@ import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { getNotificationHref } from "@/lib/portal/notificationPaths";
+import { NOTICE_CASES } from "../../../../test-helpers/notices";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citius.test/portal/queries",
@@ -10,6 +12,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
 let list = { results: [], status: "LoadingFirstPage" };
 let detail;
 const noLoad = () => undefined;
+let pages = [];
+const router = { replace: (href) => pages.push(href) };
 
 beforeAll(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -17,6 +21,7 @@ beforeAll(() => {
   globalThis.document = dom.window.document;
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Node = dom.window.Node;
+  mock.module("next/navigation", () => ({ useRouter: () => router }));
   mock.module("convex/react", () => ({
     usePaginatedQuery: (reference, args) => ({
       ...(args !== "skip" && getFunctionName(reference) === "crm/queries:listPage"
@@ -51,7 +56,13 @@ const retained = {
   salesStatus: "Proposal in discussion",
 };
 
-async function mountNotification(open = "salesDecision", id = "lost-123", has = () => true) {
+async function mountNotification(
+  open = "salesDecision",
+  id = "lost-123",
+  has = () => true,
+  address = { id, open }
+) {
+  pages = [];
   const { usePortalWorkspaceData } = await import("./usePortalWorkspaceData");
   const { usePortalNotificationDeepLink } = await import("../usePortalNotificationDeepLink");
   const { createPortalWorkspaceModel } = await import("./portalWorkspaceModel");
@@ -62,7 +73,7 @@ async function mountNotification(open = "salesDecision", id = "lost-123", has = 
   const errors = [];
   const onOpen = (modal, initial) => opened.push({ initial, modal });
   const toast = { error: (message) => errors.push(message) };
-  let params = new URLSearchParams({ id, open });
+  let params = new URLSearchParams(address);
   function Probe() {
     const handled = useRef("");
     const data = usePortalWorkspaceData({
@@ -295,4 +306,70 @@ test("The decision form stays open while its own save confirms the query", async
   await view.render();
   expect(new URLSearchParams(window.location.search).get("open")).toBe("salesDecision");
   await view.unmount();
+});
+
+/** Every state a query can be in when one of its notices is pressed. */
+const QUERY_STATES = {
+  confirmed: { contractingStatus: "Order Confirmed", salesStatus: "Order Confirmed" },
+  "confirmed, with its Job Card": {
+    contractingStatus: "Order Confirmed",
+    jobCardId: "job-7",
+    salesStatus: "Order Confirmed",
+  },
+  lost: { contractingStatus: "Order Lost", salesStatus: "Order Lost" },
+  "waiting for the decision": {},
+};
+const QUERY_TITLES = [
+  ...new Set(
+    NOTICE_CASES.filter(({ entityType }) => entityType === "query").map((one) => one.title)
+  ),
+];
+
+/** What the press of a notice ends in: a form, the query's own record, or another page. */
+async function endsIn(title, state) {
+  const href = getNotificationHref({ entityId: "lost-123", entityType: "query", title });
+  const address = Object.fromEntries(new URL(href, "https://citius.test").searchParams);
+  list = { results: [], status: "Exhausted" };
+  detail = { ...retained, ...state };
+  const view = await mountNotification(address.open, address.id, () => true, address);
+  const form = view.opened[0]?.modal;
+  const end =
+    pages[0] ?? form ?? `record ${new URLSearchParams(window.location.search).get("open")}`;
+  expect(view.errors).toEqual([]);
+  await view.unmount();
+  return end;
+}
+
+/*
+ * A form may only open while there is still something to fill in. The team of a query stays open to
+ * change after the decision (`assignQueryTeams` in convex/crm), so that form is right in every state.
+ */
+const MAY_OPEN = {
+  assignQueryTeams: Object.keys(QUERY_STATES),
+  jobCard: ["confirmed"],
+  salesDecision: ["waiting for the decision"],
+};
+/** Sent once the order is confirmed, and a confirmed order stays so: these two never come about. */
+const NEVER = new Set(["waiting for the decision", "lost"]);
+
+test("No notice of a query opens a form for what has been done, in any state of the query", async () => {
+  expect(QUERY_TITLES.length).toBeGreaterThan(20);
+  const wrong = [];
+  for (const title of QUERY_TITLES) {
+    for (const [state, fields] of Object.entries(QUERY_STATES)) {
+      // biome-ignore lint/performance/noAwaitInLoops: one page at a time, they share the window.
+      const end = await endsIn(title, fields);
+      const isForm = end in MAY_OPEN;
+      const comesAbout = !(end === "jobCard" && NEVER.has(state));
+      if (isForm && comesAbout && !MAY_OPEN[end].includes(state)) {
+        wrong.push(`${title}, ${state}: ${end}`);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+  expect(await endsIn("Proposal ready for review", QUERY_STATES.confirmed)).toBe("record query");
+  expect(await endsIn("Order confirmed — open Job Card", QUERY_STATES.confirmed)).toBe("jobCard");
+  expect(
+    await endsIn("Order confirmed — open Job Card", QUERY_STATES["confirmed, with its Job Card"])
+  ).toBe("/portal/job-cards/job-7");
 });

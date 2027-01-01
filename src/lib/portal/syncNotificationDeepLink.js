@@ -19,6 +19,19 @@ function focusedQueryRows(targetId, detail) {
   return detail.row ? [detail.row] : [];
 }
 
+/**
+ * A notice or an email keeps asking for what has been done since. Then there is nothing left to fill
+ * in, and the query or its Job Card opens in place of the form: Back does not come here again.
+ */
+function whatIsDone({ entityId, modal, queryId }, queryRows) {
+  if (modal === "salesDecision") {
+    return isQueryDecided(queryRows.find((row) => row.id === entityId)) ? { open: "query" } : null;
+  }
+  const jobCardId =
+    modal === "jobCard" && !entityId && queryRows.find((row) => row.id === queryId)?.jobCardId;
+  return jobCardId ? { page: `/portal/job-cards/${encodeURIComponent(jobCardId)}` } : null;
+}
+
 /** Applies `?open=` / `?id=` notification deep links once required record data is ready. */
 export function syncNotificationDeepLink({
   searchParams,
@@ -34,6 +47,7 @@ export function syncNotificationDeepLink({
   approvals,
   deepLinkHandledRef,
   openModal,
+  openPage,
   toast,
   pathname,
   search,
@@ -101,14 +115,15 @@ export function syncNotificationDeepLink({
     return;
   }
 
-  // A notice or an email keeps asking for the decision after it was made. There is nothing left to
-  // decide, so it opens the query, in place of this address: Back does not come here again.
-  if (
-    resolved.modal === "salesDecision" &&
-    isQueryDecided(queryRows.find((row) => row.id === resolved.entityId))
-  ) {
+  const done = whatIsDone(resolved, queryRows);
+  if (done?.page) {
+    deepLinkHandledRef.current = signature;
+    openPage(done.page);
+    return;
+  }
+  if (done) {
     const params = new URLSearchParams(searchParams);
-    params.set("open", "query");
+    params.set("open", done.open);
     window.history.replaceState(window.history.state, "", `${pathname}?${params}`);
     return;
   }
