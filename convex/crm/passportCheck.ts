@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
-import { internalMutation, mutation } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { internalMutation, internalQuery, mutation } from "../_generated/server";
 import { hashPassportNumber } from "../lib/passportPayloadCrypto";
 import { currentNumberHash } from "./earlierImportValues";
 import { createActivity, PERMISSIONS } from "./lib";
@@ -14,9 +14,16 @@ import {
   passportCheckStatusValidator,
   passportCorrectionReasonValidator,
   passportFieldsValidator,
+  pendingPassportCheck,
   shownTravellerNameValidator,
 } from "./lib/passportCheckRules";
-import { canBePassportNumber, passportLastFour, storedLastFours } from "./lib/passportFields";
+import {
+  canBePassportNumber,
+  PASSPORT_DETAIL_FIELDS,
+  passportFieldWords,
+  passportLastFour,
+  storedLastFours,
+} from "./lib/passportFields";
 import { portalFileRateLimitedError } from "./lib/portalFileDownloadLimit";
 import { sameTravellerName } from "./lib/travellerNames";
 import { requirePassportTraveller } from "./passport";
@@ -24,6 +31,7 @@ import {
   passportDetailsOf,
   readPassportPayload,
   savePassportDetails,
+  storedDetailsOf,
 } from "./passportDetailsWrite";
 import { passportDetailWarningValidator } from "./passportNameScanValidators";
 import { canScanPassportNamesInStaffWorkspace } from "./passportPolicy";
@@ -243,6 +251,88 @@ export const openPassportCheck = mutation({
     travellerId: v.id("travellers"),
     warnings: v.array(passportDetailWarningValidator),
   }),
+});
+
+const NOT_ONLY_DATES =
+  "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";
+
+/** Whoever may decide a check may correct its two dates, and nobody else. */
+async function requireDatesEditor(ctx: QueryCtx | MutationCtx, travellerId: string) {
+  const caller = await requirePassportTraveller(ctx, travellerId, PERMISSIONS.MANAGE_VISA);
+  if (!(caller.access.staffId && mayDecide(caller))) {
+    throw new ConvexError("FORBIDDEN");
+  }
+  return caller;
+}
+
+/** What `passportCheckActions.savePassportDates` merges the two dates into: ciphertext only. */
+export const detailsForDates = internalQuery({
+  args: { revision: v.number(), travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const { details } = await requireDatesEditor(ctx, args.travellerId);
+    if (details && args.revision !== passportCheckRevision(details)) {
+      throw new ConvexError(STALE_CHECK);
+    }
+    if (!(details && (await readPassportPayload(details.encryptedPayload)))) {
+      throw new ConvexError(NOT_ONLY_DATES);
+    }
+    return details.encryptedPayload;
+  },
+  returns: v.string(),
+});
+
+const DATE_FIELDS = ["issueDate", "expiryDate"] as const;
+
+/**
+ * Saves the two dates of a passport that `passportCheckActions.savePassportDates` merged and
+ * encrypted. It decides nothing about the check: a passport to correct stays one, and every other one
+ * waits to be compared, as after any change of its details.
+ */
+export const recordPassportDates = internalMutation({
+  args: { encryptedPayload: v.string(), revision: v.number(), travellerId: v.string() },
+  handler: async (ctx, args) => {
+    const {
+      access,
+      details: existing,
+      traveller,
+    } = await requireDatesEditor(ctx, args.travellerId);
+    if (!existing || args.revision !== passportCheckRevision(existing)) {
+      throw new ConvexError(STALE_CHECK);
+    }
+    const [stored, next] = await Promise.all([
+      readPassportPayload(existing.encryptedPayload),
+      readPassportPayload(args.encryptedPayload),
+    ]);
+    const changed = PASSPORT_DETAIL_FIELDS.filter((field) => stored?.[field] !== next?.[field]);
+    const dates = DATE_FIELDS.filter((field) => changed.includes(field));
+    if (!(stored && next) || changed.length !== dates.length) {
+      throw new ConvexError(NOT_ONLY_DATES);
+    }
+    const now = Date.now();
+    const pending = pendingPassportCheck(existing, now);
+    const { checkedAt, checkedBy, checkedByName, checkReason, checkStatus } = existing;
+    const check = { ...pending, checkWarnings: existing.checkWarnings };
+    await savePassportDetails(ctx, {
+      check:
+        checkStatus === "correction_required"
+          ? { ...check, checkedAt, checkedBy, checkedByName, checkReason, checkStatus }
+          : check,
+      createdBy: access.authUserId || "unknown",
+      details: await storedDetailsOf(args.encryptedPayload, next, existing.driveFileId),
+      existing,
+      now,
+      travellerId: traveller._id,
+    });
+    await createActivity(ctx, access, {
+      action: "passport_dates_corrected",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: `Passport ${passportFieldWords(dates)} corrected`,
+      metadata: { fields: dates.join(",") },
+    });
+    return pending.checkRevision;
+  },
+  returns: v.number(),
 });
 
 /** Records a decision `passportCheckActions.decidePassportCheck` validated and encrypted. */

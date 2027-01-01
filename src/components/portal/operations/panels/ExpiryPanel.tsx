@@ -2,6 +2,8 @@
 
 import { Button } from "@/components/ui/application-button";
 import {
+  type Departure,
+  datesThing,
   endingWhy,
   endingWords,
   passportDatePeople,
@@ -11,13 +13,26 @@ import {
   tripThing,
 } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
+import { PassportDates } from "./PassportDatesPanel";
 import { PanelBody, type TripPanelProps } from "./panelParts";
 
-/** The people of one line of To do: whose passport dates look wrong, or whose passport ends. */
+/**
+ * The list of people, or behind a name (`wrong.<person>`) the two dates of one of them. A passport that
+ * ends is another matter: the new one has a new number too, so its list leads to the person.
+ */
 export function ExpiryPanel({ id, trip }: TripPanelProps) {
+  const [name, personId] = id.split(".");
+  return name === "wrong" && personId ? (
+    <PassportDates personId={personId} trip={trip} />
+  ) : (
+    <PeopleOfList isWrong={name === "wrong"} trip={trip} />
+  );
+}
+
+/** The people of one line of To do: whose passport dates look wrong, or whose passport ends. */
+function PeopleOfList({ isWrong, trip }: { isWrong: boolean; trip: Departure }) {
   const { open } = useOperations();
   const { ending, endingCount, wrong } = passportDatePeople(trip);
-  const isWrong = id === "wrong";
   const people = isWrong ? wrong : ending;
   const hidden = isWrong ? 0 : endingCount - ending.length;
   if (people.length === 0) {
@@ -37,7 +52,7 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
       }
       why={
         isWrong
-          ? "Open each person, look at the passport and correct the date. Nothing was changed."
+          ? "Take each passport in hand and type its two dates. Nothing was changed."
           : endingWhy(ending, endingCount)
       }
     >
@@ -46,7 +61,9 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
           <li key={person.id}>
             <Button
               className="ops-name"
-              onClick={() => open(tripThing("person", trip, person.id))}
+              onClick={() =>
+                open(isWrong ? datesThing(trip, person.id) : tripThing("person", trip, person.id))
+              }
               type="button"
             >
               {personName(person.fullName)}

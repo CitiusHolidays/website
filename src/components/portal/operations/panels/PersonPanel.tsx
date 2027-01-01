@@ -16,6 +16,7 @@ import { buildThankYouDraft } from "@/lib/portal/guestContactPresentation";
 import { hasPermission } from "@/lib/portal/permissions";
 import {
   type Departure,
+  datesThing,
   dayRange,
   fullDay,
   groupName,
@@ -568,28 +569,27 @@ function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
     return null;
   }
   const day = fullDay(person.passportExpiryDate);
-  if (found.state === "looksWrong") {
-    return (
-      <p className="ops-doubt">
-        The passport dates look wrong: it is saved as ending on {day}. Look at the passport.{" "}
-        <Button
-          className="ops-link"
-          onClick={() => open(tripThing("compare", trip, person.id))}
-          type="button"
-        >
-          Correct the dates
-        </Button>
-      </p>
-    );
-  }
-  if (found.state === "ended") {
-    return <p className="ops-doubt">This passport has ended, on {day}. Ask for the new one.</p>;
-  }
+  const say = {
+    ended: `This passport has ended, on ${day}. Ask for the new one.`,
+    endingSoon: `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`,
+    endsBeforeTripOver: `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`,
+    looksWrong: `The passport dates look wrong: it is saved as ending on ${day}. Look at the passport.`,
+  } satisfies Record<typeof found.state, string>;
   return (
     <p className="ops-doubt">
-      {found.state === "endsBeforeTripOver"
-        ? `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`
-        : `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`}
+      {say[found.state]}
+      {found.state === "looksWrong" ? (
+        <>
+          {" "}
+          <Button
+            className="ops-link"
+            onClick={() => open(datesThing(trip, person.id))}
+            type="button"
+          >
+            Correct the dates
+          </Button>
+        </>
+      ) : null}
     </p>
   );
 }

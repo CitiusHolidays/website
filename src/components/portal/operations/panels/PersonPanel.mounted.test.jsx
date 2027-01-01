@@ -314,9 +314,10 @@ test.each([
   await open({ runningOut: [{ fullName: "ASHA RAO", id: "travellers_1", state }] });
   expect(container.querySelector(".ops-doubt").textContent).toBe(words);
   expect(sent).toEqual([]);
+  expect(container.querySelector(".ops-doubt button") !== null).toBe(state === "looksWrong");
   if (state === "looksWrong") {
     await pressNamed("Correct the dates");
-    expect(opened).toEqual(["compare.jobCards_1.travellers_1"]);
+    expect(opened).toEqual(["expiry.jobCards_1.wrong.travellers_1"]);
   }
 });
 

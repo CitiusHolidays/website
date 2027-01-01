@@ -11,11 +11,13 @@ import {
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { everyValueOf } from "./importSavedValues";
+import type { StaffRole } from "./lib";
 import { BULK_DELETE_MUTATION_BATCH_SIZE } from "./lib/bulkOps";
 import type { PassportCheckDecision, PassportCorrectionReason } from "./lib/passportCheckRules";
 import { knownPassportFields, type PassportFields } from "./lib/passportFields";
 import { mrzCheckDigit } from "./lib/passportNameExtraction";
 import { PORTAL_FILE_DOWNLOAD_LIMIT } from "./lib/portalFileDownloadPolicy";
+import { ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import { passportDetailsOf } from "./passportDetailsWrite";
 import { MAX_APPLY_ITEMS } from "./passportNameScans";
 import { PASSPORT_NAME_SCAN_FILE_CAP } from "./passportNameScanValidators";
@@ -123,6 +125,8 @@ const staff = {
   "ops-head": ["Operations Head"],
   tm: ["Tour Manager"],
 } as const;
+// SAFETY: `ROLE_PERMISSIONS` has one entry for each staff role.
+const ALL_ROLES = Object.keys(ROLE_PERMISSIONS) as StaffRole[];
 type StaffKey = keyof typeof staff;
 // SAFETY: `staff` is a literal object with only StaffKey keys, so Object.keys lists exactly those.
 const STAFF_KEYS = Object.keys(staff) as StaffKey[];
@@ -2014,6 +2018,234 @@ describe("the traveller list", () => {
     expect((await list(h, "tm")).every(([, status]) => status === "")).toBe(true);
     expect(await list(h, "tm", "verified")).toEqual([]);
     expect(await list(h, "tm", "pending")).toEqual([]);
+  });
+});
+
+describe("only the two dates", () => {
+  const WRONG = { ...ASHA_FIELDS, expiryDate: "1933-01-01" };
+  const RIGHT = { expiryDate: "2033-01-01", issueDate: "2023-01-02" };
+  /** Asha's passport with an end that cannot be right, and the revision somebody opened. */
+  async function wrongDates(h: Harness, fields: PassportFields = WRONG) {
+    const { dateOfBirth, expiryDate, nationality, number } = fields;
+    await upload(h, h.ids.asha, { dateOfBirth, expiryDate, nationality, number });
+    // The rest as a sheet or a check before saved it.
+    await h.t.run(async (ctx) => {
+      const details = await passportDetailsOf(ctx, h.ids.asha);
+      if (details) {
+        await ctx.db.patch("passportDetails", details._id, {
+          encryptedPayload: encryptPassportFields(fields),
+        });
+      }
+    });
+    return (await open(h)).revision;
+  }
+  /** The same, with all that was stored before anybody saved. */
+  const storedWrong = (h: Harness) =>
+    wrongDates(h).then(async (revision) => ({
+      before: await passportOf(h, h.ids.asha),
+      revision,
+    }));
+  const save = (
+    h: Harness,
+    revision: number,
+    dates: { expiryDate: string; issueDate: string } = RIGHT,
+    who: StaffKey = "ops-head"
+  ) =>
+    h.as(who).action(api.crm.passportCheckActions.savePassportDates, {
+      ...dates,
+      revision,
+      travellerId: h.ids.asha,
+    });
+  const history = async (h: Harness) =>
+    (await rowsOf(h, "activityLogs")).filter((log) => log.action === "passport_dates_corrected");
+
+  test("are saved with everything else as it was, and the traveller and the trip follow", async () => {
+    const h = await seed();
+    const { before, revision } = await storedWrong(h);
+    const { after, saved } = await save(h, revision).then(async (answer) => ({
+      after: await passportOf(h, h.ids.asha),
+      saved: answer,
+    }));
+    expect(after?.fields).toEqual({ ...WRONG, ...RIGHT });
+    expect(after?.row).toMatchObject({
+      checkRevision: saved.revision,
+      expiryDate: RIGHT.expiryDate,
+      lastFour: before?.row.lastFour,
+      passportNumberHash: before?.row.passportNumberHash,
+      storageId: before?.row.storageId,
+    });
+    expect(after?.row.checkStatus).toBeUndefined();
+    expect(await travellerOf(h, h.ids.asha)).toMatchObject({
+      passportCheckStatus: "pending",
+      passportExpiryDate: RIGHT.expiryDate,
+      passportStatus: "Received",
+    });
+    const counts = await rowsOf(h, "tripCounts");
+    expect(counts.flatMap(({ nearExpiries }) => nearExpiries ?? [])).not.toContain(
+      WRONG.expiryDate
+    );
+  });
+
+  test("the history says who changed which of the two, and no date", async () => {
+    const h = await seed();
+    await save(h, await wrongDates(h));
+    const [entry, ...others] = await history(h);
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({
+      actorId: expect.anything(),
+      entityId: h.ids.asha,
+      entityType: "passport",
+      message: "Passport expiry date corrected",
+    });
+    await save(h, (await open(h)).revision, { expiryDate: "2034-01-01", issueDate: "2024-01-02" });
+    expect((await history(h))[1]?.message).toBe("Passport issue date and expiry date corrected");
+    expect(JSON.stringify(await history(h))).not.toMatch(/\d{4}-\d{2}-\d{2}|Z1234567|Asha|ASHA/);
+  });
+
+  test.each([
+    ["waiting to be compared", "pending", "pending"],
+    ["to correct", "correction_required", "correction_required"],
+    ["verified", "verified", "pending"],
+  ] as const)("a passport that is %s: %s becomes %s", async (_what, from, to) => {
+    const h = await seed();
+    await wrongDates(h, from === "verified" ? ASHA_FIELDS : WRONG);
+    if (from === "verified") {
+      await decide(h);
+    } else if (from === "correction_required") {
+      await decide(h, { decision: from, fields: WRONG, reason: "scan_unclear" });
+    }
+    const { checkedAt, revision } = await open(h);
+    await save(h, revision, { ...RIGHT, expiryDate: "2033-01-03" });
+    const now = await open(h);
+    expect(now.status).toBe(to);
+    expect((await travellerOf(h, h.ids.asha))?.passportCheckStatus).toBe(to);
+    // Who sent it back to be corrected, and why, stays.
+    expect([now.checkedAt, now.reason]).toEqual(
+      to === "correction_required" ? [checkedAt, "scan_unclear"] : [null, null]
+    );
+  });
+
+  test("a colleague in between: nothing is written, and the newer dates stay", async () => {
+    const h = await seed();
+    const revision = await wrongDates(h);
+    await save(h, revision, { ...RIGHT, expiryDate: "2033-01-05" }, "admin");
+    const before = await passportOf(h, h.ids.asha);
+    await expect(save(h, revision)).rejects.toThrow("This passport changed while you were");
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+    expect(await history(h)).toHaveLength(1);
+  });
+
+  test("two at the same moment: one is saved, the other is told", async () => {
+    const h = await seed();
+    const revision = await wrongDates(h);
+    const answers = await Promise.allSettled([
+      save(h, revision),
+      save(h, revision, { ...RIGHT, expiryDate: "2033-01-05" }, "admin"),
+    ]);
+    expect(answers.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await history(h)).toHaveLength(1);
+  });
+
+  test("old and incomplete details keep what they have, in the words they have", async () => {
+    const h = await seed();
+    const old = { expiryDate: "1933-01-01", nationality: "indian", number: "z 123-4567" };
+    const revision = await wrongDates(h, old);
+    await save(h, revision, { expiryDate: "2033-01-01", issueDate: "" });
+    expect((await passportOf(h, h.ids.asha))?.fields).toEqual({ ...old, expiryDate: "2033-01-01" });
+    await expect(
+      save(h, (await open(h)).revision, { expiryDate: "2033-01-01", issueDate: "" })
+    ).rejects.toThrow("These dates are saved already");
+  });
+
+  test("details that cannot be opened, or are not there, are refused with what to do", async () => {
+    const h = await seed();
+    const todo = "Open the whole passport check and type the details there.";
+    await expect(save(h, 0)).rejects.toThrow(todo);
+    await wrongDates(h);
+    await h.t.run(async (ctx) => {
+      const details = await passportDetailsOf(ctx, h.ids.asha);
+      if (details) {
+        await ctx.db.patch("passportDetails", details._id, { encryptedPayload: "a:b:c" });
+      }
+    });
+    const before = await rowsOf(h, "passportDetails");
+    await expect(save(h, (await open(h)).revision)).rejects.toThrow(todo);
+    expect(await rowsOf(h, "passportDetails")).toEqual(before);
+  });
+
+  test("dates that are still wrong are refused, without a date in the refusal", async () => {
+    const h = await seed();
+    const { before, revision } = await storedWrong(h);
+    for (const dates of [
+      { ...RIGHT, expiryDate: "1933-01-01" },
+      { ...RIGHT, expiryDate: "2023-01-01" },
+      { ...RIGHT, expiryDate: "2033-02-31" },
+      { ...RIGHT, issueDate: "" },
+      { ...RIGHT, issueDate: "2031-01-01" },
+    ]) {
+      const refusal = await save(h, revision, dates).then(String, String);
+      expect(refusal).toContain("Error");
+      expect(refusal).not.toMatch(/\d{4}-\d{2}|19\d\d|20\d\d/);
+    }
+    expect(await passportOf(h, h.ids.asha)).toEqual(before);
+  });
+
+  // Every role there is, by name, beside the people above who are bound to a trip or come from outside.
+  const MEMBERS = [true, false].flatMap((isOwner) =>
+    [...STAFF_KEYS, ...ALL_ROLES].map((who) => [who, isOwner] as const)
+  );
+  test.each(MEMBERS)(
+    "%s, owns the trip: %s, may do it exactly as before",
+    async (member, isOwner) => {
+      const role = ALL_ROLES.find((one) => one === member);
+      const who = STAFF_KEYS.find((one) => one === member) ?? "operations";
+      const answerOf = async (way: "dates" | "decision") => {
+        const h = await seed();
+        const revision = await wrongDates(h);
+        await assign(h, "tm");
+        if (role) {
+          await h.t.run((ctx) =>
+            ctx.db.patch("staffUsers", h.ids.staffIds.operations, { roles: [role] })
+          );
+        }
+        if (!isOwner) {
+          await h.t.run((ctx) =>
+            ctx.db.patch("jobCards", h.ids.jobA, { operationsOwnerId: undefined })
+          );
+        }
+        const work =
+          way === "dates"
+            ? save(h, revision, RIGHT, who)
+            : decide(h, {
+                decision: "correction_required",
+                fields: { ...WRONG, ...RIGHT },
+                reason: "other",
+                who,
+              });
+        return await work.then(
+          () => "saved",
+          (error: Error) => error.message
+        );
+      };
+      const [before, now] = await Promise.all([answerOf("decision"), answerOf("dates")]);
+      expect(now).toBe(before);
+      expect(["saved", "FORBIDDEN"].some((word) => now.includes(word))).toBe(true);
+    }
+  );
+
+  test("no date, number or name reaches a log or a scheduled call", async () => {
+    const logs = (["log", "error", "warn"] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined)
+    );
+    const h = await seed();
+    const revision = await wrongDates(h, { ...WRONG, expiryDate: "1933-01-02" });
+    await save(h, revision);
+    await save(h, revision).catch(() => undefined);
+    const stored = (await everythingStored(h)).replaceAll(`"${ASHA.expiry}"`, "");
+    const said = `${stored}${JSON.stringify(logs.flatMap((spy) => spy.mock.calls))}`;
+    for (const secret of PLAINTEXT) {
+      expect(said).not.toContain(secret);
+    }
   });
 });
 
