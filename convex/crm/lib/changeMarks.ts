@@ -73,10 +73,13 @@ const GUESS_OF = new Map<MarkedField, string>([
 const isGuess = ({ notRecordedFields }: Traveller, field: MarkedField) =>
   notRecordedFields?.some((name) => name === GUESS_OF.get(field)) ?? false;
 
+/** Somebody who is not travelling because they dropped out at the last minute. */
+export const LAST_MINUTE_DROP = "last-minute drop";
+
 /** The value of a field as a mark holds it. A room typed on the traveller is known by its name only. */
 export function markedValue(traveller: Traveller, field: MarkedField): string {
   if (field === "going") {
-    return String(isTravelling(traveller));
+    return traveller.lastMinuteDrop ? LAST_MINUTE_DROP : String(isTravelling(traveller));
   }
   if (field === "room") {
     return roomKey(writtenRoom(traveller) ?? "");
@@ -140,6 +143,31 @@ export const hasChoice = (ctx: MutationCtx, travellerId: Id<"travellers">) =>
 const marksOf = ({ lastChanges }: Pick<Traveller, "lastChanges">, field: MarkedField) =>
   lastChanges?.[field] ?? [];
 
+/** What a marked value is called on the row, where that is another name. */
+const ROW_NAMES = new Map<MarkedField, keyof Traveller>([
+  ["going", "cancellation"],
+  ["room", "hotelAllocation"],
+]);
+
+/**
+ * A sheet that says the value a guest has already says it again: a press from before the sheet does not
+ * take it away. Only where a press left a mark there is something to keep. `said` is what the sheet brings.
+ */
+export function chooseWhatIsSaidAgain(
+  ctx: MutationCtx,
+  traveller: Traveller,
+  said: Partial<Traveller>
+) {
+  const after = { ...traveller, ...said };
+  for (const field of MARKED_FIELDS) {
+    const [last] = marksOf(traveller, field);
+    const isSaid = said[ROW_NAMES.get(field) ?? (field as keyof Traveller)] !== undefined;
+    if (last && isSaid && markedValue(after, field) === markedValue(traveller, field)) {
+      choose(ctx, traveller._id, field, { gave: last.gave, had: last.gave });
+    }
+  }
+}
+
 /** The last mark somebody left, looking past those of automatic jobs. */
 const lastByStaff = (traveller: Traveller, field: MarkedField) =>
   marksOf(traveller, field).find(({ press }) => press !== AUTOMATIC_PRESS);
@@ -181,6 +209,26 @@ export const pressesOf = (traveller: Traveller) =>
       return isNamed && field !== "room" && canGoBack(traveller, field, press)
         ? [[field, press]]
         : [];
+    })
+  );
+
+/**
+ * After a week no press goes back, so its marks go with the next write of the person. Of the room the last
+ * one stays, without what was before it: an automatic change has no such end, and has to know that staff
+ * decided about the room since.
+ */
+function withoutOld(field: string, marks: readonly ChangeMark[], now: number) {
+  const fresh = marks.filter(({ at }) => at > now - WAY_BACK_MS);
+  const [last] = marks;
+  return field === "room" && fresh.length === 0 && last && last.press !== AUTOMATIC_PRESS
+    ? [{ ...last, had: "" }]
+    : fresh;
+}
+const isOld = (lastChanges: Traveller["lastChanges"], now: number) =>
+  Object.entries(lastChanges ?? {}).some(([field, marks]) =>
+    marks.some(({ at, had }, index) => {
+      const isKept = field === "room" && index === 0 && had === "";
+      return at <= now - WAY_BACK_MS && !isKept;
     })
   );
 
@@ -236,12 +284,15 @@ export function withChangeMarks(
     const marks = marksAfter(marksOf(before, field), mark, isWayBack && !how?.isAutomatic);
     return [[field, marks] as const];
   });
-  if (changed.length === 0) {
+  if (changed.length === 0 && !isOld(before.lastChanges, at)) {
     return patch;
   }
   const lastChanges = Object.fromEntries(
-    Object.entries({ ...before.lastChanges, ...Object.fromEntries(changed) }).filter(
-      ([, marks]) => marks.length > 0
+    Object.entries({ ...before.lastChanges, ...Object.fromEntries(changed) }).flatMap(
+      ([field, marks]) => {
+        const kept = withoutOld(field, marks, at);
+        return kept.length > 0 ? [[field, kept]] : [];
+      }
     )
   );
   return {

@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  installImportEncryptionKey,
+  setup,
+  sheetRow,
+} from "../../test-helpers/passengerImportHarness";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -20,6 +25,7 @@ import {
  */
 const { rooms, travellers } = api.crm;
 const DAY = 86_400_000;
+installImportEncryptionKey();
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW - DAY, toFake: ["Date", "setTimeout", "clearTimeout"] });
 });
@@ -251,6 +257,31 @@ describe("Travelling, and guessed kinds", () => {
     expect(await set(alpha, true, { undoes: "c" })).toMatchObject({ changed: false });
   });
 
+  test("who dropped out at the last minute has done so again", async () => {
+    const { alpha, get, ids } = await world(1, { fields: { lastMinuteDrop: true } });
+    const set = (travelling: boolean, more: { press?: string; undoes?: string }) =>
+      alpha.as.mutation(rooms.setTravelling, { travellerId: ids[0], travelling, ...more });
+    await set(true, { press: "a" });
+    expect(await get(ids[0])).toMatchObject({ cancellation: false, lastMinuteDrop: false });
+    await set(false, { undoes: "a" });
+    expect(await get(ids[0])).toMatchObject({ cancellation: false, lastMinuteDrop: true });
+  });
+
+  test("marks of more than a week go with the next change; of the room one stays, without its past", async () => {
+    const { alpha, get, ids, move } = await world(1);
+    const change = (values: { foodPreference?: "Jain"; travelHub?: string }) =>
+      alpha.as.mutation(travellers.updateMany, { ...values, press: "a", travellerIds: ids });
+    await change({ travelHub: "Delhi" });
+    await move(alpha, ids[0], NEW_ROOM);
+    await move(alpha, ids[0], NO_ROOM);
+    vi.setSystemTime(Date.now() + 8 * DAY);
+    await change({ foodPreference: "Jain" });
+    const { foodPreference, room, ...others } = (await get(ids[0]))?.lastChanges ?? {};
+    expect(others).toEqual({});
+    expect(foodPreference).toHaveLength(1);
+    expect(room).toEqual([expect.objectContaining({ had: "" })]);
+  });
+
   test("only the guesses the screen showed are confirmed, with the kind it showed", async () => {
     const { alpha, beta, get, ids, jobCardId, t } = await world(3, {
       fields: { notRecordedFields: ["roomType"] },
@@ -269,6 +300,72 @@ describe("Travelling, and guessed kinds", () => {
     for (const id of [ids[1], ids[2], late]) {
       expect((await get(id))?.notRecordedFields).toEqual(["roomType"]);
     }
+  });
+});
+
+describe("A sheet, and a room, that say the same as a press", () => {
+  test("taken back, what the sheet said again stays: hub, group and kind of room", async () => {
+    const f = await setup();
+    const upload = async (fields: Partial<Parameters<typeof rowWith>[0]>) => {
+      await f.ops.action(api.crm.importActions.commitPassengerImport, {
+        jobCardId: f.jobCardId,
+        rows: [rowWith(fields)],
+      });
+      await settle(f.t);
+    };
+    const rowWith = (fields: {
+      roomType?: "Double" | "Twin";
+      travelBatchReference?: string;
+      travelHub?: string;
+    }) => ({
+      ...sheetRow("GUEST", "ONE"),
+      importKind: "rooming" as const,
+      sourceRowNumber: 2,
+      ...fields,
+    });
+    const one = async () => {
+      const all = await f.t.run((ctx) => ctx.db.query("travellers").collect());
+      return all.find(({ fullName }) => fullName.includes("ONE")) ?? expect.fail("No guest");
+    };
+    await upload({ roomType: "Twin", travelHub: "Delhi" });
+    const { _id } = await one();
+    const group = await batch(f.t, f.jobCardId, "B");
+    const press = (values: { roomType?: "Double"; travelBatchId?: string; travelHub?: string }) =>
+      f.ops.mutation(travellers.updateMany, { ...values, press: "a", travellerIds: [_id] });
+    await press({ travelHub: "Pune" });
+    await press({ travelBatchId: group });
+    await press({ roomType: "Double" });
+    const { travelBatchReference } = await one();
+    await upload({ roomType: "Double", travelBatchReference, travelHub: "Pune" });
+    for (const field of ["travelHub", "travelBatchId", "roomType"] as const) {
+      const answer = await f.ops.mutation(api.crm.putBack.putBack, {
+        field,
+        press: "a",
+        travellerIds: [_id],
+      });
+      expect(answer).toMatchObject({ kept: 1 });
+    }
+    expect(await one()).toMatchObject({
+      roomType: "Double",
+      travelBatchId: group,
+      travelHub: "Pune",
+    });
+  });
+
+  test("a kind confirmed for many stays when a colleague gave a room with it since", async () => {
+    const { alpha, beta, get, ids, jobCardId, move } = await world(1, {
+      fields: { notRecordedFields: ["roomType"] },
+    });
+    const people = await guessedKinds(alpha, jobCardId);
+    await alpha.as.mutation(rooms.confirmRoomTypes, { jobCardId, people, press: "a" });
+    await move(beta, ids[0], NEW_ROOM);
+    const answer = await alpha.as.mutation(api.crm.putBack.putBack, {
+      field: "roomType",
+      press: "a",
+      travellerIds: ids,
+    });
+    expect(answer).toMatchObject({ kept: 1 });
+    expect((await get(ids[0]))?.notRecordedFields).toBeUndefined();
   });
 });
 

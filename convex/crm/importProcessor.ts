@@ -39,6 +39,7 @@ import {
   ROW_OUTSIDE_GROUP_MESSAGE,
 } from "./importWorkerPolicy";
 import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } from "./lib";
+import { chooseWhatIsSaidAgain } from "./lib/changeMarks";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { stillNotRecorded } from "./lib/notRecordedFields";
 import { pendingPassportCheck } from "./lib/passportCheckRules";
@@ -1104,6 +1105,19 @@ function importedEmail(
   }));
 }
 
+/** A value the sheet says is the sheet's, also when a press had just given the same. */
+function keepWhatTheSheetSays(
+  ctx: MutationCtx,
+  guest: Doc<"travellers">,
+  { visaStatus }: InternalPassengerImportRow,
+  patch: RuntimeObject
+) {
+  // The visa state also follows from "visa needed", which says nothing about the state itself.
+  const { visaStatus: _follows, ...others } = patch;
+  // SAFETY: the patch holds traveller fields under the names of the schema.
+  chooseWhatIsSaidAgain(ctx, guest, (visaStatus ? patch : others) as Partial<Doc<"travellers">>);
+}
+
 function travellerPatchForImport(
   row: InternalPassengerImportRow,
   match: TravellerDoc | null,
@@ -1776,6 +1790,7 @@ async function saveImportedTraveller(
         authUserId: access.authUserId,
       })),
     };
+    keepWhatTheSheetSays(ctx, guest ?? after, row, travellerPatch);
     await endInviteOnPhoneChange(ctx, access, {
       job,
       nextPhone: includeText(row.contactNo) ? row.contactNo : undefined,

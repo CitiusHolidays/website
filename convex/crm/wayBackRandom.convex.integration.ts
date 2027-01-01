@@ -187,7 +187,9 @@ async function act(at: World, who: Staff, random: Chance, what: string): Promise
       return runId
         ? {
             name: `a room each ${waiting.length}`,
-            touched: waiting.flatMap((one) => [[one, "room"] as const, [one, "roomKind"] as const]),
+            touched: waiting.flatMap((one) =>
+              (["room", "roomKind", "roomType"] as const).map((aspect) => [one, aspect] as const)
+            ),
             undo: () => who.as.mutation(rooms.takeBackRoomEach, { runId }),
           }
         : null;
@@ -248,6 +250,8 @@ async function act(at: World, who: Staff, random: Chance, what: string): Promise
         touched: [
           [id, "room"],
           [id, "roomKind"],
+          // Who gives a room decides about the kind of it too.
+          ...(given.room ? [[id, "roomType"] as const] : []),
         ],
         undo: () =>
           who.as.mutation(rooms.undoMove, {
@@ -376,7 +380,8 @@ async function oneOrder(seed: number) {
       const isSomebodyElses =
         chosen.has(key) ||
         (aspect === "travelBatchId" && chosen.has(`${id} room`)) ||
-        (what === "kind" && names.length > 0);
+        // A move, a room each and the kind of a room go back as a whole, or not at all.
+        (["each", "kind", "move"].includes(what) && names.length > 0);
       const isMine = touched.has(key) && BY_PERSON.has(aspect) && !isSomebodyElses;
       // Whoever changes group gives up the room, which the question says: it does not come back.
       const isGivenUp = mine.name.startsWith("travelBatchId") && aspect.startsWith("room");
@@ -429,4 +434,67 @@ test("the first filling taken back leaves every room somebody chose since", asyn
     }
   }
   expect(wrong).toEqual([]);
+}, 1_200_000);
+
+const PLACE = new Set(["room", "roomKind"]);
+
+/** What Beta does after an automatic change, and only what Beta named with it. */
+async function namedByBeta(at: World, random: Chance) {
+  const keys = new Set<string>();
+  const names: string[] = [];
+  for (let left = random.below(3); left > 0; left -= 1) {
+    vi.setSystemTime(Date.now() + 1000);
+    const done = await quietly(() => act(at, at.beta, random, random.pick(PRESSES)));
+    await settle(at.t);
+    names.push(...(done ? [done.name] : []));
+    for (const [id, aspect] of done?.touched ?? []) {
+      keys.add(`${id} ${aspect}`);
+    }
+  }
+  return { keys, names };
+}
+
+test("an automatic change taken back changes rooms only, and no room somebody chose since", async () => {
+  const wrong: string[] = [];
+  let taken = 0;
+  for (let seed = FROM; seed < FROM + ORDERS / 2; seed += 1) {
+    vi.setSystemTime(NOW);
+    const random = chance(seed);
+    const at = await world(random, { isOld: true });
+    const { alpha, beta, ids, jobCardId, look, t } = at;
+    await alpha.as.mutation(rooms.fillNow, { jobCardId });
+    await settle(t);
+    const read = () => alpha.as.query(rooms.getTripRooms, { jobCardId });
+    const first = await look();
+    const filled = (await read())?.runs[0]?.id;
+    vi.setSystemTime(Date.now() + 1000);
+    await beta.as.mutation(travellers.update, { gender: "Female", travellerId: random.pick(ids) });
+    await settle(t);
+    const run = (await read())?.runs[0];
+    if (!run || run.id === filled) {
+      continue;
+    }
+    const { keys, names } = await namedByBeta(at, random);
+    const before = await look();
+    const answer = await quietly(() => alpha.as.mutation(rooms.undoRun, { runId: run.id }));
+    await settle(t);
+    const after = await look();
+    taken += answer?.undone ? 1 : 0;
+    const isWhole = names.length === 0 && answer?.kept === 0;
+    const all = ids.flatMap((id) => Object.keys(after[id]).map((aspect) => ({ aspect, id })));
+    wrong.push(
+      ...all.flatMap(({ aspect, id }) => {
+        const stays = !PLACE.has(aspect) || keys.has(`${id} ${aspect}`);
+        const [was, now, then] = [first, before, after].map((seen) => seen[id][aspect]);
+        const isRight = stays ? then === now : !isWhole || aspect !== "room" || then === was;
+        return isRight
+          ? []
+          : [
+              `${seed}: ${names.join("; ") || "nobody"}. ${aspect} of ${id}: ${was} > ${now} > ${then}`,
+            ];
+      })
+    );
+  }
+  expect(wrong).toEqual([]);
+  expect(taken).toBeGreaterThan(ORDERS / 40);
 }, 1_200_000);

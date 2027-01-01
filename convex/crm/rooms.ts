@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation, mutation, query } from "../_generated/server";
+import { SET_BY_STAFF } from "../lib/keyedHashFormat";
 import { literalUnion } from "../lib/literalValidators";
 import { resolveRoomCategory } from "../lib/roomTypes";
 import { roomTypeValidator } from "../lib/roomTypeValidators";
@@ -15,6 +16,7 @@ import {
   choose,
   isRoomAutomatic,
   isStillOf,
+  LAST_MINUTE_DROP,
   startPress,
   startWayBack,
 } from "./lib/changeMarks";
@@ -611,7 +613,7 @@ export const moveToRoom = mutation({
           }
         : null;
     // Who puts somebody in a room decides about the kind too, so its way back asks for both.
-    for (const { id } of place.room && isNews ? decisions : []) {
+    for (const { id } of place.room ? decisions : []) {
       choose(ctx, id, "roomType");
     }
     await saveRooms(ctx, trip, wanted, savedBy(access));
@@ -685,6 +687,9 @@ export const undoMove = mutation({
       }
     }
     startWayBack(ctx, press);
+    for (const { _id } of [traveller, ...mates].filter((one) => wanted.has(one._id))) {
+      choose(ctx, _id, "roomType");
+    }
     await saveRooms(ctx, trip, wanted, savedBy(access));
     await restoreRoomDecisions(
       ctx,
@@ -729,7 +734,8 @@ export const setTravelling = mutation({
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const { job, traveller, trip } = await loadOwnTraveller(ctx, access, args.travellerId);
-    if (args.undoes !== undefined && !canGoBack(traveller, "going", args.undoes)) {
+    const mark = args.undoes === undefined ? null : canGoBack(traveller, "going", args.undoes);
+    if (args.undoes !== undefined && !mark) {
       return { changed: false, travelling: isTravelling(traveller) };
     }
     if (isTravelling(traveller) === args.travelling) {
@@ -767,7 +773,10 @@ export const setTravelling = mutation({
       }
     }
     await patchWithE2eOwnership(ctx, "travellers", traveller._id, {
-      cancellation: !args.travelling,
+      // Taken back, whoever had dropped out at the last minute has done so again.
+      ...(mark?.had === LAST_MINUTE_DROP
+        ? { cancellation: false, lastMinuteDrop: true }
+        : { cancellation: !args.travelling }),
       ...propertiesWhen(args.travelling, () => ({ lastMinuteDrop: false })),
       updatedAt: Date.now(),
     });
@@ -1335,12 +1344,12 @@ async function finishWayBack(
   }
 }
 
-/** Notes who takes a run back, before its first part. Pressed again while it goes on, it is refused. */
+/** Notes who takes a run back, or goes on with it. Pressed again while it goes on, it is refused. */
 async function beginWayBack(ctx: MutationCtx, run: Doc<"roomFillRuns">, access: PortalAccess) {
   if (isGoingBack(run)) {
     throw new ConvexError("These rooms are being taken back now.");
   }
-  const undoneByName = run.undoneByName ?? (access.name || access.email || "");
+  const undoneByName = access.name || access.email || "";
   await ctx.db.patch("roomFillRuns", run._id, { undoneByName });
   return { ...run, undoneByName };
 }
@@ -1446,8 +1455,16 @@ export const undoRun = mutation({
         "Nobody can go back: others are in these rooms by now. Move people one by one instead."
       );
     }
+    // Staff say where they sleep with this, and not which kind of room: a guess stays one.
+    const guessed = trip.travellers
+      .filter((one) => back.has(one._id) && !isRoomTypeConfirmed(one))
+      .map((one) => ({
+        ...roomDecisionOf(one),
+        ...propertiesWhen(back.get(one._id)?.room, () => ({ hotelAllocation: SET_BY_STAFF })),
+      }));
     pauseRoomFillRequests(ctx);
     await saveRooms(ctx, trip, back, savedBy(access));
+    await restoreRoomDecisions(ctx, guessed);
     const undone = back.size;
     await finishWayBack(ctx, begun, { isAll: true, part: undone, savedByWhom: savedBy(access) });
     return { kept: Math.max(0, run.changes.length - undone), more: false, stayed, undone };
@@ -1580,6 +1597,9 @@ export const giveRoomEach = mutation({
           })
         : null);
     startPress(ctx, runId ?? undefined);
+    for (const { _id } of part) {
+      choose(ctx, _id, "roomType");
+    }
     const changes = await saveRooms(ctx, trip, wanted, savedBy(access));
     const more = waiting.length > part.length;
     const fillingUntil = more ? Date.now() + ROOM_EACH_LASTS_MS : undefined;
@@ -1626,6 +1646,9 @@ async function takeBackPart(
     (one) => isPart.has(one._id) && isStillOf(one, "roomType", run._id)?.wasGuess
   );
   startWayBack(ctx, run._id);
+  for (const { travellerId } of part) {
+    choose(ctx, travellerId, "roomType");
+  }
   await saveRooms(
     ctx,
     trip,

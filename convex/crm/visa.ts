@@ -370,6 +370,10 @@ export const updateRecord = mutation({
       patch.rejectedAt = now;
     }
 
+    if (args.status !== undefined) {
+      // Said here it is chosen here, also when it was so already.
+      choose(ctx, record.travellerId, "visaStatus");
+    }
     await Promise.all([
       ctx.db.patch("visaRecords", visaRecordId, patch),
       patchVisaTraveller(
