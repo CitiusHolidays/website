@@ -34,6 +34,7 @@ const RULES = [
   "jumpy-press",
   "linked-identities",
   "one-owner-writes",
+  "press-when-off",
   "query-clock",
   "row-currency",
   "silent-failure",
@@ -78,6 +79,7 @@ beforeAll(async () => {
       write(path, text);
     }
   }
+  // `jumpy-press` and `press-when-off` ask which Tailwind a project has.
   write("package.json", JSON.stringify({ devDependencies: { tailwindcss: "4.3.5" } }));
   const plugin = join(ROOT, "tools/oxlint/citius/index.ts");
   const rules = Object.fromEntries(RULES.map((rule) => [`citius/${rule}`, "error"]));

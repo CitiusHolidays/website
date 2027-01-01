@@ -46,3 +46,5 @@ function packGuard(name: keyof typeof outtrue.rules, guard: string): Rule {
 
 /** `transition-[transform]` leaves Tailwind 4's `scale-*` and `translate-*` to jump. */
 export const jumpyPressRule = packGuard("transition-covers-change", "jumpy-press");
+/** A button that is off still shrinks under the finger. */
+export const pressWhenOffRule = packGuard("no-press-when-disabled", "press-when-off");

@@ -48,6 +48,7 @@ export default defineConfig({
     "citius/jumpy-press": "error",
     "citius/linked-identities": "error",
     "citius/one-owner-writes": "error",
+    "citius/press-when-off": "error",
     "citius/query-clock": "error",
     "citius/row-currency": "error",
     "citius/silent-failure": "error",

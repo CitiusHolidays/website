@@ -37,6 +37,12 @@ export const PAST_FAULTS = {
     names: "Set `disabled`",
     path: "src/components/portal/Save.tsx",
   },
+  "a button that shrinks while it is switched off": {
+    code: `export const Send = ({ busy }) => <button className="transition-transform active:scale-[0.99]" disabled={busy} type="submit">Send</button>;`,
+    guard: "press-when-off",
+    names: "not-disabled:active:scale-[0.99]",
+    path: "src/components/auth/Send.tsx",
+  },
   "a customer sign-in looked up without its linked ids, staffPasswordSetup R370-R2-1": {
     code: `const owns = (ctx, authUserId) => ctx.db.query("bookings").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const check = async (ctx, staff) => await owns(ctx, staff.authUserId);`,
@@ -419,6 +425,10 @@ export const CORRECT_CODE = {
     code: `export const Save = ({ busy, save }) => <button className={busy ? "cursor-not-allowed" : ""} disabled={busy} onClick={() => save()} type="button">Save</button>;`,
     path: "src/components/portal/OffByAttribute.tsx",
   },
+  "a button that is off and stays still": {
+    code: `export const Send = ({ busy }) => <button className="transition-[background-color,scale] not-disabled:active:scale-95" disabled={busy} type="submit">Send</button>;`,
+    path: "src/components/auth/StaysStill.tsx",
+  },
   "a button that is off for two reasons its press knows": {
     code: `export const Save = ({ busy, rows, save }) => { const off = busy || rows.length === 0; const press = () => { if (busy || rows.length === 0) { return; } save(); }; return <button aria-disabled={off || undefined} onClick={press} type="button">Save</button>; };`,
     path: "src/components/portal/OffTwice.tsx",
@@ -627,10 +637,6 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
   "a picture that cannot be read": {
     code: "export async function sizeOf(file) { try { const picture = await createImageBitmap(file); return picture.width; } catch { return null; } }",
     path: "src/lib/portal/pictureSize.ts",
-  },
-  "a press that is smooth": {
-    code: `export const Send = ({ busy }) => <button className="transition-[background-color,scale] active:scale-95" type="submit">Send</button>;`,
-    path: "src/components/auth/StaysStill.tsx",
   },
   "a rename that only shares a word": {
     code: "export const patchNotes = (row) => ({ ...row, contactNo: row.contactNo });",
