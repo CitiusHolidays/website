@@ -559,6 +559,81 @@ test("deleting the wrong person leaves the waiting passport of whoever the numbe
   }
 });
 
+/** Saves the one passport that waits as somebody new, with what was read from it. */
+async function settleAsNew(h: TripHarness, trip: Id<"jobCards">) {
+  const [{ id }] = await h.waiting(trip);
+  const open = await h.as("operations").mutation(api.crm.tripPassports.openWaiting, { fileId: id });
+  const { fields, givenNames, revision, surname } = open;
+  return await h.as("operations").action(api.crm.tripPassportActions.settlePassport, {
+    fields,
+    fileId: id,
+    givenNames,
+    revision,
+    surname,
+    target: { kind: "new" },
+  });
+}
+
+describe("A father's new passport, when his son of the same name is deleted with its number", () => {
+  const father = { ...person(30), number: "Z3000001" };
+  const renewed = { ...father, number: "Z3000002" };
+  test.each(
+    (
+      [
+        "left waiting",
+        "taken off",
+        "taken off and back",
+        "saved and back",
+        "from before, without a reason",
+      ] as const
+    ).flatMap((state) => [false, true].map((hasBirth) => ({ hasBirth, state })))
+  )("stays, $state, son with a birth date: $hasBirth", async ({ hasBirth, state }) => {
+    const h = await tripHarness();
+    const trip = await h.jobCard();
+    await h.drop(trip, [passportPage(father)]);
+    await h.drop(trip, [passportPage(renewed)]);
+    const [file] = await h.waiting(trip);
+    expect(file.reason.code).toBe("number_differs");
+    const son = await h.traveller(trip, {
+      fullName: `${father.given} ${father.surname}`,
+      givenName: father.given,
+      surname: father.surname,
+    });
+    await h.t.run((ctx) =>
+      ctx.db.insert("passportDetails", {
+        createdAt: Date.now(),
+        createdBy: "synthetic",
+        encryptedPayload: encryptPassportFields({
+          number: renewed.number,
+          ...(hasBirth ? { dateOfBirth: renewed.birth } : {}),
+        }),
+        lastFour: renewed.number.slice(-4),
+        passportNumberHash: keyedHash(renewed.number),
+        status: "Received",
+        travellerId: son,
+        updatedAt: Date.now(),
+      })
+    );
+    if (state.startsWith("taken off")) {
+      await h.markNotPassport(file.id);
+    } else if (state === "saved and back") {
+      await settleAsNew(h, trip);
+    } else if (state.startsWith("from before")) {
+      await h.t.run((ctx) => ctx.db.patch("tripPassportFiles", file.id, { reason: undefined }));
+    }
+    if (state.endsWith("and back")) {
+      await h.undo(file.id);
+      const [again] = await h.waiting(trip);
+      expect(again.reason.code).toBe("number_differs");
+      expect(again.reason.words).toContain("another passport number");
+    }
+    await h.as("ops-head").mutation(api.crm.travellers.remove, { travellerId: son });
+    const kept = (await h.all("tripPassportFiles")).find(({ _id }) => _id === file.id);
+    expect(kept?.storageId).toBeDefined();
+    expect(kept?.givenNames).toBe(renewed.given);
+  });
+});
+
 test("an iPhone photo that is refused leaves no copy, whoever sends it", async () => {
   const h = await tripHarness();
   const travellerId = await h.traveller(await h.jobCard());

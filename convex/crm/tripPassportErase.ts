@@ -130,8 +130,6 @@ export async function eraseFile(ctx: MutationCtx, file: File) {
 
 /** Why a file waits, when that says nothing against its being the guest's own. Any other reason does. */
 const NOTHING_AGAINST = new Set<string | undefined>([
-  // Taken back after "Not a passport".
-  undefined,
   "already_verified",
   "birth_year_unclear",
   "check_digits_wrong",

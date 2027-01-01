@@ -224,7 +224,10 @@ export const tripPassportTables = {
     renameDue: v.optional(v.boolean()),
     /** Grows whenever what a person is looking at changes. */
     revision: v.number(),
-    /** Who settled it; absent when it was automatic. */
+    /**
+     * Who settled it; absent when it was automatic. On one that waits: who decided something about it
+     * that was taken back since.
+     */
     settledBy: v.optional(v.id("staffUsers")),
     size: v.number(),
     status: tripPassportStatusValidator,

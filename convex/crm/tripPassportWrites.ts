@@ -409,6 +409,9 @@ export async function applyPassport(ctx: MutationCtx, input: ApplyInput): Promis
     dueAt: Date.now(),
     failureCode: undefined,
     outcome: isNew ? "created" : "completed",
+    // Why it had waited is still true when somebody takes this back.
+    reason: file.reason,
+    reasonFields: file.reasonFields,
     renameDue: true,
     settledBy: decidedBy,
     status: "done",
@@ -597,9 +600,10 @@ export async function undoPassport(
   const waiting = {
     attempts: 0,
     outcome: undefined,
-    reason: "undone" as const,
+    // Why it had waited stays, for it may speak against somebody having it. What a person decided
+    // without one stays without, which counts as in doubt.
+    reason: file.reason ?? (file.settledBy ? undefined : ("undone" as const)),
     renameDue: undefined,
-    settledBy: undefined,
     status: "waiting" as const,
     travellerId: undefined,
     undo: undefined,
@@ -608,12 +612,8 @@ export async function undoPassport(
   if (isCleared(file)) {
     return "copy_gone";
   }
-  if (file.status === "dismissed") {
-    // What was read is still on it. It waits for the press alone, which is not a reason of its own.
-    await moveFile(ctx, file, { ...waiting, reason: undefined });
-    return "undone";
-  }
-  if (file.status === "done" && file.outcome === "same_passport") {
+  if (file.status === "dismissed" || (file.status === "done" && file.outcome === "same_passport")) {
+    // What was read is still on it.
     await moveFile(ctx, file, waiting);
     return "undone";
   }

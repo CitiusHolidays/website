@@ -249,7 +249,7 @@ test("operations: not a passport, and a passport that was settled, are both take
 
   // With what was read from it, and the reason it waits now.
   await expect(panel.getByRole("heading", { name: "Journey Latecomer" })).toBeVisible();
-  await expect(panel).toContainText("Waiting again: somebody took back Not a passport.");
+  await expect(panel).toContainText("Waiting again: somebody took back what was decided.");
 
   await button(page, "Save and add").click();
   await expect(page.getByText(/^Saved\./)).toBeVisible();

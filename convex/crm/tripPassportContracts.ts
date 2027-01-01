@@ -1,4 +1,5 @@
 import { type Infer, v } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import { passportFieldsValidator } from "./lib/passportCheckRules";
 import { type PassportDetailField, passportFieldWords } from "./lib/passportFields";
 import {
@@ -46,17 +47,25 @@ const REASON_WORDS = {
   which_group: "This trip has several travel batches. Choose the one this traveller is in.",
 } as const satisfies Record<TripPassportReason, string>;
 
-/** For one that waits without a reason of its own: only "Not a passport" taken back leaves it so. */
-export const TAKEN_BACK_WORDS = "Waiting again: somebody took back Not a passport.";
-
 /** Why a file waits, in words staff read. It names fields and never holds a value. */
-export function reasonWords(
-  reason: TripPassportReason,
-  fields: readonly PassportDetailField[] = []
-) {
+function reasonWords(reason: TripPassportReason, fields: readonly PassportDetailField[] = []) {
   return reason === "details_differ" && fields.length > 0
     ? `The traveller has another ${passportFieldWords(fields)} than this passport.`
     : REASON_WORDS[reason];
+}
+
+const TAKEN_BACK_WORDS = "Waiting again: somebody took back what was decided.";
+
+/** Why this file waits. After a decision was taken back it says so first, then the old reason. */
+export function waitingWords({
+  reason,
+  reasonFields,
+  settledBy,
+}: Pick<Doc<"tripPassportFiles">, "reason" | "reasonFields" | "settledBy">) {
+  const own = reason ? reasonWords(reason, reasonFields) : "";
+  return settledBy
+    ? [TAKEN_BACK_WORDS, own].filter(Boolean).join(" ")
+    : own || reasonWords("undone");
 }
 
 const FAILURE_WORDS = {

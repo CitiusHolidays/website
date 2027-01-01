@@ -29,13 +29,12 @@ import {
   departureValidator,
   failureWords,
   openedPassportValidator,
-  reasonWords,
   settleResultValidator,
   settleTargetValidator,
-  TAKEN_BACK_WORDS,
   tripFileValidator,
   tripProgressValidator,
   waitingPassportValidator,
+  waitingWords,
 } from "./tripPassportContracts";
 import { takeFileOffTrip } from "./tripPassportErase";
 import { ensureFolder } from "./tripPassportFolders";
@@ -221,20 +220,16 @@ export const listWaiting = query({
     return {
       hasMore: rows.length > WAITING_SHOWN,
       passports: await Promise.all(
-        rows.slice(0, WAITING_SHOWN).map(async (file) => {
-          const code = file.reason ?? "undone";
-          const words = file.reason ? reasonWords(code, file.reasonFields) : TAKEN_BACK_WORDS;
-          return {
-            addedAt: file.createdAt,
-            candidates: await namesOf(ctx, file.candidateTravellerIds ?? []),
-            givenNames: file.givenNames ?? "",
-            id: file._id,
-            mimeType: file.mimeType,
-            reason: { code, words },
-            revision: file.revision,
-            surname: file.surname ?? "",
-          };
-        })
+        rows.slice(0, WAITING_SHOWN).map(async (file) => ({
+          addedAt: file.createdAt,
+          candidates: await namesOf(ctx, file.candidateTravellerIds ?? []),
+          givenNames: file.givenNames ?? "",
+          id: file._id,
+          mimeType: file.mimeType,
+          reason: { code: file.reason ?? "undone", words: waitingWords(file) },
+          revision: file.revision,
+          surname: file.surname ?? "",
+        }))
       ),
     };
   },
@@ -293,7 +288,6 @@ export const openWaiting = mutation({
       message: "Passport details opened",
       metadata: { operation: "settle", sourceType: "trip_passport" },
     });
-    const waitsFor = file.reason ? reasonWords(file.reason, file.reasonFields) : TAKEN_BACK_WORDS;
     return {
       candidates,
       differingFields: file.reasonFields ?? [],
@@ -301,7 +295,9 @@ export const openWaiting = mutation({
       givenNames: file.givenNames ?? "",
       id: file._id,
       reason:
-        file.failureCode && file.status === "failed" ? failureWords(file.failureCode) : waitsFor,
+        file.failureCode && file.status === "failed"
+          ? failureWords(file.failureCode)
+          : waitingWords(file),
       revision: file.revision,
       surname: file.surname ?? "",
       travelBatches: batches.map((batch) => ({
@@ -559,6 +555,7 @@ export const tryAgain = mutation({
       attempts: 0,
       dueAt: Date.now(),
       failureCode: undefined,
+      settledBy: undefined,
       status,
     });
     await wakeLanes(ctx);
