@@ -1,6 +1,7 @@
 import { Inter, Poppins } from "next/font/google";
 import RuntimeInsights from "@/components/layout/RuntimeInsights";
 import { socialMetadata } from "@/data/socialCards";
+import { HOLD_UNANSWERED_FORMS } from "@/lib/privateForm";
 
 import "./globals.css";
 
@@ -36,6 +37,8 @@ export default async function RootLayout({ children }) {
   return (
     <html className={poppins.variable} lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} bg-brand-light font-sans text-brand-dark`}>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a constant script with no input. */}
+        <script dangerouslySetInnerHTML={{ __html: HOLD_UNANSWERED_FORMS }} />
         {/* Each route group mounts the Convex provider, so the portal can seed it with its token. */}
         {children}
         <RuntimeInsights />

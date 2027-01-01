@@ -5,6 +5,7 @@ import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import {
   PlainContent,
   type PlainRecordSectionProps,
@@ -90,6 +91,7 @@ function RecordEditForm({
   const visible = fields.filter((field) => field.when?.(edit.draft) ?? true);
   return (
     <form
+      {...PRIVATE_FORM}
       aria-busy={edit.saving || undefined}
       aria-label={label}
       data-record-editing=""

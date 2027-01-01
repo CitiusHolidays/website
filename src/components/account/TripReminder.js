@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/application-button";
 import { isTripOver } from "@/lib/account/arrivalPack";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { ProfileInput, Toggle } from "./AccountUi";
 
 const FAILED = "That did not go through. Please try again.";
@@ -120,7 +121,12 @@ function ProvePhone({ onCancel, onProved }) {
   };
 
   return (
-    <form className="mt-4 grid max-w-sm gap-4" onSubmit={handleSubmit} ref={formRef}>
+    <form
+      {...PRIVATE_FORM}
+      className="mt-4 grid max-w-sm gap-4"
+      onSubmit={handleSubmit}
+      ref={formRef}
+    >
       {sentTo ? (
         <>
           <p className="text-[var(--account-muted)] text-sm leading-6">

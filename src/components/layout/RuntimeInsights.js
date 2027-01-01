@@ -4,8 +4,11 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { loadOrElse } from "@/lib/loadOrElse";
+import { measuredAddress } from "@/lib/privateAddress";
 
 const Nothing = () => null;
+/** Both send the whole address of the page, its query included, as `url`. */
+const withoutPrivateWords = (event) => ({ ...event, url: measuredAddress(event.url) });
 
 const Analytics = dynamic(
   loadOrElse(
@@ -35,8 +38,8 @@ function RouteRuntimeInsights() {
   }
   return (
     <>
-      <Analytics />
-      <SpeedInsights />
+      <Analytics beforeSend={withoutPrivateWords} />
+      <SpeedInsights beforeSend={withoutPrivateWords} />
     </>
   );
 }

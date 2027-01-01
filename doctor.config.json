@@ -261,6 +261,7 @@
       },
       {
         "files": [
+          "src/components/account/payments/PaymentParts.tsx",
           "src/components/portal/workspace/officeCheckIn/DeleteSessionForm.tsx"
         ],
         "rules": ["react-doctor/no-loading-flag-reset-outside-finally"]

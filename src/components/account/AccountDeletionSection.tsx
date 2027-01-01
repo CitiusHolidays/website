@@ -11,6 +11,7 @@ import { Field, Input } from "@/components/ui/application-field";
 import { signInHrefWithReturn } from "@/lib/auth-return-path";
 import { getAuthVariant } from "@/lib/auth-sign-in-targets";
 import { isJsonObject, type JsonValue } from "@/lib/jsonValue";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { ACCOUNT_DELETION_HREF } from "@/lib/public/contactIntent";
 import { isRuntimeString } from "@/lib/runtimeValues";
 import { ProfileAlert } from "./AccountUi";
@@ -237,7 +238,7 @@ function ConfirmationForm({
   submitting: boolean;
 }) {
   return (
-    <form className="space-y-4" noValidate onSubmit={onSubmit}>
+    <form {...PRIVATE_FORM} className="space-y-4" noValidate onSubmit={onSubmit}>
       <div className="max-w-sm">
         <Field
           description="This deletes the account you are signed in to."
