@@ -154,6 +154,13 @@ describe("A small screen change that is not proven harmless needs a second reade
   });
 });
 
+test("A file of types is judged like any other, and does not stop the answer", () => {
+  const before = "declare module 'x' {\n  const a: string;\n}\n";
+  const path = "src/types/x.d.ts";
+  expect(reviewAnswer([edit(path, before, `// Why.\n${before}`)]).needed).toBe(false);
+  expect(reviewAnswer([edit(path, before, before.replace("string", "number"))]).needed).toBe(true);
+});
+
 describe("A test change that is not only a new test needs a second reader", () => {
   const TESTS = `import { expect, test } from "bun:test";
 const now = 5;

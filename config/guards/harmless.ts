@@ -17,6 +17,7 @@ const OBEYED =
   /@\w|ignore|disable|enable|webpack|turbopack|vite|pure|istanbul|coverage|<reference/i;
 /** Files that may hold JSX, and the scripts that hold it under a plain name. */
 const MARKUP = /x$|\.[cm]?js$/;
+const TYPES_ONLY = /\.d\.ts$/;
 const PLAIN_SCRIPT = /\.[cm]?js$/;
 const LINE_BREAK = /\r?\n/;
 const QUOTES = /^["'`]|["'`]$/g;
@@ -50,7 +51,8 @@ function parse(path: string, text: string) {
 function isBroken(path: string, text: string) {
   const { diagnostics } = ts.transpileModule(text, {
     compilerOptions: { allowJs: true, jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.Latest },
-    fileName: path.replace(PLAIN_SCRIPT, ".jsx"),
+    // A file of types gives no output to check, so it is read as the code around it.
+    fileName: path.replace(TYPES_ONLY, ".ts").replace(PLAIN_SCRIPT, ".jsx"),
     reportDiagnostics: true,
   });
   return (diagnostics ?? []).length > 0;
