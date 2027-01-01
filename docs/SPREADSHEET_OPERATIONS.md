@@ -261,6 +261,11 @@ Every date on the passenger-family sheets prints as `DD-MMM-YYYY` with an Englis
 such as `05-Jan-2031`. A stored value that is not a real calendar date prints as it is stored. Import
 reads this format in any browser time zone. It still reads the `DD/MM/YYYY` of older exports, ISO
 dates and Excel date cells, and a month name written any other way ("5 January 2031", "Jan 5, 2031").
+A birth date with a two-figure year is never in the future: `12/06/67` is 1967 and `12/06/25` is 2025,
+under every heading and in the passport upload (`src/lib/portal/birthDate.ts`). A year written in full
+is kept, and so is the reading of every other date. A guest saved earlier as born in 2067 stays so
+until the sheet comes again: the row finds them, and the preview says that it changes the date. Two such
+guests with one name and no passport number are refused, as in the table above.
 An Excel time cell on a flight sheet is the time the sheet shows, too.
 
 The passport and visa sheets carry `PP Valid for Travel Yes /No`. The export decides it from two

@@ -10,6 +10,7 @@ import {
   formatDisplayDateInputDigits,
   isoDayFromDisplayDate,
 } from "@/lib/formatDate";
+import { birthDateAsWritten } from "@/lib/portal/birthDate";
 import { REAL_DATE_MESSAGE } from "@/lib/portal/realDate";
 
 const FIELD_CLASS = `${inputVariants({ surface: "staff" })} portal-field pe-10 tabular-nums`;
@@ -62,7 +63,7 @@ function useWrongDate(isEditing) {
 }
 
 /** The typed text, kept until it is a real date, and the handlers that commit it as an ISO day. */
-function useDateDraft(value, onChange) {
+function useDateDraft(value, onChange, isBirthDate) {
   /** In-progress edit for the current `value`; null = show display from prop. */
   const [editState, setEditState] = useState(null);
 
@@ -94,7 +95,7 @@ function useDateDraft(value, onChange) {
       show();
       return;
     }
-    onChange(iso);
+    onChange(isBirthDate ? birthDateAsWritten(trimmed, iso) : iso);
     setEditState(null);
     clear();
   };
@@ -165,7 +166,7 @@ function DateLine({ id, text }) {
 /**
  * Date field that shows and accepts DD/MM/YYYY while storing ISO `YYYY-MM-DD`. `invalidMessage` is
  * shown under the field when the typed text is not a date; without it only the border turns red,
- * until a `PortalForm` around it is saved.
+ * until a `PortalForm` around it is saved. `isBirthDate`: a two-figure year is never in the future.
  */
 export function PortalDateInput({
   value = "",
@@ -180,6 +181,7 @@ export function PortalDateInput({
   "data-field-key": fieldKey = undefined,
   "data-field-label": fieldLabel = ariaLabel,
   id: idProp,
+  isBirthDate = false,
   required = false,
   disabled = false,
   name,
@@ -194,7 +196,7 @@ export function PortalDateInput({
     showInvalid,
     text,
     unread,
-  } = useDateDraft(value, onChange);
+  } = useDateDraft(value, onChange, isBirthDate);
   const showPicker = (event) => event.currentTarget.showPicker?.();
   const { line, lineId, wrong } = useDateLine({ ariaInvalid, id, invalidMessage, showInvalid });
 

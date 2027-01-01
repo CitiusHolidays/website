@@ -1050,11 +1050,11 @@ describe("Imported spreadsheet dates", () => {
     }
   });
 
-  test("Keeps the head century for two-digit named years while numeric day-first stays 20xx", () => {
+  test("Reads two-digit years of every date but a birth date: named months by century, numbers as 20xx", () => {
     for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
       process.env.TZ = timeZone;
-      const birthDates = ["12-Jun-67", "12 Jun 67", "12 June 67", "June 12, 67", "Jun 12, 67"];
-      expect(birthDates.map(normalizeImportedDate)).toEqual([
+      const named = ["12-Jun-67", "12 Jun 67", "12 June 67", "June 12, 67", "Jun 12, 67"];
+      expect(named.map(normalizeImportedDate)).toEqual([
         "1967-06-12",
         "1967-06-12",
         "1967-06-12",

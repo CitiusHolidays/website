@@ -167,6 +167,43 @@ describe("A sheet that is edited and uploaded again", () => {
   });
 });
 
+describe("A guest saved as born in 2067, when the sheet says 12/06/67 again", () => {
+  const ROHAN = (born: string, phone = "", number = "") =>
+    row("MEHTA", "ROHAN", born, phone, number);
+  const birthDatesOf = async (f: Harness) =>
+    (await passportsOf(f)).map(
+      ({ encryptedPayload }) => decryptPassportDetails(encryptedPayload).dateOfBirth
+    );
+
+  test.each([
+    ["with neither phone nor number", ROHAN("12/06/2067"), ROHAN("12/06/67")],
+    ["by phone", ROHAN("12/06/2067", "9000000001"), ROHAN("12/06/67", "9000000001")],
+    ["with a new phone", ROHAN("12/06/2067", "9000000001"), ROHAN("12/06/67", "9000000002")],
+    ["by number", ROHAN("12/06/2067", "", "Z7654321"), ROHAN("12/06/67", "", "Z7654321")],
+    ["with a first number", ROHAN("12/06/2067"), ROHAN("12/06/67", "", "Z7654321")],
+  ])("stays one guest and gets the right year: %s", async (_found, saved, onSheet) => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, saved);
+    expect(await birthDatesOf(f)).toEqual(["2067-06-12"]);
+    const again = await importSheet(f, "traveller", HEADINGS, onSheet);
+    expect(again.previewed).toEqual(["update"]);
+    expect(again.saved).toEqual(["updated"]);
+    expect(again.messages.join()).toContain("changes the saved");
+    expect(await travellersOf(f)).toHaveLength(1);
+    expect(await birthDatesOf(f)).toEqual(["1967-06-12"]);
+  });
+
+  test("two of one name without numbers are left for staff, and nobody is added or changed", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, ROHAN("12/06/2067"), ROHAN("01/02/2070"));
+    const again = await importSheet(f, "traveller", HEADINGS, ROHAN("12/06/67"), ROHAN("01/02/70"));
+    expect(again.previewed).toEqual(["refuse", "refuse"]);
+    expect(again.messages[0]).toContain("Two or more guests on this Job Card have this name");
+    expect(await travellersOf(f)).toHaveLength(2);
+    expect((await birthDatesOf(f)).sort()).toEqual(["2067-06-12", "2070-02-01"]);
+  });
+});
+
 describe("Two staff and one sheet at the same moment", () => {
   test("nobody is there twice, and nobody is told of a conflict", async () => {
     const f = await setup();

@@ -1,7 +1,6 @@
 import { importKeyOfPerson } from "@convex/crm/lib/importKeys";
 import { canBePassportNumber, comparedPassportNumber } from "@convex/crm/lib/passportFields";
 import {
-  indiaCalendarDate,
   parseIsoCalendarDate,
   parseNamedCalendarDate,
   parseNumericDmyCalendarDate,
@@ -9,6 +8,7 @@ import {
 } from "@convex/crm/referenceTimePolicy";
 import { formatCount } from "../countMessage";
 import { isRuntimeNumber, isRuntimeString, propertiesWhen } from "../runtimeValues";
+import { birthDateAsWritten } from "./birthDate";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
@@ -478,7 +478,7 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
   }
 
   // Read every supported shape strictly without a local-time guess or `new Date` rollover:
-  // padded/unpadded ISO or numeric YMD, numeric DMY (two-digit years stay 20xx), then named
+  // padded/unpadded ISO or numeric YMD, numeric DMY (a two-digit year is 20xx), then named
   // months. Impossible calendar days, bad year lengths, repeated or mixed whitespace delimiters and
   // malformed suffixes stay as raw text so server validation rejects them instead of turning them
   // into a valid-looking date.
@@ -504,6 +504,12 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
 
   return text;
 }
+
+/** A birth date, which is never in the future. Every other date keeps the reading above. */
+const normalizeImportedBirthDate = (value: WorkbookCellValue) =>
+  value instanceof Date
+    ? normalizeImportedDate(value)
+    : birthDateAsWritten(String(value ?? ""), normalizeImportedDate(value));
 
 const clockText = (hours: number, minutes: number) =>
   `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
@@ -534,7 +540,7 @@ function formatDuration(value: WorkbookCellValue): string {
 function passengerImportKey({ contactNo, dateOfBirth, fullName }: ImportKeyInput): string {
   return importKeyOfPerson({
     contactNo: clean(contactNo),
-    dateOfBirth: normalizeImportedDate(dateOfBirth),
+    dateOfBirth: normalizeImportedBirthDate(dateOfBirth),
     fullName: clean(fullName),
   });
 }
@@ -847,7 +853,7 @@ function templateRowBase({
   const cell = (id: string) => saidCell(getByHeader(row, headers, TEMPLATE_HEADINGS.get(id)));
   const fullName = fullNameFromTemplateRow(row, headers);
   const nameParts = templateNameParts(row, headers);
-  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const dateOfBirth = normalizeImportedBirthDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
   const passportNumber = passportNumberFromCell(
     getByHeader(row, headers, TEMPLATE_HEADINGS.get("passportNumber"))
@@ -1011,7 +1017,6 @@ const PEOPLE_RULES = {
 };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const SHORT_YEAR_RE = /[./\-\s]\d{2}$/;
 const MONTH_FIRST_RE = /mm\W*dd/i;
 const HAS_DIGIT_RE = /\d/;
 const YES_RE = /^(y|yes|ok|going|willing|confirm(ed)?)$/i;
@@ -1070,15 +1075,8 @@ class UnreadCells {
 
 function dateFromCell(cell: WorkbookCellValue, isBirthDate: boolean, dayOrder?: DayOrder) {
   const value = dayOrder === "month" ? withDayFirst(cell) : cell;
-  const date = normalizeImportedDate(value);
-  if (!ISO_DATE_RE.test(date)) {
-    return "";
-  }
-  // Nobody is born in the future: "12/06/67" is 1967.
-  const isShortYear = !(value instanceof Date) && SHORT_YEAR_RE.test(cellText(value));
-  return isBirthDate && isShortYear && date > indiaCalendarDate(Date.now())
-    ? `${Number(date.slice(0, 4)) - 100}${date.slice(4)}`
-    : date;
+  const date = isBirthDate ? normalizeImportedBirthDate(value) : normalizeImportedDate(value);
+  return ISO_DATE_RE.test(date) ? date : "";
 }
 
 /** The value of a matched column as the row readers take it; empty when it cannot be read. */
@@ -1761,7 +1759,7 @@ function parsePassengerDataRow({
     };
   }
 
-  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const dateOfBirth = normalizeImportedBirthDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
   const passportNumber = passportNumberFromCell(
     getByHeader(row, headers, PASSENGER_HEADINGS.get("passportNumber"))
