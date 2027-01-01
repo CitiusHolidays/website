@@ -88,10 +88,10 @@ import { leaveRoomOfGroup } from "./roomPlaces";
 import {
   assertStillAsSeen,
   type SeenValues,
-  seenArgs,
   seenDate,
   seenFlag,
   seenLink,
+  seenMutation,
   seenText,
 } from "./seenValues";
 import { staffValuesAfter, typedValues } from "./staffValues";
@@ -585,7 +585,7 @@ async function addGuardianPatch(
     }
     if (covered.length > 0) {
       throw new ConvexError(
-        `${traveller.fullName} is the guardian of ${covered.length === 1 ? "a minor" : `${covered.length} minors`}; unlink them before marking this traveller as a minor`
+        `This traveller is the guardian of ${covered.length === 1 ? "a minor" : `${covered.length} minors`}; unlink them before marking this traveller as a minor`
       );
     }
   }
@@ -1443,7 +1443,6 @@ const travellerEditArgs = {
   passportStatus: v.optional(v.string()),
   paymentType: v.optional(paymentTypeValidator),
   roomType: v.optional(roomTypeValidator),
-  ...seenArgs,
   specialRequests: v.optional(v.string()),
   surname: v.optional(v.string()),
   travelBatchId: v.optional(v.string()),
@@ -1461,7 +1460,7 @@ const markOfSheetField = (field: ManyFieldName): MarkedField =>
 export async function editTraveller(
   ctx: MutationCtx,
   access: PortalAccess,
-  args: ObjectType<typeof travellerEditArgs>,
+  args: ObjectType<typeof travellerEditArgs> & { seen?: SeenValues },
   chose: readonly ManyFieldName[] = []
 ) {
   const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
@@ -1558,7 +1557,7 @@ export async function editTraveller(
   return { id: travellerId };
 }
 
-export const update = mutation({
+export const update = seenMutation({
   args: travellerEditArgs,
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);

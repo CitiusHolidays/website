@@ -519,6 +519,7 @@ describe("Hotels", () => {
       [
         "updateHotel",
         {
+          answersClash: true,
           hotelId: "hotel-1",
           seen: { travellerNote: "" },
           travellerNote: "Heating is on all night",
@@ -526,6 +527,22 @@ describe("Hotels", () => {
       ],
     ]);
     expect(document.activeElement).toBe(named(`Edit ${HOTEL.name}`));
+  });
+
+  test("a hotel someone else changed meanwhile says what is saved now, and keeps the typed text", async () => {
+    const message = "“Hotel note for travellers” is now Ask at the desk.";
+    await openHotels();
+    answers = {
+      updateHotel: () => ({
+        changedMeanwhile: { message, now: { travellerNote: "Ask at the desk" } },
+      }),
+    };
+    await press(`Edit ${HOTEL.name}`);
+    await type("Hotel note", "Heating is on all night");
+    await press("Save");
+    expect(alertText()).toContain(message);
+    expect(field("Hotel note").value).toBe("Heating is on all night");
+    expect(calls).toHaveLength(1);
   });
 
   test("a hotel someone else removed comes back whole, and only when asked", async () => {

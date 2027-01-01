@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { endInviteOnPhoneChange } from "../customerTripInvites";
+import { failureName } from "../lib/failureName";
 import { savedPhone } from "../lib/guestContacts";
 import { resolveRoomCategory, resolveTravellerRoomFields } from "../lib/roomTypes";
 import type { RuntimeObject, RuntimeValue } from "../lib/runtimeValues";
@@ -1940,7 +1941,14 @@ function recordFailedImport(
     sourceRowNumber: row.sourceRowNumber,
     sourceSheet: row.sourceSheet,
   });
-  console.error("Import row failed:", error);
+  console.error(
+    JSON.stringify({
+      errorName: failureName(error),
+      event: "import_row_failed",
+      kind,
+      sourceRowNumber: row.sourceRowNumber,
+    })
+  );
 }
 
 async function processAndRecordImportRow(

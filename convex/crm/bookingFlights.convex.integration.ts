@@ -87,12 +87,13 @@ describe("a PNR keeps the flight Ticketing chose", () => {
     const pnrId = w.emptyPnrId;
     await setFlight(w, pnrId, w.theirs.flightGroupId);
     const save = w.actor.mutation(updatePnr, {
+      answersClash: true,
       flightGroupId: w.mine.flightGroupId,
       pnrId,
       seen: { flightGroupId: "" },
     });
-    await expect(save).rejects.toMatchObject({
-      data: {
+    await expect(save).resolves.toMatchObject({
+      changedMeanwhile: {
         message: expect.stringContaining("“Flight” is now Flights B"),
         now: { flightGroupId: w.theirs.flightGroupId },
       },

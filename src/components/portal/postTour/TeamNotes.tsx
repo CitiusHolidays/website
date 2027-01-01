@@ -2,8 +2,9 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation, usePaginatedQuery } from "convex/react";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
-import { changedFields, sendChange } from "@/lib/portal/recordChanges";
+import { changedFields } from "@/lib/portal/recordChanges";
 import {
   type FeedbackDraft,
   type FeedbackEntry,
@@ -35,7 +36,7 @@ const feedbackWords = ({ category, comment, vendorName, vendorRating }: Feedback
 
 function useFeedbackActions(job: FeedbackJob | null) {
   const create = useMutation(api.crm.postTourFeedback.create);
-  const update = useMutation(api.crm.postTourFeedback.update);
+  const update = useClashMutation(api.crm.postTourFeedback.update);
   const remove = useMutation(api.crm.postTourFeedback.remove);
   const removePhoto = useMutation(api.crm.postTourFeedback.removePhoto);
   const save = async (draft: FeedbackDraft) => {
@@ -48,7 +49,7 @@ function useFeedbackActions(job: FeedbackJob | null) {
     const current = feedbackWords(draft);
     const change = changedFields({ current, opened: feedbackWords(opened) });
     if (change) {
-      await sendChange(() => update({ ...current, feedbackId: entry.id, seen: change.seen }));
+      await update({ ...current, feedbackId: entry.id, seen: change.seen });
     }
   };
   const deleteEntry = async (entry: FeedbackEntry) => {

@@ -1,4 +1,5 @@
 import { executeAiProviderOrchestration } from "@convex/crm/lib/majorCapabilityPreparation";
+import { failureName } from "@convex/lib/failureName";
 import { convertToModelMessages } from "ai";
 import { conciergeInstructions } from "@/lib/ai/citiusTravelAssistant";
 import { askFreeModel } from "@/lib/ai/freeModel";
@@ -71,7 +72,7 @@ async function chatAvailabilityResponse(resolveControl) {
     }
     return null;
   } catch (error) {
-    console.error("Chat operational-control error:", error);
+    console.error("Chat operational-control error:", failureName(error));
     return new Response(JSON.stringify({ error: "Chat service is temporarily unavailable." }), {
       headers: { "Content-Type": "application/json" },
       status: 503,
@@ -160,7 +161,7 @@ export async function handleChatRequest(
         rawKey: getClientIp(req),
       });
     } catch (error) {
-      console.error("Chat rate-limit storage error:", error);
+      console.error("Chat rate-limit storage error:", failureName(error));
       return new Response(JSON.stringify({ error: "Chat service is temporarily unavailable." }), {
         headers: { "Content-Type": "application/json" },
         status: 503,
@@ -224,7 +225,7 @@ export async function handleChatRequest(
       }
     );
   } catch (error) {
-    console.error("Chat API error:", error);
+    console.error("Chat API error:", failureName(error));
     return new Response(JSON.stringify({ error: STREAM_ERROR }), {
       headers: { "Content-Type": "application/json" },
       status: 500,

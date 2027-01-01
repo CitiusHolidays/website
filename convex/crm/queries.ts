@@ -78,7 +78,7 @@ import {
   resolveSalesPipelineStage as resolveSalesPipelineStageImplementation,
   salesPipelineBoardStageValidator,
 } from "./salesPipelinePolicy";
-import { seenArgs } from "./seenValues";
+import { seenMutation } from "./seenValues";
 
 export const assertConfirmedQueryIsTerminal = assertConfirmedQueryIsTerminalImplementation;
 export const assertContractingPipelineBoardMove = assertContractingPipelineBoardMoveImplementation;
@@ -208,7 +208,7 @@ export const create = mutation({
   returns: queryCreateResultValidator,
 });
 
-export const update = mutation({
+export const update = seenMutation({
   args: {
     batchingNotes: v.optional(v.string()),
     budgetAmount: v.optional(v.number()),
@@ -222,7 +222,6 @@ export const update = mutation({
     queryType: v.optional(queryTypeValidator),
     salesOwnerName: v.optional(v.string()),
     salesOwnerStaffId: v.optional(v.string()),
-    ...seenArgs,
     source: v.optional(querySourceValidator),
     travelEndDate: v.optional(v.string()),
     travelInBatches: v.optional(v.boolean()),
@@ -261,11 +260,10 @@ export const assignQueryTicketing = mutation({
   returns: queryIdResultValidator,
 });
 
-export const assignQueryTeams = mutation({
+export const assignQueryTeams = seenMutation({
   args: {
     contractingStaffId: v.optional(v.string()),
     queryId: v.string(),
-    ...seenArgs,
     ticketingScope: v.optional(ticketingScopeValidator),
     ticketingStaffId: v.optional(v.string()),
   },
@@ -303,7 +301,7 @@ export const moveSalesPipelineStage = mutation({
   returns: salesPipelineMoveResultValidator,
 });
 
-export const updateContractingProgress = mutation({
+export const updateContractingProgress = seenMutation({
   args: {
     contractingAirlinesCost: v.optional(v.number()),
     contractingLandCost: v.optional(v.number()),
@@ -311,13 +309,12 @@ export const updateContractingProgress = mutation({
     contractingStatus: v.optional(contractingProgressValidator),
     contractingVisaCost: v.optional(v.number()),
     queryId: v.string(),
-    ...seenArgs,
   },
   handler: (ctx, args) => handleUpdateContractingProgress(ctx, args),
   returns: queryIdResultValidator,
 });
 
-export const applySalesDecision = mutation({
+export const applySalesDecision = seenMutation({
   args: {
     approxMargin: v.optional(v.number()),
     commandId: v.optional(v.string()),
@@ -329,7 +326,6 @@ export const applySalesDecision = mutation({
     proposalRevision: v.optional(v.number()),
     queryId: v.string(),
     salesStatus: salesDecisionValidator,
-    ...seenArgs,
     travelEndDate: v.optional(v.string()),
     travelStartDate: v.optional(v.string()),
   },

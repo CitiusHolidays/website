@@ -258,6 +258,29 @@ test("Does not send a return date before the departure date", async () => {
   expect(page.heading()).toBe("Nikhil Joshi");
 });
 
+test("A trip someone else changed meanwhile: their value shows, mine stays, and Save keeps it", async () => {
+  serve([trip("mine", "Asha Rao", "2026-11-03", "2026-11-09")]);
+  const message = "“Destination” is now Leh and “Through” is now 12/11/2026.";
+  server.onCall = async () => ({
+    changedMeanwhile: { message, now: { destination: "Leh", endDate: "2026-11-12" } },
+  });
+  const page = await openPage("?open=trip&id=mine");
+  await click(page.button("Edit trip"));
+  await type(field(page, "Destination"), "Goa");
+  await click(page.button("Save travel"));
+  expect(page.drawer().querySelector('[role="alert"]').textContent).toBe(message);
+  expect(field(page, "Destination").value).toBe("Goa");
+  expect(field(page, "Through").value).toBe("12/11/2026");
+  server.onCall = async () => ({ id: "mine" });
+  await click(page.button("Save travel"));
+  expect(server.calls.at(-1).args).toMatchObject({
+    destination: "Goa",
+    endDate: "2026-11-12",
+    seen: { destination: "Leh" },
+  });
+  expect(page.button("Save travel")).toBeUndefined();
+});
+
 test("Saving a trip whose Job Card is hidden leaves that link alone", async () => {
   serve([
     trip("hidden", "Asha Rao", "2026-11-03", "2026-11-09", { jobCardHidden: true }),
@@ -278,6 +301,7 @@ test("Saving a trip whose Job Card is hidden leaves that link alone", async () =
   await click(page.button("Save travel"));
   expect(server.calls.at(-1)).toEqual({
     args: {
+      answersClash: true,
       destination: "Asha Rao destination",
       endDate: "2026-11-10",
       seen: { endDate: "2026-11-09", startDate: "2026-11-03" },

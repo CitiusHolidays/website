@@ -290,9 +290,8 @@ export const recordPassportDecision = internalMutation({
     const verified = args.decision === "verified";
     const duplicate = verified ? await duplicateOnJobCard(ctx, traveller, args) : null;
     if (duplicate) {
-      throw new ConvexError(
-        `${duplicate.fullName} on this Job Card has the same passport number. Correct one of them before marking this passport verified.`
-      );
+      // Returned, not thrown: an error is logged, and a name must not be.
+      return { duplicateOf: duplicate.fullName };
     }
     const now = Date.now();
     const checkRevision = nextPassportCheckRevision(existing, now);
@@ -330,5 +329,5 @@ export const recordPassportDecision = internalMutation({
     });
     return checkRevision;
   },
-  returns: v.number(),
+  returns: v.union(v.number(), v.object({ duplicateOf: v.string() })),
 });

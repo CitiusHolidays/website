@@ -150,6 +150,36 @@ Important current rules:
 
 See `docs/PORTAL_ROLES_AND_ACCESS.md` and `docs/PORTAL_PERMISSIONS_ARCHITECTURE.md`.
 
+## What errors and logs may hold
+
+Convex writes every thrown error, with its data, and everything printed into the function log. The
+website's server does the same with its own. Neither may hold what a record or a form holds: no name,
+phone, email, address, birth date, passport or GST number, health detail or free note.
+
+- An error says which field is wrong, never what is in it. Labels, limits, record codes such as Job
+  Card numbers, amounts and ids are fine. Whoever needs a value reads it from a query or from the
+  answer of the call: answers are not logged.
+- A caught error is logged by its kind (`failureName`), because its message can quote a whole form.
+- `config/release/log-values.txt` lists every value that an error or a log is given. A new one fails
+  `log-values.test.ts` until somebody has read it and added the line.
+
+**Two people save the same record.** A form sends in `seen` what its fields held when it was opened.
+Its command is a `seenMutation` and calls `assertStillAsSeen` after the access checks and before the
+first write (`convex/crm/seenValues.ts`). When someone else saved another value meanwhile, the command
+throws an error that names the fields. A page that sends `answersClash` gets an answer instead, with
+what is saved now in words (`message`) and as values (`now`). Nothing was written in either case.
+
+- Pages call such a command through `useClashMutation` or `useDueSoonMutation`. Both send
+  `answersClash` and turn the answer back into a `ChangedMeanwhileError`, so a refusal never looks
+  like a save. Any other client, such as an app, that sends `answersClash` has to look for
+  `changedMeanwhile` in the answer.
+- `seenValuesLog.convex.integration.ts` finds every command that takes `seen`, fills its texts, lets two
+  people collide and searches the error and the console. A new form fails there until it has a case.
+
+One thing is outside this: when a call does not fit a function's `args`, Convex refuses it before our
+code runs, and its own error quotes the arguments. That happens to a page left open over a release
+that changed those arguments, so a release adds arguments as optional and keeps old ones for a while.
+
 ## Portal CRM surfaces
 
 The portal is routed by `src/components/portal/PortalWorkspace.tsx`, with shared data/state in

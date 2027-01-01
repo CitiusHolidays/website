@@ -40,7 +40,7 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
-import { assertStillAsSeen, seenArgs, seenDate, seenText } from "./seenValues";
+import { assertStillAsSeen, seenDate, seenMutation, seenText } from "./seenValues";
 import { type SheetField, staffValuesAfter } from "./staffValues";
 import {
   assertInGroup,
@@ -319,11 +319,10 @@ async function seenVisaFields(ctx: MutationCtx, record: Doc<"visaRecords">) {
   };
 }
 
-export const updateRecord = mutation({
+export const updateRecord = seenMutation({
   args: {
     appointmentDate: v.optional(v.string()),
     notes: v.optional(v.string()),
-    ...seenArgs,
     status: v.optional(visaStatusValidator),
     visaRecordId: v.string(),
   },

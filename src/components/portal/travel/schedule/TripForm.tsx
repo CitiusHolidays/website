@@ -7,12 +7,12 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import {
   allTogether,
   ChangedMeanwhileError,
   changedFields,
-  sendChange,
   startFromSaved,
 } from "@/lib/portal/recordChanges";
 import { propertiesWhen } from "@/lib/runtimeValues";
@@ -119,7 +119,7 @@ export function TripForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const create = useMutation(api.crm.staffTravel.create);
-  const update = useMutation(api.crm.staffTravel.update);
+  const update = useClashMutation(api.crm.staffTravel.update);
   const [opened, setOpened] = useState(draft);
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(opened));
   useReportRecordBusy(busy);
@@ -156,7 +156,7 @@ export function TripForm({
         startDate: draft.startDate,
       };
       const result = trip
-        ? await sendChange(() => update({ ...fields, seen: edits?.seen, travelId: trip.id }))
+        ? await update({ ...fields, seen: edits?.seen, travelId: trip.id })
         : await create({
             ...fields,
             ...propertiesWhen(staffId, () => ({ staffId })),

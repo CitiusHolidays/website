@@ -1,4 +1,12 @@
-import { ConvexError, type Infer, v } from "convex/values";
+import {
+  ConvexError,
+  type Infer,
+  type ObjectType,
+  type PropertyValidators,
+  type Validator,
+  v,
+} from "convex/values";
+import { type MutationCtx, mutation } from "../_generated/server";
 import { formatMoney } from "../lib/money";
 import { isRuntimeBoolean, isRuntimeNumber, isRuntimeString } from "../lib/runtimeValues";
 import { assertDateExists } from "./lib/validators";
@@ -8,6 +16,10 @@ import { assertDateExists } from "./lib/validators";
  * changed, and names in `seen` what those fields held when the form was opened. The change is
  * refused, before anything is written, when someone else saved another value meanwhile. A call
  * without `seen` writes over it, as before.
+ *
+ * Convex keeps every thrown error with its data in the function log, where a name, a phone number
+ * or a reason for leave must never stand. So the error names the fields alone, and what they hold
+ * goes to the page as the answer of the call (`answersClash`): answers are not logged.
  */
 
 const seenValueValidator = v.union(
@@ -20,7 +32,62 @@ const seenValueValidator = v.union(
 export type SeenValue = Infer<typeof seenValueValidator>;
 export type SeenValues = Record<string, SeenValue>;
 
-export const seenArgs = { seen: v.optional(v.record(v.string(), seenValueValidator)) };
+const seenArgs = {
+  /** The page reads a clash from the answer. One opened before it could gets the error alone. */
+  answersClash: v.optional(v.boolean()),
+  seen: v.optional(v.record(v.string(), seenValueValidator)),
+};
+
+const clashValidator = v.object({
+  changedMeanwhile: v.object({
+    /** What is saved now, in the words of the form. */
+    message: v.string(),
+    now: v.record(v.string(), seenValueValidator),
+  }),
+});
+
+/** What the record holds, by the error that refused the change. Never on the error: it is logged. */
+const clashes = new WeakMap<Error, Infer<typeof clashValidator>>();
+
+/**
+ * `mutation` for a command that takes `seen` and calls `assertStillAsSeen`. A page that asks for it
+ * gets a clash as the answer. An answer does not roll back as an error does, so the check has to
+ * come before the first write.
+ */
+export function seenMutation<
+  Args extends PropertyValidators,
+  Result,
+  Returns extends Validator<Result, "required", string>,
+>({
+  args,
+  handler,
+  returns,
+}: {
+  args: Args;
+  handler: (
+    ctx: MutationCtx,
+    args: ObjectType<Args> & { seen?: SeenValues }
+  ) => Promise<Infer<Returns>>;
+  returns: Returns;
+}) {
+  return mutation({
+    args: { ...args, ...seenArgs },
+    // The flag stays here: some handlers pass on, or digest, all they get.
+    handler: async (ctx, { answersClash, ...sent }) => {
+      try {
+        // SAFETY: Convex has checked the call against `args` and `seenArgs` by now.
+        return await handler(ctx, sent as ObjectType<Args> & { seen?: SeenValues });
+      } catch (error) {
+        const clash = answersClash && error instanceof Error ? clashes.get(error) : undefined;
+        if (clash) {
+          return clash;
+        }
+        throw error;
+      }
+    },
+    returns: v.union(returns, clashValidator),
+  });
+}
 
 /** One field as its form shows it: the label there, the stored value, and that value in words. */
 export interface SeenField {
@@ -119,15 +186,27 @@ function nowInWords({ label, words }: SeenField) {
   return `“${label}” is now ${text.length > MAX_WORDS ? `${text.slice(0, MAX_WORDS)}…` : text}`;
 }
 
+function inOneList(items: string[]) {
+  const last = items.slice(-1).join();
+  return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${last}` : last;
+}
+
 function changedMeanwhile(moved: [string, SeenField][]) {
   // A person is stored as an id and a name, which read the same here.
   const facts = [...new Set(moved.map(([, field]) => nowInWords(field)))];
-  const last = facts.pop();
-  const list = facts.length > 0 ? `${facts.join(", ")} and ${last}` : last;
-  return new ConvexError({
-    message: `${list}. Someone else saved that while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.`,
-    now: Object.fromEntries(moved.map(([name, { value }]) => [name, value ?? null])),
+  const labels = [...new Set(moved.map(([, { label }]) => `“${label}”`))];
+  const error = new ConvexError({
+    message: `Someone else changed ${inOneList(labels)} while this form was open, so your change is not saved. What you typed is still here. Copy it, reload the page and enter it again.`,
+    // A page from before `answersClash` shows the message of an error that has this.
+    now: {},
   });
+  clashes.set(error, {
+    changedMeanwhile: {
+      message: `${inOneList(facts)}. Someone else saved that while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.`,
+      now: Object.fromEntries(moved.map(([name, { value }]) => [name, value ?? null])),
+    },
+  });
+  return error;
 }
 
 /**

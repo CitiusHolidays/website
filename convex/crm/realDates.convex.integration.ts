@@ -8,7 +8,7 @@ import { endOfPortalDateOnly, parsePortalDateOnly } from "./lib";
 // Synthetic data only.
 const ISSUER = "https://real-dates.test";
 const NO_SUCH_DAY = "2027-02-31";
-const REFUSED = "31/02/2027 is not a real date";
+const REFUSED = "is not a real date";
 
 async function setup() {
   const t = convexTest({ modules, schema });

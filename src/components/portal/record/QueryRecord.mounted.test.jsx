@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
-import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act, useState, useSyncExternalStore } from "react";
 import { questionIsIn, until } from "@/components/portal/portalTestWaits";
@@ -422,7 +421,12 @@ test("A missing fact is asked for in one line and saved in place through the for
   expect(server.calls).toHaveLength(1);
   // Nothing but the changed field goes, so a colleague's change to another one stays.
   expect(server.calls[0]).toEqual({
-    args: { destination: "Kochi", queryId: "q-1", seen: { destination: "" } },
+    args: {
+      answersClash: true,
+      destination: "Kochi",
+      queryId: "q-1",
+      seen: { destination: "" },
+    },
     name: "crm/queries:update",
   });
   await act(async () => page.redraw());
@@ -460,7 +464,7 @@ test.each([
     await until(() => savedNotices().length > 0);
     expect(savedNotices()).toEqual(["Saved"]);
     expect(server.calls).toEqual([
-      { args: { queryId: "q-1", ...sent }, name: "crm/queries:update" },
+      { args: { answersClash: true, queryId: "q-1", ...sent }, name: "crm/queries:update" },
     ]);
   }
 );
@@ -499,13 +503,18 @@ test("A change a colleague beat keeps the typed text, says what is saved, and sa
   await page.click("Edit trip");
   const pax = await type("No. of Pax", "24");
   const message = "“No. of Pax” is now 30.";
-  server.onCall = () => Promise.reject(new ConvexError({ message, now: { paxCount: 30 } }));
+  server.onCall = () => Promise.resolve({ changedMeanwhile: { message, now: { paxCount: 30 } } });
   await page.click("Save", page.drawer(), () => drawer().querySelector("[data-record-error]"));
   expect(page.drawer().querySelector("[data-record-error]").textContent).toContain(message);
   expect(pax.value).toBe("24");
   server.onCall = noop;
   await page.click("Save", page.drawer(), () => server.calls.length > 1);
-  expect(server.calls[1].args).toEqual({ paxCount: 24, queryId: "q-1", seen: { paxCount: 30 } });
+  expect(server.calls[1].args).toEqual({
+    answersClash: true,
+    paxCount: 24,
+    queryId: "q-1",
+    seen: { paxCount: 30 },
+  });
 });
 
 test("A date that cannot be read stops the save, alone or beside another change", async () => {

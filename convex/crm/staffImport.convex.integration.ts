@@ -18,7 +18,7 @@ describe("Staff import", () => {
         ],
       });
       expect(summary).toMatchObject({ created: 1, errors: 1 });
-      expect(results[0]?.message).toContain("31/02/2026 is not a real date");
+      expect(results[0]?.message).toContain("is not a real date");
     }
   );
 

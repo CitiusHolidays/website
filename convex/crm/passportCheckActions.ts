@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { api, internal } from "../_generated/api";
 import { action } from "../_generated/server";
 import { encryptPassportFields, passportNumberFacts } from "../lib/encryption";
+import { isRuntimeNumber } from "../lib/runtimeValues";
 import {
   checkedPassportFields,
   hasUnrealDate,
@@ -28,6 +29,8 @@ import { normalizeIsoDate } from "./travellerGuardianPolicy";
  */
 export const decidePassportCheck = action({
   args: {
+    /** The page reads who has the same number from the answer. An older one gets an error without it. */
+    answersDuplicate: v.optional(v.boolean()),
     decision: passportCheckDecisionValidator,
     fields: passportFieldsValidator,
     /** Needed for a correction, ignored for a verification. */
@@ -38,7 +41,10 @@ export const decidePassportCheck = action({
     shownName: shownTravellerNameValidator,
     travellerId: v.string(),
   },
-  handler: async (ctx, args): Promise<{ revision: number; status: PassportCheckDecision }> => {
+  handler: async (
+    ctx,
+    args
+  ): Promise<{ duplicateOf: string } | { revision: number; status: PassportCheckDecision }> => {
     const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
     if (!(access?.allowed && access.permissions.includes(PERMISSIONS.MANAGE_VISA))) {
       throw new ConvexError("FORBIDDEN");
@@ -53,7 +59,7 @@ export const decidePassportCheck = action({
     if (problem) {
       throw new ConvexError(problem);
     }
-    const revision: number = await ctx.runMutation(
+    const saved: number | { duplicateOf: string } = await ctx.runMutation(
       internal.crm.passportCheck.recordPassportDecision,
       {
         decision: args.decision,
@@ -68,7 +74,18 @@ export const decidePassportCheck = action({
         travellerId: args.travellerId,
       }
     );
-    return { revision, status: args.decision };
+    if (isRuntimeNumber(saved)) {
+      return { revision: saved, status: args.decision };
+    }
+    if (args.answersDuplicate) {
+      return saved;
+    }
+    throw new ConvexError(
+      "Another traveller on this Job Card has the same passport number. Correct one of them before marking this passport verified."
+    );
   },
-  returns: v.object({ revision: v.number(), status: passportCheckDecisionValidator }),
+  returns: v.union(
+    v.object({ revision: v.number(), status: passportCheckDecisionValidator }),
+    v.object({ duplicateOf: v.string() })
+  ),
 });

@@ -1,9 +1,7 @@
-import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { isRuntimeString } from "../lib/runtimeValues";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import type { SeenValues } from "./seenValues";
@@ -118,18 +116,13 @@ const addQuery = (t: TestDb, fields: Partial<Doc<"queries">> = {}) =>
   );
 
 /** What the second person is told: the words, and the values the form goes on from. */
-async function refusal(
-  save: Promise<{ id: string }>
-): Promise<{ message: string; now: SeenValues }> {
-  const error = await save.then(
-    () => null,
-    (cause) => cause
-  );
-  if (!(error instanceof ConvexError)) {
-    throw new Error(`Expected a refusal, got ${String(error)}`);
+async function refusal(save: Promise<object>): Promise<{ message: string; now: SeenValues }> {
+  const answer = await save;
+  if (!("changedMeanwhile" in answer)) {
+    throw new Error("Expected a refusal");
   }
-  // convex-test hands the error's data over as JSON text.
-  return isRuntimeString(error.data) ? JSON.parse(error.data) : error.data;
+  // SAFETY: the command's return validator has checked the clash.
+  return answer.changedMeanwhile as { message: string; now: SeenValues };
 }
 
 beforeEach(() => {
@@ -174,6 +167,7 @@ describe("One invoice, two people", () => {
     const mine = { dueDate: "2027-01-31", invoiceId, receivedAmount: 20_000 };
     const told = await refusal(
       asha.mutation(api.crm.finance.updateInvoice, {
+        answersClash: true,
         ...mine,
         seen: { dueDate: "2027-01-15", receivedAmount: 0 },
       })
@@ -255,6 +249,7 @@ describe("One expense, two people", () => {
     });
     const told = await refusal(
       asha.mutation(api.crm.finance.updateExpense, {
+        answersClash: true,
         ...amounts,
         currency: "USD",
         expenseId,
@@ -288,7 +283,12 @@ describe("Other records", () => {
       source: "Email",
     });
     const told = await refusal(
-      asha.mutation(api.crm.queries.update, { queryId, seen: { source: "" }, source: "Client" })
+      asha.mutation(api.crm.queries.update, {
+        answersClash: true,
+        queryId,
+        seen: { source: "" },
+        source: "Client",
+      })
     );
     expect(told.message).toContain("“Source” is now Email.");
   });
@@ -322,6 +322,7 @@ describe("Other records", () => {
     });
     const told = await refusal(
       asha.mutation(api.crm.queries.applySalesDecision, {
+        answersClash: true,
         queryId,
         salesStatus: "Date/Destination Change Required",
         seen: {
@@ -359,6 +360,7 @@ describe("Other records", () => {
     });
     const told = await refusal(
       asha.mutation(api.crm.staff.upsertStaff, {
+        answersClash: true,
         ...form,
         roles: ["HR"],
         seen: { roles: ["Admin"] },

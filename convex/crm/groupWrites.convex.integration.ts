@@ -1019,6 +1019,7 @@ describe("What a refusal says", () => {
       ["Hotel B", "A guess"].flatMap((name) => [
         outcome(
           actor.mutation(m.hotels.updateHotel, {
+            answersClash: true,
             hotelId: theirs.hotelId,
             name: "Taj",
             seen: { name },
@@ -1026,6 +1027,7 @@ describe("What a refusal says", () => {
         ),
         outcome(
           actor.mutation(m.hotels.updateHotel, {
+            answersClash: true,
             hotelId: nobodys.hotelId,
             name: "Taj",
             seen: { name },
@@ -1033,6 +1035,7 @@ describe("What a refusal says", () => {
         ),
         outcome(
           actor.mutation(m.tickets.updatePnr, {
+            answersClash: true,
             pnrId: sharedPnrId,
             route: "BOM-DXB",
             seen: { route: name },

@@ -33,10 +33,10 @@ import {
 import {
   assertStillAsSeen,
   type SeenValues,
-  seenArgs,
   seenDate,
   seenFlag,
   seenLink,
+  seenMutation,
   seenNumber,
   seenText,
 } from "./seenValues";
@@ -489,7 +489,7 @@ export const setJobCardCreatorAccess = mutation({
   returns: staffIdResultValidator,
 });
 
-export const upsertStaff = mutation({
+export const upsertStaff = seenMutation({
   args: {
     active: v.boolean(),
     confirmationDate: v.optional(v.string()),
@@ -510,7 +510,6 @@ export const upsertStaff = mutation({
     reportingManagerName: v.optional(v.string()),
     reportingManagerStaffId: v.optional(v.string()),
     roles: v.array(v.string()),
-    ...seenArgs,
     staffId: v.optional(v.string()),
   },
   handler: async (ctx, sent) => {

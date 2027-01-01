@@ -16,9 +16,9 @@ import {
 import { boundedPaginationOptions, mapInBoundedBatches } from "./paginationPolicy";
 import {
   assertStillAsSeen,
-  seenArgs,
   seenDate,
   seenLink,
+  seenMutation,
   seenText,
   withStoredValues,
 } from "./seenValues";
@@ -291,8 +291,8 @@ export const create = mutation({
   returns: v.object({ id: v.id("staffTravelPlans") }),
 });
 
-export const update = mutation({
-  args: { ...travelFields, ...seenArgs, travelId: v.id("staffTravelPlans") },
+export const update = seenMutation({
+  args: { ...travelFields, travelId: v.id("staffTravelPlans") },
   handler: async (ctx, sent) => {
     const { access, record } = await editableTravel(ctx, sent.travelId);
     if (record.status === "cancelled") {

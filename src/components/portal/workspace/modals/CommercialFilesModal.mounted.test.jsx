@@ -1,6 +1,5 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: mounted test callbacks are intentionally local.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
 import { aMoment, dialogIsGone, dialogIsIn, questionIsIn, until } from "../../portalTestWaits";
@@ -251,7 +250,7 @@ describe("CommercialFilesModal", () => {
     answerCommand = ({ seen }) => {
       sent.push(seen);
       return sent.length === 1
-        ? Promise.reject(new ConvexError({ message, now: { note: "Theirs" } }))
+        ? Promise.resolve({ changedMeanwhile: { message, now: { note: "Theirs" } } })
         : Promise.resolve();
     };
     await act(async () => buttonNamed(dialog, "Save note").click());

@@ -1,3 +1,4 @@
+import { failureName } from "@convex/lib/failureName";
 import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "@convex/lib/profileName";
 import { anyApi } from "convex/server";
 import { NextResponse } from "next/server";
@@ -74,7 +75,7 @@ async function handleProfileUpdate(request) {
       user: responseUser,
     });
   } catch (error) {
-    console.error("Profile update error:", error);
+    console.error("Profile update error:", failureName(error));
     return NextResponse.json(
       { error: "Unable to update profile. Please try again." },
       { status: 500 }

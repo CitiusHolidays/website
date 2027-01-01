@@ -42,7 +42,7 @@ import {
   handleUpdateSeatAllocation,
 } from "./seatCommands";
 import { handleGetSeatListRow, handleListSeatAllocations } from "./seatReads";
-import { seenArgs } from "./seenValues";
+import { seenMutation } from "./seenValues";
 import {
   handleCreateTicket,
   handleRemoveManyTickets,
@@ -118,7 +118,7 @@ export const createPnr = mutation({
   returns: pnrIdResultValidator,
 });
 
-export const updatePnr = mutation({
+export const updatePnr = seenMutation({
   args: {
     airline: v.optional(v.string()),
     fareType: v.optional(v.string()),
@@ -126,7 +126,6 @@ export const updatePnr = mutation({
     pnrCode: v.optional(v.string()),
     pnrId: v.string(),
     route: v.optional(v.string()),
-    ...seenArgs,
     status: v.optional(v.string()),
     totalSeats: v.optional(v.number()),
   },
@@ -172,7 +171,7 @@ export const createTicket = mutation({
   returns: ticketIdResultValidator,
 });
 
-export const updateTicket = mutation({
+export const updateTicket = seenMutation({
   args: {
     cabinClass: v.optional(v.string()),
     mealPreference: v.optional(foodPreferenceValidator),
@@ -180,7 +179,6 @@ export const updateTicket = mutation({
     pnrId: v.optional(v.string()),
     seatNumber: v.optional(v.string()),
     seatPreference: v.optional(v.string()),
-    ...seenArgs,
     ticketId: v.string(),
     ticketNumber: v.optional(v.string()),
     ticketStatus: v.optional(ticketStatusValidator),
@@ -245,13 +243,12 @@ export const saveSeatAllocation = mutation({
   returns: seatAllocationIdResultValidator,
 });
 
-export const updateSeatAllocation = mutation({
+export const updateSeatAllocation = seenMutation({
   args: {
     notes: v.optional(v.string()),
     pnrId: v.optional(v.string()),
     seatAllocationId: v.string(),
     seatNumber: v.optional(v.string()),
-    ...seenArgs,
     status: v.optional(seatStatusValidator),
     travellerId: v.optional(v.string()),
   },

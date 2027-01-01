@@ -26,8 +26,8 @@ import {
 import { boundedPaginationOptions, mapInBoundedBatches } from "./paginationPolicy";
 import {
   assertStillAsSeen,
-  seenArgs,
   seenFlag,
+  seenMutation,
   seenNumber,
   seenText,
   withStoredValues,
@@ -323,12 +323,11 @@ export const create = mutation({
   returns: v.object({ id: v.id("externalTourManagerProfiles") }),
 });
 
-export const update = mutation({
+export const update = seenMutation({
   args: {
     ...externalTourManagerFields,
     active: v.boolean(),
     profileId: v.string(),
-    ...seenArgs,
   },
   handler: async (ctx, sent) => {
     const access = await requireHeadOrAdmin(ctx, ["Operations Head"]);

@@ -378,8 +378,11 @@ test("Tells the second person what a colleague saved, keeps their text and saves
   );
   await act(async () => model.modal.updateForm("receivedAmount", "20000"));
   const message = "“Received Amount” is now INR 50,000.";
-  await pressSave(() => rejectSave(new ConvexError({ message, now: { receivedAmount: 50_000 } })));
+  await pressSave(() =>
+    resolveSave({ changedMeanwhile: { message, now: { receivedAmount: 50_000 } } })
+  );
   expect(calls[0].args).toEqual({
+    answersClash: true,
     invoiceId: "invoice-one",
     receivedAmount: 20_000,
     seen: { receivedAmount: 0 },

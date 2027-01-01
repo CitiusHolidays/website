@@ -668,7 +668,8 @@ const nameOf = ({ fullName, givenNames, surname }: Awaited<ReturnType<typeof ope
 async function decide(h: Harness, decision: Decision = {}) {
   const { travellerId = h.ids.asha, who = "ops-head" } = decision;
   const opened = await open(h, "admin", travellerId);
-  return await h.as(who).action(api.crm.passportCheckActions.decidePassportCheck, {
+  const answer = await h.as(who).action(api.crm.passportCheckActions.decidePassportCheck, {
+    answersDuplicate: true,
     decision: decision.decision ?? "verified",
     fields: decision.fields ?? opened.fields,
     reason: decision.reason,
@@ -676,6 +677,10 @@ async function decide(h: Harness, decision: Decision = {}) {
     shownName: decision.shownName ?? nameOf(opened),
     travellerId,
   });
+  if ("duplicateOf" in answer) {
+    throw new Error(`Same number as ${answer.duplicateOf}`);
+  }
+  return answer;
 }
 
 /** Asha's details applied from a scan and marked verified, a second later. */
@@ -1459,8 +1464,18 @@ describe("deciding a check", () => {
   test("a number another traveller on the Job Card holds is refused by name", async () => {
     const h = await seed();
     await upload(h, h.ids.rohit, { number: ASHA.number });
-    await expect(decide(h, { fields: ASHA_FIELDS })).rejects.toThrow(
-      "Rohit Verma on this Job Card has the same passport number. Correct one of them before marking this passport verified."
+    await expect(decide(h, { fields: ASHA_FIELDS })).rejects.toThrow("Same number as Rohit Verma");
+    // A page from before the answer gets an error, which is logged and so names nobody.
+    const opened = await open(h);
+    const older = h.as("ops-head").action(api.crm.passportCheckActions.decidePassportCheck, {
+      decision: "verified",
+      fields: ASHA_FIELDS,
+      revision: opened.revision,
+      shownName: nameOf(opened),
+      travellerId: h.ids.asha,
+    });
+    await expect(older).rejects.toThrow(
+      "Another traveller on this Job Card has the same passport number. Correct one of them before marking this passport verified."
     );
     expect(await passportOf(h, h.ids.asha)).toBeNull();
     await decide(h, {
@@ -1475,7 +1490,7 @@ describe("deciding a check", () => {
   });
 
   describe("finds the same number on the Job Card", () => {
-    const refused = "Rohit Verma on this Job Card has the same passport number.";
+    const refused = "Same number as Rohit Verma";
     /** Changes Rohit's stored record to what an older version of the CRM stored. */
     const storedAs = async (h: Harness, fields: Partial<Doc<"passportDetails">>) =>
       await h.t.run(async (ctx) => {
@@ -2028,7 +2043,7 @@ describe("no plaintext", () => {
 
 describe("31 February on a passport", () => {
   const UNREAL = { expiryDate: "2031-02-31" };
-  const REFUSED = "Expiry Date: 31/02/2031 is not a real date";
+  const REFUSED = "Expiry Date is not a real date";
 
   test("is refused beside an upload, and in a correction", async () => {
     const { h } = await verified();

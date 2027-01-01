@@ -680,7 +680,7 @@ describe("customer app privacy and safety (review of PR 315)", () => {
       })
     );
     await expect(invite(t, ids.jobCardId, unknownAge, 21)).rejects.toThrow(
-      "Record whether Child Unknownage is an adult"
+      "Record whether each traveller is an adult"
     );
     const { rows } = await asStaff(t, "ops-head").query(api.customerTripInvites.listForJobCard, {
       jobCardId: ids.jobCardId,

@@ -18,6 +18,7 @@ import {
   useReportUnsavedChanges,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
@@ -27,7 +28,7 @@ import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
 import { formatCount } from "@/lib/countMessage";
 import { requestDocumentPreview } from "@/lib/portal/documentPreview";
-import { ChangedMeanwhileError, sendChange } from "@/lib/portal/recordChanges";
+import { ChangedMeanwhileError } from "@/lib/portal/recordChanges";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
@@ -220,7 +221,7 @@ function CommercialFileNoteEditor({
   row: CommercialFileRow;
 }) {
   const toast = usePortalToast();
-  const updateNote = useMutation(api.crm.commercialFiles.updateNote);
+  const updateNote = useClashMutation(api.crm.commercialFiles.updateNote);
   const [note, setNote] = useState(row.note || "");
   const [opened, setOpened] = useState(note);
   const [problem, setProblem] = useState("");
@@ -234,7 +235,7 @@ function CommercialFileNoteEditor({
     }
     setProblem("");
     try {
-      await sendChange(() => updateNote({ fileId: row.id, note, seen: { note: opened } }));
+      await updateNote({ fileId: row.id, note, seen: { note: opened } });
       toast.success("File note updated.");
       onClose();
     } catch (noteError) {

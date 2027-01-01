@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { ConvexError } from "convex/values";
 import type { JsonValue } from "@/lib/jsonValue";
 import {
   createProductionModalCommandAdapter,
@@ -8,7 +7,7 @@ import {
 } from "@/lib/portal/modalCommandAdapter";
 import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import { createFocusedEditModalForm } from "@/lib/portal/modalLifecycle";
-import { changeForm, UnfinishedSaveError } from "@/lib/portal/recordChanges";
+import { ChangedMeanwhileError, changeForm, UnfinishedSaveError } from "@/lib/portal/recordChanges";
 import { NOTHING_CHANGED } from "./saveChanges";
 
 type Sent = [string, Record<string, JsonValue>];
@@ -132,7 +131,7 @@ describe("A saved record gets only what this person changed", () => {
     const now = { receivedAmount: 50_000 };
     const { saveUnfinished, save, sent } = server((_command, count) => {
       if (count === 1) {
-        throw new ConvexError({ message: "“Received Amount” is now INR 50,000.", now });
+        throw new ChangedMeanwhileError("“Received Amount” is now INR 50,000.", now);
       }
       return { id: "invoice1" };
     });
@@ -147,7 +146,7 @@ describe("A saved record gets only what this person changed", () => {
   test("After a refusal a field this person left alone takes the new value", async () => {
     const { saveUnfinished, save, sent } = server((_command, count) => {
       if (count === 1) {
-        throw new ConvexError({ message: "“Cash Amount” is now INR 50.", now: { cashAmount: 50 } });
+        throw new ChangedMeanwhileError("“Cash Amount” is now INR 50.", { cashAmount: 50 });
       }
       return { id: "expense1" };
     });

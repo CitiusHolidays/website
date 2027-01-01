@@ -7,6 +7,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { keyedHash, keyedHashOfPlain, mergePassportPayloads } from "../lib/encryption";
+import { failureName } from "../lib/failureName";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { type EarlierImport, passportHashesOf } from "./earlierImportValues";
 import { passengerImportBatchCount, passengerImportBatchRowCount } from "./importBatchPolicy";
@@ -646,7 +647,7 @@ export async function resolveGuardianLinksAfterFinalBatch(
       jobCardId: args.jobCardId,
     });
   } catch (error) {
-    console.error("Failed to resolve imported guardian links:", error);
+    console.error("Failed to resolve imported guardian links:", failureName(error));
     return {
       linked: 0,
       warnings: [
@@ -679,7 +680,7 @@ async function logCompletedImport(
       operationId,
     });
   } catch (activityError) {
-    console.error("Failed to log completed passenger import:", activityError);
+    console.error("Failed to log completed passenger import:", failureName(activityError));
   }
 }
 

@@ -61,7 +61,7 @@ mock.module("@convex/_generated/api", () => ({
 mock.module("convex/react", () => ({
   useMutation: (reference) => (args) => {
     mutations.push([reference, args]);
-    return Promise.resolve(null);
+    return Promise.resolve(state.answers?.shift() ?? null);
   },
   usePaginatedQuery: (reference, args) => {
     queries.push([reference, args]);
@@ -343,18 +343,29 @@ test("team notes save against the chosen Job Card, page on demand and report a f
   // Editing sends the words of the feedback, and what the changed one held before.
   await act(async () => button(container, "Edit feedback").click());
   await write(container.querySelector("article textarea"), "Quiet rooms, late breakfast.");
-  await act(async () =>
-    container
-      .querySelector("article form")
-      .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }))
-  );
+  const saveEdit = () =>
+    act(async () =>
+      container
+        .querySelector("article form")
+        .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }))
+    );
+  const message = "“Comments” is now Cold rooms.";
+  state.answers = [{ changedMeanwhile: { message, now: { comment: "Cold rooms." } } }];
+  await saveEdit();
+  expect(container.querySelector('article form [role="alert"]').textContent).toBe(message);
+  expect(container.querySelector("article textarea").value).toBe("Quiet rooms, late breakfast.");
+  // Saving again is on purpose: it is made on what the other person saved.
+  await saveEdit();
+  expect(container.querySelector("article form")).toBeNull();
+  expect(mutations.at(-2)[1].seen).toEqual({ comment: "Quiet rooms." });
   expect(mutations.at(-1)).toEqual([
     "update",
     {
+      answersClash: true,
       category: "hotel",
       comment: "Quiet rooms, late breakfast.",
       feedbackId: "feedback-1",
-      seen: { comment: "Quiet rooms." },
+      seen: { comment: "Cold rooms." },
       vendorName: "",
       vendorRating: null,
     },

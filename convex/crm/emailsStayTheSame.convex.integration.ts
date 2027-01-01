@@ -1,6 +1,7 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { saved } from "../../test-helpers/saved";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
@@ -613,7 +614,7 @@ test("the invitation of a person whose address is corrected before they signed i
       roles: ["Sales"],
       ...fields,
     });
-  const { id: staffId } = await save({ email: "wrong@example.invalid" });
+  const { id: staffId } = saved(await save({ email: "wrong@example.invalid" }));
   await save({ email: "right@example.invalid", staffId: String(staffId) });
   const planned = await o.t.run(async (ctx) =>
     (await ctx.db.system.query("_scheduled_functions").collect())

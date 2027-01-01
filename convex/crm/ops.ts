@@ -50,10 +50,10 @@ import { requestRoomFill } from "./roomFillRequests";
 import {
   assertStillAsSeen,
   type SeenValues,
-  seenArgs,
   seenDate,
   seenFlag,
   seenLink,
+  seenMutation,
   seenText,
 } from "./seenValues";
 import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
@@ -233,7 +233,7 @@ export const createHotel = mutation({
   returns: hotelIdResultValidator,
 });
 
-export const updateHotel = mutation({
+export const updateHotel = seenMutation({
   args: {
     ...travellerHotelArgs,
     checkInDate: v.optional(v.string()),
@@ -243,7 +243,6 @@ export const updateHotel = mutation({
     hotelId: v.string(),
     lateCheckout: v.optional(v.boolean()),
     name: v.optional(v.string()),
-    ...seenArgs,
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -1161,7 +1160,7 @@ export async function updateTourManagerForTest(
   return { id };
 }
 
-export const updateTourManager = mutation({
+export const updateTourManager = seenMutation({
   args: {
     availabilityDate: v.optional(v.string()),
     callingStatus: v.optional(
@@ -1175,7 +1174,6 @@ export const updateTourManager = mutation({
     notes: v.optional(v.string()),
     phone: v.optional(v.string()),
     reportingInstructions: v.optional(v.string()),
-    ...seenArgs,
     staffId: v.optional(v.string()),
     status: v.optional(
       v.union(v.literal("Available"), v.literal("Assigned"), v.literal("Inactive"))

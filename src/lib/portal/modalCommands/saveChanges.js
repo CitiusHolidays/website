@@ -2,7 +2,6 @@ import {
   ChangedMeanwhileError,
   changedFields,
   formValue,
-  sendChange,
   UnfinishedSaveError,
 } from "@/lib/portal/recordChanges";
 import { mapMutationError } from "@/lib/portal/runMutation";
@@ -38,7 +37,7 @@ function refusedChange(error, { current, form, opened }) {
 /** Sends a command that names what it was made on, and tells the form when the server refuses it. */
 export async function sendSeen(form, { current, opened }, send) {
   try {
-    await sendChange(send);
+    await send();
   } catch (error) {
     throw error instanceof ChangedMeanwhileError
       ? refusedChange(error, { current, form, opened })
