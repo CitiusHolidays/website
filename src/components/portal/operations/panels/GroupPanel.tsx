@@ -10,11 +10,15 @@ import { useOperations } from "../operationsContext";
 import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
 import { useDatesQuestion } from "./useDatesQuestion";
+import { useSaveAgain } from "./useSaveAgain";
 
 function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }) {
   const { finish } = useOperations();
   const create = useDueSoonMutation(api.crm.jobCards.createTravelBatch);
-  const update = useDueSoonMutation(api.crm.jobCards.updateTravelBatch);
+  const update = useSaveAgain(
+    useDueSoonMutation(api.crm.jobCards.updateTravelBatch),
+    ({ travelBatchId }) => travelBatchId
+  );
   const save = useSave();
   const isRight = useDatesQuestion();
   const [before] = useState({

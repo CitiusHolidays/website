@@ -13,6 +13,7 @@ import { useOperations } from "../operationsContext";
 import type { Hotel } from "../useHotels";
 import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
+import { useSaveAgain } from "./useSaveAgain";
 import { YES_NO, yesNo } from "./yesNo";
 
 const TEXTS = [
@@ -49,7 +50,7 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const { finish } = useOperations();
   const { confirm } = usePortalConfirm();
   const create = useMutation(api.crm.ops.createHotel);
-  const update = useClashMutation(api.crm.ops.updateHotel);
+  const update = useSaveAgain(useClashMutation(api.crm.ops.updateHotel), ({ hotelId }) => hotelId);
   const remove = useMutation(api.crm.ops.removeHotel);
   const groups = useTripGroups(trip.jobCardId) ?? [];
   const save = useSave();

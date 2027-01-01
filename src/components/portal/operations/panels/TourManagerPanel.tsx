@@ -18,6 +18,7 @@ import {
   useManagers,
 } from "../useManagers";
 import { PanelBody, PanelMessage, Problem, type TripPanelProps, useSave } from "./panelParts";
+import { useSaveAgain } from "./useSaveAgain";
 
 /** "Farah Khan", "Farah Khan and Omar Ali" */
 const listOf = (names: readonly string[]) =>
@@ -50,7 +51,10 @@ function ReportingNote({
   isOneOfMore: boolean;
 }) {
   const { finish, thing } = useOperations();
-  const update = useDueSoonMutation(api.crm.ops.updateTourManager);
+  const update = useSaveAgain(
+    useDueSoonMutation(api.crm.ops.updateTourManager),
+    ({ tourManagerId }) => tourManagerId
+  );
   const remove = useDueSoonMutation(api.crm.ops.removeTourManager);
   const { confirm } = usePortalConfirm();
   const save = useSave();

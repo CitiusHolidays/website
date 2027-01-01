@@ -40,6 +40,7 @@ import { isGoing, isInGroup, type Person, useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type Save, type TripPanelProps, useSave } from "./panelParts";
 import { usePerson, useVisaRecord } from "./usePerson";
 import { usePicture } from "./usePicture";
+import { useSaveAgain } from "./useSaveAgain";
 import { useSetVisas } from "./VisasPanel";
 import { YES_NO, yesNo } from "./yesNo";
 
@@ -245,7 +246,10 @@ function TripFields({ children, draft, person, set, trip }: FieldsProps & { chil
 /** The notes on the visa, with what they were typed over, so nobody writes over somebody else's. */
 function useVisaNotes(travellerId: string) {
   const record = useVisaRecord(travellerId);
-  const update = useClashMutation(api.crm.visa.updateRecord);
+  const update = useSaveAgain(
+    useClashMutation(api.crm.visa.updateRecord),
+    ({ visaRecordId }) => visaRecordId
+  );
   const [typed, setTyped] = useState<{ notes: string; seen: string } | null>(null);
   const seen = typed?.seen ?? record?.notes ?? "";
   const notes = typed?.notes ?? seen;
@@ -566,7 +570,10 @@ function PersonForm({
   trip: Departure;
 }) {
   const { finish, open } = useOperations();
-  const update = useClashMutation(api.crm.travellers.update);
+  const update = useSaveAgain(
+    useClashMutation(api.crm.travellers.update),
+    ({ travellerId }) => travellerId
+  );
   const updateCall = useMutation(api.crm.travellers.updateCallingStatus);
   const setVisas = useSetVisas();
   const save = useSave();

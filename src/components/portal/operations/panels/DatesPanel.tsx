@@ -10,10 +10,14 @@ import { type Departure, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PanelBody, PanelForm, type TripPanelProps, useSave } from "./panelParts";
 import { useDatesQuestion } from "./useDatesQuestion";
+import { useSaveAgain } from "./useSaveAgain";
 
 function DatesForm({ trip }: { trip: Departure }) {
   const { finish } = useOperations();
-  const update = useDueSoonMutation(api.crm.jobCards.update);
+  const update = useSaveAgain(
+    useDueSoonMutation(api.crm.jobCards.update),
+    ({ jobCardId }) => jobCardId
+  );
   const save = useSave();
   const isRight = useDatesQuestion();
   const [before] = useState({
