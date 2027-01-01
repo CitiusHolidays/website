@@ -8,6 +8,7 @@ import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
+import { changedFields } from "@/lib/portal/recordChanges";
 import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import type { Hotel } from "../useHotels";
@@ -15,18 +16,6 @@ import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
 import { useSaveAgain } from "./useSaveAgain";
 import { YES_NO, yesNo } from "./yesNo";
-
-const TEXTS = [
-  "address",
-  "checkInDate",
-  "checkOutDate",
-  "city",
-  "mapPlace",
-  "name",
-  "phone",
-  "specialInstructions",
-  "travellerNote",
-] as const;
 
 function draftFrom(hotel: Hotel | null, trip: Departure) {
   return {
@@ -46,6 +35,13 @@ function draftFrom(hotel: Hotel | null, trip: Departure) {
 }
 type Draft = ReturnType<typeof draftFrom>;
 
+/** The form as the server keeps it: yes and no are true and false there. */
+const asSaved = ({ earlyCheckIn, lateCheckout, ...texts }: Draft) => ({
+  ...texts,
+  earlyCheckIn: earlyCheckIn === "yes",
+  lateCheckout: lateCheckout === "yes",
+});
+
 function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const { finish } = useOperations();
   const { confirm } = usePortalConfirm();
@@ -61,28 +57,20 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
     setDraft((now) => ({ ...now, [name]: value }));
   const rooms = tripThing("rooms", trip);
   const send = async () => {
-    const { earlyCheckIn, lateCheckout, ...texts } = draft;
     const isSaved = await save.run(async () => {
       if (!hotel) {
+        const { earlyCheckIn, lateCheckout, ...texts } = asSaved(draft);
         const { id } = await create({ ...texts, jobCardId: trip.jobCardId });
-        if (earlyCheckIn === "yes" || lateCheckout === "yes") {
-          await update({
-            earlyCheckIn: earlyCheckIn === "yes",
-            hotelId: id,
-            lateCheckout: lateCheckout === "yes",
-          });
+        if (earlyCheckIn || lateCheckout) {
+          await update({ earlyCheckIn, hotelId: id, lateCheckout });
         }
         return;
       }
-      await update({
-        ...texts,
-        earlyCheckIn: earlyCheckIn === "yes",
-        hotelId: hotel.id,
-        lateCheckout: lateCheckout === "yes",
-        seen: Object.fromEntries(
-          TEXTS.filter((name) => before[name] !== draft[name]).map((name) => [name, before[name]])
-        ),
-      });
+      // Every field of the form is compared here, so a new one is never sent without what was seen.
+      const changes = changedFields({ current: asSaved(draft), opened: asSaved(before) });
+      if (changes) {
+        await update({ ...changes.fields, hotelId: hotel.id, seen: changes.seen });
+      }
     });
     if (isSaved) {
       finish({ message: `${draft.name} is saved.`, next: rooms });

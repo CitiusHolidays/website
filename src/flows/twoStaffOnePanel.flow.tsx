@@ -64,21 +64,32 @@ async function fileTrip({ db }: MutationCtx) {
     addPerson("OMAR", "ALI"),
   ]);
   // One child has a guardian and the consent, the other has neither.
-  const [kavi, tara] = await Promise.all([
+  const [kavi, tara, hotelId] = await Promise.all([
     addPerson("KAVI", "SEN", {
       firstGuardianTravellerId: meera,
       isMinor: true,
       parentalConsent: { note: "By email", receivedAt: 1, recordedByName: "Somebody" },
     }),
     addPerson("TARA", "GILL", { isMinor: true }),
+    db.insert("hotels", {
+      ...filed,
+      address: "1 Beach Road",
+      checkInDate: inDays(50),
+      checkOutDate: inDays(60),
+      city: "Ubud",
+      jobCardId,
+      name: "Palm Hotel",
+      phone: "+919800000099",
+    }),
   ]);
-  return { dev, kavi, meera, tara, trip: `${jobCardId}~${north}` };
+  return { dev, hotelId, kavi, meera, tara, trip: `${jobCardId}~${north}` };
 }
 type Trip = Awaited<ReturnType<typeof fileTrip>>;
 
 /** Every panel that is walked. Another one is a line here, with the address it opens at. */
 const PANELS = {
   children: ({ trip }: Trip) => `children.${trip}`,
+  hotel: ({ hotelId, trip }: Trip) => `hotel.${trip}.${hotelId}`,
 };
 type PanelName = keyof typeof PANELS;
 
@@ -154,7 +165,8 @@ function expectSaved(changed: string, told: string) {
 const atPlace = (names: readonly string[], place: number) => names[place] ?? "";
 
 // This reads the screen in this process, so the runner that draws in another browser leaves it out.
-const panels: readonly PanelName[] = getFlowRuntime().mode === "memory" ? ["children"] : [];
+const panels: readonly PanelName[] =
+  getFlowRuntime().mode === "memory" ? ["children", "hotel"] : [];
 for (const panel of panels) {
   for (const { isCutOff, line } of LINES) {
     defineFlow(
@@ -343,4 +355,22 @@ if (panels.includes("children")) {
       });
     }
   );
+}
+
+if (panels.includes("hotel")) {
+  defineFlow("hotel: a value that changes once more after the refusal is told again", async () => {
+    await withPanel("hotel", async ({ office, open, trip }) => {
+      const asha = await open("asha");
+      const hers = await asha.change("phone", 1);
+      for (const phone of ["+919800000031", "+919800000032"]) {
+        // biome-ignore lint/performance/noAwaitInLoops: One colleague saves after the other.
+        await office.file(({ db }) => db.patch("hotels", trip.hotelId, { phone }));
+        expect(await asha.save()).toContain(phone);
+      }
+      expect(await asha.save()).toBe("");
+      asha.close();
+      const stored = await office.file(({ db }) => db.get("hotels", trip.hotelId));
+      expect(stored?.phone).toBe(hers);
+    });
+  });
 }
