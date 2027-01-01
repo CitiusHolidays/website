@@ -110,7 +110,7 @@ let people = [];
 /** The passports the server has: their two dates and revision, and what was sent to save them. */
 let passports = {};
 const sent = [];
-const DOUBT = /colleague|not saved/;
+const DOUBT = /colleague|not (?:be )?saved/;
 const LOST = "[CONVEX A(crm/x:y)] Connection lost while action was in flight";
 const STALE =
   "This passport changed while you were checking it. Open it again and check the new details.";
@@ -151,6 +151,29 @@ function saveDates(args) {
   }
   return Promise.resolve({ revision: revision + 1 });
 }
+/** What the server answers to a new passport by itself, instead of saving it. */
+let refusal = null;
+function saveNew(args) {
+  sent.push(args);
+  if (refusal) {
+    return refusal();
+  }
+  if (dropsLine === "before") {
+    return Promise.reject(new Error(LOST));
+  }
+  const { expiryDate, issueDate, number, revision, travellerId } = args;
+  if (revision !== (passports[travellerId]?.revision ?? 1)) {
+    return Promise.reject(new ConvexError(STALE));
+  }
+  passports[travellerId] = { expiryDate, issueDate, number, revision: revision + 1 };
+  return dropsLine === "after"
+    ? Promise.reject(new Error(LOST))
+    : Promise.resolve({ revision: revision + 1 });
+}
+const ACTIONS = {
+  saveNewPassport: saveNew,
+  savePassportDates: (args) => (refusal ? refusal() : saveDates(args)),
+};
 
 mock.module("next/navigation", () => ({
   usePathname: () => "/portal/operations/todo",
@@ -158,8 +181,7 @@ mock.module("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(useSyncExternalStore(watch, () => location.search)),
 }));
 mock.module("convex/react", () => ({
-  useAction: (action) =>
-    getFunctionName(action).endsWith(":savePassportDates") ? saveDates : nothing,
+  useAction: (action) => ACTIONS[getFunctionName(action).split(":")[1]] ?? nothing,
   useConvex: () => ({}),
   useMutation: (mutation) =>
     getFunctionName(mutation).endsWith(":openPassportCheck") ? openPassport : async () => null,
@@ -255,13 +277,14 @@ afterEach(async () => {
   passports = {};
   sent.length = 0;
   dropsLine = "";
+  refusal = null;
   TRIPS[0].passportsRunningOut = PEOPLE;
 });
 afterAll(() => dom.window.close());
 
 async function open(address = "", page = "todo") {
   history.replaceState(null, "", `${PAGE}${address}`);
-  root = parts.createRoot(document.body.appendChild(document.createElement("div")));
+  root = parts.createRoot(document.body.appendChild(document.createElement("main")));
   const access = {
     allowed: true,
     permissions: parts.getPermissionsForRoles(roles),
@@ -406,13 +429,13 @@ test("the line drops after the save: it says that it is saved, and goes on", asy
   expect(document.activeElement.textContent).toBe("Next: Guest 2");
 });
 
-test("the line drops before the save: it says that it is not saved yet, and keeps what was typed", async () => {
+test("the line drops before the save: it says that it may not be saved yet, and keeps what was typed", async () => {
   passports = { wrong1: WRONG };
   await open("?thing=expiry.dubai.wrong.wrong1");
   await wait();
   dropsLine = "before";
   await typeAndEnter("18/04/2033");
-  expect(dialog().textContent).toContain("These dates are not saved yet.");
+  expect(dialog().textContent).toContain("These dates may not be saved yet.");
   expect(field("expiryDate").value).toBe("18/04/2033");
 });
 
@@ -512,6 +535,216 @@ test.each([
   expect(dialog().textContent).toContain(why);
   expect(field("expiryDate")).toBeNull();
 });
+
+const NEW = { expiryDate: "01/12/2035", issueDate: "02/12/2025", number: "y7654321" };
+const OLD = { expiryDate: "2027-04-01", issueDate: "2017-04-02", number: "Z1234567" };
+const fill = (name, text) => {
+  const input = field(name);
+  act(() => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+      input,
+      text
+    );
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+};
+/** Types a new passport and saves it. */
+async function typeNew(typed = NEW) {
+  for (const name of ["number", "issueDate", "expiryDate"]) {
+    fill(name, typed[name]);
+  }
+  await press("Save the new passport");
+  await wait();
+}
+async function openNew() {
+  passports = { wrong1: { ...OLD } };
+  await open("?thing=expiry.dubai.new.wrong1");
+  await wait();
+}
+
+test("a new passport: three empty fields, saved together, and what comes after is said", async () => {
+  await openNew();
+  expect([...dialog().querySelectorAll("[data-field-key]")].map((one) => one.value)).toEqual([
+    "",
+    "",
+    "",
+  ]);
+  expect(document.activeElement).toBe(field("number"));
+  expect(dialog().textContent).toContain("the check then asks for the place of issue again");
+  await typeNew();
+  expect(sent).toEqual([
+    {
+      expiryDate: "2035-12-01",
+      issueDate: "2025-12-02",
+      number: "Y7654321",
+      overNewer: false,
+      revision: 1,
+      travellerId: "wrong1",
+    },
+  ]);
+  expect(dialog().textContent).toContain(
+    "The new passport of Guest 1 is saved.The passport ends on 1 December 2035."
+  );
+  expect(dialog().textContent).toContain("is of the old passport");
+  // No number stands in the address.
+  expect(location.href).not.toContain("7654321");
+  await press("Open the person");
+  expect(location.search).toBe("?thing=person.dubai.wrong1");
+});
+
+test.each([
+  [{ number: "" }, "Type the passport number."],
+  [{ number: "TBA" }, "5 to 20 letters and digits"],
+  [{ number: "z1234567" }, "This number is saved already."],
+  [{ issueDate: "" }, "Type the issue date."],
+  [{ expiryDate: "01/12/2024" }, "must end after its issue date"],
+])("a new passport with %j is not sent, and the field says why", async (change, why) => {
+  await openNew();
+  await typeNew({ ...NEW, ...change });
+  expect(sent).toEqual([]);
+  expect(dialog().textContent).toContain(why);
+});
+
+test("a colleague in between: both passports stand there, and a person decides", async () => {
+  await openNew();
+  passports.wrong1 = {
+    expiryDate: "2034-01-01",
+    issueDate: "2024-01-02",
+    number: "X1",
+    revision: 2,
+  };
+  await typeNew();
+  expect(dialog().querySelector(".ops-doubt").textContent).toContain(
+    "Saved now: number X1, issued 2 January 2024, ends 1 January 2034."
+  );
+  expect(field("number").value).toBe("y7654321");
+  expect(passports.wrong1.number).toBe("X1");
+  await press("Save the new passport");
+  await wait();
+  expect(sent.at(-1)).toMatchObject({ overNewer: true, revision: 2 });
+  expect(passports.wrong1).toMatchObject({ number: "Y7654321", revision: 3 });
+});
+
+test("Change opens the two dates again with what is saved", async () => {
+  passports = { wrong1: WRONG };
+  await open("?thing=expiry.dubai.wrong.wrong1");
+  await wait();
+  await typeAndEnter("18/04/2033");
+  await press("Change");
+  await wait();
+  expect(field("expiryDate").value).toBe("18/04/2033");
+  await typeAndEnter("19/04/2033");
+  expect(sent.at(-1)).toMatchObject({ expiryDate: "2033-04-19", revision: 2 });
+  expect(dialog().textContent).toContain("Guest 1 is saved.The passport ends on 19 April 2033.");
+});
+
+const UNREADABLE =
+  "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";
+const SAYS_WHAT_TO_DO =
+  /Wait a moment, then save|Correct one of them first|Try again|Open the passport check/;
+const CLAIMS_NOT_SAVED = /(?:is|are|was|were) not saved/;
+/** Every way a save can end without a clear yes, on both forms. */
+const ENDS = {
+  "another guest has the number": () => Promise.resolve({ duplicateOf: "RAVI SHAH" }),
+  "no answer": () => Promise.reject(new Error(LOST)),
+  "no answer, and nothing can be read after": () => {
+    passports.wrong1.isClosed = true;
+    return Promise.reject(new Error(LOST));
+  },
+  "saved details nobody can read": () => Promise.reject(new ConvexError(UNREADABLE)),
+  "somebody was first, and nothing can be read after": () => {
+    passports.wrong1.isClosed = true;
+    return Promise.reject(new ConvexError(STALE));
+  },
+};
+const FORMS = {
+  new: async () => {
+    await openNew();
+    return typeNew;
+  },
+  wrong: async () => {
+    passports = { wrong1: { ...WRONG } };
+    await open("?thing=expiry.dubai.wrong.wrong1");
+    await wait();
+    return () => typeAndEnter("18/04/2033");
+  },
+};
+test.each(Object.keys(FORMS).flatMap((form) => Object.keys(ENDS).map((end) => [form, end])))(
+  "no dead end and nothing claimed, %s form: %s",
+  async (form, end) => {
+    const save = await FORMS[form]();
+    refusal = ENDS[end];
+    await save();
+    const said = dialog().textContent;
+    expect(said).toMatch(SAYS_WHAT_TO_DO);
+    if (end.startsWith("no answer")) {
+      // It can still arrive, so nobody is told that it is not saved.
+      expect(said).not.toMatch(CLAIMS_NOT_SAVED);
+    }
+    const isUnreadable = end.startsWith("saved details");
+    expect(said.includes("Open the passport check")).toBe(isUnreadable);
+    expect(field("expiryDate") === null).toBe(isUnreadable);
+    if (!isUnreadable) {
+      expect(field("expiryDate").value).toBe(form === "new" ? NEW.expiryDate : "18/04/2033");
+    }
+  }
+);
+
+test.each(["ended", "endingSoon", "endsBeforeTripOver", "gone", "looksWrong"])(
+  "an old link to the two dates of somebody whose passport is %s leads somewhere",
+  async (state) => {
+    passports = { guest: WRONG };
+    TRIPS[0].passportsRunningOut =
+      state === "gone" ? [] : [{ fullName: "GUEST", id: "guest", state }];
+    await open("?thing=expiry.dubai.wrong.guest");
+    await wait();
+    expect(location.search).toBe(
+      state === "looksWrong" ? "?thing=expiry.dubai.wrong.guest" : "?thing=person.dubai.guest"
+    );
+    expect(field("expiryDate") !== null).toBe(state === "looksWrong");
+  }
+);
+
+const KINDS =
+  "add children compare dates details doubt expiry group hotel passports person rooms sheets tickets tourManager visas bringIn columns filters manager several nonsense";
+// Of the trip that is there, those that open with what these made-up answers hold.
+const LINKS = [
+  ...KINDS.split(" ").map((kind) => [kind, "deleted"]),
+  ...["add", "children", "compare", "dates", "expiry", "passports", "nonsense"].map((kind) => [
+    kind,
+    "dubai",
+  ]),
+];
+test.each(LINKS)(
+  "on a phone, closing a link to %s of the trip %s leaves the focus where it can be seen",
+  async (kind, trip) => {
+    // A phone hides the steps while it shows the trips.
+    const { prototype } = dom.window.HTMLElement;
+    prototype.checkVisibility = function isSeen() {
+      return this.closest(".ops-todo-steps") === null;
+    };
+    const { focus } = prototype;
+    prototype.focus = function onlyWhatIsSeen(...how) {
+      if (this.checkVisibility()) {
+        focus.apply(this, how);
+      }
+    };
+    try {
+      await open(`?thing=${kind}.${trip}`);
+      await wait();
+      await act(async () => document.querySelector('[aria-label="Close"]').click());
+      await wait(60);
+      expect(dialog()).toBeNull();
+      const { activeElement } = document;
+      expect(activeElement).not.toBe(document.body);
+      expect(activeElement.closest("main")).not.toBeNull();
+      expect(activeElement.closest(".ops-todo-steps")).toBeNull();
+    } finally {
+      prototype.focus = focus;
+      Reflect.deleteProperty(prototype, "checkVisibility");
+    }
+  }
+);
 
 const focused = () => document.activeElement.textContent;
 test.each(["the button", "the browser"])(

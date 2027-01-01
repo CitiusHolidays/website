@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import {
   type Departure,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PassportDates } from "./PassportDatesPanel";
-import { PanelBody, type TripPanelProps } from "./panelParts";
+import { PanelBody, PanelMessage, type TripPanelProps } from "./panelParts";
 
 /**
  * The list of people, or behind a name the passport of one of them: `wrong.<person>` has the two dates, and
@@ -26,9 +27,31 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
     return <PassportDates isNew personId={personId} trip={trip} />;
   }
   return personId && name === "wrong" ? (
-    <PassportDates personId={personId} trip={trip} />
+    <WrongDates personId={personId} trip={trip} />
   ) : (
     <PeopleOfList isWrong={name === "wrong"} trip={trip} />
+  );
+}
+
+/**
+ * The two dates of somebody whose dates look wrong. An old link to somebody else's leads to the person.
+ * Who was wrong when this opened stays here, so that the words after a save are read.
+ */
+function WrongDates({ personId, trip }: { personId: string; trip: Departure }) {
+  const { finish } = useOperations();
+  const [isWrong] = useState(() =>
+    passportDatePeople(trip).wrong.some(({ id }) => id === personId)
+  );
+  const leadOn = useEffectEvent(() => finish({ next: tripThing("person", trip, personId) }));
+  useEffect(() => {
+    if (!isWrong) {
+      leadOn();
+    }
+  }, [isWrong]);
+  return isWrong ? (
+    <PassportDates personId={personId} trip={trip} />
+  ) : (
+    <PanelMessage busy>Opening…</PanelMessage>
   );
 }
 

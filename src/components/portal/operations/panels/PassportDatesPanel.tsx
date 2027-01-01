@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import { NOT_ONLY_DATES } from "@convex/crm/lib/passportCheckRules";
 import {
   looksWrong,
   type NewPassport,
@@ -118,7 +119,8 @@ const WORDS = {
     notRead:
       "This passport changed meanwhile, and the new dates could not be read. Wait a moment, then save again.",
     notSaved: "The dates were not saved. Try again.",
-    notSure: "No clear answer came back. These dates are not saved yet. Save them again.",
+    notSure:
+      "No clear answer came back. These dates may not be saved yet. Wait a moment, then save them again.",
     save: "Save the dates",
   },
   passport: {
@@ -137,9 +139,11 @@ type Words = (typeof WORDS)[keyof typeof WORDS];
 
 /**
  * What came of a save. `unknown`: the line dropped or the server broke off, so it may be saved, or may be
- * in a moment.
+ * in a moment. `unreadable`: nothing can be saved beside the details there are.
  */
-type Outcome = { kind: "refused"; words: string } | { kind: "saved" | "stale" | "unknown" };
+type Outcome =
+  | { kind: "refused"; words: string }
+  | { kind: "saved" | "stale" | "unknown" | "unreadable" };
 async function outcomeOf(
   save: () => Promise<{ duplicateOf: string } | { revision: number }>,
   { notSaved }: Words
@@ -157,6 +161,9 @@ async function outcomeOf(
       return { kind: "unknown" };
     }
     const words = mapMutationError(error, notSaved);
+    if (words.includes(NOT_ONLY_DATES)) {
+      return { kind: "unreadable" };
+    }
     return changedWhileOpen(words) ? { kind: "stale" } : { kind: "refused", words };
   }
 }
@@ -252,6 +259,7 @@ function NewerDetails({
 function DatesForm({
   isNew,
   onDone,
+  onUnreadable,
   open,
   opened,
   personId,
@@ -260,6 +268,7 @@ function DatesForm({
   /** A new passport, with its number: the fields start empty. */
   isNew: boolean;
   onDone: (done: Done) => void;
+  onUnreadable: () => void;
   /** Answers what is saved now, or null when it could not be read. */
   open: () => Promise<Opened | null>;
   opened: Opened;
@@ -297,6 +306,10 @@ function DatesForm({
       () => (isNew ? saveNew({ ...about, number, overNewer: hasClash }) : saveDates(about)),
       words
     );
+    if (outcome.kind === "unreadable") {
+      onUnreadable();
+      return;
+    }
     const isOpen = outcome.kind === "stale" || outcome.kind === "unknown";
     const now = isOpen ? await open() : null;
     const { hasNewer, isSaved } = standOf(outcome, now, { isNew, revision, typed });
@@ -414,13 +427,19 @@ interface Done {
 function DatesDone({
   done: { expiryDate, isNew, words },
   isForPerson,
+  onChange,
   personId,
+  problem,
   trip,
 }: {
   done: Done;
   /** It was about this person alone, and not about a list of wrong dates. */
   isForPerson: boolean;
+  /** Opens the dates again, as they are saved. */
+  onChange: () => void;
   personId: string;
+  /** Why they did not open again. */
+  problem: string;
   trip: Departure;
 }) {
   const { finish, today } = useOperations();
@@ -464,7 +483,11 @@ function DatesDone({
             Back to the trip
           </Button>
         )}
+        <Button onClick={onChange} type="button" variant="outline">
+          Change
+        </Button>
       </div>
+      <Problem>{problem}</Problem>
     </PanelBody>
   );
 }
@@ -499,8 +522,25 @@ export function PassportDates({
   const { finish } = useOperations();
   const { open, opened, problem } = useOpenedDates(personId);
   const [done, setDone] = useState<Done | null>(null);
+  const [isUnreadable, setUnreadable] = useState(false);
+  /** After a save only the dates are changed: the passport itself is the new one by then. */
+  const [isChange, setChange] = useState(false);
   if (done) {
-    return <DatesDone done={done} isForPerson={isNew} personId={personId} trip={trip} />;
+    return (
+      <DatesDone
+        done={done}
+        isForPerson={isNew}
+        onChange={async () => {
+          if (await open()) {
+            setChange(true);
+            setDone(null);
+          }
+        }}
+        personId={personId}
+        problem={problem}
+        trip={trip}
+      />
+    );
   }
   if (!opened) {
     return problem ? (
@@ -519,7 +559,7 @@ export function PassportDates({
       <PanelBody title={opened.name} why="You can look at this passport, but not change it." />
     );
   }
-  if (!opened.isReadable) {
+  if (isUnreadable || !opened.isReadable) {
     return (
       <UnreadableDetails
         onOpen={() => finish({ next: tripThing("compare", trip, personId) })}
@@ -529,8 +569,9 @@ export function PassportDates({
   }
   return (
     <DatesForm
-      isNew={isNew}
+      isNew={isNew && !isChange}
       onDone={setDone}
+      onUnreadable={() => setUnreadable(true)}
       open={open}
       opened={opened}
       personId={personId}

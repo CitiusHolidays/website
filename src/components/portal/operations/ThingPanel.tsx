@@ -211,7 +211,10 @@ function useFocusOnNext(box: RefObject<HTMLElement | null>, key: string) {
  * left of the trip, and elsewhere to the page.
  */
 function pageItself() {
-  const step = document.querySelector<HTMLElement>(".ops-todo-steps button");
+  // A phone hides the steps while it shows the trips, and a hidden button takes no focus.
+  const step = [...document.querySelectorAll<HTMLElement>(".ops-todo-steps button")].find(
+    (button) => button.checkVisibility?.() ?? true
+  );
   if (step) {
     return step;
   }
