@@ -201,7 +201,7 @@ export default function MiceExhibitionDeck({ items }) {
                       src={item.photo.src}
                     />
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-medium text-xs sm:text-sm">
+                  <span className="wrap-break-word min-w-0 flex-1 font-medium text-xs sm:text-sm">
                     {item.label}
                   </span>
                 </button>
