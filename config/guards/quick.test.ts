@@ -140,3 +140,40 @@ test(
   },
   CHILD_TEST_TIMEOUT_MS
 );
+
+test(
+  "A list put back on purpose stays, when a commit is amended and when no entry moved",
+  async () => {
+    const { git, write } = await projectWithHooks();
+    const before = await git("show", `HEAD:${LIST}`);
+    write("convex/other.ts", "export const other = 1;\n");
+    write(LIST, '{ "utc-day": {} }\n');
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "other");
+    await git("checkout", "-q", "HEAD~1", "--", LIST);
+    write("convex/other.ts", "export const other = 2;\n");
+    await git("commit", "-q", "--amend", "-m", "other", "--", "convex/other.ts");
+    expect(await git("show", `:${LIST}`)).toBe(before);
+    write("convex/other.ts", "export const other = 3;\n");
+    await git("commit", "-q", "-m", "third", "--", "convex/other.ts");
+    expect(await git("show", `:${LIST}`)).toBe(before);
+  },
+  CHILD_TEST_TIMEOUT_MS
+);
+
+test(
+  "A rename that is amended into a commit leaves a list put back alone",
+  async () => {
+    const { git, root, write } = await projectWithHooks();
+    const before = await git("show", `HEAD:${LIST}`);
+    write("convex/other.ts", "export const other = 1;\n");
+    await git("add", "-A");
+    await git("commit", "-q", "-m", "other");
+    await git("mv", "convex/old.ts", "convex/renamed.ts");
+    await git("commit", "-q", "--amend", "-m", "x", "--", "convex/old.ts", "convex/renamed.ts");
+    expect(await git("show", `HEAD:${LIST}`)).toBe(RENAMED);
+    expect(await git("show", `:${LIST}`)).toBe(before);
+    expect(existsSync(join(root, ".git/citius-moved-list"))).toBe(false);
+  },
+  CHILD_TEST_TIMEOUT_MS
+);

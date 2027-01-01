@@ -25,6 +25,8 @@ const OUTSIDE_OXLINT = /^(?:citius-blog|vendor|public)\//;
 /** A change to a rule or to the reviewed list can move any file's result, so all of them run. */
 const GUARD_SOURCE = /^(?:tools\/oxlint\/|oxlint\.config\.ts$)/;
 const LIST = "tools/oxlint/citius/allowances.json";
+/** Says to .husky/post-commit what was moved: the commit before, the old list and the new one. */
+const MOVED_NOTE = "citius-moved-list";
 /** What the guards read: code, and the settings beside it. Pictures and pages stay out. */
 const READ_BY_GUARDS = /\.(?:[cm]?[jt]s|[jt]sx|jsonc?)$|(?:^|\/)\.gitignore$/;
 /** The dependency scan asks the network, which a commit cannot wait for. `bun run doctor` does it. */
@@ -104,6 +106,8 @@ export function copyStaged(root: string) {
  * and in the folder. Only the name changes, so no count can go up.
  */
 export function moveListedRenames(root: string) {
+  const note = resolve(root, git(root, ["rev-parse", "--git-path", MOVED_NOTE]).trim());
+  rmSync(note, { force: true });
   const renames = renamedFiles(root, true);
   const moved = (text: string) => {
     const list: AllowanceList = JSON.parse(text);
@@ -118,7 +122,9 @@ export function moveListedRenames(root: string) {
   const staged = moved(git(root, ["show", `:${LIST}`]));
   if (staged) {
     const id = git(root, ["hash-object", "-w", "--stdin"], staged).trim();
+    const old = git(root, ["rev-parse", `:${LIST}`]).trim();
     git(root, ["update-index", "--cacheinfo", `100644,${id},${LIST}`]);
+    writeFileSync(note, `${git(root, ["rev-parse", "HEAD"]).trim()} ${old} ${id}\n`);
   }
   const inFolder = moved(readFileSync(join(root, LIST), "utf8"));
   if (inFolder) {

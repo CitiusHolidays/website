@@ -1,12 +1,16 @@
 #!/bin/sh
 
 # `git commit -- old new` commits from an index of its own. The reviewed list that the first hook
-# moved is then in the commit and in the folder, and the old one is still staged here. Only that
-# old one is replaced: a list staged for a later commit stays.
+# moved is then in the commit and in the folder, and the old one is still staged here. The first
+# hook leaves a note when it moved an entry. Without one, after an amend, or when something else is
+# staged, this does nothing.
 LIST=tools/oxlint/citius/allowances.json
-staged=$(git rev-parse --quiet --verify ":$LIST") || exit 0
-before=$(git rev-parse --quiet --verify "HEAD~1:$LIST") || exit 0
-now=$(git rev-parse --quiet --verify "HEAD:$LIST") || exit 0
-if [ "$staged" = "$before" ] && [ "$staged" != "$now" ]; then
-  git update-index --cacheinfo "100644,$now,$LIST"
+note=$(git rev-parse --git-path citius-moved-list)
+[ -f "$note" ] || exit 0
+read -r parent old new < "$note"
+rm -f "$note"
+at() { git rev-parse --quiet --verify "$1"; }
+if [ "$(at HEAD~1)" = "$parent" ] && [ "$(at "HEAD:$LIST")" = "$new" ] && [ "$(at ":$LIST")" = "$old" ]; then
+  git update-index --cacheinfo "100644,$new,$LIST"
 fi
+exit 0
