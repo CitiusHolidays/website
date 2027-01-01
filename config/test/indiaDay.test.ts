@@ -10,8 +10,9 @@ const DAY_OF_A_MOMENT =
   /new Date\(((?:[^()]|\([^()]*\))*)\)\s*\.toISOString\(\)\s*\.(?:slice\(0, 10\)|split\("T"\))/g;
 /** No argument is now; the others are names of moments. */
 const MOMENT = /^\s*$|\bnow\b|Now\b|At\b|Date\.now\(\)|[Tt]imestamp/;
-const MOVED_TO_INDIA = /IST_OFFSET_MS|INDIA_OFFSET_MS/;
-const NOT_THE_APP = /\.test\.|\.integration\.|\.fixture\.|\/_generated\//;
+/** To India, or to where the visitor of the website is, by the clock of their own browser. */
+const MOVED = /IST_OFFSET_MS|INDIA_OFFSET_MS|getTimezoneOffset\(\)/;
+const NOT_THE_APP = /\.test\.|\.flow\.|\.integration\.|\.fixture\.|\/_generated\//;
 
 /**
  * The reminders still go by the UTC day. Moving them changes when a run started by hand at night sends
@@ -24,7 +25,7 @@ const WAITS_FOR_THE_OWNER = new Map([
 
 function utcDays(source: string) {
   return [...source.matchAll(DAY_OF_A_MOMENT)].flatMap(([words, from = "", ..._rest]) =>
-    MOMENT.test(from) && !MOVED_TO_INDIA.test(from) ? [words] : []
+    MOMENT.test(from) && !MOVED.test(from) ? [words] : []
   );
 }
 
@@ -33,6 +34,9 @@ test("the check knows a UTC day from an India day and from plain date arithmetic
   expect(utcDays("new Date(Date.now() + 14 * DAY).toISOString().slice(0, 10)")).toHaveLength(1);
   expect(utcDays("new Date(report.submittedAt).toISOString().slice(0, 10)")).toHaveLength(1);
   expect(utcDays("new Date(now + IST_OFFSET_MS).toISOString().slice(0, 10)")).toEqual([]);
+  expect(
+    utcDays("new Date(now - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)")
+  ).toEqual([]);
   expect(utcDays("new Date(Date.parse(day) + DAY).toISOString().slice(0, 10)")).toEqual([]);
 });
 
