@@ -99,6 +99,8 @@ describe("Every notice leads each of its readers to its record, or shows no arro
       (entityType) => recordDestinations({ entityId: "id-1", entityType, title: "" }).length === 0
     );
     expect(without.sort()).toEqual([
+      "googleDrive",
+      "notificationEmail",
       "postTourFeedback",
       "productionTest",
       "staffUser",

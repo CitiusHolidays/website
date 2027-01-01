@@ -168,11 +168,13 @@ const RECORD_DESTINATIONS = {
   externalTourManagerProfile: opened("external-tour-managers", "externalTourManager"),
   // The id is the Job Card the flights were imported for.
   flightGroup: jobCard,
+  googleDrive: nowhere,
   hotel: opened("hotels", "hotel"),
   inboundQueryIntent: opened("inbound-leads", "inboundIntent"),
   invoice: opened("finance", "invoice"),
   jobCard: jobCardDestinations,
   leave: opened("employees-on-leave", "leave"),
+  notificationEmail: nowhere,
   // The id is the traveller's.
   passport: opened("passport", "passport"),
   pnr: opened("flights", "pnr"),

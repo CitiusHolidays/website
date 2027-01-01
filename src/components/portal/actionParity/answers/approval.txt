@@ -1,7 +1,9 @@
 approve
-  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  Admin, Directors, Finance, Director Cement
     open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
     their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
     open request for a trip they guide one group of
   nobody
     approved request
@@ -16,18 +18,22 @@ delete
     rejected request
 
 details
-  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  Admin, Directors, Finance, Director Cement
     open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
     their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
     open request for a trip they guide one group of
   nobody
     approved request
     rejected request
 
 reject
-  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  Admin, Directors, Finance, Director Cement
     open request
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
     their own open request
+  Admin, Directors, Accounts, Finance, Director Cement
     open request for a trip they guide one group of
   nobody
     approved request

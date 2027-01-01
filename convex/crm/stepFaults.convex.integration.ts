@@ -91,11 +91,8 @@ test("A guest sheet broken at any step and imported again adds each guest once",
   expect(steps.length).toBeGreaterThan(5);
 });
 
-/**
- * A fault on main, for its owner to fix: `classifyImportError` calls these words final, so the same
- * sheet never adds the guest. This starts to fail once they are retryable: then drop `.fails`.
- */
-test.fails.each(["fetch failed", "Your request couldn't be completed. Try again later."])(
+/** `classifyImportError` once called these words final, and the same sheet never added the guest. */
+test.each(["fetch failed", "Your request couldn't be completed. Try again later."])(
   'A guest whose save was lost with "%s" comes in with the next import',
   async (words) => {
     await importUnderFaults(words);

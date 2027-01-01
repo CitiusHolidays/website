@@ -49,6 +49,7 @@ export const HAS_A_DEFAULT: Reasons = {
 
 /** Asks something else about the text than "is this a value?", so words like "TBA" may pass. */
 export const ASKS_SOMETHING_ELSE: Reasons = {
+  isPlainValue: "tells a keyed hash from a plain one by its prefix",
   isPortalNavItemActive: "compares two addresses of the app's own",
   isSafePublicWebHref: "any words are an address within the site; it refuses scripts",
 };
@@ -68,6 +69,7 @@ export const OTHER_ARGUMENTS: Given = {
   isOperationStalled: [0, 0],
   isPortalNavItemActive: ["/portal/queries"],
   isQueryCalendarOpen: ["month"],
+  parseVisitDate: [Date.UTC(2040, 0, 1)],
   readCashfreeLink: [{ amountMinor: 100, linkId: "cit_1" }],
   readField: ["name"],
   readText: ["name"],
@@ -82,19 +84,8 @@ export const TAKES_JUNK: Faults = {
     junk: ["a line of a passport with only zeros"],
     why: "answers it with the warning that the number is uncertain, and staff check it",
   },
-  isIsoDate: { junk: ["the 31st of February"], why: "looks at the form only" },
   isPhoneNumber: {
     junk: ["the 31st of February"],
     why: "any 7 to 15 digits with dashes are a phone number, on purpose",
-  },
-  parseDateOnly: { junk: ["the 31st of February"], why: "rolls over to 3 March" },
-  parsePortalDateOnly: { junk: ["the 31st of February"], why: "rolls over to 3 March" },
-  parseRowDate: {
-    junk: [
-      "a line of a passport with only zeros",
-      "the 31st of February",
-      "the 31st of February, in words",
-    ],
-    why: "rolls over to 3 March; used to sort and filter rows the server sent",
   },
 };
