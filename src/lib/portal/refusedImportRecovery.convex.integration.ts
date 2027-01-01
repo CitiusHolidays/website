@@ -42,7 +42,7 @@ async function upload(f: Harness, rows = SHEET) {
 }
 
 const ADVICE =
-  "Import the same sheet again on the Job Card. If a row is not saved again, the reason is beside it, in the check before the upload or in the report after it. Put that right, then import once more. Saved rows are not saved twice.";
+  "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers. If a row is not saved again, the reason is beside it, in the check before the upload or in the report after it. Put that right, then import once more. Saved rows are not saved twice.";
 /** The reasons in the report after the upload. */
 const reasonsOf = (results: Pick<Awaited<ReturnType<typeof upload>>[number], "rowResults">[]) =>
   results.flatMap(({ rowResults = [] }) =>
@@ -171,6 +171,6 @@ test("an import that was only cut off is still just imported again", async () =>
   const [row] = await recovery(f);
   expect(row.words).toBe("1 of 2 rows not saved yet.");
   expect(row.advice).toBe(
-    "Import the same sheet again on the Job Card. Saved rows are not saved twice."
+    "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers. Saved rows are not saved twice."
   );
 });
