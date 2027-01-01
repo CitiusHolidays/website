@@ -8,6 +8,8 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 
 /** What each home leads with, where it is not the first thing on the list. */
 const FIRST_ACTION = { ticketing: "Issue ticket" };
+/** Homes where adding an expense is not the first thing to do. */
+const QUIET_EXPENSE = new Set(["finance", "hr", "operations"]);
 
 export function DashboardQuickActions({ has, openModal, personaId = "" }) {
   const allowed = [
@@ -53,11 +55,12 @@ export function DashboardQuickActions({ has, openModal, personaId = "" }) {
   }
 
   const [primary, ...secondary] = actions;
+  const isQuiet = primary.label === "Add expense" && QUIET_EXPENSE.has(personaId);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
-        className="portal-primary-btn inline-flex gap-2"
+        className={`${isQuiet ? "portal-outline-btn" : "portal-primary-btn"} inline-flex gap-2`}
         onClick={primary.onClick}
         type="button"
       >
