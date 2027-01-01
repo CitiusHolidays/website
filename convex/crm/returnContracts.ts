@@ -504,6 +504,8 @@ export const jobCardCommandCenterResultValidator = v.object({
   visaRecords: v.array(v.object({ status: v.string() })),
   /** For the CRM's page: false for a tour manager's grant that covers only some groups. */
   wholeTrip: v.optional(v.boolean()),
+  /** People who have a room. Absent for an external tour manager, who gets no rooms here. */
+  withRoom: v.optional(v.number()),
 });
 
 const metricTrendDirectionValidator = v.union(

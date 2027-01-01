@@ -11,6 +11,7 @@ import { getChecklistTasksWithFallback } from "./jobCardChecklist";
 import { isExternalTourManagerAccess, PERMISSIONS, publicJobCard, requireStaff } from "./lib";
 import { officeAnnouncementsFor } from "./officeAnnouncementReads";
 import { publicProposalAttachment } from "./proposalAttachments";
+import { countWithRoom } from "./roomPlaces";
 import {
   resolveTravellerGroupScope,
   type TravellerGroupScope,
@@ -237,6 +238,7 @@ export async function handleGetCommandCenter(
         .map((visa) => ({ status: visa.status })),
     };
   }
+  const people = travellers.filter((traveller) => travellerInGroupScope(travellerScope, traveller));
   return {
     checklistTasks: checklistTasks.map((task: CommandCenterChecklistTask) => {
       const fields = {
@@ -280,12 +282,11 @@ export async function handleGetCommandCenter(
       .filter((entry) => entry.roomNumber || !entry.placedBy)
       .map((entry) => ({ id: entry._id })),
     tickets: tickets.map((ticket) => ({ ticketStatus: ticket.ticketStatus })),
-    travellers: travellers
-      .filter((traveller) => travellerInGroupScope(travellerScope, traveller))
-      .map((traveller) => ({
-        passportStatus: traveller.passportStatus ?? "",
-      })),
+    travellers: people.map((traveller) => ({
+      passportStatus: traveller.passportStatus ?? "",
+    })),
     visaRecords: visaRecords.map((visa) => ({ status: visa.status })),
     wholeTrip: args.surface === "connect" ? undefined : travellerScope.kind === "jobCard",
+    withRoom: countWithRoom({ entries: rooming, hotels, people, travellers }),
   };
 }
