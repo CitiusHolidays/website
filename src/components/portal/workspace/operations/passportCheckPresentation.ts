@@ -156,7 +156,7 @@ export function dateAsTyped(typed: string, value: string) {
     : value;
 }
 
-export function isExpired(expiryDate: string, today = new Date()) {
+function isExpired(expiryDate: string, today = new Date()) {
   return getPassportExpiryInfo({ expiryDate, today, travelDate: "" }).level === "expired";
 }
 
