@@ -3,7 +3,13 @@ import {
   DESTINATION_SECTION_KINDS,
   type DestinationGuideContent,
 } from "@convex/lib/destinationGuide";
-import { type VisaWritten, visaDay, visaProblems } from "@convex/lib/visaGuidance";
+import {
+  sameVisaWords,
+  type VisaWritten,
+  visaDay,
+  visaProblems,
+  visaPublishProblems,
+} from "@convex/lib/visaGuidance";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { type TripFigures, tripsLabel } from "./destinationWords";
 
@@ -264,6 +270,26 @@ export function guideProblems(text: GuideText): FieldProblem[] {
       ];
     }),
   ];
+}
+
+/** What the visa part still lacks before travellers can read it, in the order of its fields. */
+export const publishProblems = ({ visa }: GuideText): FieldProblem[] =>
+  visaPublishProblems(writtenVisa(visa)).map(({ field, message }) => ({
+    field: visaField(field),
+    message,
+    part: "visa",
+  }));
+
+/** Whether the words differ from an earlier version that was checked on the same day. */
+export function changedSinceCheck(
+  text: VisaText,
+  earlier: readonly DestinationGuideContent["visa"][]
+) {
+  const visa = writtenVisa(text);
+  return earlier.some(
+    (one) =>
+      visa && one && visa.checkedOn && one.checkedOn === visa.checkedOn && !sameVisaWords(one, visa)
+  );
 }
 
 /** What the phone shows of text that is still being written: no blank line and no half one. */

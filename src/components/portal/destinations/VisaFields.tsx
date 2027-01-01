@@ -7,7 +7,7 @@ import { useActiveIndiaReferenceDate } from "@/components/portal/workspace/usePo
 import { PartNotice } from "../travellerApp/PartNotice";
 import type { Guide } from "./destinationWords";
 import type { GuideEditor } from "./guideEditor";
-import { type VisaText, visaField } from "./guideText";
+import { type VisaText, visaField, visaSummary } from "./guideText";
 
 /** The visa part as it is saved, which says who put in its day. */
 export type Checker = Guide["draft"]["visa"];
@@ -18,9 +18,13 @@ export function useVisaAge(checkedOn: string) {
   return visaCheckAge(checkedOn, today);
 }
 
-function checkedHelp({ checkedOn }: VisaText, saved: Checker) {
+/** Said only once something is written: a page without a Visa part can be published as it is. */
+const neededHelp = (visa: VisaText) => (visaSummary(visa) ? "Needed before you can publish." : "");
+
+function checkedHelp(visa: VisaText, saved: Checker) {
+  const { checkedOn } = visa;
   if (!checkedOn) {
-    return "Needed before you can publish. Travellers see this date.";
+    return `${neededHelp(visa)} Travellers see this date.`.trim();
   }
   const name = saved?.checkedOn === checkedOn ? saved.checkedBy : undefined;
   return `${name ? `Checked by ${name}. ` : ""}Travellers see the visa desk and the date.`;
@@ -33,6 +37,7 @@ export function VisaFields({
   editor,
   messageOf,
   onInside,
+  reworded,
   visa,
 }: {
   /** Days since the check, once they are too many. */
@@ -41,6 +46,8 @@ export function VisaFields({
   editor: GuideEditor;
   messageOf: (field: string) => string;
   onInside: (field: string | null) => void;
+  /** The words changed since the day that stands here. */
+  reworded: boolean;
   visa: VisaText;
 }) {
   const field = (name: keyof VisaText) => ({
@@ -62,7 +69,12 @@ export function VisaFields({
           </PartNotice>
         </div>
       )}
-      <Input {...field("forTravellersWith")} autoComplete="off" label="For travellers with" />
+      <Input
+        {...field("forTravellersWith")}
+        autoComplete="off"
+        help={visa.forTravellersWith.trim() ? "" : neededHelp(visa)}
+        label="For travellers with"
+      />
       <Input {...field("howLong")} autoComplete="off" label="How long it takes" />
       <Textarea
         {...field("documents")}
@@ -78,12 +90,22 @@ export function VisaFields({
         label="Where to apply"
         rows={1}
       />
-      <Input
-        {...field("checkedOn")}
-        help={checkedHelp(visa, checker)}
-        label="Last checked with the embassy"
-        type="date"
-      />
+      <div className="min-w-0">
+        <Input
+          {...field("checkedOn")}
+          help={checkedHelp(visa, checker)}
+          label="Last checked with the embassy"
+          type="date"
+        />
+        <p
+          className="mt-1.5 text-pretty text-[length:var(--portal-meta-size)] text-portal-attention"
+          role="status"
+        >
+          {reworded
+            ? "The text changed but this day did not. Was it checked with the embassy again? Then put in the new day."
+            : null}
+        </p>
+      </div>
       <p className="@[40rem]/fields:col-span-2 text-pretty text-brand-muted text-sm">
         Travellers always read under it: “{VISA_NOTICE}”
       </p>

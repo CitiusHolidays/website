@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import {
   cleanVisa,
   linkPieces,
+  sameVisaWords,
   visaCheckAge,
   visaForTravellers,
   visaProblems,
+  visaPublishProblems,
   visaSource,
   withChecker,
 } from "./visaGuidance";
@@ -79,7 +81,27 @@ test("whoever changes the day checked it; whoever changes a word did not", () =>
   expect(withChecker({ ...VISA, checkedOn: "" }, first, "Ravi")).not.toHaveProperty("checkedBy");
 });
 
-test("travellers get nothing without a day, and never a name", () => {
+test("publishing needs the passport and the day, and nothing of a part that is empty", () => {
+  const missing = (change: Partial<typeof VISA>) =>
+    visaPublishProblems({ ...VISA, ...change }).map(({ field }) => field);
+  expect(missing({})).toEqual([]);
+  expect(missing({ forTravellersWith: " " })).toEqual(["forTravellersWith"]);
+  expect(missing({ checkedOn: "", forTravellersWith: "" })).toEqual([
+    "forTravellersWith",
+    "checkedOn",
+  ]);
+  expect(visaPublishProblems(null)).toEqual([]);
+});
+
+test("the same words on another day are the same words", () => {
+  expect(sameVisaWords(VISA, { ...VISA, checkedOn: "", howLong: " Three sample  days" })).toBe(
+    true
+  );
+  expect(sameVisaWords(VISA, { ...VISA, howLong: "Four" })).toBe(false);
+});
+
+test("travellers get nothing without a passport or a day, and never a name", () => {
+  expect(visaForTravellers({ ...VISA, forTravellersWith: "" })).toBeUndefined();
   expect(visaForTravellers({ ...VISA, checkedOn: "" })).toBeUndefined();
   expect(visaForTravellers(undefined)).toBeUndefined();
   expect(visaForTravellers({ ...VISA, checkedBy: "Asha" })).toEqual({

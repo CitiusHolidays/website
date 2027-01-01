@@ -4,7 +4,7 @@
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { PortalViewToggle } from "@/components/portal/PortalViewToggle";
@@ -28,9 +28,11 @@ import type { GuideEditor } from "./guideEditor";
 import {
   contentOf,
   differingParts,
+  type GuideText,
   matchesHelp,
   type PartKey,
   partName,
+  publishProblems,
   textOf,
 } from "./guideText";
 import { PageState } from "./PageState";
@@ -174,6 +176,52 @@ function menuOf(
   return [...actions, remove];
 }
 
+/**
+ * The sections that are open, and the way to publishing. Something travellers must be told and nobody
+ * wrote yet is asked for at its own field, and only then comes the question whether to publish.
+ */
+function usePublishing(text: GuideText, onMissing: () => void) {
+  const [open, setOpen] = useState<ReadonlySet<PartKey>>(new Set());
+  const [publishing, setPublishing] = useState(false);
+  /** Somebody pressed Publish, so what is missing is said at its field. */
+  const [asked, setAsked] = useState(false);
+  /** The field that takes the focus once its section is open. */
+  const [landing, setLanding] = useState<{ field: string } | null>(null);
+  useEffect(() => {
+    if (landing) {
+      document.querySelector<HTMLElement>(`[data-field-key="${landing.field}"]`)?.focus();
+    }
+  }, [landing]);
+  const missing = publishProblems(text);
+  return {
+    ask: () => {
+      const [first] = missing;
+      setAsked(first !== undefined);
+      if (first) {
+        onMissing();
+        setOpen((now) => new Set(now).add(first.part));
+        setLanding({ field: first.field });
+      } else {
+        setPublishing(true);
+      }
+    },
+    close: () => setPublishing(false),
+    missing: asked ? missing : [],
+    open,
+    publishing,
+    toggle: (part: PartKey) =>
+      setOpen((now) => {
+        const next = new Set(now);
+        if (!next.delete(part)) {
+          next.add(part);
+        }
+        return next;
+      }),
+  };
+}
+
+type Publishing = ReturnType<typeof usePublishing>;
+
 /** Everything there is to write, under what needs a decision first. */
 function Writing({
   className,
@@ -182,6 +230,7 @@ function Writing({
   notice,
   noticeRef,
   photo,
+  publishing: { missing, open, toggle },
 }: {
   className: string;
   desk: GuideDesk;
@@ -190,19 +239,11 @@ function Writing({
   notice: ReactNode;
   noticeRef: RefObject<HTMLDivElement | null>;
   photo: ReactNode;
+  publishing: Publishing;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<PartKey>>(new Set());
   const fieldsRef = useRef<HTMLDivElement>(null);
-  const messages = new Map(problems.map(({ field, message }) => [field, message]));
+  const messages = new Map([...missing, ...problems].map(({ field, message }) => [field, message]));
   const messageOf = (field: string) => messages.get(field) ?? "";
-  const toggle = (part: PartKey) =>
-    setOpen((now) => {
-      const next = new Set(now);
-      if (!next.delete(part)) {
-        next.add(part);
-      }
-      return next;
-    });
   const { text } = state;
   return (
     <div
@@ -236,6 +277,7 @@ function Writing({
         onToggle={toggle}
         open={open}
         problems={problems}
+        published={guide.published?.visa}
         sections={text.sections}
         visa={text.visa}
       />
@@ -263,8 +305,8 @@ export function DestinationEditor({
   const { keep, moved } = useKeepAsNew(editor, offline);
   const photo = useGuidePhoto(guide);
   const { publish, takeBack } = useShown(guide, editor, offline);
-  const [publishing, setPublishing] = useState(false);
   const [view, setView] = useState<"edit" | "phone">("edit");
+  const publishing = usePublishing(text, () => setView("edit"));
   const noticeRef = useRef<HTMLDivElement>(null);
   const choice = useVersionChoice(noticeRef, () => setView("edit"));
   const choosing = state.clash !== null;
@@ -300,7 +342,7 @@ export function DestinationEditor({
             if (!offline) {
               await editor.flush();
             }
-            setPublishing(true);
+            publishing.ask();
           }}
           publishedAt={guide.publishedAt}
           save={desk.save(({ part }) => `${partName(text, part)} needs putting right`)}
@@ -340,6 +382,7 @@ export function DestinationEditor({
                 />
               )
             }
+            publishing={publishing}
           />
           <section
             aria-label="On the phone"
@@ -352,12 +395,12 @@ export function DestinationEditor({
       <PublishGuideDialog
         draft={text}
         name={title}
-        onClose={() => setPublishing(false)}
+        onClose={publishing.close}
         onPublish={async () => {
           await publish();
-          setPublishing(false);
+          publishing.close();
         }}
-        open={publishing && !gone}
+        open={publishing.publishing && !gone}
         published={published}
         trips={guide}
         waiting={unsaved}

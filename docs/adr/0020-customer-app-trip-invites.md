@@ -171,7 +171,7 @@ the library and that page is published: the title, the introduction, the section
 Operations; nothing is generated or guessed from the destination, and a draft is never sent. It is
 the same for everyone on the trip and names no traveller. `destinationInfo.visa` is the page's Visa part
 (`checkedOn`, `documents`, `forTravellersWith`, `howLong`, `whereToApply`, `writtenBy`, `notice`), absent
-unless staff published one with the day they checked it. It stands beside `sections` and is never a kind of
+unless staff published one with the passport it is for and the day they checked it. It stands beside `sections` and is never a kind of
 section, because installed apps draw a section by its kind. An app that shows it shows `checkedOn`,
 `writtenBy` and `notice` with it, leaves out empty fields, and opens only `https` addresses.
 

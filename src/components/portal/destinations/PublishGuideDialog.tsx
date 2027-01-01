@@ -55,9 +55,6 @@ function whyNot(draft: GuideText, changes: number | null, waiting: boolean) {
     return "The last changes are not saved yet. Close this to see why.";
   }
   const { intro, sections, visa } = readableContent(draft);
-  if (visa && !visa.checkedOn) {
-    return "Put in the day the visa part was last checked first.";
-  }
   if (!(intro || sections.length > 0 || visa)) {
     return "Write an introduction or a section first.";
   }

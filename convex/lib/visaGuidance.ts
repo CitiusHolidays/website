@@ -135,6 +135,40 @@ export function visaProblems(written: VisaWritten): { field: VisaField; message:
   return problems;
 }
 
+/** What a draft may still lack and travellers may not: whom it is for, and the day it was checked. */
+export function visaPublishProblems(
+  visa: VisaWritten | null | undefined
+): { field: VisaField; message: string }[] {
+  if (!(visa && hasWords(trimmed(visa)))) {
+    return [];
+  }
+  const { checkedOn, forTravellersWith } = trimmed(visa);
+  return [
+    ...(forTravellersWith
+      ? []
+      : [
+          {
+            field: "forTravellersWith" as const,
+            message: "Say which passport this is for before you publish. Others have other rules",
+          },
+        ]),
+    ...(checkedOn
+      ? []
+      : [
+          {
+            field: "checkedOn" as const,
+            message: "Put in the day it was last checked before you publish",
+          },
+        ]),
+  ];
+}
+
+/** Whether two versions say the same, apart from the day they were checked. */
+export const sameVisaWords = (one: VisaWritten, other: VisaWritten) => {
+  const words = (visa: VisaWritten) => JSON.stringify({ ...trimmed(visa), checkedOn: "" });
+  return words(one) === words(other);
+};
+
 /** Trims it, and drops it when nothing is written. */
 export function cleanVisa(written: VisaWritten | null | undefined): VisaWritten | undefined {
   if (!written) {
@@ -161,9 +195,9 @@ export function withChecker(
   return { ...visa, checkedBy: checkedBy ?? name };
 }
 
-/** What travellers read: nothing without a checked day, and never who checked it. */
+/** What travellers read: nothing without the passport and the checked day, and never who checked it. */
 export function visaForTravellers(visa: VisaStored | undefined): VisaForTravellers | undefined {
-  if (!(visa?.checkedOn && hasWords(visa))) {
+  if (!(visa?.checkedOn && visa.forTravellersWith)) {
     return;
   }
   const { checkedOn, documents, forTravellersWith, howLong, whereToApply } = visa;

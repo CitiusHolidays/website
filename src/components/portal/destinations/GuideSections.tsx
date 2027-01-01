@@ -7,6 +7,7 @@ import { Textarea } from "@/components/portal/PortalModalForm";
 import type { GuideEditor } from "./guideEditor";
 import {
   bodyField,
+  changedSinceCheck,
   charactersLabel,
   type FieldProblem,
   isLinesKind,
@@ -131,12 +132,14 @@ function SectionRow({
 function VisaRow({
   checker,
   open,
+  published,
   wrong,
   ...fields
 }: Omit<SectionProps, "section"> & {
   checker: Checker;
   onToggle: () => void;
   open: boolean;
+  published: Checker;
   visa: VisaText;
   wrong: string;
 }) {
@@ -158,6 +161,7 @@ function VisaRow({
         editor={fields.editor}
         messageOf={fields.messageOf}
         onInside={fields.onInside}
+        reworded={changedSinceCheck(visa, [fields.editor.openedWith.visa, published])}
         visa={visa}
       />
     </SectionRow>
@@ -173,6 +177,7 @@ export function GuideSections({
   onToggle,
   open,
   problems,
+  published,
   sections,
   visa,
 }: Omit<SectionProps, "section"> & {
@@ -180,6 +185,8 @@ export function GuideSections({
   onToggle: (part: PartKey) => void;
   open: ReadonlySet<PartKey>;
   problems: readonly FieldProblem[];
+  /** The visa part travellers read now. */
+  published: Checker;
   sections: readonly SectionText[];
   visa: VisaText;
 }) {
@@ -193,6 +200,7 @@ export function GuideSections({
         onInside={onInside}
         onToggle={() => onToggle("visa")}
         open={open.has("visa")}
+        published={published}
         visa={visa}
         wrong={wrong.get("visa") ?? ""}
       />

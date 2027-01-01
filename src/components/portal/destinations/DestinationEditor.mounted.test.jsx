@@ -545,10 +545,9 @@ const VISA = {
   whereToApply: "https://visa.example.test",
 };
 
-test("the visa part is written, and the page waits for the day it was checked", async () => {
+test("Publish leads to what the visa part lacks: the passport, then the day", async () => {
   await show({ draft: TEXT });
   await openSection("visa");
-  await write("For travellers with", "A Sampleland passport");
   await write("Documents", "Paper one\n\nPaper two");
   await write("How long it takes", "Three sample days");
   await write("Where to apply", "http://visa.example.test");
@@ -556,20 +555,46 @@ test("the visa part is written, and the page waits for the day it was checked", 
   expect(host.textContent).toContain("Write a link in full, starting with https://");
   await write("Where to apply", "https://visa.example.test");
   await until(() => guide.draft.visa && host.textContent.includes("Saved"));
-  expect(guide.draft.visa).toEqual({ ...VISA, checkedOn: "" });
+  expect(guide.draft.visa).toEqual({ ...VISA, checkedOn: "", forTravellersWith: "" });
+  expect(host.textContent).not.toContain("Say which passport");
+  await openSection("visa");
+  await press("Publish");
+  await until(() => document.activeElement === field("For travellers with"));
+  expect(dialog()).toBeNull();
+  expect(field("For travellers with").getAttribute("aria-invalid")).toBe("true");
+  expect(host.textContent).toContain(
+    "Say which passport this is for before you publish. Others have other rules"
+  );
+  await write("For travellers with", "A Sampleland passport");
+  expect(host.textContent).not.toContain("Say which passport");
   expect(phone()).toContain("For travellers with a Sampleland passport");
   expect(phone()).toContain("The embassy decides who gets a visa, and its rules can change.");
   await press("Publish");
-  await until(dialogIsIn);
-  expect(dialog().textContent).toContain("Put in the day the visa part was last checked first.");
-  expect(named("Publish", dialog()).disabled).toBe(true);
-  await press("Keep editing", dialog());
-  await until(dialogIsGone);
+  await until(() => document.activeElement === field("Last checked with the embassy"));
+  expect(host.textContent).toContain("Put in the day it was last checked before you publish");
+  expect(calls.some(([name]) => name === "publish")).toBe(false);
   await write("Last checked with the embassy", "02/03/2020");
   await until(() => guide.draft.visa.checkedOn === "2020-03-02");
   await press("Publish");
   await until(dialogIsIn);
   expect(dialog().textContent).toContain("They get: Introduction and Visa.");
+});
+
+test("new words under the old day ask whether it was checked again, and stop nobody", async () => {
+  const visa = { ...VISA, checkedBy: "Asha Rao" };
+  await show({ draft: { ...TEXT, visa }, published: { ...TEXT, visa }, publishedAt: 1000 });
+  await openSection("visa");
+  const asks = "The text changed but this day did not.";
+  expect(host.textContent).not.toContain(asks);
+  await write("How long it takes", "Nine sample days");
+  expect(host.textContent).toContain(asks);
+  await press("Publish again");
+  await until(dialogIsIn);
+  expect(named("Publish again", dialog()).disabled).toBe(false);
+  await press("Keep editing", dialog());
+  await until(dialogIsGone);
+  await write("Last checked with the embassy", "03/03/2020");
+  expect(host.textContent).not.toContain(asks);
 });
 
 test("an old check asks for a new one, and staff read who made it", async () => {

@@ -151,7 +151,7 @@ describe("the visa part of a destination page", () => {
   test("is not published without the day it was checked", async () => {
     const f = await setup();
     const { id, revision } = await f.save({ ...VISA, checkedOn: "" });
-    await expect(f.publish(id, revision)).rejects.toThrow("the day the visa part was last checked");
+    await expect(f.publish(id, revision)).rejects.toThrow("the day it was last checked");
     // Should such a page ever be stored as published, travellers still read no visa part.
     await f.choose(id);
     await f.t.run(async (ctx) => {
@@ -161,6 +161,22 @@ describe("the visa part of a destination page", () => {
     expect(await f.inAccount()).toBeUndefined();
     expect(await f.inApp()).toMatchObject({ title: "Sampleland" });
     expect(await f.inApp()).not.toHaveProperty("visa");
+  });
+
+  test("is not published without the passport it is for, by any editor", async () => {
+    const f = await setup();
+    const { id, revision } = await f.save({ ...VISA, forTravellersWith: " " });
+    await expect(f.publish(id, revision)).rejects.toThrow("Say which passport this is for");
+    const page = await f.ops.query(api.crm.destinationGuides.get, { guideId: id });
+    expect(page).toMatchObject({ published: null, revision });
+    const filled = await f.save(VISA, { guideId: id, revision });
+    await expect(f.publish(id, filled.revision)).resolves.toMatchObject({ id });
+    // Taking a page back asks for nothing.
+    const draft = await f.save(
+      { ...VISA, forTravellersWith: "" },
+      { guideId: id, revision: filled.revision + 1 }
+    );
+    await expect(f.publish(id, draft.revision, false)).resolves.toMatchObject({ id });
   });
 
   test("a page saved before this part keeps working, and an older editor does not take it away", async () => {

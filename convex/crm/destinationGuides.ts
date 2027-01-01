@@ -8,7 +8,7 @@ import {
   guideMatches,
 } from "../lib/destinationGuide";
 import { photoCover, photoOfGuide } from "../lib/tripCover";
-import { visaForTravellers, withChecker } from "../lib/visaGuidance";
+import { visaForTravellers, visaPublishProblems, withChecker } from "../lib/visaGuidance";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, deleteStorageFile, PERMISSIONS, requireStaff } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -264,8 +264,9 @@ export const publish = mutation({
       throw new ConvexError(CHANGED_ELSEWHERE);
     }
     const { draft } = guide;
-    if (args.shown && draft.visa && !draft.visa.checkedOn) {
-      throw new ConvexError("Put in the day the visa part was last checked before publishing");
+    const [missing] = args.shown ? visaPublishProblems(draft.visa) : [];
+    if (missing) {
+      throw new ConvexError(`Visa: ${missing.message}`);
     }
     if (args.shown && !(draft.intro || draft.sections.length > 0 || draft.visa)) {
       throw new ConvexError("Write an introduction or a section before publishing");
