@@ -1,7 +1,7 @@
 "use client";
 
-import { ConvexError } from "convex/values";
 import { LONGEST_PROFILE_NAME, PROFILE_NAME_TOO_LONG } from "@convex/lib/profileName";
+import { ConvexError } from "convex/values";
 import { m } from "motion/react";
 import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
