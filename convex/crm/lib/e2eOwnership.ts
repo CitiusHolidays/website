@@ -362,19 +362,11 @@ export async function insertWithE2eOwnership<TableName extends TableNames>(
   return documentId;
 }
 
-/** Every traveller write that goes through this file also says which press changed what. */
-async function withMarks<TableName extends TableNames>(
-  ctx: MutationCtx,
-  tableName: TableName,
-  documentId: Id<TableName>,
-  value: PatchValue<TableName>
-): Promise<PatchValue<TableName> | PatchValue<"travellers">> {
-  const travellerId =
-    tableName === "travellers" ? ctx.db.normalizeId("travellers", documentId) : null;
-  const traveller = travellerId && (await ctx.db.get("travellers", travellerId));
-  // SAFETY: the table's name says that the patch is a traveller's.
-  return traveller ? withChangeMarks(ctx, traveller, value as PatchValue<"travellers">) : value;
-}
+/** Whether this row is a traveller's, which the name of its table says. */
+const isTraveller = (
+  tableName: TableNames,
+  document: { _id: string } | null
+): document is Doc<"travellers"> => tableName === "travellers" && document !== null;
 
 /** A traveller write that brings `importedValues` keeps the marks of what staff set themselves. */
 async function withStaffValues<TableName extends TableNames>(
@@ -420,8 +412,11 @@ export async function patchWithE2eOwnership<TableName extends TableNames>(
   // Convex's distributive generic loses the TableName relationship inside this
   // wrapper; callers retain the table-specific PatchValue contract above.
   const own = await withStaffValues(ctx, tableName, documentId, value);
-  // SAFETY: what comes back for a table is a change of that table, as it went in.
-  const written = await withMarks(ctx, tableName, documentId, own as PatchValue<TableName>);
+  // Every traveller write that goes through this file also says which press changed what.
+  // SAFETY: the table's name says that the patch is a traveller's.
+  const written = isTraveller(tableName, document)
+    ? withChangeMarks(ctx, document, own as PatchValue<"travellers">)
+    : own;
   // SAFETY: callers provide a table-correlated Id and PatchValue; Convex's distributive generic loses that relation.
   await ctx.db.patch(tableName, documentId, written as never);
   await countIfTraveller(ctx, tableName, documentId);

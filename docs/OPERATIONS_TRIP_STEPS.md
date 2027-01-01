@@ -31,17 +31,28 @@ the rooms all count people in one way.
 
 ## What can be undone
 
+One rule for every way back (`crm/lib/changeMarks.ts`): it takes back only what still has the mark of its own
+press. Every write of a traveller's group, room, kind of room, food, guest type, who pays, hub, welcome call, visa
+and "travelling" leaves a mark with the id of the press and what was there before, a sheet's too. So what somebody
+chose since stays, also the same value again, or there and back, and the screen names them. A press can be taken
+back again after a later one was taken back. Three marks are kept for each value, in `travellers.lastChanges`, which
+never leaves the server; a screen gets `changedBy`, field by field the id of the press that can still go back.
+Automatic rooms leave a mark as "automatic". A count, a text that follows and `updatedAt` leave none. A row from
+before the marks has no way back.
+
 | Action | Undo | Not possible when |
 | --- | --- | --- |
 | A passport settled by a person | `crm/tripPassports:undo` | Somebody changed or checked the details since, or the person is on another trip. Who has other work on them stays on the trip, without the passport |
 | A passport read by itself | No Undo on a screen. Staff press Compare, then Needs a correction and Send back, or Delete the passport on the person. `crm/tripPassports:undo` takes it back too, but no screen calls it for these | |
 | Not a passport | `crm/tripPassports:undo`, which then waits again | Ten minutes are over: the picture is deleted. Or a colleague settled it since |
-| Move somebody to a room, or out of the rooms | `crm/rooms:undoMove` with the answer of `moveToRoom` | They moved on, or the old room is full |
-| The kind of a room | `crm/rooms:undoRoomKind` with the answer of `setRoomKind` | The kind or the people changed since |
-| One automatic change of rooms | `crm/rooms:undoRun`, when the run has `canUndo` | It moved more than 300 people and is not the first filling. Who moved since stays, and so does who cannot go back |
-| Not travelling | `crm/rooms:setTravelling` with `true` | Never; the old room may be taken |
+| Move somebody to a room, or out of the rooms | `crm/rooms:undoMove` with the answer of `moveToRoom` | The room, its kind or their group was changed or confirmed since, or the old room is full |
+| The kind of a room | `crm/rooms:undoRoomKind` with the answer of `setRoomKind` | The room or its people changed since. Whose own kind was chosen since keeps it |
+| One automatic change of rooms | `crm/rooms:undoRun`, when the run has `canUndo` | It moved more than 300 people and is not the first filling. Whom staff moved, confirmed or put in another group since stays, and so does who cannot go back |
+| The first filling | `crm/rooms:undoRun` with `firstFilling.id`, whatever ran later, switched on or off | The trip was filled again after it was taken back |
+| Not travelling | `crm/rooms:setTravelling` with `undoes`, the press | Somebody said so again since; the old room may be taken |
+| A change for many people: group, kind of room, food, guest type, who pays, hub, welcome call, visa | `crm/putBack:putBack` with the press | It was changed since, or a week ago. A visa gets the days of its steps back. Who changed group gave up the room, and it does not come back |
 | Leave a person to automatic rooms, confirm a room | Move them, or `letAutomatic` | |
-| Compare a passport, visa status, hotel, tour manager, any form | No undo: make the other change | |
+| Compare a passport, hotel, tour manager, any form | No undo: make the other change | |
 | Delete anything | No undo | |
 
 ## The steps
@@ -206,7 +217,11 @@ A group gets its rooms once it has a hotel, a few seconds after the last change,
   stays and is named. The first filling of a trip that waited for its button is undone at any size: it only takes
   people out. Any other change of more than 300 people has no undo. `fillNow` says so first: it changes nothing
   and answers `movesWithoutUndo`, the number of people. Ask "This moves 717 people and cannot be undone in one
-  press", and call it again with `withoutUndo: true`.
+  press", and call it again with `agreedTo`, that number. When more people would move by then, it asks again. Whom
+  staff kept out of the rooms goes along in `letGo`: nobody of them is let go before the yes.
+- A way back of more than 300 people goes in parts too. It is done when `undoneAt` is set, with its last part. One
+  that stopped on the way stays on offer, goes on where it stopped, and nothing new is filled or given before.
+- Whoever changes group leaves the room there behind in the same write, given or typed. The name of a hotel stays.
 - Above 2,000 nothing is filled: `tooManyPeople`, with the sentence to show in `notice`. Rooms are still shown
   and people moved by hand, up to 5,000 people.
 
@@ -235,6 +250,8 @@ the search and the exports read it.
 - `groups`: `travelBatchId`, `batchCode`, `hasHotel`, `extraBeds`, `rooms` and `waiting`. A room has `room`,
   `kind`, `kindConfirmed`, `beds`, `setByStaff`, `toLookAt` and `people` (`id`, `fullName`, `gender`, `isMinor`, `roomType`,
   `roomTypeConfirmed`, `extraBed`, `placedBy`). Somebody who waits has the same person fields and a `reason`.
+- `firstFilling`: the press that began to fill this trip, while it can be taken back: `id`, `people` with a room
+  from the CRM now, and `isHalfUndone` when its way back stopped. Else null.
 - `runs`: the last ten automatic changes, newest first: `id`, `at`, `people`, `canUndo`, `undoneByName`.
 
 Reasons: `age_not_recorded`, `gender_not_recorded`, `child_without_guardian`, `guardian_not_in_group`,
@@ -246,16 +263,16 @@ Changes need `manage:travellers` and the right to change that traveller, as in t
 
 | Function | Arguments | Answer |
 | --- | --- | --- |
-| `crm/rooms:moveToRoom` | `travellerId`, `to`: `{ kind: "room", room, seenPeople }`, `{ kind: "newRoom" }` or `{ kind: "noRoom" }`, `seenRoom?` (the room on the screen, "" for none) | `{ room, before }` |
-| `crm/rooms:undoMove` | `travellerId`, `before` (exactly as `moveToRoom` answered it, all fields), `seenRoom` (the room it moved to, "" for none) | `{ room, note }` |
-| `crm/rooms:setTravelling` | `travellerId`, `travelling`: false for "Not travelling", true to undo it | `{ travelling }` |
-| `crm/rooms:confirmRoomTypes` | `jobCardId` | `{ people, more }`: the kinds nobody had recorded are right, for the whole trip, up to 500 people a call; call it again while `more` |
+| `crm/rooms:moveToRoom` | `travellerId`, `to`: `{ kind: "room", room, seenPeople }`, `{ kind: "newRoom" }` or `{ kind: "noRoom" }`, `seenRoom?` (the room on the screen, "" for none) | `{ room, before, press }` |
+| `crm/rooms:undoMove` | `travellerId`, `before` and `press` (exactly as `moveToRoom` answered them), `seenRoom` (the room it moved to, "" for none) | `{ room, note }` |
+| `crm/rooms:setTravelling` | `travellerId`, `travelling`, `press?`; to take a press back, `undoes` | `{ travelling, changed }`: false when it was so already, or was changed since |
+| `crm/rooms:confirmRoomTypes` | `jobCardId`, `people` (`id` and `roomType` as the screen showed them), `press?` | `{ people, travellerIds }`: the kinds nobody had recorded are right, for these people and kinds only, up to 500 a call |
 | `crm/rooms:confirmRoom` | `jobCardId`, `room`, `seenPeople`, `travelBatchId?` | `{ people }` |
-| `crm/rooms:setRoomKind` | `jobCardId`, `room`, `kind`, `seenPeople`, `travelBatchId?`: the room and everybody in it say this kind | `{ before }` |
-| `crm/rooms:undoRoomKind` | `jobCardId`, `room`, `travelBatchId?`, `before` as answered, `seenKind`: the kind it was set to | `null` |
-| `crm/rooms:letAutomatic` | `travellerId`: give a person back to automatic rooms | `{ id }` |
-| `crm/rooms:fillNow` | `jobCardId`, `withoutUndo?` | `{ changed, more, movesWithoutUndo }` |
-| `crm/rooms:undoRun` | `runId` | `{ undone, kept, stayed }`: `kept` were not put back; `stayed` names those of them who could not go back |
+| `crm/rooms:setRoomKind` | `jobCardId`, `room`, `kind`, `seenPeople`, `travelBatchId?`: the room and everybody in it say this kind | `{ before, press }` |
+| `crm/rooms:undoRoomKind` | `jobCardId`, `room`, `travelBatchId?`, `before` and `press` as answered, `seenKind`: the kind it was set to | `{ note }` |
+| `crm/rooms:letAutomatic` | `travellerId`, `seenRoom`: give a person back to automatic rooms | `{ id }` |
+| `crm/rooms:fillNow` | `jobCardId`, `letGo?`, `agreedTo?` | `{ changed, more, movesWithoutUndo }` |
+| `crm/rooms:undoRun` | `runId` | `{ undone, kept, stayed, more }`: `more` while the rest follows; `kept` were not put back; `stayed` names those of them who could not go back |
 
 Somebody who is not travelling is left out of every count, step and room. The record, tickets and visa
 stay, and the traveller app closes for them, as for every cancelled traveller. Undone after the rooms
@@ -266,5 +283,5 @@ people in it by now who may not share with this one.
 
 `seenPeople` holds the ids of everybody the screen showed in that room, `[]` for an empty one. When others are
 in it by now, nothing is saved, and the sentence says who is. `note` of an undo is null, or a sentence to
-show: a colleague confirmed the room since, so the others in it stay. Every automatic change is one line in
+show: somebody changed the others in the room since, so the others in it stay. Every automatic change is one line in
 the activity log by "Automatic rooms". People of an undone change count as set by staff afterwards.

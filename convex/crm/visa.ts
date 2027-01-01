@@ -667,7 +667,7 @@ export async function setVisaOf(
     updatedAt: now,
     updatedBy: access.authUserId ?? "unknown",
     // Said again, it was reached on the day it was reached.
-    ...(record?.status === status ? {} : visaMoment(status, now)),
+    ...propertiesWhen(record?.status !== status, () => visaMoment(status, now)),
   };
   const recordId = record?._id
     ? record._id

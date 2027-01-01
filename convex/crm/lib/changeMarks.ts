@@ -1,6 +1,7 @@
 import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
+import { propertiesWhen } from "../../lib/runtimeValues";
 import { roomKey, writtenRoom } from "./roomText";
 import { isTravelling } from "./travellerCounting";
 
@@ -56,8 +57,8 @@ type Traveller = Doc<"travellers">;
 
 /** The press of a job of the CRM, such as automatic rooms. */
 export const AUTOMATIC_PRESS = "automatic";
-/** As many presses as one browser keeps to take back. */
-const KEPT = 5;
+/** Of each value: who takes back more presses than these one after another is refused the older ones. */
+const KEPT = 3;
 /** A press can be taken back for a week. */
 export const WAY_BACK_MS = 7 * 86_400_000;
 
@@ -99,7 +100,9 @@ interface Press {
 }
 const presses = new WeakMap<object, Press>();
 
-const newPress = (): string => crypto.randomUUID();
+/** A press nobody named. No screen can take it back, so it is short and no screen is told of it. */
+const UNNAMED = "~";
+const newPress = () => `${UNNAMED}${crypto.randomUUID().slice(0, 13)}`;
 
 function pressOf(ctx: MutationCtx) {
   const press = presses.get(ctx) ?? { chosen: new Map(), id: newPress(), isWayBack: false };
@@ -169,14 +172,15 @@ export function canGoBack(traveller: Traveller, field: MarkedField, press: strin
 export const isRoomAutomatic = (traveller: Traveller) =>
   [undefined, AUTOMATIC_PRESS].includes(marksOf(traveller, "room")[0]?.press);
 
-/** For a screen: which press can still be taken back on which field. Ids, never a value. */
+/** For a screen: which press can still be taken back on which value. Ids, never a value. */
 export const pressesOf = (traveller: Traveller) =>
   Object.fromEntries(
     MARKED_FIELDS.flatMap((field) => {
-      const [mark] = marksOf(traveller, field);
-      const isOffered =
-        mark && mark.press !== AUTOMATIC_PRESS && canGoBack(traveller, field, mark.press);
-      return isOffered ? [[field, mark.press]] : [];
+      const press = marksOf(traveller, field)[0]?.press;
+      const isNamed = press && press !== AUTOMATIC_PRESS && !press.startsWith(UNNAMED);
+      return isNamed && field !== "room" && canGoBack(traveller, field, press)
+        ? [[field, press]]
+        : [];
     })
   );
 
@@ -226,8 +230,8 @@ export function withChangeMarks(
       gave,
       had,
       press: how?.isAutomatic ? AUTOMATIC_PRESS : id,
-      ...(how?.visa ? { visa: how.visa } : {}),
-      ...(wasGuess ? { wasGuess } : {}),
+      ...propertiesWhen(how?.visa, () => ({ visa: how?.visa })),
+      ...propertiesWhen(wasGuess, () => ({ wasGuess })),
     };
     const marks = marksAfter(marksOf(before, field), mark, isWayBack && !how?.isAutomatic);
     return [[field, marks] as const];
@@ -236,7 +240,7 @@ export function withChangeMarks(
     return patch;
   }
   const lastChanges = Object.fromEntries(
-    [...Object.entries({ ...before.lastChanges, ...Object.fromEntries(changed) })].filter(
+    Object.entries({ ...before.lastChanges, ...Object.fromEntries(changed) }).filter(
       ([, marks]) => marks.length > 0
     )
   );

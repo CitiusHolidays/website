@@ -1756,6 +1756,7 @@ async function saveImportedTraveller(
     // SAFETY: the patch holds traveller fields under the names of the schema.
     const after = { ...guest, ...travellerPatch } as Doc<"travellers">;
     const values = await valuesAfter(after);
+    // SAFETY: the patch holds traveller fields under the names of the schema.
     const left = await leaveRoomOfGroup(
       ctx,
       guest ?? after,

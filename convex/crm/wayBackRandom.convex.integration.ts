@@ -43,6 +43,7 @@ function chance(seed: number) {
   return {
     below: (most: number) => Math.floor(next() * most),
     likely: (share: number) => next() < share,
+    // SAFETY: the callers hand over a list with something in it, and the index is within it.
     pick: <Item>(list: readonly Item[]) => list[Math.floor(next() * list.length)] as Item,
   };
 }
@@ -273,6 +274,7 @@ async function act(at: World, who: Staff, random: Chance, what: string): Promise
       };
     }
     default: {
+      // SAFETY: these are the keys of that very object.
       const field = random.pick(Object.keys(FIELDS) as Field[]);
       const value = random.pick(field === "travelBatchId" ? groups : FIELDS[field]);
       const some = ids.filter(() => random.likely(0.6));

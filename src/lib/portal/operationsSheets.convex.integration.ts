@@ -46,7 +46,8 @@ async function tripWithRooms() {
       reason: "Test",
       revision: 1,
       state: "enabled",
-      updatedAt: NOW,
+      // Switched on before these guests came. In the same moment they would wait for the button.
+      updatedAt: NOW - 1,
       updatedBy: "test",
       updatedByName: "Test",
     });

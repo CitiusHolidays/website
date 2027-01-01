@@ -86,43 +86,45 @@ const recorded =
     notRecordedFields: notRecordedFields.filter((name) => name !== field),
   });
 const EFFECTS = {
-  "crm/putBack:putBack": ({ field, press, travellerIds }) => {
+  "crm/putBack:putBack": ({ field, press: id, travellerIds }) => {
     server.meanwhile?.();
-    const changedIds = takeBack(press, field, travellerIds);
+    const changedIds = takeBack(id, field, travellerIds);
     return {
       changed: changedIds.length,
       changedIds,
       kept: travellerIds.length - changedIds.length,
     };
   },
-  "crm/rooms:confirmRoomTypes": ({ people, press }) => {
+  "crm/rooms:confirmRoomTypes": ({ people, press: pressId }) => {
     const travellerIds = people.map(({ id }) => id);
-    mark(press, "roomType", travellerIds, recorded("roomType"));
+    mark(pressId, "roomType", travellerIds, recorded("roomType"));
     return { people: travellerIds.length, travellerIds };
   },
-  "crm/rooms:setTravelling": ({ press, travellerId, travelling, undoes }) => {
+  "crm/rooms:setTravelling": ({ press: pressId, travellerId, travelling, undoes }) => {
     server.meanwhile?.(travellerId);
     if (undoes) {
       return { changed: takeBack(undoes, "going", [travellerId]).length > 0, travelling };
     }
     const { cancellation } = server.people.find(({ id }) => id === travellerId);
     const changed = cancellation === travelling;
-    mark(changed ? press : "again", "going", [travellerId], () => ({ cancellation: !travelling }));
+    mark(changed ? pressId : "again", "going", [travellerId], () => ({
+      cancellation: !travelling,
+    }));
     return { changed, travelling };
   },
   "crm/travellers:removeMany": ({ travellerIds }) => {
     server.people = server.people.filter(({ id }) => !travellerIds.includes(id));
   },
-  "crm/travellers:updateMany": ({ press, travellerIds, ...values }) => {
+  "crm/travellers:updateMany": ({ press: pressId, travellerIds, ...values }) => {
     const [field] = Object.keys(values);
-    mark(press, field, travellerIds, (person) => ({
+    mark(pressId, field, travellerIds, (person) => ({
       ...values,
       ...recorded("foodPreference")(person),
     }));
     return { changed: travellerIds.length, changedIds: travellerIds };
   },
-  "crm/visa:setMany": ({ press, status, travellerIds }) => {
-    mark(press, "visaStatus", travellerIds, () => ({ visaStatus: status }));
+  "crm/visa:setMany": ({ press: pressId, status, travellerIds }) => {
+    mark(pressId, "visaStatus", travellerIds, () => ({ visaStatus: status }));
     return { changed: travellerIds.length, changedIds: travellerIds };
   },
 };
@@ -306,9 +308,9 @@ const asAnotherWindow = (noted) => {
   server.people = server.people.map((person) => ({
     ...person,
     changedBy: Object.fromEntries(
-      Object.entries(person.changedBy).map(([field, press]) => [
+      Object.entries(person.changedBy).map(([field, byPress]) => [
         field,
-        press === noted.id ? id : press,
+        byPress === noted.id ? id : byPress,
       ])
     ),
   }));
@@ -534,9 +536,13 @@ test("A change taken back gives everybody their own value, and leaves who was ch
         people: server.people.map(({ id }) => id),
         value: "Jain",
       },
-      async (press, onReached) => {
+      async (pressId, onReached) => {
         const travellerIds = server.people.map(({ id }) => id);
-        EFFECTS["crm/travellers:updateMany"]({ foodPreference: "Jain", press, travellerIds });
+        EFFECTS["crm/travellers:updateMany"]({
+          foodPreference: "Jain",
+          press: pressId,
+          travellerIds,
+        });
         await onReached(travellerIds);
       }
     );
@@ -569,9 +575,9 @@ test("It says whom it put back and names who was changed meanwhile, and another 
         people: [...server.people.map(({ id }) => id), "of-another-trip"],
         value: "Pune",
       },
-      (press, onReached) => {
+      (pressId, onReached) => {
         const travellerIds = server.people.map(({ id }) => id);
-        EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds });
+        EFFECTS["crm/travellers:updateMany"]({ press: pressId, travelHub: "Pune", travellerIds });
         onReached(travellerIds);
       }
     );
@@ -596,8 +602,12 @@ test("A press whose answer got lost can be taken back, and twenty presses of oth
   const note = (by, people, work) =>
     parts.noteManyChange({ by, field: "travelHub", label: "Hub", people, value: "Pune" }, work);
   await act(async () => {
-    await note(staffId, ["t-0"], (press) => {
-      EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] });
+    await note(staffId, ["t-0"], (pressId) => {
+      EFFECTS["crm/travellers:updateMany"]({
+        press: pressId,
+        travelHub: "Pune",
+        travellerIds: ["t-0"],
+      });
       throw new Error("The answer got lost");
     }).catch(nothing);
     await Promise.all(
@@ -617,8 +627,12 @@ test("A page that stays open for a week offers it no longer", async () => {
   await act(async () => {
     await parts.noteManyChange(
       { by: staffId, field: "travelHub", label: "Hub", people: ["t-0"], value: "Pune" },
-      (press) =>
-        EFFECTS["crm/travellers:updateMany"]({ press, travelHub: "Pune", travellerIds: ["t-0"] })
+      (pressId) =>
+        EFFECTS["crm/travellers:updateMany"]({
+          press: pressId,
+          travelHub: "Pune",
+          travellerIds: ["t-0"],
+        })
     );
   });
   await render();
