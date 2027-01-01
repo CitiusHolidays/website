@@ -2,7 +2,7 @@
 
 import type { AwayReason, SignalOutcome } from "@convex/crm/officeCheckInVerification";
 import { MapPin, Wifi } from "lucide-react";
-import { type ChangeEvent, type ReactNode, useId, useRef } from "react";
+import { type ChangeEvent, createContext, type ReactNode, use, useId, useRef } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { FieldMessage } from "@/components/portal/PortalForm";
@@ -188,6 +188,11 @@ export function AttentionLine({ children }: { children: ReactNode }) {
 const FIRST_FIELD_SELECTOR =
   'input:not([type="hidden"], [aria-hidden="true"], :disabled), textarea, [role="radio"]';
 
+const LeaveFormContext = createContext((move: () => void) => move());
+
+/** For a form's own Back button: runs the step once nothing typed would be lost, asking first. */
+export const useLeaveForm = () => use(LeaveFormContext);
+
 /**
  * The one frame the view's forms use: the side panel, a scrolling body and a
  * footer that stays in view on short screens.
@@ -204,7 +209,7 @@ export function OfficeDialog({
   open: boolean;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
-  const { allowClose, report } = useUnsavedChangesGuard({
+  const { allowClose, leaveForm, report } = useUnsavedChangesGuard({
     busy: () => busy,
     close: onClose,
     open,
@@ -223,7 +228,9 @@ export function OfficeDialog({
       triggerless={false}
     >
       <PortalDialogContents open={open}>
-        <UnsavedChangesProvider report={report}>{children}</UnsavedChangesProvider>
+        <LeaveFormContext value={leaveForm}>
+          <UnsavedChangesProvider report={report}>{children}</UnsavedChangesProvider>
+        </LeaveFormContext>
       </PortalDialogContents>
     </PortalPanel>
   );

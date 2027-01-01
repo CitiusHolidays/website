@@ -895,6 +895,44 @@ test("Every form and drawer that asks before closing is in the list below", () =
   expect(new Set(guardedFiles())).toEqual(new Set(GUARDED.map(({ file }) => file)));
 });
 
+/** Every button that reads "Back" inside a form or panel, and the line that makes it ask first. */
+const BACK_BUTTONS = {
+  "operations/ThingPanel.tsx": ["operations/OperationsProvider.tsx", "back: () => leave(backOne)"],
+  "workspace/officeCheckIn/DeleteSessionForm.tsx": [
+    "workspace/officeCheckIn/TeamRecordDialogs.tsx",
+    "leaveForm(() => setMode(DETAILS))",
+  ],
+  "workspace/officeCheckIn/TeamRecordDialogs.tsx": [
+    "workspace/officeCheckIn/TeamRecordDialogs.tsx",
+    "leaveForm(() => setMode(DETAILS))",
+  ],
+  // It goes from one decision to the other in the same form, which keeps everything typed.
+  "workspace/operations/PassportCheckForm.tsx": [
+    "workspace/operations/PassportCheckForm.tsx",
+    'choose("verified")',
+  ],
+};
+const BACK_BUTTON =
+  /(?:<Button|<button)\b(?:(?!<\/[Bb]utton>)[\s\S])*?(?:>\s*Back\s*<\/|aria-label="Back")/;
+const portalFiles = (folder = PORTAL_DIR) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter(
+      (entry) => entry.isFile() && SOURCE_FILE.test(entry.name) && !entry.name.includes(".test.")
+    )
+    .map((entry) => path.join(entry.parentPath, entry.name));
+
+test("Every form's own Back button asks as Escape does, or keeps what was typed", () => {
+  const found = portalFiles()
+    .filter((file) => BACK_BUTTON.test(readFileSync(file, "utf8")))
+    .map((file) => path.relative(PORTAL_DIR, file));
+  // A new name here is a form with a way out of its own. Send it through `leaveForm` of its guard.
+  expect(new Set(found)).toEqual(new Set(Object.keys(BACK_BUTTONS)));
+  const unasked = Object.entries(BACK_BUTTONS)
+    .filter(([, [file, line]]) => !readFileSync(path.join(PORTAL_DIR, file), "utf8").includes(line))
+    .map(([file]) => file);
+  expect(unasked).toEqual([]);
+});
+
 // Before the tests that agree to leave: such a yes lets every move pass for two seconds.
 test.each([
   ["Save view", () => <parts.SaveViewDialog onClose={closed} onSave={nothing} open saving />],

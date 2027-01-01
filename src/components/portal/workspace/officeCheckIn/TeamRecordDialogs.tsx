@@ -46,6 +46,7 @@ import {
   ServerError,
   SignalList,
   ToneBadge,
+  useLeaveForm,
 } from "./OfficeCheckInParts";
 import type { CheckInRecord, TeamDayRow } from "./officeCheckInTypes";
 
@@ -685,6 +686,7 @@ function RecordDialogContent({
   target: TeamRecordDialogTarget;
 }) {
   const { row, workDate } = target;
+  const leaveForm = useLeaveForm();
   const [firstMode] = useState<Mode>(() => initialMode(row));
   const [chosen, setMode] = useState<Mode>(firstMode);
   const session =
@@ -708,7 +710,7 @@ function RecordDialogContent({
     workDate,
   };
   // Back returns to the details whenever there are sessions to show there.
-  const back = row.sessions.length > 0 ? () => setMode(DETAILS) : null;
+  const back = row.sessions.length > 0 ? () => leaveForm(() => setMode(DETAILS)) : null;
   const switched = mode !== firstMode;
   switch (mode.kind) {
     case "review":

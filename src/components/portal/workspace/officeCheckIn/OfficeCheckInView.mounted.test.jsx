@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { act } from "react";
+import { until } from "../../portalTestWaits";
 import { findButton, installPortalDom, typeInto } from "./officeCheckInTestHarness";
 
 const dom = installPortalDom("https://citiusholidays.com/portal/office-check-in");
@@ -1375,6 +1376,39 @@ describe("Office check-in: team today", () => {
     });
     await view.unmount();
   });
+
+  test.each(["Review", "Correct times", "Delete session"])(
+    "%s asks before its Back button or the browser's Back drops typed words",
+    async (mode) => {
+      state.status = myStatus({ canOversee: true, deletion: "trail" });
+      state.team = team();
+      const address = dom.window.location.href;
+      dom.window.history.pushState(null, "", "/portal/dashboard");
+      dom.window.history.pushState(null, "", address);
+      const view = await mount();
+      await press(findButton(view.container, "Open Asha Rao"));
+      await press(findButton(dialogEl(), mode));
+      await act(async () => typeInto(dom, dialogEl().querySelector("textarea"), "Typed words"));
+      const question = () => document.querySelector('[role="alertdialog"]');
+      const ways = [() => findButton(dialogEl(), "Back").click(), () => dom.window.history.back()];
+      for (const leave of ways) {
+        // biome-ignore lint/performance/noAwaitInLoops: one page, one way at a time.
+        await act(async () => leave());
+        await until(question);
+        expect(question()?.textContent).toContain("Discard changes?");
+        await press(findButton(question(), "Keep editing"));
+        await until(() => !question());
+        expect(dialogEl().querySelector("textarea").value).toBe("Typed words");
+        expect(dom.window.location.href).toBe(address);
+      }
+      await press(findButton(dialogEl(), "Back"));
+      await until(question);
+      await press(findButton(question(), "Discard changes"));
+      await until(() => findButton(dialogEl(), "Correct times"));
+      expect(dialogEl().querySelector("textarea")).toBeNull();
+      await view.unmount();
+    }
+  );
 
   test("Adds an entry for someone with no check-in, with a reason", async () => {
     state.status = myStatus({ canOversee: true });
