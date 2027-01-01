@@ -12,7 +12,7 @@ import { kailashTestimonials } from "../../data/trails";
 
 function Testimonial({ testimonial }) {
   return (
-    <figure className="flex h-full flex-col rounded-[1.75rem] bg-public-surface p-7 ring-1 ring-public-ink/10 sm:p-9">
+    <figure className="wrap-break-word flex h-full flex-col rounded-[1.75rem] bg-public-surface p-7 ring-1 ring-public-ink/10 sm:p-9">
       <div
         aria-label={`Rated ${testimonial.rating} out of 5`}
         className="flex gap-1 text-public-orange-ink"
@@ -49,7 +49,7 @@ export default function TestimonialsSection({ className }) {
         className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:linear-gradient(to_bottom,black,transparent_80%)]`}
       />
       <div className={PUBLIC_FRAME}>
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
           <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="yatri-testimonials-title">
             From past yatris
           </h2>
@@ -58,7 +58,7 @@ export default function TestimonialsSection({ className }) {
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 md:grid-cols-2 lg:mt-16">
+        <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2 lg:mt-16">
           {kailashTestimonials.map((testimonial) => (
             <Testimonial key={testimonial.id} testimonial={testimonial} />
           ))}

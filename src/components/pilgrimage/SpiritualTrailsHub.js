@@ -124,7 +124,7 @@ export default function SpiritualTrailsHub({ groups }) {
       id="all-trails"
     >
       <div className={PUBLIC_FRAME}>
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
           <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="all-trails-title">
             All routes
           </h2>

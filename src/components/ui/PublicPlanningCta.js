@@ -31,10 +31,10 @@ export default function PublicPlanningCta({
         className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:radial-gradient(ellipse_92%_85%_at_50%_50%,black_35%,transparent_100%)]`}
       />
 
-      <div className={`${PUBLIC_FRAME} grid gap-12 lg:grid-cols-12 lg:items-start`}>
+      <div className={`${PUBLIC_FRAME} grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start`}>
         <div className="lg:col-span-7">
           <h2
-            className="max-w-[16ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.8vw,4.1rem)] text-public-night leading-[1.03] tracking-[-0.035em]"
+            className="wrap-break-word max-w-[16ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.8vw,4.1rem)] text-public-night leading-[1.03] tracking-[-0.035em]"
             id="planning-cta-title"
           >
             {title}
@@ -56,7 +56,7 @@ export default function PublicPlanningCta({
             <h3 className="font-heading font-semibold text-base text-public-night">
               Helpful details to include
             </h3>
-            <ul className="mt-4 grid gap-3.5">
+            <ul className="mt-4 grid grid-cols-1 gap-3.5">
               {details.map((item) => (
                 <li
                   className="flex items-start gap-3 text-public-ink/80 text-sm leading-6"
@@ -66,7 +66,7 @@ export default function PublicPlanningCta({
                     aria-hidden="true"
                     className="mt-2.5 size-1.5 shrink-0 rounded-full bg-public-orange-ink"
                   />
-                  <span>{item}</span>
+                  <span className="wrap-break-word min-w-0">{item}</span>
                 </li>
               ))}
             </ul>

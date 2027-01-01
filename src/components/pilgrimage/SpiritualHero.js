@@ -75,14 +75,14 @@ function RouteCard({ route }) {
         </p>
       ) : null}
       <p className="mt-2 text-pretty text-[0.95rem] text-white/70 leading-7">{route.subtitle}</p>
-      <ul className="mt-5 grid flex-1 gap-2.5 border-white/10 border-t pt-5 text-sm text-white/80 leading-6">
+      <ul className="mt-5 grid flex-1 grid-cols-1 gap-2.5 border-white/10 border-t pt-5 text-sm text-white/80 leading-6">
         {route.includes.map((item) => (
           <li className="flex items-start gap-3" key={item}>
             <span
               aria-hidden="true"
               className="mt-2.5 size-1.5 shrink-0 rounded-full bg-citius-orange"
             />
-            {item}
+            <span className="wrap-break-word min-w-0">{item}</span>
           </li>
         ))}
       </ul>
@@ -133,7 +133,7 @@ export default function SpiritualHero() {
 
       <section aria-label="The two Kailash programmes, dates TBD" className="relative z-10 pb-4">
         <div className={`${PUBLIC_FRAME} -mt-28 sm:-mt-36`}>
-          <ul className="mx-auto grid max-w-[64rem] gap-5 md:grid-cols-2 lg:gap-6">
+          <ul className="mx-auto grid max-w-[64rem] grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6">
             {routes.map((route) => (
               <RouteCard key={route.id} route={route} />
             ))}
