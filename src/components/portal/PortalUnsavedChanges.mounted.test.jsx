@@ -381,6 +381,13 @@ async function press(name, scope) {
   await act(async () => named(name, scope).click());
   await settle();
 }
+/** Answers the question. It can come a moment after what raised it, so it is looked for every time. */
+async function reply(name) {
+  await until(() => question() && named(name, question()));
+  expect(question()).not.toBeNull();
+  await act(async () => named(name, question()).click());
+  await settle();
+}
 
 /** The first plain text field on screen, or the one with this label. */
 function textField(label) {
@@ -1020,13 +1027,13 @@ test.each([
     await act(async () => leave());
     await until(() => question() || !isThere());
     expect(question()).not.toBeNull();
-    await press("Keep editing", question());
+    await reply("Keep editing");
     await until(() => !question());
     await settle(300);
     expect(isThere()).toBe(true);
   }
   await act(async () => ways[0]());
-  await press("Discard changes", question());
+  await reply("Discard changes");
   await until(() => !isThere());
   expect(isThere()).toBe(false);
 });
@@ -1050,7 +1057,7 @@ test.each(GUARDED.map((entry) => [entry.name ?? entry.file, entry]))(
         faults.push(`${way}: ${question() ? "asked, but moved" : "left without asking"}`);
         break;
       }
-      await press(keep, question());
+      await reply(keep);
       await until(() => !question());
     }
     expect(faults).toEqual([]);
@@ -1060,7 +1067,7 @@ test.each(GUARDED.map((entry) => [entry.name ?? entry.file, entry]))(
     await until(question);
     expect(holdsWork()).toBe(true);
     closes = 0;
-    await press(drop, question());
+    await reply(drop);
     await until(() => moves.length > 0 || (entry.panel && closes > 0));
     // The page may be kept and shown again, so the form lets go of the text itself, or is closed.
     expect(!holdsWork() || closes > 0).toBe(true);
@@ -1078,13 +1085,13 @@ test.each(GUARDED.filter(({ panel }) => panel).map((entry) => [entry.name ?? ent
     const ran = [];
     await act(async () => parts.leavePanelFor(() => ran.push("first")));
     await until(question);
-    await press("Keep editing", question());
+    await reply("Keep editing");
     await until(() => !question());
     expect(holdsWork()).toBe(true);
     closes = 0;
     await act(async () => parts.leavePanelFor(() => ran.push("second")));
     await until(question);
-    await press("Discard changes", question());
+    await reply("Discard changes");
     await until(() => closes > 0);
     expect(closes).toBe(1);
     // The panel has gone once its owner takes it away, and only then the command runs.
@@ -1107,7 +1114,7 @@ test("Discarding for a link follows it once, and a form with nothing typed never
   await drawer.change();
   await act(async () => ways[0][1]());
   await until(question);
-  await press("Discard changes", question());
+  await reply("Discard changes");
   await until(() => moves.length > 1);
   expect(moves).toEqual(["link", "link"]);
   expect(reload()).toBe(false);
@@ -1139,11 +1146,11 @@ test("Closing asks a form's own question, with nothing added to it", async () =>
   await press("Close them");
   await until(question);
   expect(question().textContent).toBe(OWN_WORDS);
-  await press(LINKS.cancelLabel, question());
+  await reply(LINKS.cancelLabel);
   await until(() => !question());
   expect(closes).toBe(0);
   await press("Close them");
-  await press(LINKS.confirmLabel, question());
+  await reply(LINKS.confirmLabel);
   expect(closes).toBe(1);
 });
 
@@ -1154,7 +1161,7 @@ test("Leaving the page asks a form's own question, with nothing added to it", as
   await until(question);
   expect(question().textContent).toBe(OWN_WORDS);
   expect(moves).toEqual([]);
-  await press(LINKS.confirmLabel, question());
+  await reply(LINKS.confirmLabel);
   await until(() => moves.length > 0);
   expect(moves).toEqual(["link"]);
 });
