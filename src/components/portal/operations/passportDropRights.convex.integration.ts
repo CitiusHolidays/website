@@ -146,9 +146,7 @@ async function compare(roles: StaffRoles, isOn: boolean) {
 test.each(PEOPLE.map((roles) => ({ name: roles.join(" and "), roles })))(
   "$name: the drop is offered where the server takes it",
   async ({ roles }) => {
-    // One after the other: two databases in memory at once would answer for each other.
-    const off = await compare(roles, false);
-    const on = await compare(roles, true);
+    const [off, on] = await Promise.all([compare(roles, false), compare(roles, true)]);
     for (const row of [...off.values(), ...on.values()]) {
       expect(row.offered).toBe(row.taken);
     }
