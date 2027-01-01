@@ -15,7 +15,7 @@ function StoppedSheet({ sheet }: { sheet: OpenSheet }) {
   const { reader } = useOperations();
   const finishAsItIs = useMutation(api.crm.openImports.finishSheetAsItIs);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave("The sheet that stopped");
   const inWords = `${countWords(sheet.isIn)} of ${countWords(sheet.total)}`;
   if (sheet.state === "under_way") {
     return (

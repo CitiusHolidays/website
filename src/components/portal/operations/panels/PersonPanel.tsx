@@ -42,7 +42,14 @@ import {
   visaFullWord,
 } from "../people/peopleWords";
 import { isGoing, isInGroup, type Person, useTripGroups } from "../useTrip";
-import { PanelForm, PanelMessage, type Save, type TripPanelProps, useSave } from "./panelParts";
+import {
+  PanelForm,
+  PanelMessage,
+  type Save,
+  type TripPanelProps,
+  useSave,
+  useSayIfGone,
+} from "./panelParts";
 import { usePassportOffer, usePerson, useVisaRecord } from "./usePerson";
 import { usePicture } from "./usePicture";
 import { useSaveAgain } from "./useSaveAgain";
@@ -853,7 +860,7 @@ function PersonForm({
     ({ travellerId }) => travellerId
   );
   const setVisa = useSaveAgain(useSetOneVisa(person), ({ travellerId }) => travellerId);
-  const save = useSave();
+  const save = useSave(personName(person.fullName));
   const work = usePassportWork(person, trip, save);
   const [before, setBefore] = useState(() => draftFrom(person));
   const [draft, setDraft] = useState(before);
@@ -970,13 +977,16 @@ function OpenPerson({
     passport: useSeenVersion(person.passportVersion),
     person: useSeenVersion(person.version),
   };
+  const pressed = useSayIfGone(`The passport of ${personName(person.fullName)}`);
   const add = async (file: File) => {
+    const sayIfGone = pressed();
     const problem = await sendPassportPicture(file, person.id);
     if (!problem) {
       seen.passport.lookAgain();
       seen.person.lookAgain();
       picture.load();
     }
+    sayIfGone(problem);
     return problem;
   };
   return (

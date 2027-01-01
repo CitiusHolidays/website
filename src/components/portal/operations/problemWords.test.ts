@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { problemWords } from "./problemWords";
+import { problemAfterLeaving, problemWords } from "./problemWords";
 
 const OTHER_WORDS = /series|batch/i;
 
@@ -19,4 +19,20 @@ test("Refusals about a travel series speak of groups here, and all others stay",
     expect(shown).not.toBe(said);
   }
   expect(problemWords("Add the hotel first.")).toBe("Add the hotel first.");
+});
+
+test("A refusal told after the panel is gone does not speak of what is still in it", () => {
+  // As the server says it, to a page that reads the clash and to one that gets the error.
+  const server = readFileSync("convex/crm/seenValues.ts", "utf8");
+  const parts = [
+    " while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.",
+    " while this form was open, so your change is not saved. What you typed is still here. Copy it, reload the page and enter it again.",
+  ];
+  for (const part of parts) {
+    expect(server).toContain(part);
+    expect(problemAfterLeaving(`Someone else saved that${part}`)).toBe(
+      "Someone else saved that, so your change is not saved."
+    );
+  }
+  expect(problemAfterLeaving("Add the hotel first.")).toBe("Add the hotel first.");
 });

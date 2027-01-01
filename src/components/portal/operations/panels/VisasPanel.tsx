@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/application-button";
-import { personName, plural, type TripMark, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
+import {
+  personName,
+  plural,
+  type TripMark,
+  tripName,
+  tripSteps,
+  tripThing,
+} from "@/lib/portal/tripNeeds";
 import { GhostRows } from "../GhostRows";
 import { ManyNotice } from "../ManyNotice";
 import { noteManyChange } from "../manyChange";
@@ -17,6 +24,7 @@ import {
   Progress,
   type TripPanelProps,
   useSave,
+  useSayIfGone,
   useShownPart,
 } from "./panelParts";
 import { useSetVisas, visasSeen } from "./useSetVisas";
@@ -97,7 +105,9 @@ export function VisasPanel({ trip }: TripPanelProps) {
   const { finish, open, reader } = useOperations();
   const { isComplete, people } = useTripPeople(trip.jobCardId, trip.travelBatchId);
   const setVisas = useSetVisas();
-  const save = useSave();
+  const name = `The visas of ${tripName(trip)}`;
+  const save = useSave(name);
+  const pressed = useSayIfGone(name);
   const [stayed, setStayed] = useState("");
   const ask = useAskMany();
   const staffId = useStaffId();
@@ -117,6 +127,7 @@ export function VisasPanel({ trip }: TripPanelProps) {
     status: "Approved" | "Submitted",
     how: Parameters<typeof setVisas>[2] = {}
   ) => {
+    const sayIfGone = pressed();
     const left = await setVisas(
       list.map(({ id }) => id),
       status,
@@ -130,6 +141,7 @@ export function VisasPanel({ trip }: TripPanelProps) {
       })
     );
     setStayed(words);
+    sayIfGone(words);
     return words;
   };
   const all = async (

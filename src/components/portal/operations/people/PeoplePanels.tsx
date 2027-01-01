@@ -199,7 +199,7 @@ export function SeveralPanel({ id }: { id: string }) {
   const people = useTableLines(id).lines.filter(({ person }) => chosen.has(person.id));
   const updateMany = useMutation(api.crm.travellers.updateMany);
   const setVisas = useSetVisas();
-  const save = useSave();
+  const save = useSave(plural(people.length, "person", "people"));
   const ask = useAskMany();
   const groups = useGroupsOf(people);
   const staffId = useStaffId();

@@ -6,19 +6,21 @@ import {
   type MouseEvent,
   type ReactNode,
   type SyntheticEvent,
+  useEffect,
   useId,
   useRef,
   useState,
 } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
+import { usePortalToast } from "@/components/portal/PortalToast";
 import { useOffline } from "@/components/portal/travellerApp/useOffline";
 import { Button } from "@/components/ui/application-button";
 import { isChoosing } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
-import { goOnWorking, leavesInsteadOfSaving } from "../operationsAddress";
-import { problemWords } from "../problemWords";
+import { goOnWorking, isLeft, leavesInsteadOfSaving, thingShown } from "../operationsAddress";
+import { problemAfterLeaving, problemWords } from "../problemWords";
 
 export interface TripPanelProps {
   /** What stands after the trip in the address: a person, a file, a hotel. */
@@ -66,11 +68,36 @@ export function PanelBody({
 const FREE = { busy: false, problem: "", progress: "" };
 
 /**
+ * For words that stand in a panel: they come in the corner instead, when the person has left it by the
+ * time there is something to say. `pressed` is called at the press, and answers with what says it.
+ */
+export function useSayIfGone(what: string) {
+  const toast = usePortalToast();
+  const isGoneRef = useRef(false);
+  useEffect(() => {
+    isGoneRef.current = false;
+    return () => {
+      isGoneRef.current = true;
+    };
+  }, []);
+  return () => {
+    const key = thingShown();
+    return (words: string) => {
+      if (words && (isGoneRef.current || isLeft(key))) {
+        toast.error(`${what}: ${problemAfterLeaving(words)}`);
+      }
+    };
+  };
+}
+
+/**
  * One save at a time, with what went wrong. `run` answers whether it was saved. A change for many
  * people passes on how far it is, and `progress` says so. A panel that was saved and waits for the
- * browser to take it away saves nothing more.
+ * browser to take it away saves nothing more. `what` names the thing that is saved, for a refusal that
+ * comes when the person has left the panel: it is then told in the corner.
  */
-export function useSave() {
+export function useSave(what: string) {
+  const pressed = useSayIfGone(what);
   const [state, setState] = useState(FREE);
   const busyRef = useRef(false);
   const run = async <Result,>(
@@ -81,6 +108,7 @@ export function useSave() {
       return false;
     }
     busyRef.current = true;
+    const sayIfGone = pressed();
     setState({ ...FREE, busy: true });
     const onStep: OnStep = (done, total) => {
       if (total > 1) {
@@ -99,6 +127,7 @@ export function useSave() {
     }
     busyRef.current = false;
     setState({ ...FREE, problem });
+    sayIfGone(problem);
     return problem === "";
   };
   return { ...state, run };

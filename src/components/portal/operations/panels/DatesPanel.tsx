@@ -7,7 +7,7 @@ import { Input } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { changedFields } from "@/lib/portal/recordChanges";
-import { type Departure, tripThing } from "@/lib/portal/tripNeeds";
+import { type Departure, tripName, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PanelBody, PanelForm, type TripPanelProps, useSave } from "./panelParts";
 import { useDatesQuestion } from "./useDatesQuestion";
@@ -19,7 +19,7 @@ function DatesForm({ trip }: { trip: Departure }) {
     useDueSoonMutation(api.crm.jobCards.update),
     ({ jobCardId }) => jobCardId
   );
-  const save = useSave();
+  const save = useSave(`The dates of ${tripName(trip)}`);
   const isRight = useDatesQuestion();
   const [before] = useState({
     travelEndDate: trip.endDate ?? "",

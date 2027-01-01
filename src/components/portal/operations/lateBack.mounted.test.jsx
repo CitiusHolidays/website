@@ -27,6 +27,8 @@ const real = {
 const waiting = [];
 /** Everybody the server was asked to add. */
 const added = [];
+/** What the server answers to that, when it takes its time. */
+let serverAnswer = null;
 const parts = {};
 const watchers = new Set();
 let operations;
@@ -53,6 +55,7 @@ mock.module("convex/react", () => ({
   useMutation: (reference) => (args) => {
     if (getFunctionName(reference) === "crm/travellers:create") {
       added.push(args.fullName);
+      return serverAnswer ?? Promise.resolve(null);
     }
     return Promise.resolve(null);
   },
@@ -163,6 +166,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   waiting.length = 0;
   added.length = 0;
+  serverAnswer = null;
   real.pushState(null, "", PAGE);
 });
 afterAll(() => {
@@ -358,4 +362,54 @@ test.each([
   await answer();
   await until(question);
   expect(kind()).toBe("person");
+});
+
+const REFUSED = "Somebody of this name is on the trip already.";
+/** A person is added, and the server takes its time to refuse. */
+async function addAndWait() {
+  const { promise, reject } = Promise.withResolvers();
+  serverAnswer = promise;
+  await open(ADD);
+  await add("Meera");
+  return () => act(async () => reject(new Error(REFUSED)));
+}
+const corner = () => document.querySelector(".portal-sonner-title")?.textContent ?? "";
+const leaveIt = async () => {
+  await act(() => operations.close());
+  await until(question);
+  await act(() =>
+    [...question().querySelectorAll("button")]
+      .find(({ textContent }) => textContent === "Leave")
+      .click()
+  );
+};
+
+test("A save that is refused after the person left the panel is told in the corner, by name", async () => {
+  const refuse = await addAndWait();
+  await leaveIt();
+  await until(() => waiting.length > 0);
+  await answer();
+  expect(kind()).toBe("");
+  await refuse();
+  await until(corner);
+  expect(corner()).toBe(`Meera: ${REFUSED}`);
+});
+
+test("A refusal that comes while the panel is on its way out is told in the corner too", async () => {
+  const refuse = await addAndWait();
+  await leaveIt();
+  await until(() => waiting.length > 0);
+  await refuse();
+  await until(corner);
+  expect(corner()).toBe(`Meera: ${REFUSED}`);
+  await answer();
+});
+
+test("A refusal in an open panel stays in the panel", async () => {
+  const refuse = await addAndWait();
+  await refuse();
+  await until(() => document.querySelector('[role="alert"]')?.textContent);
+  await pause(60);
+  expect(document.querySelector('[role="alert"]').textContent).toBe(REFUSED);
+  expect(corner()).toBe("");
 });

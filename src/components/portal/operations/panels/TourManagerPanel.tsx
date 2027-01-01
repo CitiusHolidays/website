@@ -58,7 +58,7 @@ function ReportingNote({
   );
   const remove = useDueSoonMutation(api.crm.ops.removeTourManager);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave(assignment.name);
   const version = useSeenVersion(assignment.version);
   const report = useTyped(assignment.reportingInstructions);
   const notes = useTyped(assignment.notes);
@@ -140,7 +140,7 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
   const create = useDueSoonMutation(api.crm.ops.createTourManager);
   const managers = useManagers();
   const assignments = useAssignments();
-  const save = useSave();
+  const save = useSave(`The tour manager of ${tripName(trip)}`);
   if (!(managers && assignments)) {
     return <PanelMessage busy>Seeing who is free…</PanelMessage>;
   }

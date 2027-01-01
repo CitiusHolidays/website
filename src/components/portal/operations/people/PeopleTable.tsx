@@ -88,7 +88,7 @@ function ChosenTools({
   const toast = usePortalToast();
   const setTravelling = useMutation(api.crm.rooms.setTravelling);
   const removeMany = useMutation(api.crm.travellers.removeMany);
-  const save = useSave();
+  const save = useSave(plural(chosen.length, "person", "people"));
   const ask = useAskMany();
   const staffId = useStaffId();
   const clear = () => changePeopleView(tableKey, { chosen: new Set() });

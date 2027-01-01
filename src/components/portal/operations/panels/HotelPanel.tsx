@@ -51,7 +51,6 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const update = useSaveAgain(useClashMutation(api.crm.ops.updateHotel), ({ hotelId }) => hotelId);
   const remove = useMutation(api.crm.ops.removeHotel);
   const groups = useTripGroups(trip.jobCardId) ?? [];
-  const save = useSave();
   const version = useSeenVersion(hotel?.version);
   const [shownVersion, setShownVersion] = useState(version.seen);
   const [before, setBefore] = useState(() => draftFrom(hotel, trip));
@@ -62,6 +61,7 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
     setBefore(shown.before);
     setDraft(shown.draft);
   }
+  const save = useSave(draft.name || "The hotel");
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));

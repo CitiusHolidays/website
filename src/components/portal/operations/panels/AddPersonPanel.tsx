@@ -21,14 +21,14 @@ export function AddPersonPanel({ trip }: TripPanelProps) {
   const { finish } = useOperations();
   const create = useMutation(api.crm.travellers.create);
   const groups = useTripGroups(trip.jobCardId) ?? [];
-  const save = useSave();
   const [draft, setDraft] = useState(EMPTY);
+  const fullName = [draft.givenName.trim(), draft.surname.trim()].filter(Boolean).join(" ");
+  const save = useSave(fullName || "The new person");
   const [group, setGroup] = useState<string>(trip.travelBatchId ?? "");
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(EMPTY));
   const set = (name: keyof typeof EMPTY) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const send = async () => {
-    const fullName = [draft.givenName.trim(), draft.surname.trim()].filter(Boolean).join(" ");
     const isSaved = await save.run(() =>
       create({
         ...draft,

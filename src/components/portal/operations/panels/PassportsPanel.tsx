@@ -15,6 +15,7 @@ import {
   groupName,
   plural,
   type TripNeed,
+  tripName,
   tripSteps,
   tripThing,
   whoAddsPassports,
@@ -306,7 +307,7 @@ type TripFile = FunctionReturnType<typeof api.crm.tripPassports.listFiles>["page
 function TakenOffFiles({ files, trip }: { files: readonly TripFile[]; trip: Departure }) {
   const { open } = useOperations();
   const undo = useMutation(api.crm.tripPassports.undo);
-  const save = useSave();
+  const save = useSave(`A passport file of ${tripName(trip)}`);
   if (files.length === 0) {
     return <Problem>{save.problem}</Problem>;
   }
@@ -370,7 +371,7 @@ function FailedFiles({ files: failed, trip }: { files: readonly TripFile[]; trip
   const { open } = useOperations();
   const tryAgain = useMutation(api.crm.tripPassports.tryAgain);
   const remove = useMutation(api.crm.tripPassports.markNotPassport);
-  const save = useSave();
+  const save = useSave(`A passport file of ${tripName(trip)}`);
   if (failed.length === 0) {
     return null;
   }

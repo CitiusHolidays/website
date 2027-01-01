@@ -8,7 +8,7 @@ import { Input } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { allTogether, changedFields } from "@/lib/portal/recordChanges";
-import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
+import { type Departure, groupName, tripName, tripThing } from "@/lib/portal/tripNeeds";
 import { mayChangeGroups } from "../offered";
 import { useOperations } from "../operationsContext";
 import { useTripGroups } from "../useTrip";
@@ -66,7 +66,7 @@ function GroupForm({
     useDueSoonMutation(api.crm.jobCards.updateTravelBatch),
     ({ travelBatchId }) => travelBatchId
   );
-  const save = useSave();
+  const save = useSave(group ? groupName(group) : `The new group of ${tripName(trip)}`);
   const isRight = useDatesQuestion();
   const [before] = useState({
     confirmedPax: String(group?.confirmedPax ?? ""),

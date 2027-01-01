@@ -11,5 +11,10 @@ const SAID_HERE = new Map([
   ["Choose the travel batch this traveller is in.", "Choose the group this person is in."],
 ]);
 
+/** A form that is gone holds nothing any more, and cannot be saved again. */
+const WHILE_OPEN = / while this form was open, so your change is not saved\b.*$/s;
+export const problemAfterLeaving = (said: string) =>
+  said.replace(WHILE_OPEN, ", so your change is not saved.");
+
 /** What went wrong, in the words of these screens. */
 export const problemWords = (said: string) => SAID_HERE.get(said) ?? said;
