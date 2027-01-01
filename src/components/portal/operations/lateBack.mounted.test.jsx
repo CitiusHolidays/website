@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "
 import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
 import { act, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { until } from "../portalTestWaits";
 
 const PAGE = "https://citius.test/portal/operations/trip/jobCards_1";
@@ -68,7 +69,15 @@ function Words() {
   const [text, setText] = useState("");
   parts.useReportUnsavedChanges(text !== "");
   return (
-    <input aria-label="Words" onChange={(event) => setText(event.target.value)} value={text} />
+    <>
+      <input aria-label="Words" onChange={(event) => setText(event.target.value)} value={text} />
+      {createPortal(
+        <button aria-selected={false} onClick={() => setText("Chosen")} role="option" type="button">
+          The panel's own choice
+        </button>,
+        document.body
+      )}
+    </>
   );
 }
 mock.module("./ThingPanel", () => ({
@@ -78,10 +87,14 @@ mock.module("./ThingPanel", () => ({
     if (!thing) {
       return <p>No panel</p>;
     }
-    return thing.kind === "add" ? (
-      <parts.AddPersonPanel id="" key={thing.key} pressed trip={TRIP} />
-    ) : (
-      <Words key={thing.key} />
+    return (
+      <parts.PanelWork>
+        {thing.kind === "add" ? (
+          <parts.AddPersonPanel id="" key={thing.key} pressed trip={TRIP} />
+        ) : (
+          <Words key={thing.key} />
+        )}
+      </parts.PanelWork>
     );
   },
 }));
@@ -122,6 +135,7 @@ beforeAll(async () => {
       import("./operationsContext"),
       import("./OperationsProvider"),
       import("./panels/AddPersonPanel"),
+      import("./panels/panelParts"),
     ]))
   );
 });
@@ -133,7 +147,12 @@ beforeEach(async () => {
     root.render(
       <parts.PortalToastProvider>
         <parts.PortalConfirmProvider>
-          <parts.OperationsProvider>{null}</parts.OperationsProvider>
+          <parts.OperationsProvider>
+            <input aria-label="Quick search" />
+            <button aria-selected={false} role="option" type="button">
+              A trip that was found
+            </button>
+          </parts.OperationsProvider>
         </parts.PortalConfirmProvider>
       </parts.PortalToastProvider>
     )
@@ -187,8 +206,9 @@ async function add(name) {
     const field = form.querySelector('[data-field-key="gender"]');
     field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
   });
-  await until(() => document.querySelectorAll('[role="option"]').length > 1);
-  await act(() => document.querySelectorAll('[role="option"]')[1].click());
+  const sexes = () => document.querySelectorAll('[role="listbox"] [role="option"]');
+  await until(() => sexes().length > 1);
+  await act(() => sexes()[1].click());
   await send();
 }
 const send = () =>
@@ -296,4 +316,46 @@ test("Without a step to go back to, the panel closes at once and nothing is wait
   await act(() => operations.finish());
   expect(waiting).toEqual([]);
   expect(kind()).toBe("");
+});
+
+const choose = (words) =>
+  act(() =>
+    [...document.querySelectorAll('[role="option"]')]
+      .find(({ textContent }) => textContent === words)
+      .click()
+  );
+async function saveWords() {
+  await open(WORDS);
+  await type("Words", "Typed");
+  await act(() => operations.finish({ message: "Saved." }));
+  expect(waiting).toEqual([-1]);
+}
+
+test("Typing and choosing outside the panel does not bring a saved panel's question back", async () => {
+  await saveWords();
+  await type("Quick search", "ho");
+  await choose("A trip that was found");
+  await answer();
+  expect(question()).toBeNull();
+  expect(kind()).toBe("");
+});
+
+test.each([
+  ["typing in the panel", () => type("Words", "Typed more")],
+  ["a choice from the panel's own list", () => choose("The panel's own choice")],
+  [
+    "a choice by the keyboard, which a list may take without a click",
+    () =>
+      act(() => {
+        [...document.querySelectorAll('[role="option"]')]
+          .find(({ textContent }) => textContent === "The panel's own choice")
+          .dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      }),
+  ],
+])("After a save, %s is asked about before it goes", async (_name, work) => {
+  await saveWords();
+  await work();
+  await answer();
+  await until(question);
+  expect(kind()).toBe("person");
 });

@@ -107,17 +107,14 @@ export function panelIsShown(key: string | null) {
 
 /** What a person fills in or chooses. A list opens outside its panel, so it is known by its role. */
 const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
-
-/** Ends the way out of a panel that stays after all. */
+export const isChoice = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(CHOICES) !== null;
+/** The person goes on working in the panel, so it stays after all. */
+export function goOnWorking() {
+  goingAway = null;
+}
+/** Follows the steps that lead to the panel which is on its way out. */
 export function watchPanel() {
-  const goOnWorking = () => {
-    goingAway = null;
-  };
-  const choose = ({ target }: Event) => {
-    if (target instanceof Element && target.closest(CHOICES)) {
-      goOnWorking();
-    }
-  };
   const land = () => {
     if (goingAway?.key !== thingShown()) {
       return;
@@ -130,12 +127,8 @@ export function watchPanel() {
     }
   };
   window.addEventListener("popstate", land);
-  document.addEventListener("input", goOnWorking, true);
-  document.addEventListener("click", choose, true);
   return () => {
     window.removeEventListener("popstate", land);
-    document.removeEventListener("input", goOnWorking, true);
-    document.removeEventListener("click", choose, true);
     goOnWorking();
   };
 }

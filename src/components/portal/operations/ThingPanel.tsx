@@ -25,7 +25,7 @@ import { LookPanel } from "./panels/LookPanel";
 import { ManagerPanel } from "./panels/ManagerPanel";
 import { PassportsPanel } from "./panels/PassportsPanel";
 import { PersonPanel } from "./panels/PersonPanel";
-import { PanelMessage, type TripPanelProps } from "./panels/panelParts";
+import { PanelMessage, PanelWork, type TripPanelProps } from "./panels/panelParts";
 import { RoomsPanel } from "./panels/RoomsPanel";
 import { SheetsPanel } from "./panels/SheetsPanel";
 import { TicketsPanel } from "./panels/TicketsPanel";
@@ -181,7 +181,11 @@ function ShownThing(props: ShownThingProps) {
   if (ABOUT_MANAGERS.has(props.thing.kind) && !reader.seesManagers) {
     return <PanelMessage>This is not here any more, or you may not open it.</PanelMessage>;
   }
-  return props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />;
+  return (
+    <PanelWork>
+      {props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />}
+    </PanelWork>
+  );
 }
 
 /** The button that opened the next panel goes with its own panel. Focus moves on to what came instead. */

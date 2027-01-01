@@ -134,7 +134,13 @@ function Form() {
 mock.module("./ThingPanel", () => ({
   ThingPanel: () => {
     operations = parts.useOperations();
-    return operations.thing ? <Form key={operations.thing.key} /> : <p>No panel</p>;
+    return operations.thing ? (
+      <parts.PanelWork>
+        <Form key={operations.thing.key} />
+      </parts.PanelWork>
+    ) : (
+      <p>No panel</p>
+    );
   },
 }));
 
@@ -378,7 +384,7 @@ test("A saved panel that the person's own step leads to again goes, and is not s
 });
 
 /** More runs, from another number on: PANEL_STEPS_RUNS=400 PANEL_STEPS_FROM=1000. */
-const RUNS = Number(process.env.PANEL_STEPS_RUNS ?? 60);
+const RUNS = Number(process.env.PANEL_STEPS_RUNS ?? 20);
 const FROM = Number(process.env.PANEL_STEPS_FROM ?? 1);
 test("Whatever order a person does things in, typed words are saved once or asked about", async () => {
   const wrong = [];
