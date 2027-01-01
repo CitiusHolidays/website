@@ -301,6 +301,7 @@ target-aware codegen refreshes the reviewed surface during an authorized build o
 | `browser:evidence:preview-public` | Run revision-bound credential-free public evidence against an explicit Preview |
 | `doctor` | Repository-pinned local React Doctor analysis |
 | `precommit:check` | Check staged whitespace and route staged source to check-only formatters |
+| `check:crm-faults` | The quick checks for faults that came back once: typing lost while a form saves, double flights, wrong assignees, UTC days, Recovery, missing API modules |
 | `convex:dev` | Convex dev deployment |
 | `convex:api-modules` | Name the Convex modules `convex/_generated/api.d.ts` lacks or still has; `-- --write` puts it right, without a deployment |
 | `convex:codegen` | Regenerate Convex API types |
