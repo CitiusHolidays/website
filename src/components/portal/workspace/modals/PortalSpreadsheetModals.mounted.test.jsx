@@ -607,6 +607,60 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     }
   });
 
+  test("Warns about passport dates that cannot be right before saving, and still saves", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const rowOf = (fullName, sourceRowNumber, expiryDate, issueDate) => ({
+      fullName,
+      id: `row-${sourceRowNumber}`,
+      passport: { expiryDate, issueDate, number: "Z0000001" },
+      sourceRowNumber,
+      sourceSheet: "G",
+    });
+    const rows = [
+      rowOf("Anna Eriksson", 2, "1936-04-18", ""),
+      rowOf("Asha Rao", 3, "2027-05-01", "2027-06-01"),
+      rowOf("Dev Nair", 4, "2025-05-01", "2015-05-02"),
+    ];
+    try {
+      await act(async () =>
+        root.render(
+          <PortalToastProvider>
+            <PortalConfirmProvider>
+              <PassengerImportModal
+                close={doNothing}
+                commitPassengerImport={returnImportResult}
+                jobCards={[{ id: "jobCards_1", jobCode: "JC-0001" }]}
+                open
+                parseWorkbookFile={async () => ({ errors: [], rows, skipped: [] })}
+                previewPassengerImport={async () => ({
+                  rows: rows.map(({ id }) => ({ action: "create", id })),
+                })}
+              />
+            </PortalConfirmProvider>
+          </PortalToastProvider>
+        )
+      );
+      await until(dialogIsIn);
+      await chooseFile("guests.xlsx");
+      await chooseJobCard("JC-0001");
+      await until(() => document.body.textContent.includes("3 to add"));
+      const warning = Array.from(document.querySelectorAll("section")).find((section) =>
+        section.querySelector("h3")?.textContent.startsWith("These passport dates look wrong.")
+      );
+      expect(Array.from(warning.querySelectorAll("li"), (line) => line.textContent)).toEqual([
+        "G row 2: The passport of Anna Eriksson ends on 18 April 1936, which is more than twenty years ago.",
+        "G row 3: The passport of Asha Rao ends on 1 May 2027, which is before it was issued.",
+      ]);
+      const save = document.querySelector('[role="dialog"] button.portal-primary-btn');
+      expect(save.disabled).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   test("Keeps saved values unless the person uploading takes the sheet's, and asks which group is which", async () => {
     const container = document.createElement("div");
     document.body.append(container);

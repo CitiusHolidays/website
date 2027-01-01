@@ -16,7 +16,7 @@ const SHEETS: readonly { kind: PassengerExportKind; name: string; what: string }
   {
     kind: "exceptions",
     name: "Passports to put right",
-    what: "Missing, not compared, expired or running out too soon",
+    what: "Missing, not compared, ended or ending soon",
   },
 ];
 

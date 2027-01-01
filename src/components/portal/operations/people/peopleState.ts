@@ -108,10 +108,16 @@ export const tripOfPerson = ({
   travelBatchId: travelBatchId || null,
 });
 
+const ENDING_SOON = "Ending soon";
+/** What is said of a passport whose day needs somebody, before anything else. */
+const PASSPORT_DAY_WORDS = {
+  ended: "Has ended",
+  endingSoon: ENDING_SOON,
+  looksWrong: "Dates look wrong",
+} satisfies Record<LineTrip["passportsRunningOut"][number]["state"], string>;
 function passportText({ person, trip }: PersonLine) {
-  return trip.passportsRunningOut.some(({ id }) => id === person.id)
-    ? "Runs out too soon"
-    : passportWord(person);
+  const found = trip.passportsRunningOut.find(({ id }) => id === person.id);
+  return found ? (lookUp(PASSPORT_DAY_WORDS, found.state) ?? ENDING_SOON) : passportWord(person);
 }
 const visaText = ({ person }: PersonLine) =>
   person.visaRequired
@@ -164,12 +170,14 @@ export interface PeopleColumn {
 const TONES = {
   Applied: "go",
   Compared: "ok",
+  "Dates look wrong": "act",
+  "Ending soon": "act",
   Granted: "ok",
+  "Has ended": "act",
   Missing: "act",
   "No picture": "act",
   "No room": "act",
   Refused: "act",
-  "Runs out too soon": "act",
   "To correct": "act",
 } satisfies Record<string, "act" | "go" | "ok">;
 const tone = (text: string) => lookUp(TONES, text) ?? "";
@@ -307,7 +315,9 @@ const PEOPLE_FILTERS: readonly PeopleFilter[] = [
       "Not compared",
       "To correct",
       "Compared",
-      "Runs out too soon",
+      PASSPORT_DAY_WORDS.looksWrong,
+      PASSPORT_DAY_WORDS.endingSoon,
+      PASSPORT_DAY_WORDS.ended,
     ],
   },
   {

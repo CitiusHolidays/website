@@ -12,11 +12,16 @@ import type { TripReader } from "@/lib/portal/tripNeeds";
 type Access = ReturnType<typeof usePortalServerAccess>;
 
 /** What somebody may do and read in Operations, from their permissions alone. */
-export function tripReaderOf(access: Access, canTakePassports: boolean): TripReader {
+export function tripReaderOf(
+  access: Access,
+  canTakePassports: boolean,
+  readingOff = false
+): TripReader {
   return {
     canChooseTourManager: canAssignTourManagers(access),
     canEdit: hasPermission(access, P.MANAGE_TRAVELLERS) && canScanPassportNamesInWorkspace(access),
     canTakePassports,
+    readingOff,
     readsExpiry: canViewPassportExpiryInWorkspace(access),
     readsPassports: canViewPassportScansInWorkspace(access),
     seesHotels: hasPermission(access, P.VIEW_OPERATIONS),

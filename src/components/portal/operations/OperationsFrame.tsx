@@ -6,7 +6,8 @@ import type { ChangeEvent, ReactNode } from "react";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
-import { headline, tripCount } from "@/lib/portal/tripNeeds";
+import { tripCount } from "@/lib/portal/tripNeeds";
+import { headline, tripsWaiting } from "@/lib/portal/tripToDo";
 import { GhostRows } from "./GhostRows";
 import { OfflineNotice } from "./OfflineNotice";
 import { TRIP_VIEWS, type TripView, viewHref } from "./operationsAddress";
@@ -23,8 +24,8 @@ export function useAllowedViews() {
 }
 
 function ViewSwitch({ current }: { current: TripView }) {
-  const { items, trips } = useOperations();
-  const waiting = trips ? items.filter(({ mark }) => mark === "act").length : 0;
+  const { toDo } = useOperations();
+  const waiting = tripsWaiting(toDo);
   return (
     <nav aria-label="Three ways to see the trips" className="ops-switch">
       {useAllowedViews().map(({ id, label }) => (
@@ -76,7 +77,7 @@ export function OperationsFrame({
   current: TripView;
   withSearch?: boolean;
 }) {
-  const { more, passportsOff, reader, trips } = useOperations();
+  const { driveOff, more, reader, trips } = useOperations();
   return (
     <div className="ops">
       <div className="ops-strip">
@@ -84,10 +85,10 @@ export function OperationsFrame({
         {withSearch && trips?.length ? <FindTrip /> : null}
       </div>
       <OfflineNotice />
-      {passportsOff && reader.canEdit ? (
+      {driveOff && reader.canEdit ? (
         <p className="ops-notice" role="note">
           <Info aria-hidden="true" className="mt-0.5 shrink-0" size={18} />
-          {passportsOff}
+          {driveOff}
         </p>
       ) : null}
       {more ? (
@@ -161,9 +162,10 @@ export function useNothingToShow() {
   );
 }
 
+/** "3 trips need you, 2 late": the same trips as on To do. */
 export function useHeadline() {
-  const { items, reader } = useOperations();
-  return headline(items, reader);
+  const { reader, toDo } = useOperations();
+  return headline(toDo, reader, true);
 }
 
 /** "24 trips", and with a search on "3 of 24 trips match". */

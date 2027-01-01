@@ -1,13 +1,18 @@
 import { createContext, use } from "react";
-import type { Departure, TripItem, TripReader } from "@/lib/portal/tripNeeds";
+import type { Departure, TripReader } from "@/lib/portal/tripNeeds";
+import type { TripToDo } from "@/lib/portal/tripToDo";
 import type { Thing } from "./operationsAddress";
 import type { TripDrops } from "./useTripDrops";
 
 export interface OperationsState {
   /** Back by one panel. */
   back: () => void;
+  /** Shows one trip on To do, or the list of them again on a phone. */
+  chooseTrip: (key: string | null) => void;
   /** Closes every panel. */
   close: () => void;
+  /** Google Drive is not connected: said on every page to who adds passports, or an empty text. */
+  driveOff: string;
   drops: TripDrops;
   /** This thing is finished: says so, and goes on to the next one. */
   finish: (options?: {
@@ -17,12 +22,10 @@ export interface OperationsState {
     /** What opens once it is undone. */
     undoneTo?: string;
   }) => void;
-  /** Everything that is not done, of the trips on show. */
-  items: readonly TripItem[];
   mine: boolean;
   more: boolean;
   open: (key: string) => void;
-  /** Why no passports can be added, or an empty text. */
+  /** Why no passports can be dropped, for where somebody tries to, or an empty text. */
   passportsOff: string;
   reader: TripReader;
   search: string;
@@ -31,6 +34,8 @@ export interface OperationsState {
   /** The trips the search and "My trips" leave. */
   shown: readonly Departure[];
   thing: Thing | null;
+  /** What there is to do on the trips on show, in the order of the To do page. */
+  toDo: readonly TripToDo[];
   /** The office date in India, YYYY-MM-DD. */
   today: string;
   /** Every trip this person may see, whatever is searched for. Undefined while they load. */

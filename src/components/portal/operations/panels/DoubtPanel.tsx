@@ -278,22 +278,19 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   );
 }
 
-/** One doubtful passport beside its picture. Opening it is recorded, so it opens on a press only. */
-export function DoubtPanel({ id, pressed, trip }: TripPanelProps) {
+/** One doubtful passport beside its picture. Opening it is recorded. */
+export function DoubtPanel({ id, trip }: TripPanelProps) {
   const openWaiting = useMutation(api.crm.tripPassports.openWaiting);
   const getPicture = useAction(api.crm.tripPassportActions.getPicture);
   // SAFETY: The id comes from this area's own address; the server checks it and answers for a wrong one.
   const fileId = id as Id<"tripPassportFiles">;
-  const picture = usePicture(() => getPicture({ of: { fileId, kind: "file" } }), pressed);
+  const picture = usePicture(() => getPicture({ of: { fileId, kind: "file" } }), true);
   const [opened, setOpened] = useState<Opened | null>(null);
   const [problem, setProblem] = useState("");
   const [round, setRound] = useState(0);
   const ask = useEffectEvent(() => openWaiting({ fileId }));
   // biome-ignore lint/correctness/useExhaustiveDependencies: Each round opens the passport again.
   useEffect(() => {
-    if (!pressed) {
-      return;
-    }
     let isOpen = true;
     ask().then(
       (answer) => isOpen && setOpened(answer),
@@ -304,7 +301,7 @@ export function DoubtPanel({ id, pressed, trip }: TripPanelProps) {
     return () => {
       isOpen = false;
     };
-  }, [pressed, round]);
+  }, [round]);
   const openAgain = () => {
     setProblem("");
     setRound(round + 1);

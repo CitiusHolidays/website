@@ -2,7 +2,6 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { type ComponentType, type RefObject, useEffect, useId, useRef } from "react";
 import { RecordDrawer } from "@/components/portal/record/RecordDrawer";
 import { Button } from "@/components/ui/application-button";
@@ -16,7 +15,7 @@ import {
 import { hasOwnKey } from "@/lib/runtimeValues";
 import { lookUp } from "./lookUp";
 import { OfflineNotice } from "./OfflineNotice";
-import { canGoBack, openerOfPanel, type Thing, tripHref, viewHref } from "./operationsAddress";
+import { canGoBack, openerOfPanel, type Thing, tripHref } from "./operationsAddress";
 import { useOperations } from "./operationsContext";
 import { AddPersonPanel } from "./panels/AddPersonPanel";
 import { BringInPanel } from "./panels/BringInPanel";
@@ -25,6 +24,7 @@ import { ComparePanel } from "./panels/ComparePanel";
 import { DatesPanel } from "./panels/DatesPanel";
 import { DetailsPanel } from "./panels/DetailsPanel";
 import { DoubtPanel } from "./panels/DoubtPanel";
+import { ExpiryPanel } from "./panels/ExpiryPanel";
 import { GroupPanel } from "./panels/GroupPanel";
 import { HotelPanel } from "./panels/HotelPanel";
 import { LookPanel } from "./panels/LookPanel";
@@ -38,8 +38,6 @@ import { TicketsPanel } from "./panels/TicketsPanel";
 import { TourManagerPanel } from "./panels/TourManagerPanel";
 import { VisasPanel } from "./panels/VisasPanel";
 import { ColumnsPanel, FiltersPanel, SeveralPanel } from "./people/PeoplePanels";
-import { useBesideList } from "./ToDoView";
-import { TripMark } from "./TripMark";
 import { useTripOf } from "./useTrip";
 
 /** Everything that opens beside a trip, by the first word of its address. */
@@ -50,6 +48,7 @@ const TRIP_PANELS = {
   dates: DatesPanel,
   details: DetailsPanel,
   doubt: DoubtPanel,
+  expiry: ExpiryPanel,
   group: GroupPanel,
   hotel: HotelPanel,
   passports: PassportsPanel,
@@ -127,8 +126,6 @@ function PanelHead({
 }
 
 interface ShownThingProps {
-  /** Somebody pressed this thing. A passport opens on a press only, because each opening is recorded. */
-  pressed: boolean;
   thing: Thing;
   titleId?: string;
   withClose: boolean;
@@ -149,7 +146,7 @@ function LooseThing({ thing, titleId, withClose }: ShownThingProps) {
   );
 }
 
-function TripThing({ pressed, thing, titleId, withClose }: ShownThingProps) {
+function TripThing({ thing, titleId, withClose }: ShownThingProps) {
   const { reader } = useOperations();
   const trip = useTripOf(thing.trip);
   const { kind } = thing;
@@ -180,14 +177,15 @@ function TripThing({ pressed, thing, titleId, withClose }: ShownThingProps) {
   return (
     <>
       <PanelHead title="" titleId={titleId} trip={trip} withClose={withClose} />
-      <Panel id={thing.id} key={thing.key} pressed={pressed} trip={trip} />
+      <Panel id={thing.id} key={thing.key} trip={trip} />
     </>
   );
 }
 
 const ABOUT_MANAGERS = new Set(["manager", "tourManager"]);
 
-function ShownThing(props: ShownThingProps) {
+/** One thing with its head, as the side panel holds it. */
+export function ShownThing(props: ShownThingProps) {
   const { reader } = useOperations();
   if (ABOUT_MANAGERS.has(props.thing.kind) && !reader.seesManagers) {
     return <PanelMessage>This is not here any more, or you may not open it.</PanelMessage>;
@@ -208,25 +206,6 @@ function useFocusOnNext(box: RefObject<HTMLElement | null>, key: string) {
   }, [box, key]);
 }
 
-/** To do on a wide screen: the thing stands beside its list. */
-export function ThingBeside({ pressed, thing }: { pressed: boolean; thing: Thing | null }) {
-  const boxRef = useRef<HTMLElement>(null);
-  useFocusOnNext(boxRef, thing && pressed ? thing.key : "");
-  return (
-    <section aria-label="The thing you chose" className="ops-beside" ref={boxRef} tabIndex={-1}>
-      {thing ? (
-        <ShownThing key={thing.key} pressed={pressed} thing={thing} withClose={false} />
-      ) : (
-        <div className="ops-calm">
-          <TripMark mark="done" />
-          <h2>Nothing needs you</h2>
-          <p>New work shows up here automatically.</p>
-        </div>
-      )}
-    </section>
-  );
-}
-
 /** The page takes the focus when the button that opened the panel is gone. */
 function pageItself() {
   const page = document.querySelector<HTMLElement>("main");
@@ -234,15 +213,12 @@ function pageItself() {
   return page;
 }
 
-/** Everywhere else, and on a phone: the same thing in the side panel, or as a sheet. */
+/** The thing in the side panel, or as a sheet on a phone. */
 export function ThingPanel() {
   const { back, close, thing } = useOperations();
-  const isWide = useBesideList();
-  const pathname = usePathname();
-  const isBeside = isWide && pathname === viewHref("todo");
   const popupRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const open = thing !== null && !isBeside;
+  const open = thing !== null;
   useFocusOnNext(popupRef, open ? thing.key : "");
   return (
     <RecordDrawer
@@ -254,7 +230,7 @@ export function ThingPanel() {
       wide={thing !== null && WIDE.has(thing.kind)}
     >
       {open ? <OfflineNotice /> : null}
-      {open && thing ? <ShownThing pressed thing={thing} titleId={titleId} withClose /> : null}
+      {open && thing ? <ShownThing thing={thing} titleId={titleId} withClose /> : null}
     </RecordDrawer>
   );
 }
