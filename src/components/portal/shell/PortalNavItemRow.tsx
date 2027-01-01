@@ -112,7 +112,7 @@ export function PortalNavItemRow({
           onTouchStart={preloadPortalNavigationTarget}
         >
           <PortalNavIcon href={item.href} />
-          <span className="min-w-0 flex-1 truncate ps-2.5">{item.label}</span>
+          <span className="wrap-break-word min-w-0 flex-1 ps-2.5">{item.label}</span>
           <PortalNavWorkIndicator hrefs={[item.href]} />
           <PortalNavLinkPending
             label={item.label}
