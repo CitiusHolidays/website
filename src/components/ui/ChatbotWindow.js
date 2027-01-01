@@ -186,29 +186,29 @@ export function ChatbotWindow({ avoidsMobileBottomBar = false, isOpen, onClose, 
 
       {isMinimized ? null : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
-            onScroll={handleScroll}
-            ref={attach}
-          >
+          <ConciergeContactHandoff messages={messages}>
             <div
-              className={
-                messages.length === 0 ? "flex min-h-full flex-col" : "px-4 pt-2 pb-6 sm:px-5"
-              }
+              className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
+              onScroll={handleScroll}
+              ref={attach}
             >
-              {messages.length === 0 ? <ChatbotSuggestions onSelectPrompt={setInput} /> : null}
-              <ChatbotMessageList
-                errorMessage={errorMessage}
-                isLoading={isLoading}
-                messages={messages}
-                onAnswerAgain={askAgain}
-              />
+              <div
+                className={
+                  messages.length === 0 ? "flex min-h-full flex-col" : "px-4 pt-2 pb-6 sm:px-5"
+                }
+              >
+                {messages.length === 0 ? <ChatbotSuggestions onSelectPrompt={setInput} /> : null}
+                <ChatbotMessageList
+                  errorMessage={errorMessage}
+                  isLoading={isLoading}
+                  messages={messages}
+                  onAnswerAgain={askAgain}
+                />
+              </div>
             </div>
-          </div>
-
-          <ConciergeContactHandoff />
+          </ConciergeContactHandoff>
           {TURNSTILE_SITE_KEY ? (
-            <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center">
+            <div className="pointer-events-auto absolute inset-x-2 bottom-20 z-10 flex justify-center peer-has-[form]:bottom-11">
               <TurnstileWidget
                 appearance="interaction-only"
                 key={checkKey}

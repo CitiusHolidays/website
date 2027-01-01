@@ -19,6 +19,11 @@ const ALLOWED = [
     reason: "Visitors type the old name to the Concierge, and it finds the Bengaluru office.",
     text: '["bangalore", "Bengaluru"],',
   },
+  {
+    file: "lib/concierge/places.ts",
+    reason: "Visitors type the old name in the chat, and the contact form fills in Bengaluru.",
+    text: "Bengaluru|bangalore|बेंगलुरु,",
+  },
 ];
 
 const hasOldName = (file: string, source: string) =>

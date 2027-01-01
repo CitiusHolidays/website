@@ -2,6 +2,7 @@
 
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import { useId, useRef, useState } from "react";
+import { tripFromTalk } from "@/lib/concierge/tripFromTalk";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import {
   describeSacredBharatIntentContext,
@@ -18,8 +19,17 @@ const CONCIERGE_HANDOFF_EASE = [0.22, 1, 0.36, 1];
 
 // The Concierge panel restyles the shared handoff fields from its container, so the Sacred Bharat
 // surface keeps its own field treatment.
+// Its gaps are tight because the whole form, with the security box and the button, has to fit in the
+// window of a phone.
 const CONCIERGE_FIELD_CLASSES =
-  "[&_form]:px-2 [&_form]:pb-3 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+  "[&_form]:mt-1 [&_form]:px-2 [&_form]:pb-0 [&_form_.grid]:gap-y-0.5 [&_form_label>input:not([type=checkbox])]:mt-0 [&_form>p:first-child]:leading-4 [&_form>p:first-child>span]:mt-0 [&_label]:text-public-ink [&_input:not([type=checkbox])]:rounded-xl [&_input:not([type=checkbox])]:border-0 [&_input:not([type=checkbox])]:bg-public-surface [&_input:not([type=checkbox])]:shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_12%,transparent)] [&_input:not([type=checkbox])]:focus-visible:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent)] [&_input:not([type=checkbox])]:focus-visible:outline-none [&_input[type=checkbox]]:accent-public-blue";
+
+// The open form is as high as the window lets it be, and what is left goes into its gaps: three quarters
+// between one row of fields and the next, the rest above and below the first lines, the consent and the
+// button. With nothing left it scrolls. The security box has its room from the start, so the button is
+// already where it will be when the box appears.
+const CONCIERGE_ROOM_CLASSES =
+  "flex flex-col [&>button]:shrink-0 [&>button]:self-start [&>[data-concierge-handoff-form]]:flex [&>[data-concierge-handoff-form]]:shrink-0 [&>[data-concierge-handoff-form]]:grow [&>[data-concierge-handoff-form]]:flex-col [&_form]:flex [&_form]:grow [&_form]:flex-col [&_form]:gap-1 [&_form]:space-y-0 [&_form>p:first-child]:my-auto [&_form>.grid]:grow-[0.75] [&_form>.grid]:content-between [&_form>label]:mt-auto [&_form>button]:mt-auto [&_form>button]:shrink-0 [&_form>fieldset]:min-h-[65px]";
 
 export const CONCIERGE_HANDOFF_LAYOUT_SPRING = {
   damping: 33.161_255_787_892_26,
@@ -118,7 +128,7 @@ export function buildSacredBharatHandoffPayload(
   });
 }
 
-/** `destination` stays null until someone types in it, so that a changed selection still fills it. */
+/** The trip fields stay null until someone types in them, so only an untouched field is filled in. */
 function initialForm() {
   return {
     clientName: "",
@@ -126,9 +136,17 @@ function initialForm() {
     contactEmail: "",
     contactMobile: "",
     destination: null,
-    paxCount: "",
-    travelStartDate: "",
+    paxCount: null,
+    travelStartDate: null,
   };
+}
+
+const NOTHING_SAID = Object.freeze({ destination: "", paxCount: "", travelStartDate: "" });
+
+/** A calendar date where the visitor is, as "2027-02-09". */
+function localToday() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
 function validateHandoffForm(form) {
@@ -223,6 +241,8 @@ async function sendInboundHandoff(payload, submissionKey) {
     return { message: formatContactSubmissionError(), ok: false };
   }
 }
+
+const FILLED_IN = "Trip filled in from your chat. Change anything.";
 
 function handoffPrivacyCopy(isSacredBharat, contextDescription) {
   if (!isSacredBharat) {
@@ -382,6 +402,7 @@ function InboundHandoffForm({
   form,
   formRef,
   formRegionId,
+  isFilledIn,
   isSacredBharat,
   status,
   submit,
@@ -400,6 +421,11 @@ function InboundHandoffForm({
     >
       <p className="text-brand-muted text-xs leading-5">
         {handoffPrivacyCopy(isSacredBharat, contextDescription)}
+        {isFilledIn ? (
+          <span aria-hidden="true" className="mt-1 block text-public-ink">
+            {FILLED_IN}
+          </span>
+        ) : null}
       </p>
       <div className="grid grid-cols-2 gap-2">
         <HandoffNameField
@@ -444,20 +470,75 @@ function InboundHandoffForm({
   );
 }
 
+/**
+ * What the visitor said of their trip in the talk, for the fields they have not touched. `readTalk` is
+ * asked each time the form opens. Clearing the conversation also takes back what came from it.
+ */
+function useTripFromTalk(hasTalk, readTalk) {
+  const [heard, setHeard] = useState(NOTHING_SAID);
+  const [wasFilledIn, setWasFilledIn] = useState(false);
+  const forget = () => {
+    setHeard(NOTHING_SAID);
+    setWasFilledIn(false);
+  };
+  // Forgotten for good: the next message must not bring the old trip back.
+  if (!hasTalk && heard !== NOTHING_SAID) {
+    forget();
+  }
+  const said = hasTalk ? heard : NOTHING_SAID;
+  return {
+    fillIn: (typed, defaultDestination) => ({
+      ...typed,
+      destination: typed.destination ?? (said.destination || defaultDestination),
+      paxCount: typed.paxCount ?? said.paxCount,
+      travelStartDate: typed.travelStartDate ?? said.travelStartDate,
+    }),
+    forget,
+    isFilledIn: hasTalk && wasFilledIn,
+    listen: (typed) => {
+      const trip = readTalk?.() ?? NOTHING_SAID;
+      setHeard(trip);
+      setWasFilledIn(Object.keys(trip).some((name) => trip[name] && typed[name] === null));
+    },
+  };
+}
+
+/**
+ * The talk with the contact form under it. Open, the form lies over the talk, which is held still. Its
+ * own place stays as high as the closed button: the talk keeps its size, so it is where it was when the
+ * form closes, and an answer that arrives moves nothing.
+ */
+function OverTheTalk({ children, isOpen, talk }) {
+  return (
+    <div className="peer relative flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col" inert={isOpen}>
+        {talk}
+      </div>
+      <div className="h-[2.625rem] shrink-0">{children}</div>
+    </div>
+  );
+}
+
 function InboundContactHandoff({
   destination,
+  hasTalk = false,
+  readTalk,
   sacredBharatContext,
   source,
   successMessage,
+  talk,
   triggerLabel,
 }) {
   const contextDescription = describeSacredBharatIntentContext(sacredBharatContext);
   const isSacredBharat = source === "Sacred Bharat";
   const defaultDestination = destination ?? contextDescription?.destination ?? "";
   const [expanded, setExpanded] = useState(false);
+  // From opening until the form has faded out, it lies over the talk.
+  const [isOverTalk, setIsOverTalk] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [typed, setTyped] = useState(initialForm);
-  const form = { ...typed, destination: typed.destination ?? defaultDestination };
+  const { fillIn, forget, isFilledIn, listen } = useTripFromTalk(hasTalk, readTalk);
+  const form = fillIn(typed, defaultDestination);
   const [status, setStatus] = useState({ message: "", state: "idle" });
   const [turnstileGeneration, setTurnstileGeneration] = useState(0);
   const shouldReduceMotion = !!useReducedMotion();
@@ -476,9 +557,12 @@ function InboundContactHandoff({
     const nextExpanded = !expanded;
     if (nextExpanded) {
       formLoadedAt.current = Date.now();
+      listen(typed);
+      setIsOverTalk(!isSacredBharat);
     }
     setExpanded(nextExpanded);
   };
+  const stopCoveringTalk = () => setIsOverTalk(false);
   const updateField = (event) => {
     const { checked, name, type, value } = event.target;
     setTyped((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
@@ -538,6 +622,7 @@ function InboundContactHandoff({
           return;
         }
         setTyped(initialForm());
+        forget();
         formLoadedAt.current = Date.now();
         if (isSacredBharat) {
           clearSacredSubmissionKey(sacredBharatContext, activeSubmissionKey);
@@ -568,12 +653,16 @@ function InboundContactHandoff({
     turnstileToken.current = token;
   };
 
-  return (
+  const handoff = (
     <m.div
       className={
         isSacredBharat
           ? "shrink-0 rounded-[1.75rem] bg-white p-1.5 shadow-[0_0_0_1px_rgb(15_23_42_/_0.1)] [&_form]:px-3 [&_form]:pb-3 [&_input:not([type=checkbox])]:min-h-11 [&_input:not([type=checkbox])]:text-base"
-          : `${CONCIERGE_FIELD_CLASSES} max-h-[55dvh] min-h-0 shrink overflow-y-auto overscroll-contain px-3 pt-1 pb-0.5 sm:px-4`
+          : `${CONCIERGE_FIELD_CLASSES} px-3 pt-1 pb-0.5 sm:px-4 ${
+              isOverTalk
+                ? `${CONCIERGE_ROOM_CLASSES} absolute inset-0 z-[1] overflow-y-auto overscroll-contain bg-public-paper`
+                : ""
+            }`
       }
       layout={shouldReduceMotion ? false : "position"}
       transition={CONCIERGE_HANDOFF_LAYOUT_SPRING}
@@ -621,7 +710,11 @@ function InboundContactHandoff({
           />
         </button>
       )}
-      <AnimatePresence initial={false}>
+      {/* Always there and empty until the form opens, which is when a screen reader says a change. */}
+      <p aria-live="polite" className="sr-only">
+        {expanded && isFilledIn ? FILLED_IN : ""}
+      </p>
+      <AnimatePresence initial={false} onExitComplete={stopCoveringTalk}>
         {expanded ? (
           <HandoffFormPresence key="contact-form" motion={disclosureMotion}>
             <InboundHandoffForm
@@ -631,6 +724,7 @@ function InboundContactHandoff({
               form={form}
               formRef={formRef}
               formRegionId={formRegionId}
+              isFilledIn={isFilledIn}
               isSacredBharat={isSacredBharat}
               status={status}
               submit={submit}
@@ -643,13 +737,29 @@ function InboundContactHandoff({
       </AnimatePresence>
     </m.div>
   );
+  return isSacredBharat ? (
+    handoff
+  ) : (
+    <OverTheTalk isOpen={expanded} talk={talk}>
+      {handoff}
+    </OverTheTalk>
+  );
 }
 
-export function ConciergeContactHandoff() {
+const NO_TALK = Object.freeze([]);
+
+/**
+ * Stands under the talk, its `children`. Nothing of the talk is sent: the visitor's own words only fill
+ * in the fields, in this browser.
+ */
+export function ConciergeContactHandoff({ children, messages = NO_TALK }) {
   return (
     <InboundContactHandoff
+      hasTalk={messages.length > 0}
+      readTalk={() => tripFromTalk(messages, localToday())}
       source="Citius Concierge"
       successMessage="Request received. A Citius travel specialist will contact you."
+      talk={children}
       triggerLabel="Ask Citius to contact me"
     />
   );

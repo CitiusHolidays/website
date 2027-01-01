@@ -166,8 +166,12 @@ describe("Concierge contact handoff", () => {
     await act(async () => toggle.click());
     expect(toggle.getAttribute("aria-controls")).toBe(view.container.querySelector("form").id);
     expect(view.container.textContent).toContain("Your Concierge conversation is not attached.");
-    expect(view.container.firstElementChild.className).toContain("overflow-y-auto");
-    expect(view.container.firstElementChild.className).toContain("max-h-[55dvh]");
+    // Open, it lies over the whole talk and scrolls by itself; its place in the window stays as high as
+    // the closed button, so nothing beside it moves.
+    const place = view.container.querySelector("[inert] + div");
+    expect(place.className).toContain("h-[2.625rem]");
+    expect(place.firstElementChild.className).toContain("absolute inset-0");
+    expect(place.firstElementChild.className).toContain("overflow-y-auto");
 
     const form = view.container.querySelector("form");
     await act(async () =>
@@ -427,5 +431,185 @@ describe("Concierge contact handoff", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1].headers["Idempotency-Key"]).toBe(requests[0].headers["Idempotency-Key"]);
     await act(async () => reloaded.root.unmount());
+  });
+});
+
+describe("The Concierge form filled in from the talk", () => {
+  const said = (...texts) =>
+    texts.map((text, index) => ({
+      id: `user-${index}`,
+      parts: [{ id: `text-${index}`, text, type: "text" }],
+      role: "user",
+    }));
+  const answer = (text) => ({
+    id: text,
+    parts: [{ id: "a", text, type: "text" }],
+    role: "assistant",
+  });
+  const show = async (messages) => {
+    const requests = [];
+    globalThis.fetch = (...request) => {
+      requests.push(request);
+      return { json: () => ({ accepted: true }), ok: true };
+    };
+    const view = await mount(<ConciergeContactHandoff messages={messages} />);
+    const toggle = view.container.querySelector("button[aria-expanded]");
+    return {
+      ...view,
+      field: (name) => view.container.querySelector(`[name="${name}"]`),
+      press: () => act(async () => toggle.click()),
+      requests,
+      talkGoesOn: (next) =>
+        act(async () => view.root.render(<ConciergeContactHandoff messages={next} />)),
+      toggle,
+      type: (name, value) =>
+        act(() => {
+          const input = view.container.querySelector(`[name="${name}"]`);
+          Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(
+            input,
+            value
+          );
+          input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+        }),
+      words: () => view.container.querySelector('[aria-live="polite"]:not([role])').textContent,
+    };
+  };
+
+  test("Opens with the visitor's own trip, says so once, and sends nothing by itself", async () => {
+    const form = await show([
+      ...said("We are 4 people and want to visit Kerala from 12 March 2090"),
+      answer("Kerala is lovely. You could also look at Goa or Bali."),
+    ]);
+    expect(form.words()).toBe("");
+    form.toggle.focus();
+    await form.press();
+    expect(form.field("destination").value).toBe("Kerala");
+    expect(form.field("paxCount").value).toBe("4");
+    expect(form.field("travelStartDate").value).toBe("2090-03-12");
+    expect(form.field("consent").checked).toBe(false);
+    expect(form.field("clientName").value).toBe("");
+    expect(form.words()).toBe("Trip filled in from your chat. Change anything.");
+    expect(form.container.querySelector("form [aria-hidden]").textContent).toBe(form.words());
+    expect(document.activeElement).toBe(form.toggle);
+    expect(form.requests).toEqual([]);
+    await act(async () => form.root.unmount());
+  });
+
+  test("Never writes over what the visitor typed or cleared, also when the talk goes on", async () => {
+    const first = said("We want to visit Kerala, 4 people");
+    const form = await show(first);
+    await form.press();
+    await form.type("destination", "Munnar only");
+    await form.type("paxCount", "");
+    await form.press();
+    await form.talkGoesOn([...first, ...said("We travel on 12 March 2090")]);
+    await form.press();
+    expect(form.field("destination").value).toBe("Munnar only");
+    expect(form.field("paxCount").value).toBe("");
+    expect(form.field("travelStartDate").value).toBe("2090-03-12");
+    await act(async () => form.root.unmount());
+  });
+
+  test("Takes back a trip the visitor changed their mind about, when the form opens again", async () => {
+    const first = said("We want to visit Kerala");
+    const form = await show(first);
+    await form.press();
+    await form.talkGoesOn([...first, ...said("Let's do Bali instead")]);
+    expect(form.field("destination").value).toBe("Kerala");
+    await form.press();
+    await form.press();
+    expect(form.field("destination").value).toBe("");
+    expect(form.words()).toBe("");
+    await act(async () => form.root.unmount());
+  });
+
+  test("Forgets the trip when the conversation is cleared, also when a new one begins", async () => {
+    const form = await show(said("We want to visit Kerala"));
+    await form.press();
+    await form.talkGoesOn([]);
+    expect(form.field("destination").value).toBe("");
+    expect(form.words()).toBe("");
+    await form.talkGoesOn(said("Hello again"));
+    expect(form.field("destination").value).toBe("");
+    expect(form.words()).toBe("");
+    await act(async () => form.root.unmount());
+  });
+
+  test("Is the empty form of before when the talk names no trip", async () => {
+    const form = await show(said("Somewhere quiet, not Bali"));
+    await form.press();
+    for (const name of ["destination", "paxCount", "travelStartDate"]) {
+      expect(form.field(name).value).toBe("");
+    }
+    expect(form.container.textContent).not.toContain("from your chat");
+    await act(async () => form.root.unmount());
+  });
+
+  test("Sends the same fields as before, and is empty after that", async () => {
+    const form = await show(said("We are 4 people and want to visit Kerala from 12 March 2090"));
+    await form.press();
+    await form.type("clientName", "Traveller");
+    await form.type("contactMobile", "+91 98000 00000");
+    await act(async () => form.field("consent").click());
+    await act(async () =>
+      form.container
+        .querySelector("form")
+        .dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }))
+    );
+    await until(() => form.container.textContent.includes("Request received"));
+    const { formLoadedAt, ...body } = JSON.parse(form.requests[0][1].body);
+    expect(formLoadedAt).toBeGreaterThan(0);
+    expect(body).toEqual({
+      clientName: "Traveller",
+      consent: true,
+      contactMobile: "+91 98000 00000",
+      destination: "Kerala",
+      paxCount: 4,
+      source: "Citius Concierge",
+      travelStartDate: "2090-03-12",
+    });
+    expect(form.field("destination").value).toBe("");
+    expect(form.words()).toBe("");
+    await act(async () => form.root.unmount());
+  });
+
+  test("Holds the talk still only while it is open, also after the window was closed over it", async () => {
+    const view = await mount(<div />);
+    const showWindow = (isOpen) =>
+      act(async () =>
+        view.root.render(
+          isOpen ? (
+            <ConciergeContactHandoff messages={said("We want to visit Kerala")}>
+              <p id="talk">The talk</p>
+            </ConciergeContactHandoff>
+          ) : (
+            <div />
+          )
+        )
+      );
+    const isHeld = () => document.getElementById("talk").closest("[inert]") !== null;
+    const press = () =>
+      act(async () => view.container.querySelector("button[aria-expanded]").click());
+    await showWindow(true);
+    expect(isHeld()).toBe(false);
+    await press();
+    expect(isHeld()).toBe(true);
+    await showWindow(false);
+    await showWindow(true);
+    expect(isHeld()).toBe(false);
+    expect(view.container.querySelector("form")).toBeNull();
+    await press();
+    await press();
+    expect(isHeld()).toBe(false);
+    await act(async () => view.root.unmount());
+  });
+
+  test("Stays as it is while the talk goes on behind it", async () => {
+    const form = await show(said("We want to visit Kerala"));
+    await form.press();
+    const before = form.container.innerHTML;
+    await form.talkGoesOn([...said("We want to visit Kerala"), answer("Kerala, or Goa and Bali.")]);
+    expect(form.container.innerHTML).toBe(before);
+    await act(async () => form.root.unmount());
   });
 });
