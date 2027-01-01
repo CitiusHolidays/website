@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { getNotificationHref } from "@/lib/portal/notificationPaths";
+import { recordLinkSnapshot, subscribeRecordLink } from "@/lib/portal/recordLink";
 import { NOTICE_CASES } from "../../../../test-helpers/notices";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -285,8 +286,13 @@ for (const status of ["Order Confirmed", "Order Lost"]) {
     list = { results: [], status: "Exhausted" };
     detail = undefined;
     const view = await mountNotification("salesDecision", "lost-123");
+    // What the record drawer hears: an address changed behind its back opens nothing.
+    const shown = [];
+    const stop = subscribeRecordLink(() => shown.push(recordLinkSnapshot()));
     detail = { ...retained, contractingStatus: status, salesStatus: status };
     await view.render();
+    stop();
+    expect(shown).toEqual(["query:lost-123"]);
     expect(view.opened).toEqual([]);
     expect(view.errors).toEqual([]);
     expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({

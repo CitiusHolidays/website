@@ -121,6 +121,11 @@ export function openRecordLink(link: RecordLink) {
   write(alreadyOpen ? "replaceState" : "pushState", link, !alreadyOpen || openedHere());
 }
 
+/** Opens a record in place of the address that led to it, so Back goes to where the link was pressed. */
+export function replaceWithRecordLink(link: RecordLink) {
+  write("replaceState", link, false);
+}
+
 /**
  * Goes back when the drawer added the current history entry and nothing changed it since. A filter
  * change rewrites that entry, so then only the link is removed and the filters stay.

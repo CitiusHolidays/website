@@ -4,7 +4,7 @@ import {
   isDeepLinkDataReady,
   resolveDeepLink,
 } from "@/lib/portal/notificationTargets";
-import { isRecordKind } from "@/lib/portal/recordLink";
+import { isRecordKind, replaceWithRecordLink } from "@/lib/portal/recordLink";
 import { serializeUrlFilterState } from "@/lib/portal/urlFilterState";
 import { isQueryDecided } from "@/lib/portal/workflow";
 
@@ -25,7 +25,9 @@ function focusedQueryRows(targetId, detail) {
  */
 function whatIsDone({ entityId, modal, queryId }, queryRows) {
   if (modal === "salesDecision") {
-    return isQueryDecided(queryRows.find((row) => row.id === entityId)) ? { open: "query" } : null;
+    return isQueryDecided(queryRows.find((row) => row.id === entityId))
+      ? { record: { id: entityId, kind: "query" } }
+      : null;
   }
   const jobCardId =
     modal === "jobCard" && !entityId && queryRows.find((row) => row.id === queryId)?.jobCardId;
@@ -122,9 +124,7 @@ export function syncNotificationDeepLink({
     return;
   }
   if (done) {
-    const params = new URLSearchParams(searchParams);
-    params.set("open", done.open);
-    window.history.replaceState(window.history.state, "", `${pathname}?${params}`);
+    replaceWithRecordLink(done.record);
     return;
   }
 

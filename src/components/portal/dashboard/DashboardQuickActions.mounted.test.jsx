@@ -107,12 +107,15 @@ describe("DashboardQuickActions", () => {
       container.remove();
       return [first.textContent.trim(), openModal.mock.lastCall[0], isLoud];
     };
-    for (const personaId of ["operations", "finance", "hr"]) {
-      expect(await look(personaId)).toEqual(["Add expense", "expense", false]);
-    }
-    for (const personaId of ["sales", "contracting", "ticketing", "director"]) {
-      expect(await look(personaId)).toEqual(["Add expense", "expense", true]);
-    }
+    const quiet = ["Add expense", "expense", false];
+    const loud = ["Add expense", "expense", true];
+    expect(await look("operations")).toEqual(quiet);
+    expect(await look("finance")).toEqual(quiet);
+    expect(await look("hr")).toEqual(quiet);
+    expect(await look("sales")).toEqual(loud);
+    expect(await look("contracting")).toEqual(loud);
+    expect(await look("ticketing")).toEqual(loud);
+    expect(await look("director")).toEqual(loud);
     const both = [P.MANAGE_JOB_CARDS, P.CREATE_EXPENSES];
     expect(await look("finance", both)).toEqual(["Create job card", "jobCard", true]);
   });
