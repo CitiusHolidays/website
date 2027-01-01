@@ -1,19 +1,14 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { loadOrElse } from "@/lib/loadOrElse";
+import { useLatePart } from "@/lib/useLatePart";
 
-const Nothing = () => null;
+const loadChatbot = () => import("./Chatbot").then((module) => module.default);
 
-const Chatbot = dynamic(
-  loadOrElse(
-    "the Concierge button",
-    () => import("./Chatbot").then((module) => module.default),
-    Nothing
-  ),
-  { ssr: false }
-);
+function LateChatbot() {
+  const { part: Chatbot } = useLatePart("the Concierge button", loadChatbot);
+  return Chatbot ? <Chatbot /> : null;
+}
 
 export default function DeferredChatbot() {
   const [isReady, setIsReady] = useState(false);
@@ -37,9 +32,5 @@ export default function DeferredChatbot() {
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  if (!isReady) {
-    return null;
-  }
-
-  return <Chatbot />;
+  return isReady ? <LateChatbot /> : null;
 }
