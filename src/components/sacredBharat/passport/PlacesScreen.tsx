@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   Suspense,
   useEffect,
@@ -56,6 +57,10 @@ function FilterFromAddress() {
   useEffect(() => readFilter(new URLSearchParams(params)), [params]);
   return null;
 }
+
+/** A browser leaves a button that shows only in part where it is when the keyboard lands on it. */
+const showWhole = ({ currentTarget }: FocusEvent<HTMLButtonElement>) =>
+  currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 function Filters({ found }: { found: number }) {
   const filter = useFilter();
@@ -114,6 +119,7 @@ function Filters({ found }: { found: number }) {
             aria-pressed={filter.collection === id}
             key={id}
             onClick={() => changeFilter({ collection: id })}
+            onFocus={showWhole}
             type="button"
           >
             {name}
