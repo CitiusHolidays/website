@@ -61,6 +61,8 @@ describe("Auth login form", () => {
     const failed = renderForm({ formError: "Incorrect email or password." });
     expect(failed).toContain('id="auth-form-error" role="alert" tabindex="-1"');
     expect(failed).toContain("Incorrect email or password.");
+    // Beside an error of two lines on a phone, the dot would be squeezed into a dash.
+    expect(failed).toContain('class="size-1.5 shrink-0 rounded-full bg-red-500"');
   });
 
   test("Keeps the sign-in page the person came from through password recovery", () => {

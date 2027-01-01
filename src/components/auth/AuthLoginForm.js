@@ -174,7 +174,7 @@ function AuthFormError({ formError, formStatusRef }) {
           className="flex items-center gap-2 rounded-lg border border-red-100 bg-red-50 p-3 text-red-600 text-sm"
           initial={{ opacity: 0, y: -10 }}
         >
-          <div aria-hidden="true" className="size-1.5 rounded-full bg-red-500" />
+          <div aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-red-500" />
           {formError}
         </m.div>
       ) : null}

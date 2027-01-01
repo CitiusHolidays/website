@@ -220,6 +220,10 @@ describe("Mounted contact intent", () => {
     expect(document.activeElement).toBe(name);
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(name.getAttribute("aria-describedby")).toBe("name-error");
+    // On a phone the longer errors take two lines, and the sign before them kept no width of its own.
+    const signs = [...container.querySelectorAll('[id$="-error"] svg')];
+    expect(signs.length).toBeGreaterThan(1);
+    expect(signs.filter((sign) => !sign.classList.contains("shrink-0"))).toEqual([]);
     expect(container.querySelector('[role="status"]').textContent).toBe(
       "Please correct the highlighted fields."
     );
