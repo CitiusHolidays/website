@@ -64,6 +64,18 @@ describe("Account profile editing", () => {
     await view.unmount();
   });
 
+  test("Saves a new phone number beside a long name that is saved already", async () => {
+    globalThis.fetch = mock(() => Promise.resolve(Response.json({ user })));
+    const view = await mount({ ...user, name: "A".repeat(120) });
+    await act(() => view.button("Edit Details").click());
+    await act(() => edit(view.input("phoneNumber"), "+91 98310 00000"));
+    await act(() => view.submit());
+    expect(view.container.textContent).not.toContain("under 80 characters");
+    const [, { body }] = globalThis.fetch.mock.calls[0];
+    expect(JSON.parse(body)).toEqual({ phoneNumber: "+91 98310 00000" });
+    await view.unmount();
+  });
+
   test("Keeps the existing validation and focuses the invalid name or optional phone", async () => {
     globalThis.fetch = mock();
     const view = await mount({ ...user, name: "A" });

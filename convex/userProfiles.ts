@@ -130,12 +130,18 @@ export const updateMyProfile = mutation({
     phoneNumber: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    if ((args.name?.length ?? 0) > LONGEST_PROFILE_NAME) {
-      throw new ConvexError(PROFILE_NAME_TOO_LONG);
-    }
     const identity = await getIdentityOrThrow(ctx);
     const authUserId = await ensureCanonicalIdentityLink(ctx, identity);
     const current = await getProfileForIdentity(ctx, identity);
+    // The app may send the whole form back. A long name that is saved already is no reason to refuse.
+    const saved = current?.name ?? identity.name ?? "";
+    if (
+      args.name !== undefined &&
+      args.name.trim() !== saved.trim() &&
+      args.name.trim().length > LONGEST_PROFILE_NAME
+    ) {
+      throw new ConvexError(PROFILE_NAME_TOO_LONG);
+    }
     const updatedAt = now();
 
     if (!current) {

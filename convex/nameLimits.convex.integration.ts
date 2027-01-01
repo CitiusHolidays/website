@@ -36,24 +36,49 @@ test("A profile name over the limit is refused, and one at the limit is saved", 
   expect(saved?.name).toBe("a".repeat(80));
 });
 
-test.each([
-  ["bio", 500, "Your bio can have at most 500 characters"],
-  ["homeCity", 80, "Your home city can have at most 80 characters"],
-] as const)(
-  "A Sacred Bharat %s over %i characters is refused, one at the limit is saved",
-  async (field, longest, words) => {
-    const { me, t } = customer();
-    const save = (text: string) =>
-      me.mutation(api.sacredBharat.upsertMyPassportProfile, {
-        ...passport("Yatri"),
-        [field]: text,
-      });
-    await expect(save("a".repeat(longest + 1))).rejects.toThrow(words);
-    await save(` ${"a".repeat(longest)} `);
-    const [row] = await t.run((ctx) => ctx.db.query("sacredBharatProfiles").take(1));
-    expect(row?.[field]).toBe("a".repeat(longest));
-  }
-);
+test("A long name that is saved already may come back unchanged with a new phone number", async () => {
+  const { me, t } = customer();
+  await me.mutation(api.userProfiles.updateMyProfile, { name: "Yatri" });
+  const long = "a".repeat(120);
+  await t.run(async (ctx) => {
+    const row = await ctx.db.query("userProfiles").first();
+    if (row) {
+      await ctx.db.patch("userProfiles", row._id, { name: long });
+    }
+  });
+  const phoneNumber = "+91 98310 00000";
+  const saved = await me.mutation(api.userProfiles.updateMyProfile, { name: long, phoneNumber });
+  expect(saved).toMatchObject({ name: long, phoneNumber });
+  await expect(me.mutation(api.userProfiles.updateMyProfile, { name: `${long}b` })).rejects.toThrow(
+    PROFILE_NAME_TOO_LONG
+  );
+});
+
+test("A long name from the sign-in may come back unchanged before there is a profile", async () => {
+  const { t } = customer();
+  const long = "b".repeat(120);
+  const me = t.withIdentity({
+    email: "new@example.com",
+    issuer: "https://auth.example.com",
+    name: long,
+    subject: "new",
+    tokenIdentifier: "https://auth.example.com|new",
+  });
+  const saved = await me.mutation(api.userProfiles.updateMyProfile, { name: long });
+  expect(saved?.name).toBe(long);
+});
+
+test("A Sacred Bharat bio and home city have no limit, as before", async () => {
+  const { me, t } = customer();
+  const [bio, homeCity] = ["a".repeat(600), "b".repeat(200)];
+  await me.mutation(api.sacredBharat.upsertMyPassportProfile, {
+    ...passport("Yatri"),
+    bio: ` ${bio} `,
+    homeCity,
+  });
+  const [row] = await t.run((ctx) => ctx.db.query("sacredBharatProfiles").take(1));
+  expect(row).toMatchObject({ bio, homeCity });
+});
 
 test("A Sacred Bharat display name over its 30 characters is refused, and nothing is saved", async () => {
   const { me, t } = customer();
@@ -82,4 +107,18 @@ test("A group keeps its name when the new one is over the limit", async () => {
   ).rejects.toThrow(REFUSED);
   const [group] = await t.run((ctx) => ctx.db.query("sacredBharatGroups").take(1));
   expect(group?.name).toBe("Kailash friends");
+});
+
+test("A group whose saved name is over the limit may send it back unchanged", async () => {
+  const { me, t } = customer();
+  const { id } = await me.mutation(api.sacredBharat.createGroup, { name: "Kailash friends" });
+  await t.run((ctx) => ctx.db.patch("sacredBharatGroups", id, { name: TOO_LONG }));
+  await me.mutation(api.sacredBharat.renameGroup, { groupId: id, name: ` ${TOO_LONG} ` });
+  const name = async () => (await t.run((ctx) => ctx.db.get("sacredBharatGroups", id)))?.name;
+  expect(await name()).toBe(TOO_LONG);
+  await expect(
+    me.mutation(api.sacredBharat.renameGroup, { groupId: id, name: `${TOO_LONG}b` })
+  ).rejects.toThrow(REFUSED);
+  await me.mutation(api.sacredBharat.renameGroup, { groupId: id, name: "Shorter" });
+  expect(await name()).toBe("Shorter");
 });

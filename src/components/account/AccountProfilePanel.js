@@ -174,7 +174,8 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
       return;
     }
 
-    if (trimmedName.length > LONGEST_PROFILE_NAME) {
+    const changed = changedDetails(shownDetails, { name: trimmedName, phoneNumber: trimmedPhone });
+    if (changed.name && trimmedName.length > LONGEST_PROFILE_NAME) {
       dispatch({
         patch: {
           profileAlert: {
@@ -204,9 +205,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
 
     savingRef.current = true;
     dispatch({ patch: { isSavingProfile: true, profileAlert: null }, type: "patch" });
-    const result = await putProfile(
-      changedDetails(shownDetails, { name: trimmedName, phoneNumber: trimmedPhone })
-    );
+    const result = await putProfile(changed);
     const answerProblem = result.ok ? await saveMessagesAnswer(messagesAnswer, trimmedPhone) : null;
     savingRef.current = false;
 

@@ -4,11 +4,14 @@ const MAX_NAME_CHARACTERS = 200;
 const MAX_FILE_NAME_CHARACTERS = 255;
 const KEPT_NAME_ENDING = 55;
 
-/** Trimmed text from outside, refused when it is longer than a name ever is. */
-export function boundedText(value: string, label: string, longest = MAX_NAME_CHARACTERS) {
+/**
+ * Trimmed text from outside, refused when it is longer than a name ever is. What is `saved` already
+ * may come back as it is, however long, so that an old long name never blocks a save.
+ */
+export function boundedText(value: string, label: string, saved?: string) {
   const text = value.trim();
-  if (text.length > longest) {
-    throw new ConvexError(`${label} can have at most ${longest} characters`);
+  if (text.length > MAX_NAME_CHARACTERS && text !== saved?.trim()) {
+    throw new ConvexError(`${label} can have at most ${MAX_NAME_CHARACTERS} characters`);
   }
   return text;
 }

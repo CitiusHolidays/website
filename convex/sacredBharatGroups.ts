@@ -385,8 +385,9 @@ export async function renameGroupHandler(
   args: { groupId: string; name: string }
 ) {
   const groupId = await requireOwnedGroup(ctx, args.groupId);
+  const group = await ctx.db.get("sacredBharatGroups", groupId);
   await ctx.db.patch("sacredBharatGroups", groupId, {
-    name: boundedText(args.name, "The group name"),
+    name: boundedText(args.name, "The group name", group?.name),
     updatedAt: now(),
   });
   return { id: groupId };
