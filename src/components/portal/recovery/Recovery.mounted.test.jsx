@@ -339,3 +339,26 @@ test("with nothing stuck anywhere it says so once, for every kind, and not befor
   await draw();
   expect(text()).toContain("Nothing recent you can see here is stuck.");
 });
+
+test("an import that stopped says where the sheet goes in now", async () => {
+  const sheet = {
+    count: 3,
+    href: "/portal/job-cards/job-1",
+    id: "sheet-1",
+    retry: null,
+    state: "stopped",
+    subject: "JC/1",
+    total: 5,
+    updatedAt: 1000,
+  };
+  const operations = {
+    allowed: true,
+    permissions: ["manage:operations", "view:operations"],
+    roles: ["Operations"],
+  };
+  await open({ results: [sheet], status: "Exhausted" }, { access: operations, kind: "imports" });
+  expect(text()).toContain(
+    "Import the same sheet again: in Operations, under Sheets on the trip's page. A ticketing list goes in under Ticketing, with Import Passengers."
+  );
+  expect(text()).not.toContain("on the Job Card");
+});
