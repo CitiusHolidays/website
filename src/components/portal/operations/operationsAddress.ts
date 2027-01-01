@@ -14,7 +14,6 @@ export type OperationsPage = TripView | "hotels" | "managers" | "people" | "trip
 
 const LAST_VIEW_KEY = "citius:operations:view";
 const THING = "thing";
-const OWN_MOVE_MS = 300;
 
 export const viewHref = (view: string) => `${OPERATIONS_HOME}/${view}`;
 export const tripHref = ({ jobCardId }: Pick<Departure, "jobCardId">) =>
@@ -74,18 +73,64 @@ export function rememberView(view: TripView) {
   }
 }
 
-/** The next change of address is this area's own, after the person agreed or saved: nothing to ask. */
-let isOwnMove = false;
-export function takeOwnMove() {
-  return isOwnMove;
+/**
+ * The panel that is on its way out: it was saved, or the person agreed to lose what it held. It stays on
+ * screen until the browser has gone back, which `history.go` answers in its own time, so this belongs to
+ * the panel, not to a clock. It ends when the screen shows another panel or none, when a step has landed
+ * on this same panel, and when the person goes on working in it. `closes` is false for the Back arrow,
+ * which may lead to this same panel again. `saved` is false when the person agreed to lose the words.
+ */
+let goingAway: { closes: boolean; key: string; saved: boolean } | null = null;
+
+/** Nothing on this panel would be lost by leaving it now. */
+export const isOnItsWay = (key: string) => goingAway?.key === key;
+/**
+ * For a save that is pressed again while its panel leaves: what it holds is saved, so nothing is saved
+ * twice. A panel that still waits for the browser goes at once, and none stays that would not save.
+ * Words that were to be lost are saved after all.
+ */
+export function leavesInsteadOfSaving() {
+  if (!goingAway?.saved) {
+    return false;
+  }
+  if (isOnItsWay(thingShown())) {
+    replaceThing(null, true);
+  }
+  return true;
 }
-function moveOnPurpose(move: () => void) {
-  isOwnMove = true;
-  move();
-  // `history.go` answers later, with a popstate.
-  setTimeout(() => {
-    isOwnMove = false;
-  }, OWN_MOVE_MS);
+/** Says which panel is on screen now, or none when the page itself goes. */
+export function panelIsShown(key: string | null) {
+  if (goingAway?.key !== key) {
+    goingAway = null;
+  }
+}
+
+/** What a person fills in or chooses. A list opens outside its panel, so it is known by its role. */
+const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
+export const isChoice = (target: EventTarget | null) =>
+  target instanceof Element && target.closest(CHOICES) !== null;
+/** The person goes on working in the panel, so it stays after all. */
+export function goOnWorking() {
+  goingAway = null;
+}
+/** Follows the steps that lead to the panel which is on its way out. */
+export function watchPanel() {
+  const land = () => {
+    if (goingAway?.key !== thingShown()) {
+      return;
+    }
+    // A step led to the panel that was to close, so it closes here.
+    if (goingAway.closes) {
+      replaceThing(null, goingAway.saved);
+    } else {
+      goOnWorking();
+    }
+  };
+  window.addEventListener("popstate", land);
+  return () => {
+    window.removeEventListener("popstate", land);
+    goOnWorking();
+  };
 }
 
 /** How many panels were opened on top of the page, so that X can close them all. */
@@ -105,36 +150,60 @@ function addressWith(key: string | null) {
 }
 
 export const thingIn = (to: URL) => to.searchParams.get(THING) ?? "";
+/** The thing in the address bar. The screen follows it a moment later. */
+export const thingShown = () => thingIn(new URL(window.location.href));
 
 /** What was pressed to open the first panel, so that focus goes back there when the last one closes. */
 let opener: Element | null = null;
 export const openerOfPanel = () =>
   opener instanceof HTMLElement && opener.isConnected ? opener : null;
 
-/** Opens a thing. Back closes it again. */
+/** Opens a thing. Back closes it again. A second press on what opened it opens nothing more. */
 export function pushThing(key: string) {
+  if (thingShown() === key) {
+    return;
+  }
   if (depth() === 0) {
     opener = document.activeElement;
   }
-  moveOnPurpose(() =>
-    window.history.pushState({ operationsDepth: depth() + 1 }, "", addressWith(key))
-  );
+  window.history.pushState({ operationsDepth: depth() + 1 }, "", addressWith(key));
 }
 /** Puts the next thing in place of this one, or takes it away, without another step for Back. */
-export function replaceThing(key: string | null) {
-  moveOnPurpose(() =>
-    window.history.replaceState({ operationsDepth: key ? depth() : 0 }, "", addressWith(key))
-  );
+export function replaceThing(key: string | null, saved = false) {
+  const shown = thingShown();
+  if (shown && shown !== key) {
+    goingAway = { closes: true, key: shown, saved };
+  }
+  window.history.replaceState({ operationsDepth: key ? depth() : 0 }, "", addressWith(key));
 }
 export const canGoBack = () => depth() > 1;
-export function closeThing() {
-  const steps = depth();
-  if (steps > 0) {
-    moveOnPurpose(() => window.history.go(-steps));
-  } else {
-    replaceThing(null);
+
+/** How many steps the browser can go back. One without the Navigation API knows only the whole number. */
+function stepsBehind() {
+  // SAFETY: the Navigation API is optional, so every field is read as possibly absent.
+  const { navigation } = window as Window & {
+    navigation?: { currentEntry?: { index?: number } | null };
+  };
+  return navigation?.currentEntry?.index ?? window.history.length - 1;
+}
+
+/** Goes back, unless there is no such step: then no answer would ever come. */
+function goBack(steps: number, way: { closes: boolean; saved: boolean }) {
+  if (steps < 1 || steps > stepsBehind()) {
+    return false;
+  }
+  goingAway = { ...way, key: thingShown() };
+  window.history.go(-steps);
+  return true;
+}
+export function closeThing(saved = false) {
+  // Asked again while it still waits for the browser, it goes at once: twice back would leave the page.
+  if (goingAway || !goBack(depth(), { closes: true, saved })) {
+    replaceThing(null, saved);
   }
 }
 export function backOne() {
-  moveOnPurpose(() => window.history.back());
+  if (!goingAway) {
+    goBack(1, { closes: false, saved: false });
+  }
 }

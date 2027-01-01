@@ -1,13 +1,21 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { type ReactNode, type SyntheticEvent, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { useOffline } from "@/components/portal/travellerApp/useOffline";
 import { Button } from "@/components/ui/application-button";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
+import { goOnWorking, isChoice, leavesInsteadOfSaving } from "../operationsAddress";
 import { problemWords } from "../problemWords";
 
 export interface TripPanelProps {
@@ -59,7 +67,8 @@ const FREE = { busy: false, problem: "", progress: "" };
 
 /**
  * One save at a time, with what went wrong. `run` answers whether it was saved. A change for many
- * people passes on how far it is, and `progress` says so.
+ * people passes on how far it is, and `progress` says so. A panel that was saved and waits for the
+ * browser to take it away saves nothing more.
  */
 export function useSave() {
   const [state, setState] = useState(FREE);
@@ -68,7 +77,7 @@ export function useSave() {
     work: (onStep: OnStep) => Promise<Result>,
     fallback = "It was not saved. Try again."
   ) => {
-    if (busyRef.current) {
+    if (busyRef.current || leavesInsteadOfSaving()) {
       return false;
     }
     busyRef.current = true;
@@ -95,6 +104,31 @@ export function useSave() {
   return { ...state, run };
 }
 export type Save = ReturnType<typeof useSave>;
+
+/** Goes round a panel. What a person does in it counts, also in a list that it draws elsewhere. */
+export function PanelWork({ children }: { children: ReactNode }) {
+  const choose = ({ target }: SyntheticEvent) => {
+    if (isChoice(target)) {
+      goOnWorking();
+    }
+  };
+  // A list takes a choice by the keyboard without a click. Tab only passes by.
+  const chooseByKey = (event: KeyboardEvent) => {
+    if (event.key !== "Tab") {
+      choose(event);
+    }
+  };
+  return (
+    <div
+      className="contents"
+      onClickCapture={choose}
+      onInputCapture={goOnWorking}
+      onKeyDownCapture={chooseByKey}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function Problem({ children }: { children: string }) {
   return children ? (

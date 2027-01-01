@@ -1,20 +1,70 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useState } from "react";
+import { usePaginatedQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
+import { allTogether, changedFields } from "@/lib/portal/recordChanges";
 import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
 import { useDatesQuestion } from "./useDatesQuestion";
+import { useSaveAgain } from "./useSaveAgain";
 
-function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }) {
+type StoredGroup = FunctionReturnType<typeof api.crm.jobCards.listTravelBatches>["page"][number];
+type DateOrPlace = "destination" | "travelEndDate" | "travelStartDate";
+const AT_ONCE = 100;
+
+/**
+ * The group as it is stored, live. The form can show something else: the trip's dates and destination
+ * for a group without its own, and no dates at all once the trip is postponed.
+ */
+function useStoredGroup(jobCardId: string, id: string) {
+  const { loadMore, results, status } = usePaginatedQuery(
+    api.crm.jobCards.listTravelBatches,
+    id === "new" ? "skip" : { jobCardId },
+    { initialNumItems: AT_ONCE }
+  );
+  const stored = results.find((one) => one.id === id);
+  useEffect(() => {
+    if (status === "CanLoadMore" && !stored) {
+      loadMore(AT_ONCE);
+    }
+  }, [loadMore, status, stored]);
+  return stored ?? (status === "Exhausted" ? null : undefined);
+}
+
+const asSaved = (draft: { confirmedPax: string } & Record<DateOrPlace, string>) => ({
+  ...draft,
+  confirmedPax: Number(draft.confirmedPax) || 0,
+});
+
+const seenOf = ({ confirmedPax, destination, travelEndDate, travelStartDate }: StoredGroup) => ({
+  confirmedPax,
+  destination,
+  travelEndDate,
+  travelStartDate,
+});
+
+function GroupForm({
+  group,
+  stored,
+  trip,
+}: {
+  group: Departure | null;
+  stored: StoredGroup | null;
+  trip: Departure;
+}) {
   const { finish } = useOperations();
   const create = useDueSoonMutation(api.crm.jobCards.createTravelBatch);
-  const update = useDueSoonMutation(api.crm.jobCards.updateTravelBatch);
+  const update = useSaveAgain(
+    useDueSoonMutation(api.crm.jobCards.updateTravelBatch),
+    ({ travelBatchId }) => travelBatchId
+  );
   const save = useSave();
   const isRight = useDatesQuestion();
   const [before] = useState({
@@ -23,6 +73,7 @@ function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }
     travelEndDate: (group ?? trip).endDate ?? "",
     travelStartDate: (group ?? trip).startDate ?? "",
   });
+  const [storedBefore] = useState(stored && seenOf(stored));
   const [draft, setDraft] = useState(before);
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof typeof draft) => (value: string) =>
@@ -31,28 +82,26 @@ function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }
     if (!(await isRight(draft, before, form))) {
       return;
     }
-    const fields = {
-      confirmedPax: Number(draft.confirmedPax) || 0,
-      destination: draft.destination,
-      travelEndDate: draft.travelEndDate,
-      travelStartDate: draft.travelStartDate,
-    };
-    const isSaved = await save.run(() =>
-      group?.travelBatchId
-        ? update({
-            ...fields,
-            seen: group.isPostponed
-              ? // The group still has its old dates, which this form does not show.
-                { confirmedPax: group.confirmedPax }
-              : {
-                  confirmedPax: group.confirmedPax,
-                  travelEndDate: before.travelEndDate,
-                  travelStartDate: before.travelStartDate,
-                },
-            travelBatchId: group.travelBatchId,
-          })
-        : create({ ...fields, jobCardId: trip.jobCardId })
-    );
+    const isSaved = await save.run(async () => {
+      if (!(stored && storedBefore)) {
+        await create({ ...asSaved(draft), jobCardId: trip.jobCardId });
+        return;
+      }
+      const changes = changedFields({
+        current: asSaved(draft),
+        opened: asSaved(before),
+        // A group that only shows the trip's dates gets its own, and one alone would not show.
+        together: stored.travelStartDate ? {} : allTogether("travelEndDate", "travelStartDate"),
+      });
+      if (changes) {
+        const seen = Object.entries(storedBefore).filter(([name]) => name in changes.seen);
+        await update({
+          ...changes.fields,
+          seen: Object.fromEntries(seen),
+          travelBatchId: stored.id,
+        });
+      }
+    });
     if (isSaved) {
       finish({
         message: "The group is saved.",
@@ -118,12 +167,14 @@ function GroupForm({ group, trip }: { group: Departure | null; trip: Departure }
 export function GroupPanel({ id, trip }: TripPanelProps) {
   const groups = useTripGroups(trip.jobCardId);
   const group = groups?.find(({ travelBatchId }) => travelBatchId === id) ?? null;
-  if (id !== "new" && !group) {
+  const stored = useStoredGroup(trip.jobCardId, id);
+  if (id !== "new" && !(group && stored)) {
+    const isGone = groups !== undefined && (!group || stored === null);
     return (
-      <PanelMessage busy={!groups}>
-        {groups ? "This group is not here any more." : "Opening…"}
+      <PanelMessage busy={!isGone}>
+        {isGone ? "This group is not here any more." : "Opening…"}
       </PanelMessage>
     );
   }
-  return <GroupForm group={group} trip={trip} />;
+  return <GroupForm group={group} stored={stored ?? null} trip={trip} />;
 }

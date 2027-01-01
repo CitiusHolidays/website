@@ -117,7 +117,8 @@ function stuckWords(kind: RecoveryKind, item: StuckWork) {
   switch (kind) {
     case "imports":
       return {
-        advice: "Import the same sheet again on the Job Card. Saved rows are not saved twice.",
+        advice:
+          "Import the same sheet again: in Operations, under Sheets on the trip's page. A ticketing list goes in under Ticketing, with Import Passengers. Saved rows are not saved twice.",
         linkLabel: "Open the Job Card",
         title: `Import for ${subject}`,
         words: `${stopped}${figure(count)} of ${counted(total ?? count, "row", "rows")} not saved yet.`,

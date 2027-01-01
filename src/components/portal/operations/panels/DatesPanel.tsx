@@ -6,14 +6,19 @@ import { useState } from "react";
 import { Input } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
+import { changedFields } from "@/lib/portal/recordChanges";
 import { type Departure, tripThing } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PanelBody, PanelForm, type TripPanelProps, useSave } from "./panelParts";
 import { useDatesQuestion } from "./useDatesQuestion";
+import { useSaveAgain } from "./useSaveAgain";
 
 function DatesForm({ trip }: { trip: Departure }) {
   const { finish } = useOperations();
-  const update = useDueSoonMutation(api.crm.jobCards.update);
+  const update = useSaveAgain(
+    useDueSoonMutation(api.crm.jobCards.update),
+    ({ jobCardId }) => jobCardId
+  );
   const save = useSave();
   const isRight = useDatesQuestion();
   const [before] = useState({
@@ -26,7 +31,14 @@ function DatesForm({ trip }: { trip: Departure }) {
     if (!(await isRight(draft, before, form))) {
       return;
     }
-    if (await save.run(() => update({ ...draft, jobCardId: trip.jobCardId, seen: before }))) {
+    // A date that stays as it was is not sent: a colleague can have set another one meanwhile.
+    const changes = changedFields({ current: draft, opened: before });
+    const isSaved = await save.run(async () => {
+      if (changes) {
+        await update({ ...changes.fields, jobCardId: trip.jobCardId, seen: changes.seen });
+      }
+    });
+    if (isSaved) {
       // Opened from the trip's details, it goes back there. A trip that had no dates is done with.
       finish({
         message: "The dates are saved.",

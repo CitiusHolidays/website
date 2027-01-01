@@ -26,11 +26,14 @@ import { clearOldChanges } from "./manyChange";
 import {
   backOne,
   closeThing,
+  isOnItsWay,
+  panelIsShown,
   parseThing,
   pushThing,
   replaceThing,
-  takeOwnMove,
   thingIn,
+  thingShown,
+  watchPanel,
 } from "./operationsAddress";
 import { OperationsContext, type OperationsState } from "./operationsContext";
 import { ThingPanel } from "./ThingPanel";
@@ -106,6 +109,9 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   const shown = (trips ?? []).filter((trip) => (!mine || trip.isMine) && matches(trip, words));
   const items = allItems(shown, reader, today);
   const thing = parseThing(useSearchParams().get("thing"));
+  const shownKey = thing?.key ?? "";
+  useEffect(() => panelIsShown(shownKey), [shownKey]);
+  useEffect(watchPanel, []);
 
   const openRef = useRef<((key: string) => void) | null>(null);
   const finish: OperationsState["finish"] = ({ message = "", next = "", undo, undoneTo } = {}) => {
@@ -125,10 +131,14 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     } else if (message) {
       toast.success(message);
     }
+    // Somebody who went on to another panel while this one was being saved stays there.
+    if (thingShown() !== shownKey) {
+      return;
+    }
     if (next) {
-      replaceThing(next);
+      replaceThing(next, true);
     } else {
-      closeThing();
+      closeThing(true);
     }
   };
   // On Back the address bar has moved already; this is the page still on screen.
@@ -139,8 +149,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     close: () => moveRef.current(),
     // A page that was left may be kept and shown again, so what was typed goes with its form.
     discard: () => setRound((now) => now + 1),
-    leaves: (to) =>
-      !takeOwnMove() && (to.pathname !== pathname || thingIn(to) !== (thing?.key ?? "")),
+    leaves: (to) => !isOnItsWay(shownKey) && (to.pathname !== pathname || thingIn(to) !== shownKey),
     question: {
       cancelLabel: "Stay",
       confirmLabel: "Leave",
@@ -151,7 +160,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   /** Moves on once nothing typed would be lost. */
   const leave = (move: () => void) => {
     moveRef.current = move;
-    if (guard.allowClose()) {
+    if (isOnItsWay(shownKey) || guard.allowClose()) {
       move();
     }
   };

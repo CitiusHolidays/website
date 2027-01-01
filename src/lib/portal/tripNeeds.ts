@@ -58,6 +58,24 @@ export interface TripNeed {
   thing: string;
 }
 
+type PassportAnswers = Partial<Pick<Departure, "canAddPassports" | "canReadPassports">>;
+/**
+ * Whether this person adds passports to this trip, and whether they see them. The server says so for
+ * each trip: somebody from Operations who only leads it may do neither. An older server says nothing,
+ * and then their roles decide.
+ */
+export const mayAddPassports = (trip: PassportAnswers, reader: TripReader) =>
+  reader.canEdit && (trip.canAddPassports ?? true);
+export const mayReadPassports = (trip: PassportAnswers, reader: TripReader) =>
+  reader.readsPassports && (trip.canReadPassports ?? true);
+/** Who adds them, for somebody who may not. */
+export const whoAddsPassports = ({
+  operationsOwnerName,
+}: Pick<Departure, "operationsOwnerName">) =>
+  operationsOwnerName
+    ? `${operationsOwnerName} adds the passports of this trip.`
+    : "The Operations person of this trip adds its passports.";
+
 const DAY_MS = 86_400_000;
 const TOUR_MANAGER_SOON_DAYS = 10;
 const CHILDREN_DAYS = 28;

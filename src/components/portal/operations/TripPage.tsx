@@ -12,6 +12,8 @@ import {
   hasEnded,
   inDays,
   isReady,
+  mayAddPassports,
+  mayReadPassports,
   peopleWords,
   plural,
   type TripNeed,
@@ -22,6 +24,7 @@ import {
   tripName,
   tripSteps,
   tripThing,
+  whoAddsPassports,
 } from "@/lib/portal/tripNeeds";
 import { CalmMessage, TripsLoading, useAllowedViews } from "./OperationsFrame";
 import { useLastView, viewHref } from "./operationsAddress";
@@ -155,12 +158,15 @@ function NobodyYet({ trip }: { trip: Departure }) {
   if (!reader.canEdit) {
     return <p className="ops-why">Operations adds them.</p>;
   }
+  const byThemselves = mayAddPassports(trip, reader)
+    ? "They are added when their passports are read."
+    : `${whoAddsPassports(trip)} The people come in with them.`;
   return (
     <>
       <p className="ops-why">
         {passportsOff
           ? "Add them by hand, or bring in a sheet."
-          : "They are added when their passports are read. You can also add them by hand, or bring in a sheet."}
+          : `${byThemselves} You can also add them by hand, or bring in a sheet.`}
       </p>
       <div className="ops-do">
         <Button onClick={() => open(tripThing("add", trip))} type="button" variant="outline">
@@ -210,7 +216,7 @@ function TripPeople({ groups, trip }: { groups: readonly Departure[]; trip: Depa
 /** Nothing has come in yet, and the trip can take passports: the page starts with the place to drop them. */
 function useIsNew(groups: readonly Departure[], trip: Departure | undefined) {
   const { drops, reader } = useOperations();
-  if (!(trip?.startDate && reader.canEdit) || drops.of(trip)) {
+  if (!(trip?.startDate && mayAddPassports(trip, reader)) || drops.of(trip)) {
     return false;
   }
   const [passports] = tripSteps(trip, reader);
@@ -308,12 +314,12 @@ export function TripPage({ jobCardId }: { jobCardId: string }) {
         {back?.label ?? "Trips"}
       </Link>
       <TripHeader
-        canAddPassports={reader.canEdit && !isNew && !isOver && !passportsOff}
+        canAddPassports={mayAddPassports(trip, reader) && !isNew && !isOver && !passportsOff}
         groups={groups}
         isOver={isOver}
         trip={trip}
       />
-      {reader.readsPassports ? <ReadingLine trip={trip} /> : null}
+      {mayReadPassports(trip, reader) ? <ReadingLine trip={trip} /> : null}
       {reader.canEdit
         ? groups.map((group) => <UnsentFiles key={tripKey(group)} trip={group} />)
         : null}

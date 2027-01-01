@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { jobCardRecordGrant, PERMISSIONS, type PortalAccess, requireStaff } from "./lib";
 import { isMadeHere } from "./lib/driveServer";
 import { resolveOperationalControl } from "./lib/operationalControls";
+import type { JobCardRecordGrant } from "./lib/recordScope";
 import { portalAccessForStaff } from "./lib/staffAccess";
 import {
   canReadPassportInStaffWorkspace,
@@ -55,14 +56,17 @@ async function grantOn(ctx: QueryCtx | MutationCtx, access: PortalAccess, job: D
   return jobCardRecordGrant(access, job, linkedQuery);
 }
 
-/** Whether they may upload and read passports on this Job Card and change its travellers. */
-async function mayWork(ctx: QueryCtx | MutationCtx, access: PortalAccess, job: Doc<"jobCards">) {
-  return (
-    access.permissions.includes(PERMISSIONS.MANAGE_VISA) &&
-    access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS) &&
-    canScanPassportNamesInStaffWorkspace(access, await grantOn(ctx, access, job))
-  );
-}
+/**
+ * Whether they may upload and read passports on a Job Card and change its travellers. The trip tells
+ * its page the same, as `canAddPassports`, so the page never offers what is refused here.
+ */
+export const mayAddPassports = (access: PortalAccess, grant: JobCardRecordGrant | null) =>
+  access.permissions.includes(PERMISSIONS.MANAGE_VISA) &&
+  access.permissions.includes(PERMISSIONS.MANAGE_TRAVELLERS) &&
+  canScanPassportNamesInStaffWorkspace(access, grant);
+
+const mayWork = async (ctx: QueryCtx | MutationCtx, access: PortalAccess, job: Doc<"jobCards">) =>
+  mayAddPassports(access, await grantOn(ctx, access, job));
 
 /** Whether a staff member may see passports on this Job Card now; decides who gets the bell. */
 export async function maySeePassports(
