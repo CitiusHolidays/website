@@ -104,8 +104,8 @@ function LeadStory({ post }) {
               </p>
             ) : null}
             <JournalMeta className="mt-5 text-white/70" post={post} />
-            <div className="mt-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
-              <JournalByline author={post.author} tone="night" />
+            {/* The button stands at the left: at the right end of the row the chat button would cover it. */}
+            <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-5">
               <span
                 aria-hidden="true"
                 className="inline-flex min-h-11 items-center gap-2 rounded-full bg-citius-orange px-5 font-semibold text-public-night text-sm transition-colors duration-200 fine-hover:group-hover:bg-[#ffa53d]"
@@ -113,6 +113,7 @@ function LeadStory({ post }) {
                 Read the story
                 <ArrowRight className="size-4 transition-transform duration-200 fine-hover:group-hover:translate-x-0.5 motion-reduce:transition-none" />
               </span>
+              <JournalByline author={post.author} tone="night" />
             </div>
           </div>
         </div>
