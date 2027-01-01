@@ -58,11 +58,17 @@ function FilterFromAddress() {
   return null;
 }
 
-/** A browser leaves a button that shows only in part where it is when the keyboard lands on it. */
-const showWhole = ({ currentTarget }: FocusEvent<HTMLButtonElement>) =>
-  currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+/**
+ * A browser leaves a button that shows only in part where it is when the keyboard lands on it. A finger
+ * also focuses what it presses, and a row that moves under it would lose the press.
+ */
+function showWhole({ currentTarget }: FocusEvent<HTMLButtonElement>) {
+  if (currentTarget.matches(":focus-visible")) {
+    currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
 
-function Filters({ found }: { found: number }) {
+export function Filters({ found }: { found: number }) {
   const filter = useFilter();
   const rootRef = useRef<HTMLElement>(null);
   const change = ({
