@@ -224,6 +224,15 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Set(["a"]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, { templateName }) => { KNOWN.has(templateName); await ctx.db.insert("offices", { name: templateName }); } });`,
     guard: "bounded-text",
   },
+  "a name without a limit in a save made by a helper of our own": {
+    beside: {
+      "convex/crm/seenSave.ts":
+        'import { mutation as save } from "../_generated/server";\nexport function seenSave({\n  args,\n  handler,\n}: {\n  args: object;\n  handler: () => null;\n}) {\n  return save({ args, handler });\n}\n',
+    },
+    code: `import { v } from "convex/values"; import { seenSave } from "./seenSave";
+export const make = seenSave({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: args.name }) });`,
+    guard: "bounded-text",
+  },
   "a noop handler": {
     code: "const noop = () => {}; export const go = (id) => { deleteTicket(id).catch(noop); };",
     guard: "silent-failure",
@@ -543,6 +552,12 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 function checked(text: string) { if (80 < text.trim().length) { throw new Error("Too long"); } return text; }
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: checked(args.name) }) });`,
+  },
+  "a name limited in a save made by a helper of our own": {
+    code: `import { v } from "convex/values"; import { internalMutation, mutation } from "../_generated/server"; import { boundedText } from "../lib/boundedText";
+function seen(definition) { return mutation(definition); } const inside = (definition) => internalMutation(definition);
+export const make = seen({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: boundedText(args.name, "The office name") }) });
+export const keep = inside({ args: { title: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { title: args.title }) });`,
   },
   "a name limited when there is one": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; const LONGEST = 80;

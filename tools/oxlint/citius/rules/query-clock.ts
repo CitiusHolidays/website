@@ -9,6 +9,7 @@ import {
   resolveVariable,
   unwrap,
 } from "../shared/ast.ts";
+import { registeredKind } from "../shared/imported-helper.ts";
 
 /** Screens stay subscribed to public queries. An internal one answers an action once, on time. */
 const QUERIES = new Set(["convexQuery", "query"]);
@@ -20,10 +21,15 @@ const MAX_DEPTH = 5;
  */
 const IS_TOLD_THE_TIME = /\breferenceNow\b/;
 
-function isLiveQuery(sourceCode: SourceCode, call: AstNode | null | undefined) {
+function isLiveQuery(
+  sourceCode: SourceCode,
+  filename: string,
+  call: AstNode | null | undefined
+) {
   return (
     call?.type === "CallExpression" &&
-    QUERIES.has(calleeName(call) ?? "") &&
+    (QUERIES.has(calleeName(call) ?? "") ||
+      registeredKind(sourceCode, filename, call) === "query") &&
     !IS_TOLD_THE_TIME.test(sourceCode.getText(call))
   );
 }
@@ -40,7 +46,12 @@ function enclosingFunction(node: AstNode): FunctionNode | null {
 }
 
 /** The function is the `handler` of a query, or a function in this file that such a handler runs. */
-function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode>): boolean {
+function runsInQuery(
+  sourceCode: SourceCode,
+  filename: string,
+  fn: FunctionNode,
+  seen: Set<AstNode>
+): boolean {
   if (seen.has(fn) || seen.size > MAX_DEPTH * MAX_DEPTH) {
     return false;
   }
@@ -49,13 +60,13 @@ function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode
   if (parent?.type === "Property" && parent.key.type === "Identifier") {
     const call = parent.parent?.parent;
     if (parent.key.name === "handler" && call?.type === "CallExpression") {
-      return isLiveQuery(sourceCode, call);
+      return isLiveQuery(sourceCode, filename, call);
     }
   }
   // A callback runs where it is written.
   if (parent?.type === "CallExpression") {
     const outer = enclosingFunction(fn);
-    return outer ? runsInQuery(sourceCode, outer, seen) : false;
+    return outer ? runsInQuery(sourceCode, filename, outer, seen) : false;
   }
   const holder = parent?.type === "VariableDeclarator" ? parent : fn;
   const named = sourceCode
@@ -71,10 +82,10 @@ function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode
       property.key.type === "Identifier" &&
       property.key.name === "handler"
     ) {
-      return isLiveQuery(sourceCode, property.parent?.parent);
+      return isLiveQuery(sourceCode, filename, property.parent?.parent);
     }
     const outer = enclosingFunction(identifier);
-    return outer ? runsInQuery(sourceCode, outer, seen) : false;
+    return outer ? runsInQuery(sourceCode, filename, outer, seen) : false;
   });
 }
 
@@ -149,7 +160,7 @@ export const queryClockRule = guardRule(
   ({ context, report }) => {
     function check(node: AstNode) {
       const fn = enclosingFunction(node);
-      const isInQuery = fn && runsInQuery(context.sourceCode, fn, new Set());
+      const isInQuery = fn && runsInQuery(context.sourceCode, context.filename, fn, new Set());
       if (isInQuery && !isOnlyLogged(context.sourceCode, node)) {
         report({
           data: { page: GUARDS_PAGE },
