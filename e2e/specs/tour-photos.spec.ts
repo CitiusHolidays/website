@@ -51,7 +51,9 @@ test.describe("@smoke Tour photos", () => {
     await page.goto(`${trip}?thing=tourManager.${trip.split("/").at(-1)}`);
     const panel = recordDrawer(page);
     await panel.getByRole("button", { exact: true, name: "Choose E2E Leave Head" }).click();
-    await expect(page.getByText(/^E2E Leave Head leads /)).toBeVisible({ timeout: 15_000 });
+    // The panel's heading says the same of them for a moment, before the panel closes.
+    const message = page.locator("[data-sonner-toast]");
+    await expect(message.getByText(/^E2E Leave Head leads /)).toBeVisible({ timeout: 15_000 });
 
     await page.goto("/portal/job-cards");
     const menu = await openRowMenu(page.locator("main"), JOB_CARD);
