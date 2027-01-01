@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/application-button";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
+import { isPanelGoingAway } from "../operationsAddress";
 import { problemWords } from "../problemWords";
 
 export interface TripPanelProps {
@@ -59,7 +60,8 @@ const FREE = { busy: false, problem: "", progress: "" };
 
 /**
  * One save at a time, with what went wrong. `run` answers whether it was saved. A change for many
- * people passes on how far it is, and `progress` says so.
+ * people passes on how far it is, and `progress` says so. A panel that was saved and waits for the
+ * browser to take it away saves nothing more.
  */
 export function useSave() {
   const [state, setState] = useState(FREE);
@@ -68,7 +70,7 @@ export function useSave() {
     work: (onStep: OnStep) => Promise<Result>,
     fallback = "It was not saved. Try again."
   ) => {
-    if (busyRef.current) {
+    if (busyRef.current || isPanelGoingAway()) {
       return false;
     }
     busyRef.current = true;
