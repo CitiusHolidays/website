@@ -1402,6 +1402,11 @@ tr:has([data-record-opener][aria-current="true"]) > td {
   }
 }
 
+/* A message of the passport lies over the foot of the window until it is closed. */
+body[data-passport-notice] footer {
+  padding-bottom: var(--passport-notice-room);
+}
+
 .chatbot-curating-dot {
   animation: chatbot-curating-pulse 1s linear infinite;
   animation-delay: var(--chatbot-curating-delay, 0s);
