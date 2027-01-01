@@ -1,6 +1,8 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { SeenValues } from "@convex/crm/seenValues";
+import type { FunctionArgs } from "convex/server";
 import { useState } from "react";
 import { Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
@@ -11,44 +13,104 @@ import { inTurn } from "../inTurn";
 import { useOperations } from "../operationsContext";
 import { isGoing, type Person, useTripPeople } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
+import { useSaveAgain } from "./useSaveAgain";
 
-interface ChildDraft {
-  consent: boolean;
-  guardian: string;
+/** What this person changed of one child, with what was stored when they first touched it. */
+interface ChildChange {
+  consent?: { noteSeen: string; seen: boolean; value: boolean };
+  guardian?: { othersSeen: readonly string[]; seen: string; value: string };
+}
+type ChildFields = Omit<FunctionArgs<typeof api.crm.travellers.update>, "travellerId">;
+
+const guardianIdsOf = (child: Person) => child.guardians.map(({ id }) => String(id));
+const hasConsent = (child: Person) => child.parentalConsent !== null;
+
+function guardianFields(
+  child: Person,
+  { othersSeen, seen, value }: Required<ChildChange>["guardian"]
+) {
+  // "Nobody yet" means the second guardian too. Any other choice leaves that one as it is now.
+  const others = value ? guardianIdsOf(child).slice(1) : othersSeen;
+  return {
+    next: value ? [value, ...others.filter((id) => id !== value)] : [],
+    seen: [seen, ...others].filter(Boolean),
+  };
+}
+
+/** Only what this person changed of a child, with what they saw before. Null when that is nothing. */
+function changesOf(child: Person, { consent, guardian }: ChildChange): ChildFields | null {
+  const fields: ChildFields = {};
+  const seen: SeenValues = {};
+  if (guardian && guardian.value !== guardian.seen) {
+    const change = guardianFields(child, guardian);
+    fields.guardianTravellerIds = change.next;
+    seen.guardianTravellerIds = change.seen;
+  }
+  if (consent) {
+    fields.parentalConsentReceived = consent.value;
+    seen.parentalConsentReceived = consent.seen;
+    if (!consent.value) {
+      // The note goes with the consent, so nobody's newer note goes unseen.
+      seen.parentalConsentNote = consent.noteSeen;
+    }
+  }
+  return Object.keys(fields).length > 0 ? { ...fields, seen } : null;
 }
 
 function ChildrenForm({ adults, kids }: { adults: readonly Person[]; kids: readonly Person[] }) {
   const { finish } = useOperations();
   const update = useClashMutation(api.crm.travellers.update);
+  const updateAgain = useSaveAgain(update, ({ travellerId }) => travellerId);
   const save = useSave();
-  const [typed, setTyped] = useState<Readonly<Record<string, ChildDraft>>>({});
-  useReportUnsavedChanges(Object.keys(typed).length > 0);
-  /** Somebody with the same surname is filled in, for a person to agree to. */
-  const draftOf = (child: Person): ChildDraft =>
-    typed[child.id] ?? {
-      consent: child.parentalConsent !== null,
-      guardian:
-        child.guardians[0]?.id ??
-        adults.find(({ surname }) => surname !== "" && surname === child.surname)?.id ??
-        "",
+  const [changed, setChanged] = useState<Readonly<Record<string, ChildChange>>>({});
+  const typedFor = (child: Person) => changesOf(child, changed[child.id] ?? {});
+  useReportUnsavedChanges(kids.some((child) => typedFor(child) !== null));
+  /** Somebody with the same surname, for a person to agree to, as long as no guardian is stored. */
+  const suggestedFor = (child: Person) =>
+    child.guardians.length === 0 && !changed[child.id]?.guardian
+      ? (adults.find(({ surname }) => surname !== "" && surname === child.surname)?.id ?? "")
+      : "";
+  const change = (child: Person, part: ChildChange) =>
+    setChanged((now) => ({ ...now, [child.id]: { ...now[child.id], ...part } }));
+  const chooseGuardian = (child: Person, value: string) => {
+    const [seen = "", ...othersSeen] = guardianIdsOf(child);
+    change(child, { guardian: { othersSeen, seen, ...changed[child.id]?.guardian, value } });
+  };
+  const tickConsent = (child: Person, value: boolean) => {
+    const before = changed[child.id]?.consent ?? {
+      noteSeen: child.parentalConsent?.note ?? "",
+      seen: hasConsent(child),
     };
-  const change = (child: Person, part: Partial<ChildDraft>) =>
-    setTyped({ ...typed, [child.id]: { ...draftOf(child), ...part } });
+    // Put back as it was, it is not theirs any more, and shows what is stored.
+    change(child, { consent: value === before.seen ? undefined : { ...before, value } });
+  };
+  /** From here on a choice that is saved stands for what is stored, when the next child is refused. */
+  const keepAsSaved = (child: Person) =>
+    setChanged((now) => {
+      const guardian = now[child.id]?.guardian;
+      return {
+        ...now,
+        [child.id]: guardian ? { guardian: { ...guardian, seen: guardian.value } } : {},
+      };
+    });
+  const sendOne = async (child: Person) => {
+    const typed = typedFor(child);
+    const suggested = suggestedFor(child);
+    if (typed) {
+      await updateAgain({ ...typed, travellerId: child.id });
+      keepAsSaved(child);
+    }
+    if (suggested) {
+      // Nobody chose it, so it never replaces a guardian somebody set meanwhile, however often it is sent.
+      await update({
+        guardianTravellerIds: [suggested],
+        seen: { guardianTravellerIds: [] },
+        travellerId: child.id,
+      });
+    }
+  };
   const send = async () => {
-    const isSaved = await save.run(() =>
-      inTurn(kids, (child) => {
-        const { consent, guardian } = draftOf(child);
-        const others = child.guardians.slice(1).map(({ id }) => id);
-        return update({
-          guardianTravellerIds: guardian
-            ? [guardian, ...others.filter((id) => id !== guardian)]
-            : [],
-          parentalConsentNote: child.parentalConsent?.note ?? "",
-          parentalConsentReceived: consent,
-          travellerId: child.id,
-        });
-      })
-    );
+    const isSaved = await save.run(() => inTurn(kids, sendOne));
     if (isSaved) {
       finish({ message: "The children are saved." });
     }
@@ -67,21 +129,21 @@ function ChildrenForm({ adults, kids }: { adults: readonly Person[]; kids: reado
       </p>
       <ul className="ops-children">
         {kids.map((child) => {
-          const draft = draftOf(child);
+          const { consent, guardian } = changed[child.id] ?? {};
           return (
             <li key={child.id}>
               <Select
                 fieldKey={`guardian-${child.id}`}
                 label={`Parent or guardian of ${personName(child.fullName)}`}
-                onChange={(guardian: string) => change(child, { guardian })}
+                onChange={(value: string) => chooseGuardian(child, value)}
                 options={options}
-                value={draft.guardian}
+                value={guardian?.value ?? (guardianIdsOf(child)[0] || suggestedFor(child))}
               />
               <label className="ops-tick" htmlFor={`consent-${child.id}`}>
                 <Checkbox
-                  checked={draft.consent}
+                  checked={consent?.value ?? hasConsent(child)}
                   id={`consent-${child.id}`}
-                  onCheckedChange={(checked) => change(child, { consent: checked === true })}
+                  onCheckedChange={(checked) => tickConsent(child, checked === true)}
                 />
                 <span>
                   The parent's consent for {personName(child.givenName || child.fullName)} is here

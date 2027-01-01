@@ -4,9 +4,9 @@ import { ChangedMeanwhileError } from "@/lib/portal/recordChanges";
 
 /**
  * A save that names in `seen` what its person changed from, made with `useClashMutation`. The server
- * refuses it when somebody else saved another value meanwhile, and says which. The person has read that value then, so their next
- * save of the same record is compared with it: saving again keeps theirs. A value that was changed
- * once more since is told again.
+ * refuses it when somebody else saved another value meanwhile, and says which. The person has read
+ * that value then, so their next save of the same record is compared with it: saving again keeps
+ * theirs. A value that was changed once more since is told again.
  */
 export function useSaveAgain<Args extends { seen?: SeenValues }, Result>(
   save: (args: Args) => Promise<Result>,

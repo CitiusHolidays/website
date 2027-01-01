@@ -6,7 +6,7 @@ import { modules } from "@convex/test.setup";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest } from "convex-test";
 import { flushFlowTimers } from "./browserGaps";
-import { answerDatabaseCallsTogether, connectFlowBackend } from "./flowBackend";
+import { answerDatabaseCallsTogether, connectFlowBackend, FlowConnections } from "./flowBackend";
 import { openBloodBrowserPage } from "./flowBloodBrowser";
 import { type FlowPage, openPage } from "./flowPage";
 import { getFlowRuntime, recordFlowMetrics } from "./flowRuntime";
@@ -25,7 +25,13 @@ export function openOffice() {
     openMemoryOffices += 1;
   }
   const pages: FlowPage[] = [];
+  const connections = new FlowConnections();
   let officeClosed = false;
+
+  const signIn = async (name: string) => {
+    const person = backend.withIdentity({ subject: name, tokenIdentifier: accountOf(name) });
+    return { access: await person.query(api.crm.staff.getMyPortalAccess, {}), person };
+  };
 
   return {
     /** Closes every page in try/finally, releases runtime hooks, and returns total steps taken. */
@@ -76,9 +82,13 @@ export function openOffice() {
           updatedAt: 1,
         })
       ),
+    /** A live connection of one person's own: what the others on such a connection save, it hears. */
+    signInLive: async (name: string) => {
+      const { access, person } = await signIn(name);
+      return { access, backend: connectFlowBackend(person, { connections }) };
+    },
     workAs: async (name: string, view: string, address: string): Promise<FlowPage> => {
-      const person = backend.withIdentity({ subject: name, tokenIdentifier: accountOf(name) });
-      const access = await person.query(api.crm.staff.getMyPortalAccess, {});
+      const { access, person } = await signIn(name);
       const options = { access, address, backend: connectFlowBackend(person), view };
       const page =
         getFlowRuntime().mode === "blood"
