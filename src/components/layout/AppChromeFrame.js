@@ -13,8 +13,14 @@ function RuntimeChromeSlot({ children }) {
   return children;
 }
 
+/** The mark is there from the first paint, before the button loads, so the footer's room never jumps. */
 function ConciergeSlot({ children }) {
-  return hasConcierge(usePathname()) ? children : null;
+  return hasConcierge(usePathname()) ? (
+    <>
+      <span data-concierge="" hidden />
+      {children}
+    </>
+  ) : null;
 }
 
 function ChromeSlot({ children }) {

@@ -134,7 +134,7 @@ export default function PilgrimagePageClient({ images }) {
   const hubGroups = groupTrailsForHub(getTrailsForHub());
 
   return (
-    <div className="bg-public-paper pb-[calc(4.75rem+var(--safe-area-inset-bottom,0px))] md:pb-0">
+    <div className="bg-public-paper">
       <SpiritualHero />
 
       <div className="scroll-mt-20" id="journey-details">
@@ -159,8 +159,11 @@ export default function PilgrimagePageClient({ images }) {
         title="Planning your yatra?"
       />
 
-      {/* Sticky Mobile CTA */}
-      <div className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-white/10 border-t bg-public-night/95 pt-3 backdrop-blur-md md:hidden">
+      {/* Sticky Mobile CTA. The footer makes room for it (globals.css). */}
+      <div
+        className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-white/10 border-t bg-public-night/95 pt-3 backdrop-blur-md md:hidden"
+        data-phone-bar=""
+      >
         <Link
           className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 py-3 text-center font-medium text-sm text-white focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
           href={PILGRIMAGE_CONTACT_HREFS.callback}

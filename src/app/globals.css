@@ -1407,6 +1407,21 @@ body[data-passport-notice] footer {
   padding-bottom: var(--passport-notice-room);
 }
 
+/* The chat button floats over the right end of the footer's last line, until the window is wide enough
+   for it to stand beside the line. The line keeps 1rem of its own under it. */
+@media (width < 100rem) {
+  body:has([data-concierge]) footer {
+    padding-bottom: calc(max(1.5rem, var(--safe-area-inset-bottom)) + 3rem);
+  }
+}
+
+/* On a phone the Spiritual Trails page has a bar at its foot, and the chat button stands above it. */
+@media (max-width: 767px) {
+  body:has([data-phone-bar]) footer {
+    padding-bottom: calc(max(0.75rem, var(--safe-area-inset-bottom)) + 7.75rem);
+  }
+}
+
 .chatbot-curating-dot {
   animation: chatbot-curating-pulse 1s linear infinite;
   animation-delay: var(--chatbot-curating-delay, 0s);
