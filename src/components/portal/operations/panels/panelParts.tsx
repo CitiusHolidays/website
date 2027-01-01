@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/application-button";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
-import { isPanelGoingAway } from "../operationsAddress";
+import { leavesInsteadOfSaving } from "../operationsAddress";
 import { problemWords } from "../problemWords";
 
 export interface TripPanelProps {
@@ -70,7 +70,7 @@ export function useSave() {
     work: (onStep: OnStep) => Promise<Result>,
     fallback = "It was not saved. Try again."
   ) => {
-    if (busyRef.current || isPanelGoingAway()) {
+    if (busyRef.current || leavesInsteadOfSaving()) {
       return false;
     }
     busyRef.current = true;

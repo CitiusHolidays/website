@@ -33,6 +33,7 @@ import {
   replaceThing,
   thingIn,
   thingShown,
+  watchPanel,
 } from "./operationsAddress";
 import { OperationsContext, type OperationsState } from "./operationsContext";
 import { ThingPanel } from "./ThingPanel";
@@ -110,7 +111,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   const thing = parseThing(useSearchParams().get("thing"));
   const shownKey = thing?.key ?? "";
   useEffect(() => panelIsShown(shownKey), [shownKey]);
-  useEffect(() => () => panelIsShown(null), []);
+  useEffect(watchPanel, []);
 
   const openRef = useRef<((key: string) => void) | null>(null);
   const finish: OperationsState["finish"] = ({ message = "", next = "", undo, undoneTo } = {}) => {
@@ -135,9 +136,9 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (next) {
-      replaceThing(next);
+      replaceThing(next, true);
     } else {
-      closeThing();
+      closeThing(true);
     }
   };
   // On Back the address bar has moved already; this is the page still on screen.
@@ -148,8 +149,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     close: () => moveRef.current(),
     // A page that was left may be kept and shown again, so what was typed goes with its form.
     discard: () => setRound((now) => now + 1),
-    leaves: (to) =>
-      !isOnItsWay(shownKey, to) && (to.pathname !== pathname || thingIn(to) !== shownKey),
+    leaves: (to) => !isOnItsWay(shownKey) && (to.pathname !== pathname || thingIn(to) !== shownKey),
     question: {
       cancelLabel: "Stay",
       confirmLabel: "Leave",
@@ -160,7 +160,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   /** Moves on once nothing typed would be lost. */
   const leave = (move: () => void) => {
     moveRef.current = move;
-    if (guard.allowClose()) {
+    if (isOnItsWay(shownKey) || guard.allowClose()) {
       move();
     }
   };
