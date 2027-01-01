@@ -5,7 +5,7 @@ import { type AstNode, calleeName, initializerOf, isFunction, resolveVariable, u
 type Proof = (test: AstNode, outcome: boolean) => boolean;
 
 /** A name that is given its value once. What was checked about it stays true. */
-export function isFixed(sourceCode: SourceCode, value: AstNode): boolean {
+function isFixed(sourceCode: SourceCode, value: AstNode): boolean {
   const node = unwrap(value);
   if (node.type === "MemberExpression") {
     return !node.computed && isFixed(sourceCode, node.object);
