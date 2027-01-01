@@ -34,6 +34,7 @@ prints a case: `RANDOM_CASES=417-417 bun test <file>`.
 
 ## Dates west of UTC
 
-`bun run test:west` runs every test about dates again on New York's clock, in about 6 seconds. India's
+`bun run test:west` runs every test about dates again on New York's clock, in about 9 seconds.
+`bun run test` does it once at the end, and not when you name files. India's
 clock and UTC hide a whole kind of fault: a day read as midnight UTC is the day before in America. It
 picks the tests from the code, so a new date test joins by itself.
