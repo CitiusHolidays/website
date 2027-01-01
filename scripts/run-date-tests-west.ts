@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { waitForTurn, workersFor } from "../config/test/run-share";
+import { turnInput } from "../config/test/turn";
 
 /**
  * Runs every test about dates again on a clock west of UTC. The normal runs use India's clock and
@@ -10,8 +12,6 @@ import { join } from "node:path";
  */
 const ROOT = join(import.meta.dirname, "..");
 const WEST = "America/New_York";
-/** Low, for a laptop with little free memory. The one place for `workersFor("bun")` once it is on main. */
-const WORKERS = 2;
 const BUN_TEST = /(?<!\.mounted)\.test\.[jt]sx?$/;
 const ABOUT_DATES = /new Date\(|Date\.(?:parse|UTC)|toISOString|\d{4}-\d{2}-\d{2}/;
 const DRAWS_SCREENS = /jsdom|happy-dom/;
@@ -31,10 +31,11 @@ function dateTests() {
 }
 
 if (import.meta.main) {
+  await waitForTurn();
   const { status } = spawnSync(
     process.execPath,
-    ["test", `--parallel=${WORKERS}`, "--isolate", "--max-concurrency=1", ...dateTests()],
-    { cwd: ROOT, env: { ...process.env, TZ: WEST }, stdio: "inherit" }
+    ["test", `--parallel=${workersFor("bun")}`, "--isolate", "--max-concurrency=1", ...dateTests()],
+    { cwd: ROOT, env: { ...process.env, TZ: WEST }, stdio: [turnInput(), "inherit", "inherit"] }
   );
   if (status !== 0) {
     console.error(

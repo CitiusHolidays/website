@@ -45,9 +45,10 @@ const show = (open) =>
     )
   );
 const keyboard = (isUp) =>
-  act(async () => {
+  act(() => {
     viewport.height = PAGE_HEIGHT - (isUp ? KEYBOARD : 0);
     viewport.dispatchEvent(new dom.window.Event("resize"));
+    return Promise.resolve();
   });
 const inset = () => document.documentElement.style.getPropertyValue("--portal-panel-keyboard");
 
