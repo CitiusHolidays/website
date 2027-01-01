@@ -7,7 +7,7 @@ import { useActiveIndiaReferenceDate } from "@/components/portal/workspace/usePo
 import { PartNotice } from "../travellerApp/PartNotice";
 import type { Guide } from "./destinationWords";
 import type { GuideEditor } from "./guideEditor";
-import { type VisaText, visaField, visaSummary } from "./guideText";
+import { type VisaText, visaField, visaSummary, withCheckedDay } from "./guideText";
 
 /** The visa part as it is saved, which says who put in its day. */
 export type Checker = Guide["draft"]["visa"];
@@ -46,7 +46,7 @@ export function VisaFields({
   editor: GuideEditor;
   messageOf: (field: string) => string;
   onInside: (field: string | null) => void;
-  /** The words changed since the day that stands here. */
+  /** The words changed after the day was put in. */
   reworded: boolean;
   visa: VisaText;
 }) {
@@ -95,6 +95,9 @@ export function VisaFields({
           {...field("checkedOn")}
           help={checkedHelp(visa, checker)}
           label="Last checked with the embassy"
+          onChange={(value: string) =>
+            editor.change((now) => ({ ...now, visa: withCheckedDay(now.visa, value) }))
+          }
           type="date"
         />
         <p
@@ -102,7 +105,7 @@ export function VisaFields({
           role="status"
         >
           {reworded
-            ? "The text changed but this day did not. Was it checked with the embassy again? Then put in the new day."
+            ? "The text changed after this day was put in. Was it checked with the embassy again? Then type in the day of that check, even if it is the same day."
             : null}
         </p>
       </div>

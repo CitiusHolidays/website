@@ -1,12 +1,13 @@
 // biome-ignore-all lint/performance/noJsxPropsBind: React Compiler memoizes these handlers.
 "use client";
 
+import { visaDay } from "@convex/lib/visaGuidance";
 import { useState } from "react";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { PartNotice } from "../travellerApp/PartNotice";
 import { PlanDialog } from "../travellerApp/parts/day-plan/PlanDialog";
 import { listed, type TripFigures, tripsLabel } from "./destinationWords";
-import { type GuideText, publishChanges, readableContent } from "./guideText";
+import { type GuideText, publishChanges, readableContent, visaNeedsCheck } from "./guideText";
 
 /** How many trips the text goes to. */
 function readBy(trips: TripFigures) {
@@ -47,6 +48,18 @@ function Changes({ draft, published }: { draft: GuideText; published: GuideText 
       ))}
     </dl>
   );
+}
+
+/** The visa words travellers get were not there when its day was put in. It asks, and stops nobody. */
+function CheckNotice({ visa }: { visa: GuideText["visa"] }) {
+  return visaNeedsCheck(visa) ? (
+    <div className="mt-4">
+      <PartNotice title="The Visa text changed after the check">
+        Travellers will read it as last checked {visaDay(visa.checkedOn)}. Was it checked with the
+        embassy again? Then go back and type in that day.
+      </PartNotice>
+    </div>
+  ) : null;
 }
 
 /** What stands in the way, before anyone presses the button. */
@@ -121,7 +134,14 @@ export function PublishGuideDialog({
       submitLabel={again ? "Publish again" : "Publish"}
       title={again ? `Publish ${name} again?` : `Publish ${name}?`}
     >
-      {problem ? <PartNotice title={problem} /> : <Changes draft={draft} published={published} />}
+      {problem ? (
+        <PartNotice title={problem} />
+      ) : (
+        <>
+          <Changes draft={draft} published={published} />
+          <CheckNotice visa={draft.visa} />
+        </>
+      )}
     </PlanDialog>
   );
 }

@@ -68,7 +68,9 @@ function VisaPart({ visa }) {
         ) : null}
         {whereToApply ? (
           <Row label="Where to apply">
-            <Words text={whereToApply} />
+            <span className="whitespace-pre-line">
+              <Words text={whereToApply} />
+            </span>
           </Row>
         ) : null}
       </dl>

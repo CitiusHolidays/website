@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test";
 import {
+  changedSinceCheck,
   cleanVisa,
   linkPieces,
-  sameVisaWords,
   visaCheckAge,
   visaForTravellers,
   visaProblems,
   visaPublishProblems,
   visaSource,
-  withChecker,
+  visaWords,
+  withCheck,
 } from "./visaGuidance";
 
 // Made-up words throughout. None of it is about a real country or its rules.
@@ -73,12 +74,64 @@ test("too much is refused at its field", () => {
   ]);
 });
 
-test("whoever changes the day checked it; whoever changes a word did not", () => {
-  const first = withChecker(VISA, undefined, "Asha");
-  expect(first?.checkedBy).toBe("Asha");
-  expect(withChecker({ ...VISA, howLong: "Four" }, first, "Ravi")?.checkedBy).toBe("Asha");
-  expect(withChecker({ ...VISA, checkedOn: "2026-06-02" }, first, "Ravi")?.checkedBy).toBe("Ravi");
-  expect(withChecker({ ...VISA, checkedOn: "" }, first, "Ravi")).not.toHaveProperty("checkedBy");
+test("a link ends where a Hindi sentence does, also a bare address", () => {
+  const hrefs = (text: string) => linkPieces(text).flatMap(({ href }) => href ?? []);
+  expect(hrefs("आवेदन पत्र: https://visa.example.test/form।")).toEqual([
+    "https://visa.example.test/form",
+  ]);
+  expect(hrefs("https://visa.example.test। फिर https://visa.example.test/b॥")).toEqual([
+    "https://visa.example.test",
+    "https://visa.example.test/b",
+  ]);
+  expect(fields({ whereToApply: "यहाँ: https://visa.example.test।" })).toEqual([]);
+});
+
+test("a link keeps its own brackets and the address inside it, and a comma parts two", () => {
+  const hrefs = (text: string) => linkPieces(text).flatMap(({ href }) => href ?? []);
+  expect(hrefs("See (https://visa.example.test/Visa_(form)).")).toEqual([
+    "https://visa.example.test/Visa_(form)",
+  ]);
+  expect(hrefs("https://a.example.test/x,https://b.example.test/y")).toEqual([
+    "https://a.example.test/x",
+    "https://b.example.test/y",
+  ]);
+  for (const link of [
+    "https://visa.example.test/go?to=http://old.example.test/a",
+    "https://visa.example.test/go?to=www.old.example.test",
+  ]) {
+    expect(fields({ whereToApply: link })).toEqual([]);
+    expect(hrefs(link)).toEqual([link]);
+  }
+  expect(fields({ whereToApply: "https://a.example.test,http://b.example.test" })).toEqual([
+    "whereToApply",
+  ]);
+});
+
+test("Where to apply keeps its lines", () => {
+  const whereToApply = " Online \r\n\nor  at the desk\n";
+  expect(cleanVisa({ ...VISA, whereToApply })?.whereToApply).toBe("Online\n\nor at the desk");
+});
+
+test("the day belongs to the words it was put in for, and to who put it in", () => {
+  const first = withCheck(VISA, {}, "Asha");
+  expect(first).toMatchObject({ checkedBy: "Asha", checkedWords: visaWords(VISA) });
+  // Other words under the same day: still Asha's check, and still of the first words.
+  const reworded = withCheck({ ...VISA, howLong: "Four" }, { draft: first }, "Ravi");
+  expect(reworded).toMatchObject({ checkedBy: "Asha", checkedWords: visaWords(VISA) });
+  expect(reworded && changedSinceCheck(reworded)).toBe(true);
+  // The same day put in again for the new words.
+  const words = { ...VISA, howLong: "Four" };
+  const again = { ...words, checkedWords: visaWords(words) };
+  const checked = withCheck(again, { draft: reworded }, "Ravi");
+  expect(checked?.checkedBy).toBe("Ravi");
+  expect(checked && changedSinceCheck(checked)).toBe(false);
+  const later = withCheck({ ...VISA, checkedOn: "2026-06-02" }, { draft: first }, "Ravi");
+  expect(later?.checkedBy).toBe("Ravi");
+  // The day of the published text put back is the check travellers read already.
+  expect(withCheck(VISA, { draft: later, published: first }, "Meera")).toEqual(first);
+  expect(withCheck({ ...VISA, checkedOn: "" }, { draft: first }, "Ravi")).not.toHaveProperty(
+    "checkedBy"
+  );
 });
 
 test("publishing needs the passport and the day, and nothing of a part that is empty", () => {
@@ -91,13 +144,6 @@ test("publishing needs the passport and the day, and nothing of a part that is e
     "checkedOn",
   ]);
   expect(visaPublishProblems(null)).toEqual([]);
-});
-
-test("the same words on another day are the same words", () => {
-  expect(sameVisaWords(VISA, { ...VISA, checkedOn: "", howLong: " Three sample  days" })).toBe(
-    true
-  );
-  expect(sameVisaWords(VISA, { ...VISA, howLong: "Four" })).toBe(false);
 });
 
 test("travellers get nothing without a passport or a day, and never a name", () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { changedSinceCheck, visaWords } from "../lib/visaGuidance";
 import { actor, harness, NOW, seed, tripAs } from "./appTrip.fixture";
 
 // The visa part of a destination page, from the editor to the traveller. The words are made up and say
@@ -82,7 +83,7 @@ async function setup() {
     });
   });
   const save = (
-    visa: typeof VISA | null | undefined,
+    visa: (typeof VISA & { checkedWords?: string }) | null | undefined,
     {
       guideId,
       revision = 0,
@@ -128,6 +129,7 @@ describe("the visa part of a destination page", () => {
     const all = JSON.stringify([await f.packets("asha"), await f.inApp()]);
     expect(all).not.toContain("Synthetic Ops Head");
     expect(all).not.toContain("checkedBy");
+    expect(all).not.toContain("checkedWords");
   });
 
   test("a draft over a published page stays with staff until it is published", async () => {
@@ -145,7 +147,69 @@ describe("the visa part of a destination page", () => {
     expect([await f.inAccount(), await f.inApp()]).toEqual([undefined, undefined]);
     // Taken back, its words are still there to publish again.
     const kept = await f.ops.query(api.crm.destinationGuides.get, { guideId: first.id });
-    expect(kept?.draft.visa).toEqual({ ...change, checkedBy: "Synthetic Ops Head" });
+    expect(kept?.draft.visa).toMatchObject({ ...change, checkedBy: "Synthetic Ops Head" });
+  });
+
+  test("remembers for everybody that its words are not the checked ones, also once published", async () => {
+    const f = await setup();
+    const first = await f.save(VISA);
+    const shown = await f.publish(first.id, first.revision);
+    const reworded = { ...VISA, howLong: "Ninety sample days" };
+    const draft = await f.save(reworded, { guideId: first.id, revision: shown.revision });
+    /** The page as somebody else opens it, at the revision the last change gave it. */
+    const readAt = async (revision: number) => {
+      const other = actor(f.t, "ops-other");
+      const page = await other.query(api.crm.destinationGuides.get, { guideId: first.id });
+      expect(page?.revision).toBe(revision);
+      return page;
+    };
+    const checkedWords = visaWords(VISA);
+    expect((await readAt(draft.revision))?.draft.visa).toMatchObject({ ...reworded, checkedWords });
+    const again = await f.publish(first.id, draft.revision);
+    const published = await readAt(again.revision);
+    expect(published?.draft.visa).toMatchObject({ checkedWords });
+    expect(published?.published?.visa && changedSinceCheck(published.published.visa)).toBe(true);
+    // Somebody puts in the same day again, for the words there are now.
+    const checked = await f.save(
+      { ...reworded, checkedWords: visaWords(reworded) },
+      { guideId: first.id, revision: again.revision }
+    );
+    const settled = (await readAt(checked.revision))?.draft.visa;
+    expect(settled && changedSinceCheck(settled)).toBe(false);
+  });
+
+  test("the old day put back leaves no difference and no new checker", async () => {
+    const f = await setup();
+    const first = await f.save(VISA);
+    await f.choose(first.id);
+    const shown = await f.publish(first.id, first.revision);
+    const other = (visa: typeof VISA, expectedRevision: number) =>
+      actor(f.t, "ops-other").mutation(api.crm.destinationGuides.saveDraft, {
+        content: { ...PAGE, visa },
+        expectedRevision,
+        guideId: first.id,
+      });
+    const moved = await other({ ...VISA, checkedOn: "2026-11-25" }, shown.revision);
+    const read = () => f.ops.query(api.crm.destinationGuides.get, { guideId: first.id });
+    expect(await read()).toMatchObject({
+      draft: { visa: { checkedBy: "Synthetic Other Ops" } },
+      hasUnpublishedChanges: true,
+    });
+    const gone = await other({ ...VISA, checkedOn: "" }, moved.revision);
+    await other(VISA, gone.revision);
+    expect(await read()).toMatchObject({
+      draft: { visa: { checkedBy: "Synthetic Ops Head" } },
+      hasUnpublishedChanges: false,
+    });
+  });
+
+  test("the heading names the published page, not its draft", async () => {
+    const f = await setup();
+    const first = await f.save(VISA);
+    await f.choose(first.id);
+    const shown = await f.publish(first.id, first.revision);
+    await f.save(VISA, { guideId: first.id, revision: shown.revision, title: "Draftland" });
+    expect((await f.inAccount())?.place).toBe("Sampleland");
   });
 
   test("is not published without the day it was checked", async () => {

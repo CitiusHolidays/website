@@ -253,9 +253,10 @@ Staff write what a traveller needs for the visa once, on the destination page: w
 
 - **Who writes it:** whoever may edit destination pages. It saves, publishes and is taken back with the page.
 - **Which passport:** a page with a Visa part is not published without it, because other passports have other rules. Publish leads to the field that is missing.
-- **The day:** the page is not published without it either. It cannot be a day to come. Staff see who put it in; travellers never see a name. Changing other words keeps the day and the name, and the editor then asks whether the text was checked again. It stops nobody.
+- **The day:** the page is not published without it either. It cannot be a day to come. Staff see who put it in; travellers never see a name. The day belongs to the words that were there when somebody put it in, and the server keeps those (`checkedWords`). When the words differ from them, the row, the field and the Publish question ask everybody whether the text was checked again, also after publishing, until somebody types in the day again, be it the same one. It stops nobody. Putting back the day of the published text brings back its check and its name.
 - **After 90 days** the page asks staff to check again. Travellers keep reading the text with its old day.
-- **Links** must start with `https://`. Other links are refused, and travellers can press an address only if it does.
+- **Links** must start with `https://`. Other links are refused, and travellers can press an address only if it does. A link ends at a space, a Hindi full stop, or a comma before the next link.
+- **Lines** in Where to apply stay as they are written.
 - **Where travellers read it:** on the trip in the Travel Account until the trip is over, and in the app's destination page. Without a published Visa part there is no heading.
 - **A trip through two countries** shows the Visa part of one only: the destination page chosen on its Job Card. Staff can write the other country's papers into that page or into the trip's note, which only the app shows.
 

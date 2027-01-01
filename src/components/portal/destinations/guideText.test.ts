@@ -150,6 +150,7 @@ test("a closed section and the places say what they hold", () => {
 
 const VISA = {
   checkedOn: "2026-06-01",
+  checkedWords: "",
   documents: "Paper one\n\n Paper two ",
   forTravellersWith: "A Sampleland passport",
   howLong: "Three sample days",
@@ -167,6 +168,18 @@ test("the visa part goes to the server and comes back the same, one document on 
     "A Sampleland passport · 2 documents · Three sample days · Checked 1 June 2026"
   );
   expect(visaSummary(textOf(BLANK).visa)).toBe("");
+});
+
+test("what the server tidies in the visa part is no change, and its lines stay", () => {
+  const typed = {
+    ...VISA,
+    howLong: "Three  sample days ",
+    whereToApply: "Online \n\nor at  the desk\n",
+  };
+  const text = { ...textOf(BLANK), visa: typed };
+  const stored = textOf(cleanDestinationGuide(contentOf(text)), text);
+  expect(stored.visa.whereToApply).toBe("Online\n\nor at the desk");
+  expect(differingParts(stored, text)).toEqual([]);
 });
 
 test("the visa part is a part of its own: its faults, its news and another person's version", () => {

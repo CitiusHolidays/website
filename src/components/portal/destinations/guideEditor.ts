@@ -202,8 +202,6 @@ export function createGuideEditor(start: StoredGuide, { later, now, save }: Guid
       set({ clash: null });
       send();
     },
-    /** The saved page as this person found it. */
-    openedWith: start.draft,
     /** The page each time the server sends it; null once someone removed it. */
     serverSent: (guide: StoredGuide | null) => {
       if (!guide) {

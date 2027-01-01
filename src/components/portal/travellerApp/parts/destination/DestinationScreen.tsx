@@ -68,7 +68,11 @@ function Visa({
         </>
       ) : null}
       {howLong ? <PhoneText>How long it takes: {howLong}</PhoneText> : null}
-      {whereToApply ? <PhoneText>Where to apply: {whereToApply}</PhoneText> : null}
+      {whereToApply ? (
+        <PhoneText>
+          Where to apply: <span className="whitespace-pre-line">{whereToApply}</span>
+        </PhoneText>
+      ) : null}
       <PhoneText muted size="small">
         {visaSource(checkedOn)} {VISA_NOTICE}
       </PhoneText>

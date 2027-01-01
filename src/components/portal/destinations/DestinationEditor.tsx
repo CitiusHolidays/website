@@ -277,7 +277,6 @@ function Writing({
         onToggle={toggle}
         open={open}
         problems={problems}
-        published={guide.published?.visa}
         sections={text.sections}
         visa={text.visa}
       />

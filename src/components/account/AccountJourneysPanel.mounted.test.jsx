@@ -241,6 +241,52 @@ describe("Customer Account journey composition", () => {
     await view.unmount();
   });
 
+  test("Shows the visa part on the large trip and on a smaller one, with its lines", async () => {
+    const visa = (place) => ({
+      checkedOn: "2026-06-01",
+      documents: [],
+      forTravellersWith: "A Sampleland passport",
+      howLong: "",
+      notice: "",
+      place,
+      whereToApply: "Online\nor at the desk",
+      writtenBy: "",
+    });
+    const view = await mount(
+      <AccountJourneysPanel
+        cancelledBookings={[]}
+        confirmedTrips={[
+          confirmedTrip({
+            travelEndDate: "2099-11-10",
+            travelStartDate: "2099-11-01",
+            visa: visa("Largeland"),
+          }),
+          confirmedTrip({
+            confirmedOfferId: "confirmedOffers_2",
+            itinerary: null,
+            travelEndDate: "2099-11-10",
+            travelStartDate: "2099-11-02",
+            visa: visa("Smalland"),
+          }),
+        ]}
+        pastBookings={[]}
+        referenceNow={Date.parse("2026-06-10T06:00:00Z")}
+        upcomingBookings={[]}
+      />
+    );
+    const headings = [...view.container.querySelectorAll("h4")].map((one) => one.textContent);
+    expect(headings.filter((heading) => heading.startsWith("Visa"))).toEqual([
+      "Visa for Largeland",
+      "Visa for Smalland",
+    ]);
+    const lines = [...view.container.querySelectorAll("dd .whitespace-pre-line")];
+    expect(lines.map((one) => one.textContent)).toEqual([
+      "Online\nor at the desk",
+      "Online\nor at the desk",
+    ]);
+    await view.unmount();
+  });
+
   test("Loads every confirmed-trip page without replacing the packets already shown", async () => {
     const requestedCursors = [];
     const loadConfirmedTripsPage = (cursor) => {

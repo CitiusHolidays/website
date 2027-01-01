@@ -7,7 +7,6 @@ import { Textarea } from "@/components/portal/PortalModalForm";
 import type { GuideEditor } from "./guideEditor";
 import {
   bodyField,
-  changedSinceCheck,
   charactersLabel,
   type FieldProblem,
   isLinesKind,
@@ -17,6 +16,7 @@ import {
   type SectionText,
   sectionSummary,
   type VisaText,
+  visaNeedsCheck,
   visaSummary,
 } from "./guideText";
 import { SectionLines } from "./SectionLines";
@@ -128,23 +128,30 @@ function SectionRow({
   );
 }
 
+/** What the closed row asks for, before how old the check is. */
+function checkAsked(reworded: boolean, age: number | null) {
+  if (reworded) {
+    return "Text changed after the check. Was it checked again?";
+  }
+  return age === null ? "" : `Checked ${age} days ago. Check it again`;
+}
+
 /** What travellers need for the visa. A check that is too old asks for a new one. */
 function VisaRow({
   checker,
   open,
-  published,
   wrong,
   ...fields
 }: Omit<SectionProps, "section"> & {
   checker: Checker;
   onToggle: () => void;
   open: boolean;
-  published: Checker;
   visa: VisaText;
   wrong: string;
 }) {
   const { visa } = fields;
   const age = useVisaAge(visa.checkedOn);
+  const reworded = visaNeedsCheck(visa);
   return (
     <SectionRow
       icon={VISA_ICON}
@@ -153,7 +160,7 @@ function VisaRow({
       part="visa"
       summary={visaSummary(visa)}
       title="Visa"
-      wrong={wrong || (age === null ? "" : `Checked ${age} days ago. Check it again`)}
+      wrong={wrong || checkAsked(reworded, age)}
     >
       <VisaFields
         age={age}
@@ -161,7 +168,7 @@ function VisaRow({
         editor={fields.editor}
         messageOf={fields.messageOf}
         onInside={fields.onInside}
-        reworded={changedSinceCheck(visa, [fields.editor.openedWith.visa, published])}
+        reworded={reworded}
         visa={visa}
       />
     </SectionRow>
@@ -177,7 +184,6 @@ export function GuideSections({
   onToggle,
   open,
   problems,
-  published,
   sections,
   visa,
 }: Omit<SectionProps, "section"> & {
@@ -185,8 +191,6 @@ export function GuideSections({
   onToggle: (part: PartKey) => void;
   open: ReadonlySet<PartKey>;
   problems: readonly FieldProblem[];
-  /** The visa part travellers read now. */
-  published: Checker;
   sections: readonly SectionText[];
   visa: VisaText;
 }) {
@@ -200,7 +204,6 @@ export function GuideSections({
         onInside={onInside}
         onToggle={() => onToggle("visa")}
         open={open.has("visa")}
-        published={published}
         visa={visa}
         wrong={wrong.get("visa") ?? ""}
       />

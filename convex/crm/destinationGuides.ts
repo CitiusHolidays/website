@@ -8,7 +8,7 @@ import {
   guideMatches,
 } from "../lib/destinationGuide";
 import { photoCover, photoOfGuide } from "../lib/tripCover";
-import { visaForTravellers, visaPublishProblems, withChecker } from "../lib/visaGuidance";
+import { visaForTravellers, visaPublishProblems, withCheck } from "../lib/visaGuidance";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity, deleteStorageFile, PERMISSIONS, requireStaff } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
@@ -220,7 +220,9 @@ export const saveDraft = mutation({
       const before = guide.draft.visa;
       // A tab opened before the visa part existed says nothing about it, and must not take it away.
       const kept =
-        args.content.visa === undefined ? before : withChecker(visa, before, access.name);
+        args.content.visa === undefined
+          ? before
+          : withCheck(visa, { draft: before, published: guide.published?.visa }, access.name);
       await patchWithE2eOwnership(ctx, "destinationGuides", guide._id, {
         ...written,
         draft: { ...content, visa: kept },
@@ -228,7 +230,7 @@ export const saveDraft = mutation({
       });
       return { id: guide._id, revision };
     }
-    const draft = { ...content, visa: withChecker(visa, undefined, access.name) };
+    const draft = { ...content, visa: withCheck(visa, {}, access.name) };
     const others = await ctx.db.query("destinationGuides").take(MAX_GUIDES);
     if (others.length === MAX_GUIDES) {
       throw new ConvexError(`The library holds ${MAX_GUIDES} destinations`);

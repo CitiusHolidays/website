@@ -17,11 +17,15 @@ const writtenFields = {
   whereToApply: v.string(),
 };
 
-export const visaWrittenValidator = v.object(writtenFields);
-/** `checkedBy` is the person who put in the day. Only staff ever read it. */
+/** The words the day belongs to, as `visaWords` writes them when somebody puts in the day. */
+const checkedWords = v.optional(v.string());
+
+export const visaWrittenValidator = v.object({ ...writtenFields, checkedWords });
+/** `checkedBy` is the person who put in the day. Only staff ever read it, or `checkedWords`. */
 export const visaStoredValidator = v.object({
   ...writtenFields,
   checkedBy: v.optional(v.string()),
+  checkedWords,
 });
 export const visaForTravellersValidator = v.object({
   ...writtenFields,
@@ -33,7 +37,7 @@ export const visaForTravellersValidator = v.object({
 export type VisaWritten = Infer<typeof visaWrittenValidator>;
 type VisaStored = Infer<typeof visaStoredValidator>;
 export type VisaForTravellers = Infer<typeof visaForTravellersValidator>;
-type VisaField = keyof VisaWritten;
+type VisaField = keyof typeof writtenFields;
 
 export const VISA_DESK = "Citius visa desk";
 export const VISA_NOTICE = "The embassy decides who gets a visa, and its rules can change.";
@@ -41,14 +45,25 @@ export const VISA_NOTICE = "The embassy decides who gets a visa, and its rules c
 export const VISA_CHECK_DAYS = 90;
 export const VISA_LIMITS = { document: 200, documents: 30, line: 120, whereToApply: 600 } as const;
 
+/** More than all fields together can hold. */
+const MOST_CHECKED_WORDS = 20_000;
 const DAY_MS = 86_400_000;
 const WHITESPACE = /\s+/g;
-const HTTPS_LINK = /https:\/\/[^\s<>"]+/gi;
-/** What follows a link in a sentence and is not part of it. */
-const AFTER_LINK = /[.,;:!?)\]'’”]+$/;
+const LINE_BREAK = /\r?\n/;
+/**
+ * An address ends at a space, at the full stop of a Hindi sentence, and where a comma starts the next
+ * one. An address inside another one belongs to it.
+ */
+const HTTPS_LINK = /(?<![a-z\d+.-])https:\/\/(?:(?![,;]https?:\/\/)[^\s<>"।॥])+/gi;
+const SENTENCE_MARK = /[.,;:!?'’”]$/;
+const OPENED_BY = new Map([
+  [")", "("],
+  ["]", "["],
+]);
 const OTHER_LINK = /(?<![a-z\d+.-])(?!https:)[a-z][a-z\d+.-]*:\/\/|(?<![\w/.-])www\./i;
 
 const oneLine = (raw: string) => raw.replace(WHITESPACE, " ").trim();
+const eachLine = (raw: string) => raw.split(LINE_BREAK).map(oneLine).join("\n").trim();
 
 function opens(address: string) {
   try {
@@ -56,6 +71,22 @@ function opens(address: string) {
     return protocol === "https:" && hostname.includes(".") && !(username || password);
   } catch {
     return false;
+  }
+}
+
+/** The address without the marks of the sentence round it. A bracket it opened itself is its own. */
+function addressIn(found: string) {
+  let address = found;
+  for (;;) {
+    const last = address.slice(-1);
+    const opener = OPENED_BY.get(last);
+    const isOutside = opener
+      ? address.split(last).length > address.split(opener).length
+      : SENTENCE_MARK.test(last);
+    if (!isOutside) {
+      return address;
+    }
+    address = address.slice(0, -1);
   }
 }
 
@@ -70,7 +101,7 @@ export function linkPieces(text: string) {
     }
   };
   for (const match of text.matchAll(HTTPS_LINK)) {
-    const address = match[0].replace(AFTER_LINK, "");
+    const address = addressIn(match[0]);
     if (opens(address)) {
       add(match.index, null);
       add(match.index + address.length, address);
@@ -81,20 +112,23 @@ export function linkPieces(text: string) {
 }
 
 function linkProblem(text: string) {
-  if (OTHER_LINK.test(text)) {
+  if (OTHER_LINK.test(text.replace(HTTPS_LINK, " "))) {
     return "Write a link in full, starting with https://";
   }
-  return [...text.matchAll(HTTPS_LINK)].every(([address]) => opens(address.replace(AFTER_LINK, "")))
+  return [...text.matchAll(HTTPS_LINK)].every(([found]) => opens(addressIn(found)))
     ? null
     : "This link cannot be opened. Copy it again from the browser";
 }
 
-const trimmed = (visa: VisaWritten): VisaWritten => ({
+/** The part as it is kept. An editor tidies its text the same way, so the two never differ by a space. */
+export const tidyVisa = (visa: VisaWritten): VisaWritten => ({
   checkedOn: visa.checkedOn.trim(),
   documents: visa.documents.map(oneLine).filter(Boolean),
   forTravellersWith: oneLine(visa.forTravellersWith),
   howLong: oneLine(visa.howLong),
-  whereToApply: oneLine(visa.whereToApply),
+  whereToApply: eachLine(visa.whereToApply),
+  ...(visa.checkedOn.trim() &&
+    visa.checkedWords && { checkedWords: visa.checkedWords.slice(0, MOST_CHECKED_WORDS) }),
 });
 
 const hasWords = ({ documents, forTravellersWith, howLong, whereToApply }: VisaWritten) =>
@@ -102,7 +136,7 @@ const hasWords = ({ documents, forTravellersWith, howLong, whereToApply }: VisaW
 
 /** What cannot be saved, at the field that needs it. */
 export function visaProblems(written: VisaWritten): { field: VisaField; message: string }[] {
-  const visa = trimmed(written);
+  const visa = tidyVisa(written);
   const problems: { field: VisaField; message: string }[] = [];
   const check = (field: VisaField, text: string, limit: number) => {
     const message = text.length > limit ? `Keep this under ${limit} characters` : linkProblem(text);
@@ -139,10 +173,10 @@ export function visaProblems(written: VisaWritten): { field: VisaField; message:
 export function visaPublishProblems(
   visa: VisaWritten | null | undefined
 ): { field: VisaField; message: string }[] {
-  if (!(visa && hasWords(trimmed(visa)))) {
+  if (!(visa && hasWords(tidyVisa(visa)))) {
     return [];
   }
-  const { checkedOn, forTravellersWith } = trimmed(visa);
+  const { checkedOn, forTravellersWith } = tidyVisa(visa);
   return [
     ...(forTravellersWith
       ? []
@@ -163,11 +197,15 @@ export function visaPublishProblems(
   ];
 }
 
-/** Whether two versions say the same, apart from the day they were checked. */
-export const sameVisaWords = (one: VisaWritten, other: VisaWritten) => {
-  const words = (visa: VisaWritten) => JSON.stringify({ ...trimmed(visa), checkedOn: "" });
-  return words(one) === words(other);
-};
+/** All words of the part in one text, without the day, to tell whether they are still the checked ones. */
+export function visaWords(visa: VisaWritten) {
+  const { documents, forTravellersWith, howLong, whereToApply } = tidyVisa(visa);
+  return JSON.stringify([forTravellersWith, documents, howLong, whereToApply]);
+}
+
+/** Whether the words changed after the day was put in. */
+export const changedSinceCheck = (visa: VisaWritten) =>
+  Boolean(visa.checkedOn && visa.checkedWords) && visaWords(visa) !== visa.checkedWords;
 
 /** Trims it, and drops it when nothing is written. */
 export function cleanVisa(written: VisaWritten | null | undefined): VisaWritten | undefined {
@@ -178,21 +216,31 @@ export function cleanVisa(written: VisaWritten | null | undefined): VisaWritten 
   if (problem) {
     throw new ConvexError(`Visa: ${problem.message}`);
   }
-  const visa = trimmed(written);
+  const visa = tidyVisa(written);
   return hasWords(visa) ? visa : undefined;
 }
 
-/** The visa part as it is kept: whoever changes the day is the one who checked it. */
-export function withChecker(
+/**
+ * The visa part as it is kept, with the words its day belongs to. Whoever puts in the day checked it.
+ * A day that stands for the same words as in an earlier version is that version's check, so putting an
+ * old day back changes nothing.
+ */
+export function withCheck(
   visa: VisaWritten | undefined,
-  before: VisaStored | undefined,
+  { draft, published }: { draft?: VisaStored; published?: VisaStored },
   name: string
 ): VisaStored | undefined {
   if (!visa?.checkedOn) {
     return visa;
   }
-  const checkedBy = before?.checkedOn === visa.checkedOn ? before.checkedBy : undefined;
-  return { ...visa, checkedBy: checkedBy ?? name };
+  const { checkedOn } = visa;
+  const wordsOf = (one: VisaStored) => one.checkedWords ?? visaWords(one);
+  const words =
+    visa.checkedWords ?? (draft?.checkedOn === checkedOn ? wordsOf(draft) : visaWords(visa));
+  const earlier = [draft, published].find(
+    (one) => one?.checkedOn === checkedOn && wordsOf(one) === words
+  );
+  return { ...visa, checkedBy: earlier?.checkedBy ?? name, checkedWords: words };
 }
 
 /** What travellers read: nothing without the passport and the checked day, and never who checked it. */

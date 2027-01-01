@@ -4,11 +4,13 @@ import {
   type DestinationGuideContent,
 } from "@convex/lib/destinationGuide";
 import {
-  sameVisaWords,
+  changedSinceCheck,
+  tidyVisa,
   type VisaWritten,
   visaDay,
   visaProblems,
   visaPublishProblems,
+  visaWords,
 } from "@convex/lib/visaGuidance";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { type TripFigures, tripsLabel } from "./destinationWords";
@@ -80,6 +82,7 @@ const TITLES = {
 const PLAIN: DestinationGuideContent = { intro: "", matches: [], sections: [], title: "-" };
 const NO_VISA: VisaText = {
   checkedOn: "",
+  checkedWords: "",
   documents: "",
   forTravellersWith: "",
   howLong: "",
@@ -115,6 +118,7 @@ const visaTextOf = (visa: DestinationGuideContent["visa"]): VisaText =>
   visa
     ? {
         checkedOn: visa.checkedOn,
+        checkedWords: visa.checkedWords ?? "",
         documents: visa.documents.join("\n"),
         forTravellersWith: visa.forTravellersWith,
         howLong: visa.howLong,
@@ -122,22 +126,13 @@ const visaTextOf = (visa: DestinationGuideContent["visa"]): VisaText =>
       }
     : NO_VISA;
 
-const documentsIn = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+const visaOf = (text: VisaText): VisaWritten =>
+  tidyVisa({ ...text, documents: text.documents.split("\n") });
 
 /** The visa part as it is sent and as the phone shows it, or null while nothing is written. */
-function writtenVisa(visa: VisaText): VisaWritten | null {
-  const written = {
-    checkedOn: visa.checkedOn.trim(),
-    documents: documentsIn(visa.documents),
-    forTravellersWith: visa.forTravellersWith.trim(),
-    howLong: visa.howLong.trim(),
-    whereToApply: visa.whereToApply.trim(),
-  };
-  return Object.values(written).some(({ length }) => length > 0) ? written : null;
+function writtenVisa(text: VisaText): VisaWritten | null {
+  const visa = visaOf(text);
+  return Object.values(visa).some(({ length }) => length > 0) ? visa : null;
 }
 
 /** The stored page as text to write in. A line keeps the key it had, so its field stays the same one. */
@@ -280,16 +275,16 @@ export const publishProblems = ({ visa }: GuideText): FieldProblem[] =>
     part: "visa",
   }));
 
-/** Whether the words differ from an earlier version that was checked on the same day. */
-export function changedSinceCheck(
-  text: VisaText,
-  earlier: readonly DestinationGuideContent["visa"][]
-) {
+/** Whether the visa part's words changed after its day was put in, as the server remembers it. */
+export function visaNeedsCheck(text: VisaText) {
   const visa = writtenVisa(text);
-  return earlier.some(
-    (one) =>
-      visa && one && visa.checkedOn && one.checkedOn === visa.checkedOn && !sameVisaWords(one, visa)
-  );
+  return visa !== null && changedSinceCheck(visa);
+}
+
+/** The visa part with a day put in: it stands for the words there are now, also on the same day. */
+export function withCheckedDay(text: VisaText, checkedOn: string): VisaText {
+  const visa = { ...text, checkedOn };
+  return { ...visa, checkedWords: checkedOn && visaWords(visaOf(visa)) };
 }
 
 /** What the phone shows of text that is still being written: no blank line and no half one. */
@@ -403,7 +398,7 @@ export function visaSummary(text: VisaText) {
 }
 
 /** Every word of it, to compare two versions. */
-function visaWords(text: VisaText) {
+function allVisaWords(text: VisaText) {
   const visa = writtenVisa(text);
   return visa
     ? [
@@ -427,7 +422,7 @@ export function partWords(text: GuideText, part: PartKey) {
     return withAdded(text).join(", ");
   }
   if (part === "visa") {
-    return visaWords(text.visa);
+    return allVisaWords(text.visa);
   }
   const section = text.sections.find(({ kind }) => kind === part);
   return section ? sectionSummary(section) : "";
