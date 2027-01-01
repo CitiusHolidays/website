@@ -90,7 +90,7 @@ function classify(module: string, name: string, kind: string): CapabilityClass {
   return "public-product";
 }
 
-function discoverCapabilities(): Capability[] {
+function readCapabilities(): Capability[] {
   return discoverConvexRegistrations(CONVEX_ROOT, ALLOWED_REGISTRATION_FACTORIES)
     .map(({ kind, module, name }) => ({
       classification: classify(module, name, kind),
@@ -103,7 +103,10 @@ function discoverCapabilities(): Capability[] {
     );
 }
 
-function capabilityHash(capabilities: Capability[]) {
+/** Read once, before the tests: the whole backend takes seconds to parse on a slow machine. */
+const CAPABILITIES: readonly Capability[] = readCapabilities();
+
+function capabilityHash(capabilities: readonly Capability[]) {
   const snapshot = capabilities
     .map(({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`)
     .join("\n");
@@ -123,20 +126,20 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies the one-call portal sign-in bootstrap like the identity sync it extends", () => {
-    const sync = discoverCapabilities().filter(({ module }) => module === "authSync");
+    const sync = CAPABILITIES.filter(({ module }) => module === "authSync");
     const classOf = (name: string) => sync.find((entry) => entry.name === name)?.classification;
     expect(classOf("syncMyPortalAccess")).toBe(classOf("syncMyAuthIdentity"));
     expect(classOf("syncMyPortalAccess")).toBe("public-product");
   });
 
   test("Every registered backend function is classified by the reviewed snapshot", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     expect(capabilities.length).toBeGreaterThan(200);
     expect(capabilityHash(capabilities)).toBe(EXPECTED_CAPABILITY_HASH);
   });
 
   test("classifies Citius Connect field sync as product APIs with the passport grant internal", () => {
-    const field = discoverCapabilities().filter(({ module }) =>
+    const field = CAPABILITIES.filter(({ module }) =>
       ["crm/fieldSync", "crm/fieldPassports", "crm/fieldPassportActions"].includes(module)
     );
     expect(
@@ -169,11 +172,11 @@ describe("Convex capability inventory", () => {
       "crm/passportNameScanRetention",
       "crm/passportNameScans",
     ]);
-    const publicEntries = discoverCapabilities()
-      .filter(({ kind, module }) => modules.has(module) && !kind.startsWith("internal"))
-      .map(
-        ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
-      );
+    const publicEntries = CAPABILITIES.filter(
+      ({ kind, module }) => modules.has(module) && !kind.startsWith("internal")
+    ).map(
+      ({ classification, kind, module, name }) => `${module}.${name}:${kind}:${classification}`
+    );
     expect(publicEntries).toEqual([
       "crm/googleDriveConnection.clearLeftoverTempDocs:mutation:admin-only",
       "crm/googleDriveConnection.getConnectionStatus:query:admin-only",
@@ -195,9 +198,9 @@ describe("Convex capability inventory", () => {
 
   test("Classifies trip reminders: the customer's four commands, and private work behind them", () => {
     expect(
-      discoverCapabilities()
-        .filter(({ module }) => module === "customerTripReminders")
-        .map(({ classification, kind, name }) => `${name}:${kind}:${classification}`)
+      CAPABILITIES.filter(({ module }) => module === "customerTripReminders").map(
+        ({ classification, kind, name }) => `${name}:${kind}:${classification}`
+      )
     ).toEqual([
       "announcePlan:internalMutation:internal",
       "choose:mutation:public-product",
@@ -210,9 +213,9 @@ describe("Convex capability inventory", () => {
 
   test("classifies the Tour Manager legacy-names backfill as internal capabilities", () => {
     expect(
-      discoverCapabilities()
-        .filter(({ module }) => module === "crm/tourManagerLegacyNamesMigration")
-        .map(({ classification, kind, name }) => `${name}:${kind}:${classification}`)
+      CAPABILITIES.filter(({ module }) => module === "crm/tourManagerLegacyNamesMigration").map(
+        ({ classification, kind, name }) => `${name}:${kind}:${classification}`
+      )
     ).toEqual([
       "getTourManagerLegacyNamesMigrationStatus:internalQuery:internal",
       "migrateTourManagerLegacyNames:internalMutation:internal",
@@ -221,7 +224,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies the assigned Tour Manager backfill as secret-guarded internal capabilities", () => {
-    const capabilities = discoverCapabilities().filter(
+    const capabilities = CAPABILITIES.filter(
       ({ module }) => module === "crm/tourManagerVisibilityMigration"
     );
     expect(capabilities).toEqual([
@@ -247,9 +250,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("classifies scoped navigation reads and acknowledgements as product capabilities, with retention private", () => {
-    const capabilities = discoverCapabilities().filter(
-      ({ module }) => module === "crm/navShortcuts"
-    );
+    const capabilities = CAPABILITIES.filter(({ module }) => module === "crm/navShortcuts");
     expect(capabilities).toContainEqual({
       classification: "public-product",
       kind: "query",
@@ -271,7 +272,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies the staff travel schedule and external tour-manager directory as staff product capabilities", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const travel = capabilities.filter(
       ({ module }) => module === "crm/staffTravel" || module === "crm/externalTourManagerProfiles"
     );
@@ -293,7 +294,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("classifies structured report reading/preparation as staff product APIs and archive as Admin-only", () => {
-    const reports = discoverCapabilities().filter(({ module }) => module === "crm/postTourReports");
+    const reports = CAPABILITIES.filter(({ module }) => module === "crm/postTourReports");
     expect(reports).toEqual([
       {
         classification: "admin-only",
@@ -323,7 +324,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies staff feedback endpoints as product capabilities and storage helpers as internal", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const feedback = capabilities.filter(
       ({ module }) => module === "crm/postTourFeedback" || module === "crm/postTourFeedbackActions"
     );
@@ -379,7 +380,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies scoped traveller feedback functions separately from private storage helpers", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const feedback = capabilities.filter(({ module }) => module.startsWith("crm/travelerFeedback"));
     expect(feedback).toHaveLength(18);
     for (const name of ["listRequests", "getRequestAccess", "getAppFeedback", "listResponses"]) {
@@ -435,7 +436,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies document preview access as public product and preparation as internal", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     for (const capability of [
       {
         classification: "public-product",
@@ -479,7 +480,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Distinguishes public, server, internal, admin, and migration capabilities", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const classes = new Set(capabilities.map((entry) => entry.classification));
     expect(classes).toEqual(
       new Set<CapabilityClass>([
@@ -764,7 +765,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Retires the unused pending approval counter from the public export surface", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const approvalsSource = readFileSync(join(CONVEX_ROOT, "crm/approvals.ts"), "utf8");
     const exportSurface = readFileSync(join(CONVEX_ROOT, "_exportSurface.ts"), "utf8");
 
@@ -779,7 +780,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Retires the deprecated compatibility functions that no client calls", () => {
-    const names = new Set(discoverCapabilities().map(({ module, name }) => `${module}.${name}`));
+    const names = new Set(CAPABILITIES.map(({ module, name }) => `${module}.${name}`));
     for (const replacement of [
       "crm/proposals.sendToSales",
       "crm/queries.applySalesDecision",
@@ -798,7 +799,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Exposes bounded inbound dismissal without the unrelated-query conversion escape hatch", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     expect(capabilities).toContainEqual({
       classification: "public-product",
       kind: "mutation",
@@ -814,7 +815,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies the reviewed customer and repair capabilities explicitly", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     for (const capability of [
       {
         classification: "public-product",
@@ -852,7 +853,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies identity migration and explicit Account Holder capabilities", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     expect(capabilities).toContainEqual({
       classification: "internal",
       kind: "internalMutation",
@@ -886,7 +887,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Includes wrapped Commercial Files mutations as public-product capabilities", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     for (const name of [
       "updateNote",
       "deleteFile",
@@ -945,7 +946,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("classifies the runtime gateway, exact-Admin changes, and release-only setup separately", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     expect(capabilities).toContainEqual({
       classification: "server-only",
       kind: "mutation",
@@ -991,7 +992,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies photo booth management, server metrics and private storage helpers", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const booth = capabilities.filter(({ module }) => module.startsWith("eventPhotoBooth"));
     expect(booth).toHaveLength(13);
     for (const [name, kind] of [
@@ -1034,7 +1035,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("Classifies office check-in gateways as server-only and rule administration as admin-only", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     const checkIns = capabilities.filter(({ module }) => module.startsWith("crm/officeCheckIn"));
     expect(checkIns).toHaveLength(16);
     for (const name of ["clockInViaGateway", "clockOutViaGateway"]) {
@@ -1088,7 +1089,7 @@ describe("Convex capability inventory", () => {
   });
 
   test("classifies Sacred Bharat Edition events as a server gateway plus exact-Admin metrics", () => {
-    const capabilities = discoverCapabilities();
+    const capabilities = CAPABILITIES;
     expect(capabilities).toContainEqual({
       classification: "server-only",
       kind: "mutation",
@@ -1117,7 +1118,7 @@ describe("Convex capability inventory", () => {
 });
 
 test("notification recovery workers are internal capabilities", () => {
-  const entries = discoverCapabilities().filter(
+  const entries = CAPABILITIES.filter(
     (entry) =>
       entry.module === "crm/notificationEmailOutbox" ||
       (entry.module === "crm/notificationEmails" && entry.name === "dispatchNotificationEmail")

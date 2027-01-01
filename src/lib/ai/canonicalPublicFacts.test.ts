@@ -89,6 +89,22 @@ describe("The facts the Concierge is given", () => {
   });
 });
 
+describe("A place that is not on the site", () => {
+  test("is answered like any other, and never turned away", () => {
+    expect(systemPrompt).toContain("Answer any travel question about anywhere in the world");
+    expect(systemPrompt).toContain("The featured destinations are examples, not a limit.");
+    expect(systemPrompt).toContain(
+      "Never say or hint that we do not operate in, cover or offer a place."
+    );
+  });
+
+  test("still gets its answer when the question also touches a price", () => {
+    expect(conciergeInstructions(ask("What does a good hotel in Prague cost?"))).toEndWith(
+      "Still answer the rest of the question."
+    );
+  });
+});
+
 describe("What the team needs from a visitor", () => {
   test("never includes a passport, health or payment details", () => {
     expect(section("offices")).toContain("What the team needs");

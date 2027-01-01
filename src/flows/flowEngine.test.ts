@@ -25,7 +25,7 @@ import {
 } from "./flowBloodBrowser";
 import { type FlowNetworkWindow, installFlowNetworkGuard } from "./flowNetworkGuard";
 import { openOffice } from "./flowOffice";
-import { openPage } from "./flowPage";
+import { type FlowClock, openPage } from "./flowPage";
 import { resolvePortalRoute } from "./flowPortalRouting";
 import { configureFlowRuntime } from "./flowRuntime";
 
@@ -92,6 +92,54 @@ const ADMIN_STAFF = {
 
 interface ConvexRuntimeHolder {
   Convex: { asyncSyscall: (op: string, args: string) => Promise<string> };
+}
+
+/**
+ * A clock that moves only while the engine waits, from one thing that is due to the next, and a process that works for a
+ * set share of it. How fast the machine is does not come into it.
+ */
+function ownClock(shareOfTime: number) {
+  let now = 0;
+  const due = new Set<{ at: number; done: () => void }>();
+  const later = (ms: number, done: () => void) => {
+    const entry = { at: now + ms, done };
+    due.add(entry);
+    return () => {
+      due.delete(entry);
+    };
+  };
+  const clock: FlowClock = {
+    now: () => now,
+    wait: (ms, done) => {
+      let isWaiting = true;
+      const stop = later(ms, () => {
+        isWaiting = false;
+        done();
+      });
+      const step = () => {
+        const [next] = [...due].sort((one, other) => one.at - other.at);
+        if (isWaiting && next) {
+          now = Math.max(now, next.at);
+          due.delete(next);
+          next.done();
+          setImmediate(step);
+        }
+      };
+      // The page first does what it can by itself.
+      setImmediate(step);
+      return () => {
+        isWaiting = false;
+        stop();
+      };
+    },
+    worked: () => now * shareOfTime,
+  };
+  const rest = () => {
+    for (const { done } of due) {
+      done();
+    }
+  };
+  return { clock, later, rest };
 }
 
 describe("Flow engine hardening (F1, F3, F4)", () => {
@@ -267,37 +315,35 @@ describe("Flow engine hardening (F1, F3, F4)", () => {
 
   test("A page that hangs fails at its limit, and one on a starved machine gets the time it needs", async () => {
     installHappyDom();
-    const usage = process.cpuUsage;
-    const openWith = (answersAfter: number, shareOfTime: number) => {
+    const openWith = async (answersAfter: number, shareOfTime: number) => {
+      const { clock, later, rest } = ownClock(shareOfTime);
       const answer = () =>
         new Promise<null>((answered) => {
-          setTimeout(() => answered(null), answersAfter);
+          later(answersAfter, () => answered(null));
         });
       const connected = connectFlowBackend({ action: answer, mutation: answer, query: answer });
       connected.client.query(api.crm.staff.getMyPortalAccess, {}).catch(() => undefined);
-      process.cpuUsage = fromAny<typeof usage, unknown>((before?: NodeJS.CpuUsage) => ({
-        system: 0,
-        user: performance.now() * 1000 * shareOfTime - (before?.user ?? 0),
-      }));
-      return openPage({
-        access: {},
-        address: "/portal/accounts/job-cards",
-        backend: connected,
-        deadlineMs: 100,
-        view: "accounts-job-cards",
-      });
+      try {
+        return await openPage({
+          access: {},
+          address: "/portal/accounts/job-cards",
+          backend: connected,
+          clock,
+          deadlineMs: 100,
+          view: "accounts-job-cards",
+        });
+      } finally {
+        // No answer stays away for good.
+        rest();
+      }
     };
-    try {
-      // The process stands still: nothing worked while 100 ms passed.
-      await expect(openWith(400, 0)).rejects.toThrow("The screen did not settle.");
-      // It worked a tenth of the time, all that a busy machine gave it, so 400 ms are 40 ms of work.
-      const page = await openWith(400, 0.1);
-      page.close();
-      // It never stops working: that is no slow machine.
-      await expect(openWith(4000, 1)).rejects.toThrow("The screen did not settle.");
-    } finally {
-      process.cpuUsage = usage;
-    }
+    // The process stands still: nothing worked while 100 ms passed.
+    await expect(openWith(400, 0)).rejects.toThrow("The screen did not settle.");
+    // It worked a tenth of the time, all that a busy machine gave it, so 400 ms are 40 ms of work.
+    const page = await openWith(400, 0.1);
+    page.close();
+    // It never stops working: that is no slow machine.
+    await expect(openWith(4000, 1)).rejects.toThrow("The screen did not settle.");
   });
 });
 
