@@ -66,6 +66,8 @@ const PanelOf = {
 let assignments;
 let profile;
 let profiles;
+let offer;
+const finished = [];
 
 function listed(name) {
   if (name === "crm/ops:listTourManagers") {
@@ -104,6 +106,9 @@ mock.module("convex/react", () => ({
     }
     if (name === "crm/externalTourManagerProfiles:get") {
       return profile;
+    }
+    if (name.endsWith(":getPassportChoices")) {
+      return args === "skip" ? undefined : offer;
     }
     return name.endsWith(":getListRow") ? person : undefined;
   },
@@ -147,6 +152,8 @@ beforeEach(() => {
   person = PERSON;
   picture = new Promise(nothing);
   opened.length = 0;
+  offer = undefined;
+  finished.length = 0;
   trips = [];
   assignments = [
     {
@@ -197,7 +204,7 @@ const open = ({
           <parts.PortalConfirmProvider>
             <parts.OperationsContext
               value={{
-                finish: nothing,
+                finish: (how) => finished.push(how),
                 open: (thing) => opened.push(thing),
                 reader: { canChooseTourManager, canEdit: true, readsPassports, seesVisas },
                 thing: { key: "person.jobCards_1.travellers_1" },
@@ -299,7 +306,7 @@ test("Whoever may read passports downloads the stored scan by its private addres
 test.each([
   [
     "looksWrong",
-    "The passport dates look wrong: it is saved as ending on 1 June 2033. Look at the passport. Correct the dates",
+    "The passport dates look wrong: it is saved as ending on 1 June 2033. Look at the passport.Correct the dates",
   ],
   ["ended", "This passport has ended, on 1 June 2033. Ask for the new one."],
   [
@@ -319,6 +326,92 @@ test.each([
     await pressNamed("Correct the dates");
     expect(opened).toEqual(["expiry.jobCards_1.wrong.travellers_1"]);
   }
+});
+
+const OFFER = {
+  canNote: false,
+  canReplace: false,
+  canTakeOff: false,
+  noted: null,
+  revision: 7,
+  state: null,
+};
+const NOTED = { at: 5, byName: "Ravi Shah", day: "2027-01-04" };
+const STATES = [null, "ended", "endingSoon", "endsBeforeTripOver", "looksWrong"];
+const BOTH = [true, false];
+test("Each press is there exactly where the server says it takes it, whatever the list says", async () => {
+  const wrong = [];
+  for (const state of STATES) {
+    for (const canNote of BOTH) {
+      for (const canReplace of BOTH) {
+        for (const canTakeOff of state ? [false] : BOTH) {
+          const noted = canTakeOff ? NOTED : null;
+          // Without a word about the passport there is nothing to press beside it.
+          if (!(state || noted) && (canNote || canReplace)) {
+            continue;
+          }
+          offer = { ...OFFER, canNote: canNote && !noted, canReplace, canTakeOff, noted, state };
+          // biome-ignore lint/performance/noAwaitInLoops: one look after another.
+          await open({
+            runningOut: [{ fullName: "ASHA RAO", id: "travellers_1", state: "ended" }],
+          });
+          const names = buttonNames();
+          const shown = ["Visa desk checked", "Type the new passport", "Take it off"].map((name) =>
+            names.includes(name)
+          );
+          const said = [offer.canNote, offer.canReplace, offer.canTakeOff];
+          if (String(shown) !== String(said)) {
+            wrong.push({ said, shown, state });
+          }
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
+test("Visa desk checked: it names the passport on screen, stays on the person and can be undone", async () => {
+  offer = { ...OFFER, canNote: true, canReplace: true, state: "endingSoon" };
+  await open();
+  answers.push({ at: 5, changed: true });
+  await pressNamed("Visa desk checked");
+  const [said] = finished;
+  expect(sent).toEqual([
+    {
+      args: { revision: 7, travellerId: "travellers_1" },
+      name: "crm/passportCheck:noteVisaDeskCheck",
+    },
+  ]);
+  expect(said).toMatchObject({
+    message: "The visa desk checked Asha Rao's passport.",
+    next: "person.jobCards_1.travellers_1",
+  });
+  answers.push({ changed: true });
+  await act(async () => said.undo());
+  expect(sent.at(-1)).toEqual({
+    args: { at: 5, travellerId: "travellers_1" },
+    name: "crm/passportCheck:removeVisaDeskCheck",
+  });
+  // A colleague was first: that is not this person's to undo.
+  answers.push({ at: 4, changed: false });
+  await pressNamed("Visa desk checked");
+  expect(finished.at(-1).undo).toBeUndefined();
+  await pressNamed("Type the new passport");
+  expect(opened).toEqual(["expiry.jobCards_1.new.travellers_1"]);
+});
+
+test("Who noted it and on which day stands on the person, and the one on screen is taken off", async () => {
+  offer = { ...OFFER, canTakeOff: true, noted: NOTED };
+  await open();
+  expect(container.textContent).toContain(
+    "Visa desk checked, noted by Ravi Shah on 4 January 2027.Take it off"
+  );
+  expect(container.querySelector(".ops-doubt")).toBeNull();
+  answers.push({ changed: true });
+  await pressNamed("Take it off");
+  expect(sent.at(-1).args).toEqual({ at: 5, travellerId: "travellers_1" });
+  await open({ readsPassports: false });
+  expect(container.textContent).not.toContain("Ravi Shah");
 });
 
 const notesField = () => container.querySelector('textarea[data-field-key="visaNotes"]');

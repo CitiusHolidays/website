@@ -23,6 +23,7 @@ import {
 import {
   canBePassportNumber,
   PASSPORT_DETAIL_FIELDS,
+  type PassportDetailField,
   type PassportFields,
   passportFieldWords,
   passportLastFour,
@@ -343,6 +344,84 @@ export const recordPassportDates = internalMutation({
   returns: v.number(),
 });
 
+const NO_NEW_PASSPORT_NEEDED =
+  "This passport is not one that has ended or ends soon. Open the whole passport check to change its details.";
+
+/** All that a new passport changes. What else is saved belongs to the person. */
+const NEW_PASSPORT_FIELDS = new Set<PassportDetailField>([
+  "number",
+  "issueDate",
+  "expiryDate",
+  "placeOfIssue",
+]);
+
+/**
+ * Saves the new passport that `passportCheckActions.saveNewPassport` checked, merged and encrypted. What
+ * the old one left behind ends with it: a decision, the doubts of its scan, and that the details were read
+ * from a file in Google Drive. Its picture stays, compared with nothing.
+ */
+export const recordNewPassport = internalMutation({
+  args: {
+    encryptedPayload: v.string(),
+    /** The person read a colleague's newer details, which may be of a passport that lasts, and decided. */
+    overNewer: v.optional(v.boolean()),
+    revision: v.number(),
+    travellerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const {
+      access,
+      details: existing,
+      traveller,
+    } = await requireDatesEditor(ctx, args.travellerId);
+    if (!existing || args.revision !== passportCheckRevision(existing)) {
+      throw new ConvexError(STALE_CHECK);
+    }
+    const [stored, next] = await Promise.all([
+      readPassportPayload(existing.encryptedPayload),
+      readPassportPayload(args.encryptedPayload),
+    ]);
+    const today = indiaCalendarDate(Date.now());
+    if (
+      stored &&
+      !(args.overNewer || needsNewPassport(await stateOnTrip(ctx, traveller, stored, today)))
+    ) {
+      throw new ConvexError(NO_NEW_PASSPORT_NEEDED);
+    }
+    const isOnlyNew = PASSPORT_DETAIL_FIELDS.every(
+      (field) => NEW_PASSPORT_FIELDS.has(field) || stored?.[field] === next?.[field]
+    );
+    if (!(stored && next && isOnlyNew && next.number && next.issueDate && next.expiryDate)) {
+      throw new ConvexError(NOT_ONLY_DATES);
+    }
+    const details = await storedDetailsOf(args.encryptedPayload, next, undefined);
+    const duplicate = await duplicateOnJobCard(ctx, traveller, details);
+    if (duplicate) {
+      // Returned, not thrown: an error is logged, and a name must not be.
+      return { duplicateOf: duplicate.fullName };
+    }
+    const now = Date.now();
+    const check = pendingPassportCheck(existing, now);
+    await savePassportDetails(ctx, {
+      check,
+      createdBy: access.authUserId || "unknown",
+      details,
+      existing,
+      now,
+      travellerId: traveller._id,
+    });
+    await createActivity(ctx, access, {
+      action: "passport_replaced",
+      entityId: traveller._id,
+      entityType: "passport",
+      message: "New passport entered",
+      metadata: { fields: "number,issueDate,expiryDate" },
+    });
+    return check.checkRevision;
+  },
+  returns: v.union(v.number(), v.object({ duplicateOf: v.string() })),
+});
+
 /** How a passport stands to the trip of its holder, as To do has it. Null where To do is silent. */
 async function stateOnTrip(
   ctx: QueryCtx,
@@ -367,8 +446,11 @@ async function stateOnTrip(
 }
 type StateOnTrip = Awaited<ReturnType<typeof stateOnTrip>>;
 
-/** The rule the server keeps and the screen is told (`getPassportChoices`). */
+/** The two rules the server keeps and the screen is told (`getPassportChoices`). */
 const isForVisaDesk = (state: StateOnTrip) => state === "endingSoon";
+const needsNewPassport = (state: StateOnTrip) =>
+  state === "ended" || state === "endingSoon" || state === "endsBeforeTripOver";
+
 const NOT_FOR_VISA_DESK =
   "This can be noted only for a passport that lasts until the trip is over and ends less than six months after it. Look at the dates again.";
 
@@ -467,6 +549,7 @@ export const getPassportChoices = query({
     const by = noted && (await ctx.db.get("staffUsers", noted.by));
     return {
       canNote: mayChange && fields !== null && !noted && isForVisaDesk(state),
+      canReplace: mayChange && fields !== null && needsNewPassport(state),
       canTakeOff: mayChange && noted !== undefined,
       noted: noted
         ? { at: noted.at, byName: by?.name ?? noted.byName, day: indiaCalendarDate(noted.at) }
@@ -479,6 +562,7 @@ export const getPassportChoices = query({
   returns: v.union(
     v.object({
       canNote: v.boolean(),
+      canReplace: v.boolean(),
       canTakeOff: v.boolean(),
       noted: v.union(v.object({ at: v.number(), byName: v.string(), day: v.string() }), v.null()),
       revision: v.number(),

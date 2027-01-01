@@ -12,6 +12,7 @@ import { isRuntimeNumber } from "../lib/runtimeValues";
 import {
   checkedPassportFields,
   hasUnrealDate,
+  NOT_ONLY_DATES,
   type PassportCheckDecision,
   passportCheckDecisionValidator,
   passportCorrectionReasonValidator,
@@ -20,7 +21,7 @@ import {
   passportVerificationProblem,
   shownTravellerNameValidator,
 } from "./lib/passportCheckRules";
-import { passportDatesProblems } from "./lib/passportDates";
+import { newPassportProblems, passportDatesProblems, typedPassport } from "./lib/passportDates";
 import { knownPassportFields, passportFieldNames } from "./lib/passportFields";
 import { PERMISSIONS } from "./lib/rolePolicy";
 import { indiaCalendarDate } from "./referenceTimePolicy";
@@ -95,6 +96,20 @@ export const decidePassportCheck = action({
   ),
 });
 
+/** The stored fields. What this server cannot open is refused in words that say what to do instead. */
+function openedFields(payload: string) {
+  let fields: ReturnType<typeof decryptPassportDetails> | null = null;
+  try {
+    fields = decryptPassportDetails(payload);
+  } catch {
+    // Said below, in the words the person needs. What could not be opened is no secret of theirs to log.
+  }
+  if (!fields) {
+    throw new ConvexError(NOT_ONLY_DATES);
+  }
+  return knownPassportFields({ ...fields });
+}
+
 /**
  * Saves the issue date and the expiry date of one passport, and nothing else: for somebody who has the
  * passport in hand and puts a wrong day right. The other details keep their very words. Like a
@@ -119,7 +134,7 @@ export const savePassportDates = action({
       revision,
       travellerId,
     });
-    const stored = knownPassportFields({ ...decryptPassportDetails(payload) });
+    const stored = openedFields(payload);
     const dates = { expiryDate: args.expiryDate.trim(), issueDate: args.issueDate.trim() };
     const { expiryDate, issueDate } = passportDatesProblems(
       dates,
@@ -145,4 +160,57 @@ export const savePassportDates = action({
     };
   },
   returns: v.object({ revision: v.number() }),
+});
+
+/**
+ * Saves the new passport of somebody: its number, issue date and expiry date together or none of them.
+ * The details that belong to the person stay. Checked and encrypted here, like a decision; who has the
+ * same number already is returned and not thrown, because an error is logged.
+ */
+export const saveNewPassport = action({
+  args: {
+    expiryDate: v.string(),
+    issueDate: v.string(),
+    number: v.string(),
+    /** Set after the person read a colleague's newer details and decided to save over them. */
+    overNewer: v.optional(v.boolean()),
+    /** The revision `openPassportCheck` returned with the passport that was on screen. */
+    revision: v.number(),
+    travellerId: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ duplicateOf: string } | { revision: number }> => {
+    const access = await ctx.runQuery(api.crm.staff.getMyPortalAccess);
+    if (!(access?.allowed && access.permissions.includes(PERMISSIONS.MANAGE_VISA))) {
+      throw new ConvexError("FORBIDDEN");
+    }
+    const { revision, travellerId } = args;
+    const payload: string = await ctx.runQuery(internal.crm.passportCheck.detailsForDates, {
+      revision,
+      travellerId,
+    });
+    const stored = openedFields(payload);
+    const typed = typedPassport(args);
+    const { expiryDate, issueDate, number } = newPassportProblems(
+      typed,
+      stored,
+      indiaCalendarDate(Date.now())
+    );
+    const problem = [number, issueDate, expiryDate].filter(Boolean).join(" ");
+    if (problem) {
+      throw new ConvexError(problem);
+    }
+    // Printed for each passport anew, so the old one's place of issue is not the new one's.
+    const { placeOfIssue: _old, ...ofThePerson } = stored;
+    const saved: number | { duplicateOf: string } = await ctx.runMutation(
+      internal.crm.passportCheck.recordNewPassport,
+      {
+        encryptedPayload: encryptPassportFields({ ...ofThePerson, ...typed }),
+        overNewer: args.overNewer,
+        revision,
+        travellerId,
+      }
+    );
+    return isRuntimeNumber(saved) ? { revision: saved } : saved;
+  },
+  returns: v.union(v.object({ revision: v.number() }), v.object({ duplicateOf: v.string() })),
 });

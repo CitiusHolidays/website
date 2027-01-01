@@ -198,6 +198,10 @@ export const tripThing = (kind: string, trip: TripPlace, id = "") =>
 export const datesThing = (trip: TripPlace, personId: string) =>
   tripThing("expiry", trip, `wrong.${personId}`);
 
+/** The number and the dates of a new passport, for somebody whose passport ends. */
+export const newPassportThing = (trip: TripPlace, personId: string) =>
+  tripThing("expiry", trip, `new.${personId}`);
+
 const NUMBERED_BATCH = /^B0*(\d+)$/;
 /** "Group 1" for the travel batch the CRM calls B01, or the name somebody gave it. */
 export const groupLabel = (batchCode: string, batchReference: string) => {

@@ -574,7 +574,17 @@ out in a view. The server side is in [Operations trip steps](OPERATIONS_TRIP_STE
 - A wrong day on a passport is put right alone: `?thing=expiry.<trip>.wrong.<person>` has the issue date, the
   expiry date and one button. `crm/passportCheckActions:savePassportDates` takes them from whoever may decide the
   passport check. It never marks a passport as checked or to correct; a verified one waits to be compared again. It is
-  for wrong days only: a new passport has a new number, so a passport that ends leads to the person.
+  for wrong days only. An old link to it for somebody whose dates are not wrong leads to the person.
+- A passport that ends is finished on the person. `crm/passportCheck:getPassportChoices` says what the reader may do, by
+  the rules of the saves themselves. **Visa desk checked** is for a passport that outlasts the trip and ends less than six
+  months after it: who noted it and on which day stands on the person, and the passport leaves To do, the steps and the
+  counts. It says nothing of the visa or the passport check. A change of number, issue date or expiry date ends it, and
+  so the guard `passport-details` keeps every such write in `crm/passportDetailsWrite.ts`. When the trip moves past the
+  passport's end, it is on the list again. Reminders and the sheets Citius sends out do not read it.
+- **Type the new passport** (`?thing=expiry.<trip>.new.<person>`) saves number, issue date and expiry date together, for a
+  passport that has ended or ends soon. The place of issue, the doubts of the old scan and the link to the old file in
+  Drive go with the old passport; what belongs to the person stays. The old picture stays until a new one is added, and
+  the check waits again.
 - A thing opens in the side panel, wider where it has a picture or a table, and as a sheet on a phone. Its
   address is `?thing=<kind>.<trip>.<id>`. Back closes one
   panel, X closes all. Only yes or no questions stand in the middle.

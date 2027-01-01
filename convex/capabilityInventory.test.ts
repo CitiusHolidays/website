@@ -18,7 +18,7 @@ interface Capability {
 }
 
 const CONVEX_ROOT = dirname(fileURLToPath(import.meta.url));
-const EXPECTED_CAPABILITY_HASH = "240acb2736f282d88250c0f11428a960bf5e25af2736c2f1c0780beb703c2081";
+const EXPECTED_CAPABILITY_HASH = "3a8fdd944ab4b61e1b045d7e664201c33d3b14063f13b46c1e7fca1c0f7ef84b";
 const ALLOWED_REGISTRATION_FACTORIES = new Set(["crm/commercialFiles.ts:mutationWithAccess"]);
 
 const ADMIN_ONLY_CAPABILITIES = new Set([
@@ -189,6 +189,7 @@ describe("Convex capability inventory", () => {
       "crm/passportCheck.openPassportCheck:mutation:public-product",
       "crm/passportCheck.removeVisaDeskCheck:mutation:public-product",
       "crm/passportCheckActions.decidePassportCheck:action:public-product",
+      "crm/passportCheckActions.saveNewPassport:action:public-product",
       "crm/passportCheckActions.savePassportDates:action:public-product",
       // Each Passport Name Scan entry point checks Manage Visa plus a Job Card grant itself.
       "crm/passportNameScans.applyNames:mutation:public-product",

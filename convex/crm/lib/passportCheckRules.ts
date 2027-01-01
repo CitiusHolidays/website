@@ -1,8 +1,8 @@
 import { v } from "convex/values";
 import { literalUnion } from "../../lib/literalValidators";
 import { normalizeIsoDate } from "../travellerGuardianPolicy";
+import { passportNumberProblem } from "./passportDates";
 import {
-  canBePassportNumber,
   knownPassportFields,
   normalizePassportNumber,
   type PassportDetailField,
@@ -138,7 +138,6 @@ export const NOT_ONLY_DATES =
   "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";
 
 const MAX_FIELD_LENGTH = 80;
-const PASSPORT_NUMBER = /^[A-Z0-9]{5,20}$/;
 const SEX = /^[FMX]$/;
 const WORDS = /\p{L}.*\p{L}/u;
 const SPACES = /\s+/g;
@@ -219,11 +218,9 @@ export function passportVerificationProblem(fields: PassportFields) {
   if (missing.length > 0) {
     return `Add the ${passportFieldWords(missing)} before marking this passport verified.`;
   }
-  if (!PASSPORT_NUMBER.test(fields.number ?? "")) {
-    return "The passport number must be 5 to 20 letters and digits, with no spaces.";
-  }
-  if (!canBePassportNumber(fields.number ?? "")) {
-    return "Enter the number printed on the passport, not a note in its place.";
+  const numberProblem = passportNumberProblem(fields.number ?? "");
+  if (numberProblem) {
+    return numberProblem;
   }
   if (!SEX.test(fields.sex ?? "")) {
     return "The sex must be F, M or X, as the passport prints it.";

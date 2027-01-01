@@ -17,12 +17,15 @@ import { PassportDates } from "./PassportDatesPanel";
 import { PanelBody, type TripPanelProps } from "./panelParts";
 
 /**
- * The list of people, or behind a name (`wrong.<person>`) the two dates of one of them. A passport that
- * ends is another matter: the new one has a new number too, so its list leads to the person.
+ * The list of people, or behind a name the passport of one of them: `wrong.<person>` has the two dates, and
+ * `new.<person>` the number and the dates of their new passport.
  */
 export function ExpiryPanel({ id, trip }: TripPanelProps) {
   const [name, personId] = id.split(".");
-  return name === "wrong" && personId ? (
+  if (personId && name === "new") {
+    return <PassportDates isNew personId={personId} trip={trip} />;
+  }
+  return personId && name === "wrong" ? (
     <PassportDates personId={personId} trip={trip} />
   ) : (
     <PeopleOfList isWrong={name === "wrong"} trip={trip} />

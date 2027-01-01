@@ -21,6 +21,7 @@ import {
   fullDay,
   groupName,
   mayReadPassports,
+  newPassportThing,
   personName,
   tripThing,
   waitingPassportsStay,
@@ -599,6 +600,19 @@ function usePassportWork(person: Person, trip: Departure, save: Save) {
   };
 }
 
+function NewPassportLink({ person, trip }: { person: Person; trip: Departure }) {
+  const { open } = useOperations();
+  return (
+    <Button
+      className="ops-link"
+      onClick={() => open(newPassportThing(trip, person.id))}
+      type="button"
+    >
+      Type the new passport
+    </Button>
+  );
+}
+
 /** Why To do asks somebody to look at the day this passport ends, and what they can do about it. */
 function PassportEnds({
   person,
@@ -647,13 +661,22 @@ function PassportEnds({
             Visa desk checked
           </Button>
         ) : null}
+        {offer?.canReplace ? <NewPassportLink person={person} trip={trip} /> : null}
       </span>
     </p>
   );
 }
 
 /** Who noted that the visa desk checked this passport, and on which day. */
-function VisaDeskNote({ work: { offer, isBusy, takeOff } }: { work: PassportWork }) {
+function VisaDeskNote({
+  person,
+  trip,
+  work: { offer, isBusy, takeOff },
+}: {
+  person: Person;
+  trip: Departure;
+  work: PassportWork;
+}) {
   if (!offer?.noted) {
     return null;
   }
@@ -667,6 +690,7 @@ function VisaDeskNote({ work: { offer, isBusy, takeOff } }: { work: PassportWork
             Take it off
           </Button>
         ) : null}
+        {offer.canReplace && !offer.state ? <NewPassportLink person={person} trip={trip} /> : null}
       </span>
     </p>
   );
@@ -746,7 +770,7 @@ function PersonForm({
         <p className="ops-doubt">Not travelling. Not counted for passports, visas or rooms.</p>
       ) : null}
       <PassportEnds person={person} trip={trip} work={work} />
-      <VisaDeskNote work={work} />
+      <VisaDeskNote person={person} trip={trip} work={work} />
       <h4 className="ops-sub">On this trip</h4>
       <TripFields {...fields}>{visaNotes.field}</TripFields>
       <ChildFields {...fields} />
