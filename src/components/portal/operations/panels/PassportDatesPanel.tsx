@@ -99,6 +99,16 @@ const savedWords = ({ expiryDate, issueDate }: PassportDatePair) =>
 const NEWER_NOT_READ =
   "A colleague changed this passport meanwhile, and the new dates could not be read. Nothing was saved. Wait a moment, then save again.";
 
+/** What the server answers against a save, or an empty text when it is saved. */
+async function refusalOf(save: () => Promise<object>) {
+  try {
+    await save();
+    return "";
+  } catch (error) {
+    return mapMutationError(error, "The dates were not saved. Try again.");
+  }
+}
+
 /** A field in focus would open the keyboard of a phone over what the panel says. */
 const isTouchScreen = () => window.matchMedia("(pointer: coarse)").matches;
 
@@ -134,8 +144,7 @@ function DatesForm({
   /** What was on screen when somebody began to type. A colleague's newer dates do not change it. */
   const [seen, setSeen] = useState(opened.dates);
   const [hasClash, setHasClash] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [refusal, setRefusal] = useState("");
+  const [{ isSaving, refusal }, setSave] = useState({ isSaving: false, refusal: "" });
   const { dates, name, revision } = opened;
   const isTyped = draft.expiryDate !== seen.expiryDate || draft.issueDate !== seen.issueDate;
   useReportUnsavedChanges(isTyped);
@@ -160,23 +169,18 @@ function DatesForm({
     if (isSaving) {
       return;
     }
-    setIsSaving(true);
-    setRefusal("");
-    try {
-      await saveDates({ ...draft, revision, travellerId: personId });
+    setSave({ isSaving: true, refusal: "" });
+    const problem = await refusalOf(() => saveDates({ ...draft, revision, travellerId: personId }));
+    const isStale = changedWhileOpen(problem);
+    const isNewer = isStale && (await open());
+    if (isStale) {
+      setHasClash(isNewer);
+    }
+    const stale = isNewer ? "" : NEWER_NOT_READ;
+    setSave({ isSaving: false, refusal: isStale ? stale : problem });
+    if (!problem) {
       setSeen(draft);
       onDone(`${name} is saved.`);
-    } catch (error) {
-      const words = mapMutationError(error, "The dates were not saved. Try again.");
-      if (changedWhileOpen(words)) {
-        const isNewer = await open();
-        setHasClash(isNewer);
-        setRefusal(isNewer ? "" : NEWER_NOT_READ);
-      } else {
-        setRefusal(words);
-      }
-    } finally {
-      setIsSaving(false);
     }
   };
   const lines = (day: string) => (isCalendarDate(day) ? `${fullDay(day)}.` : "");
