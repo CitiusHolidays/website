@@ -181,7 +181,7 @@ function showToast({ action, id, message, tone }, activeToastIdsRef, pendingToas
   const dismiss = (toastId) => dismissToast(toastId, activeToastIdsRef, pendingToastsRef);
   SONNER_TOAST_BY_TONE[tone](<span>{message}</span>, {
     action: (
-      <span className="flex gap-1">
+      <span className="flex shrink-0 gap-1">
         {action ? <ToastAction action={action} onDismissToast={dismiss} toastId={id} /> : null}
         <ToastDismissButton onDismissToast={dismiss} toastId={id} />
       </span>
