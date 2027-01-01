@@ -22,6 +22,20 @@ const STATEMENT = /Statement$|^VariableDeclaration$/;
 const SAYS_WHAT_FOLLOWS = /\b(?:fail|fails|failed|failure|failing)\b/i;
 const DOES_NOTHING = /^(?:noop|ignore)/i;
 
+/** `url.replace("a", "b")` makes new text. Only the database replaces a record. */
+function isTextWork(sourceCode: SourceCode, node: AstNode) {
+  const callee = node.type === "CallExpression" ? unwrap(node.callee) : null;
+  const name = callee ? memberName(sourceCode, callee) : null;
+  return (
+    callee?.type === "MemberExpression" &&
+    (name === "replaceAll" ||
+      (name === "replace" &&
+        !/^(?:db|database)$/i.test(
+          memberName(sourceCode, callee.object) ?? sourceCode.getText(callee.object)
+        )))
+  );
+}
+
 function calledName(sourceCode: SourceCode, node: AstNode) {
   if (node.type !== "CallExpression") {
     return null;
@@ -37,7 +51,8 @@ function changesSomething(sourceCode: SourceCode, node: AstNode) {
       return false;
     }
     const name = calledName(sourceCode, inner);
-    if (name && CHANGES.test(name) && !NOT_WORK.test(name)) {
+    const isChange = name && CHANGES.test(name) && !NOT_WORK.test(name);
+    if (isChange && !isTextWork(sourceCode, inner)) {
       found = true;
     }
     return !found;
@@ -61,7 +76,7 @@ function waitsForChange(sourceCode: SourceCode, block: AstNode) {
 }
 
 /** Nothing but an empty answer: the failure leaves no trace. */
-function leavesNoTrace(sourceCode: SourceCode, body: AstNode) {
+function leavesNoTrace(sourceCode: SourceCode, body: AstNode, isUnread = false) {
   let traced = false;
   walk(sourceCode, body, (node) => {
     if (
@@ -71,7 +86,7 @@ function leavesNoTrace(sourceCode: SourceCode, body: AstNode) {
       node.type === "AssignmentExpression" ||
       node.type === "ObjectExpression" ||
       (node.type === "Identifier" && node.name !== "undefined") ||
-      (node.type === "Literal" && node.value !== null && node.value !== "")
+      (node.type === "Literal" && !isUnread && node.value !== null && node.value !== "")
     ) {
       traced = true;
     }
@@ -129,19 +144,19 @@ export const silentFailureRule = guardRule(
       return Boolean(fn && SHOWS_FAILURE.test(context.sourceCode.getText(fn)));
     }
 
-    function doesNothing(handler: AstNode) {
+    function doesNothing(handler: AstNode, isUnread: boolean) {
       const node = unwrap(handler);
       if (node.type === "Identifier") {
         const definition = resolveVariable(context.sourceCode, node)?.defs[0]?.node;
         return isFunction(definition)
-          ? leavesNoTrace(context.sourceCode, definition.body ?? definition)
+          ? leavesNoTrace(context.sourceCode, definition.body ?? definition, isUnread)
           : DOES_NOTHING.test(node.name);
       }
       if (!isFunction(node) || !node.body) {
         return false;
       }
       return node.body.type === "BlockStatement" || returnedValues(context.sourceCode, node).length
-        ? leavesNoTrace(context.sourceCode, node.body)
+        ? leavesNoTrace(context.sourceCode, node.body, isUnread)
         : false;
     }
 
@@ -165,7 +180,8 @@ export const silentFailureRule = guardRule(
           callee.type === "MemberExpression" &&
           (method === "catch" || method === "then") &&
           handler &&
-          doesNothing(handler) &&
+          // `.catch(() => false)` says something only to code that reads the answer.
+          doesNothing(handler, node.parent?.type === "ExpressionStatement") &&
           changesSomething(context.sourceCode, callee.object) &&
           !(showsItself(callee.object) || isAnswerUsed(node) || isExplainedAbove(node))
         ) {

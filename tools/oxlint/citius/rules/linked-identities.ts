@@ -127,7 +127,13 @@ export const linkedIdentitiesRule = guardRule(
       if (memberName(context.sourceCode, node.callee) !== "eq" || !(field && value)) {
         return;
       }
-      const name = staticText(context.sourceCode, field);
+      // `q.field("userId")` in a filter names the same field as an index does.
+      const asked = unwrap(field);
+      const [inFilter] =
+        asked.type === "CallExpression" && memberName(context.sourceCode, asked.callee) === "field"
+          ? asked.arguments
+          : [];
+      const name = staticText(context.sourceCode, inFilter ?? field);
       if (!(name && IDENTITY_FIELD.test(name)) || staticText(context.sourceCode, value) !== null) {
         return;
       }

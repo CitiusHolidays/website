@@ -78,6 +78,32 @@ function runsInQuery(sourceCode: SourceCode, fn: FunctionNode, seen: Set<AstNode
   });
 }
 
+/** The time goes into a log line and nowhere else, so no answer depends on it. */
+function isOnlyLogged(sourceCode: SourceCode, value: AstNode): boolean {
+  const { parent } = value;
+  switch (parent?.type) {
+    case "BinaryExpression":
+    case "TemplateLiteral":
+      return isOnlyLogged(sourceCode, parent);
+    case "CallExpression": {
+      const callee = unwrap(parent.callee);
+      return callee.type === "MemberExpression" && sourceCode.getText(callee.object) === "console";
+    }
+    case "VariableDeclarator": {
+      const reads = sourceCode
+        .getDeclaredVariables(parent)
+        .flatMap(({ references }) => references.filter(({ init }) => !init));
+      return (
+        parent.id.type === "Identifier" &&
+        reads.length > 0 &&
+        reads.every(({ identifier }) => isOnlyLogged(sourceCode, identifier))
+      );
+    }
+    default:
+      return false;
+  }
+}
+
 export const queryClockRule = guardRule(
   {
     docs: { description: "A Convex query is told the time, because it does not run again as it passes." },
@@ -91,7 +117,8 @@ export const queryClockRule = guardRule(
   ({ context, report }) => {
     function check(node: AstNode) {
       const fn = enclosingFunction(node);
-      if (fn && runsInQuery(context.sourceCode, fn, new Set())) {
+      const isInQuery = fn && runsInQuery(context.sourceCode, fn, new Set());
+      if (isInQuery && !isOnlyLogged(context.sourceCode, node)) {
         report({
           data: { page: GUARDS_PAGE },
           guard: "query-clock",

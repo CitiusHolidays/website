@@ -1,6 +1,6 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
-import { type AstNode, isFunction, memberName, staticText, unwrap, walk } from "../shared/ast.ts";
+import { type AstNode, isFunction, memberName, resolveVariable, staticText, unwrap, walk } from "../shared/ast.ts";
 import { functionText, importedFrom, readModule } from "../shared/imported-helper.ts";
 
 const PUBLIC = new Set(["action", "mutation"]);
@@ -42,6 +42,21 @@ function limits(path: string, name: string, depth = 0): boolean {
   );
 }
 
+/** `for (const text of [args.name, args.title])`, and the same list gone through by a method. */
+const GONE_THROUGH =
+  /for \((?:const|let) (\w+) of \[([^\]]*)\]|\[([^\]]*)\]\s*\.(?:every|forEach|some)\(\s*\(?(\w+)/g;
+
+/** The names stand in a list, and each of the list is compared with a limit. */
+function isLimitedInLoop(text: string, field: string) {
+  return Array.from(text.matchAll(GONE_THROUGH)).some((found) => {
+    const [whole, looped, loopList, methodList, handed] = found;
+    const each = looped ?? handed;
+    const isListed = new RegExp(`\\b${field}\\b`).test(loopList ?? methodList ?? "");
+    const after = text.slice(found.index + whole.length, found.index + whole.length + 200);
+    return isListed && new RegExp(`\\b${each}(?:\\.trim\\(\\))?\\.length\\s*[<>]`).test(after);
+  });
+}
+
 /** Whether a file compares this argument's length, or hands it to a function that does. */
 function limitsLength(path: string, field: string) {
   const text = readModule(path);
@@ -53,7 +68,7 @@ function limitsLength(path: string, field: string) {
     // `LONGEST < args.name.length` is the same check, written the other way round.
     `[<>]=?\\s*(?:\\w+[?!]?\\.)*${value}\\.length\\b`,
   ];
-  if (comparisons.some((limit) => new RegExp(limit).test(text))) {
+  if (isLimitedInLoop(text, field) || comparisons.some((limit) => new RegExp(limit).test(text))) {
     return true;
   }
   const calls = text.matchAll(new RegExp(`\\b(\\w+)\\((?:\\w+\\.)*${field}\\b`, "g"));
@@ -63,6 +78,22 @@ function limitsLength(path: string, field: string) {
     }
   }
   return false;
+}
+
+/** `KNOWN.get(args.name)` or `args.name === "a"`: the text is asked about and then forgotten. */
+function isLookup(sourceCode: SourceCode, use: AstNode, parent: AstNode) {
+  if (parent.type === "BinaryExpression") {
+    return ["===", "!=="].includes(parent.operator);
+  }
+  const callee = parent.type === "CallExpression" ? unwrap(parent.callee) : null;
+  return (
+    parent.type === "CallExpression" &&
+    callee?.type === "MemberExpression" &&
+    parent.arguments.length === 1 &&
+    parent.arguments[0] === use &&
+    unwrap(callee.object).type === "Identifier" &&
+    ["get", "has", "includes"].includes(memberName(sourceCode, callee) ?? "")
+  );
 }
 
 export const boundedTextRule = guardRule(
@@ -76,6 +107,32 @@ export const boundedTextRule = guardRule(
   },
   (path) => path.startsWith("convex/"),
   ({ context, report }) => {
+    /** Every use of the name asks a list or compares it. Nothing keeps it or sends it on. */
+    function isOnlyLookedUp(definition: ESTree.ObjectExpression, field: string) {
+      const handler = definition.properties.find(
+        (property) =>
+          property.type === "Property" &&
+          property.key.type === "Identifier" &&
+          property.key.name === "handler"
+      );
+      const fn = handler?.type === "Property" ? handler.value : null;
+      const [, args] = isFunction(fn) ? fn.params : [];
+      if (!fn || args?.type !== "Identifier") {
+        return false;
+      }
+      const uses = (resolveVariable(context.sourceCode, args)?.references ?? []).map(
+        ({ identifier }) => identifier.parent
+      );
+      const own = uses.filter(
+        (use) => use && memberName(context.sourceCode, use) === field
+      );
+      return (
+        own.length > 0 &&
+        uses.every((use) => use?.type === "MemberExpression" && !use.computed) &&
+        own.every((use) => use?.parent && isLookup(context.sourceCode, use, use.parent))
+      );
+    }
+
     /** This file, and the files whose functions are handed the arguments. */
     function readersOf(definition: ESTree.ObjectExpression) {
       const paths = new Set([context.filename]);
@@ -144,7 +201,8 @@ export const boundedTextRule = guardRule(
               field &&
               OUTSIDE_TEXT.test(field) &&
               isPlainText(context.sourceCode, inner.value) &&
-              !readersOf(definition).some((path) => limitsLength(path, field))
+              !readersOf(definition).some((path) => limitsLength(path, field)) &&
+              !isOnlyLookedUp(definition, field)
             ) {
               const data = { field, page: GUARDS_PAGE };
               report({ data, guard: "bounded-text", messageId: "unbounded", node: inner });

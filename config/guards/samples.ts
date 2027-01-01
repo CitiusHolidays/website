@@ -150,6 +150,24 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
 } satisfies Record<string, Sample>;
 
 export const WORKAROUNDS = {
+  "a date moved on the reader's clock": {
+    code: "export const next = (at: number) => { const date = new Date(at); date.setDate(date.getDate() + 1); return date; }; export const late = (day: Date) => { day.setHours(23); };",
+    guard: "local-clock",
+    path: "src/lib/portal/movedDate.ts",
+  },
+  "a day checked and then read from another text": {
+    code: `import { isCalendarDate } from "./referenceTimePolicy"; export const start = (day: string, other: string) => isCalendarDate(day) ? Date.parse(\`${D}{other}T00:00:00+05:30\`) : null;`,
+    guard: "raw-date-parse",
+  },
+  "a day read where the check said no": {
+    code: `import { isCalendarDate } from "./referenceTimePolicy"; export const start = (day: string) => isCalendarDate(day) ? null : Date.parse(\`${D}{day}T00:00:00+05:30\`);`,
+    guard: "raw-date-parse",
+  },
+  "a failure turned into an unused false": {
+    code: "export const go = (id) => { cancelBooking(id).catch(() => false); };",
+    guard: "silent-failure",
+    path: "src/lib/portal/unusedFalse.ts",
+  },
   "a formatter under another name": {
     code: `import { formatMoney as money } from "../lib/money"; export const words = (row) => { const { amount } = row; return money(amount, "INR"); };`,
     guard: "row-currency",
@@ -182,6 +200,14 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     guard: "dead-look",
     path: "src/components/portal/ClassHelper.tsx",
   },
+  "a name looked up and then kept": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { KNOWN.get(args.templateName); await ctx.db.insert("offices", { name: args.templateName }); } });`,
+    guard: "bounded-text",
+  },
+  "a name looked up with the whole form kept": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { KNOWN.get(args.templateName); await ctx.db.insert("offices", { ...args }); } });`,
+    guard: "bounded-text",
+  },
   "a noop handler": {
     code: "const noop = () => {}; export const go = (id) => { deleteTicket(id).catch(noop); };",
     guard: "silent-failure",
@@ -200,6 +226,10 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     guard: "unbooked-payment",
     names: "unbookedPayments.ts",
   },
+  "a person looked up by a filter": {
+    code: `export const mine = (ctx, identity) => ctx.db.query("bookings").filter((q) => q.eq(q.field("userId"), identity.subject)).collect();`,
+    guard: "linked-identities",
+  },
   "a phone handed to a helper of this file": {
     code: `async function step(ctx, id, patch: Partial<Doc<"travellers">>) { const written = { ...patch, updatedAt: 1 }; await ctx.db.patch("travellers", id, written); }
 export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "Approved" }); };
@@ -211,9 +241,22 @@ export const call = async (ctx, id, contactNo) => { await step(ctx, id, { contac
     code: `import { withChangeMarks } from "./lib/changeMarks"; export const call = async (ctx, id, guest, contactNo) => { await ctx.db.patch("travellers", id, withChangeMarks(ctx, guest, { contactNo })); };`,
     guard: "traveller-contact",
   },
+  "a record deleted by its id alone": {
+    code: "export const drop = async (ctx, invoice) => { await ctx.db.delete(invoice._id); };",
+    guard: "unnamed-table",
+  },
+  "a record replaced and its failure swallowed": {
+    code: `export async function keep(ctx, id, row) { try { await ctx.db.replace("offices", id, row); } catch { return null; } }`,
+    guard: "silent-failure",
+  },
   "a refund written past the ledger": {
     code: `export const refund = async (ctx, id) => { await ctx.db.patch("paymentLinks", id, { refundedMinor: 500 }); };`,
     guard: "payment-link-money",
+  },
+  "a rupee sign joined on with a plus": {
+    code: `export const words = (row) => "₹" + row.amount;`,
+    guard: "row-currency",
+    path: "src/lib/portal/joinedRupee.ts",
   },
   "a sign-in id renamed on the way": {
     code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
@@ -251,6 +294,10 @@ export const set = async (ctx, id, n) => { await patchWithE2eOwnership(ctx, "pnr
     code: "const read = Date.parse; export const when = (text: string) => read(text);",
     guard: "raw-date-parse",
   },
+  "the clock logged and then used in a query": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const now = Date.now(); console.log(now); return (await ctx.db.query("offices").take(5)).filter((row) => row.at < now); } });`,
+    guard: "query-clock",
+  },
   "the clock two helpers down and a handler by name": {
     code: `import { query as live } from "../_generated/server"; const query = live;
 const now = () => Date.now(); const age = (row) => now() - row.at;
@@ -271,9 +318,18 @@ export const ages = query({ args: {}, handler: read });`,
     guard: "trip-end",
     path: "convex/crm/retention/apart.ts",
   },
+  "the UTC day by toJSON": {
+    code: "export const today = (now: number) => new Date(now).toJSON().slice(0, 10);",
+    guard: "utc-day",
+  },
   "the write method kept for later": {
     code: "export const later = (ctx) => { const write = ctx.db.patch; return write; };",
     guard: "unnamed-table",
+  },
+  "today written the Canadian way": {
+    code: `export const today = () => new Date().toLocaleDateString("en-CA");`,
+    guard: "local-clock",
+    path: "src/lib/portal/canadianDay.ts",
   },
 } satisfies Record<string, Sample>;
 
@@ -286,6 +342,10 @@ export const CORRECT_CODE = {
   },
   "a booking's own note": {
     code: `export const note = async (ctx, id, text) => { await ctx.db.patch("bookings", id, { note: text }); };`,
+  },
+  "a button off by another name for what its press checks": {
+    code: `export const Save = ({ busy, save }) => { const off = busy; return <button aria-disabled={off || undefined} onClick={() => { if (busy) { return; } save(); }} type="button">Save</button>; };`,
+    path: "src/components/portal/OffByName.tsx",
   },
   "a button off by its own attribute": {
     code: `export const Save = ({ busy, save }) => <button className={busy ? "cursor-not-allowed" : ""} disabled={busy} onClick={() => save()} type="button">Save</button>;`,
@@ -306,6 +366,14 @@ export const CORRECT_CODE = {
   "a button with classes for when it is off": {
     code: `export const Plain = ({ pick }) => <button className="disabled:cursor-not-allowed disabled:opacity-50" onClick={() => pick()} type="button">Go</button>;`,
     path: "src/components/portal/PlainOff.tsx",
+  },
+  "a calendar moved by a month": {
+    code: `export const Next = ({ calendar, month }) => <button onClick={() => calendar.setMonth(month + 1)} type="button">Next</button>;`,
+    path: "src/lib/portal/calendarMonth.tsx",
+  },
+  "a date picker told its day": {
+    code: "export const pick = (picker, day) => { picker.setDate(day); };",
+    path: "src/lib/portal/pickerDay.ts",
   },
   "a day counted in India": {
     code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
@@ -407,6 +475,9 @@ export const make = mutation({ args: { name: v.string() }, handler: async (ctx, 
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; const LONGEST = 80;
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (LONGEST < args.name.length) { return null; } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
+  "a name that is only looked up": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = new Map([["a", 1]]); export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => { const found = KNOWN.get(args.templateName); if (!found) { throw new Error("Unknown"); } return found; } });`,
+  },
   "a name through the shared helper": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; import { boundedText } from "../lib/boundedText";
 export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: boundedText(args.name, "The office name") }) });`,
@@ -473,6 +544,10 @@ export const repair = async (ctx, id, row) => { const copies = row ? await passp
   "a web API Convex has": {
     code: `import { action } from "../_generated/server"; export const digest = action({ args: {}, handler: async () => { const bytes = new TextEncoder().encode(process.env.NAME ?? ""); return await crypto.subtle.digest("SHA-256", bytes); } });`,
   },
+  "a web address changed on the way to a question": {
+    code: `export async function read(url) { try { return await ask(url.replace("http:", "https:")); } catch { return null; } }`,
+    path: "src/lib/portal/askAddress.ts",
+  },
   "a word that is also a Node global": {
     code: "export const words = (document: { title: string }, window: number) => document.title.repeat(window);",
   },
@@ -508,6 +583,12 @@ export const list = query({ args: {}, handler: async (ctx) => await ctx.db.query
     code: `import { internalQuery } from "../_generated/server";
 export const due = internalQuery({ args: {}, handler: async (ctx) => await ctx.db.query("rows").withIndex("by_at", (q) => q.lte("at", Date.now())).take(5) });`,
   },
+  "the clock that times a log line in a query": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const list = query({ args: {}, handler: async (ctx) => { const began = Date.now(); const rows = await ctx.db.query("offices").take(5); console.log("took", Date.now() - began); return rows; } });`,
+  },
+  "the day after a checked day": {
+    code: `import { calendarDayMs } from "./referenceTimePolicy"; export const next = (day: string) => { const ms = calendarDayMs(day); return ms === null ? null : new Date(ms + 86_400_000).toISOString().slice(0, 10); };`,
+  },
   "the helper that reads the trip's dates": {
     code: "export const tripDates = (job) => [job.travelStartDate, job.travelEndDate];",
     path: "convex/crm/lib/retentionSchedule.ts",
@@ -522,12 +603,18 @@ export const due = internalQuery({ args: {}, handler: async (ctx) => await ctx.d
     code: `import { query } from "../_generated/server"; import { v } from "convex/values";
 export const link = query({ args: { referenceNow: v.number() }, handler: async (ctx, args) => { const row = await ctx.db.query("links").first(); return row.expiresAt > args.referenceNow && row.expiresAt > Date.now(); } });`,
   },
+  "the start of a checked day in India": {
+    code: `import { isCalendarDate } from "./referenceTimePolicy"; export const start = (day: string) => isCalendarDate(day) ? Date.parse(\`${D}{day}T00:00:00+05:30\`) : null; export const from = (day: string) => { if (!isCalendarDate(day)) { return null; } return new Date(\`${D}{day}T00:00:00+05:30\`); };`,
+  },
   "the time given to a query": {
     code: `import { query } from "../_generated/server"; import { v } from "convex/values";
 export const open = query({ args: { now: v.number() }, handler: async (ctx, args) => new Date(args.now).toISOString() });`,
   },
   "the time now": {
     code: "export const age = (at: number) => Date.now() - at;",
+  },
+  "two names limited in one loop": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const keep = mutation({ args: { name: v.string(), title: v.string() }, handler: async (ctx, args) => { for (const text of [args.name, args.title]) { if (text.length > 80) { throw new Error("Too long"); } } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
 } satisfies Record<string, Sample>;
 
@@ -539,9 +626,18 @@ export const KNOWN_ESCAPES = {
   "a date read by a package": {
     code: `import { parse } from "date-kit"; export const when = (text: string) => parse(text);`,
   },
+  // Without types it looks like `new Date(row.at)` of a stored number, which is right and common.
+  "a day field read by new Date": {
+    code: "export const late = (job, now) => new Date(job.travelStartDate).getTime() < now;",
+  },
   "a failure kept in a variable nobody reads": {
     code: "export async function save(row) { let failed; try { await saveRow(row); } catch (error) { failed = error; } }",
     path: "src/lib/portal/kept.ts",
+  },
+  // Two such places here give null to a caller that shows the failure. One file cannot tell them apart.
+  "a form sent with fetch and its failure swallowed": {
+    code: `export async function enquire(body) { try { await fetch("/api/enquiry", { body, method: "POST" }); } catch { return null; } }`,
+    path: "src/lib/portal/enquire.ts",
   },
   "a mutation in the owner's file that forgets the rule itself": {
     code: `export const recount = async (ctx, id) => { await ctx.db.patch("pnrs", id, { issuedSeats: -1 }); };`,
@@ -550,12 +646,21 @@ export const KNOWN_ESCAPES = {
   "a new wrapper handed the fields in a variable": {
     code: `import { keep } from "../lib/keep"; export const set = async (ctx, id) => { const next = { issuedSeats: 3 }; await keep(ctx, "pnrs", id, next); };`,
   },
+  // The rule asks whether the file limits a field of this name, since a limit often sits in a helper.
+  "a second name without a limit beside a limited one": {
+    code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const a = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (args.name.length > 80) { throw new Error("x"); } return await ctx.db.insert("offices", { name: args.name }); } }); export const b = mutation({ args: { name: v.string() }, handler: async (ctx, args) => await ctx.db.insert("offices", { name: args.name }) });`,
+  },
   "an amount passed on under a new name": {
     code: `import { formatMoney } from "../lib/money"; const words = (value) => formatMoney(value); export const line = (row) => words(row.amount);`,
   },
   "text called something other than a name": {
     code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
 export const make = mutation({ args: { remark: v.string() }, handler: async (ctx, args) => await ctx.db.insert("notes", { remark: args.remark }) });`,
+  },
+  // Kept without a limit on purpose: nobody here knows what the phone app has saved in them.
+  "the bio and the home city of a Sacred Bharat profile": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values";
+export const save = mutation({ args: { bio: v.string(), homeCity: v.string() }, handler: async (ctx, args) => await ctx.db.insert("sacredBharatProfiles", { bio: args.bio, homeCity: args.homeCity }) });`,
   },
   "the clock read in a helper from another file": {
     beside: { "convex/lib/isPast.ts": "export const isPast = (at: number) => at < Date.now();\n" },

@@ -2,6 +2,7 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import {
   type AstNode,
+  initializerOf,
   isFunction,
   localFunction,
   resolveVariable,
@@ -30,6 +31,11 @@ function namesIn(sourceCode: SourceCode, value: AstNode) {
   walk(sourceCode, value, (node) => {
     if (node.type === "Identifier" && node.name !== "undefined") {
       names.add(node.name);
+      // `const off = busy` is `busy` under another name.
+      const made = initializerOf(resolveVariable(sourceCode, node));
+      if (made?.type === "Identifier") {
+        names.add(made.name);
+      }
     }
     return true;
   });

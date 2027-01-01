@@ -10,6 +10,7 @@ import {
   unwrap,
   walk,
 } from "../shared/ast.ts";
+import { isCheckedDay } from "../shared/checked-day.ts";
 
 /** The one place that turns text into a day and an instant into an India day. */
 const HELPER = "convex/crm/referenceTimePolicy.ts";
@@ -25,6 +26,11 @@ const LOCAL_FIELDS = new Set([
   "setHours",
   "setMonth",
 ]);
+/** What a date is called. A date picker has a `setDate` too, and it reads no clock. */
+const CALLED_A_DATE = /(?:^|[a-z])(?:date|day|end|now|start|time|today|tomorrow|when|yesterday)$/i;
+/** Ways of writing a date that put the year first, used to cut a day out of the local clock. */
+const YEAR_FIRST = new Set(["en-CA", "sv-SE"]);
+const ISO_TEXTS = new Set(["toISOString", "toJSON"]);
 const DAY_LENGTH = "2030-01-31".length;
 const INDIA_OFFSET = /\+\s*(?:IST|INDIA)_OFFSET(?:_MS)?\b/;
 /** Helpers that answer with a real YYYY-MM-DD day, so reading it back cannot go wrong. */
@@ -50,11 +56,41 @@ function isDateClass(sourceCode: SourceCode, value: AstNode) {
 function isIsoText(sourceCode: SourceCode, value: AstNode): boolean {
   const node = unwrap(value);
   if (node.type === "CallExpression") {
-    return memberName(sourceCode, node.callee) === "toISOString";
+    return ISO_TEXTS.has(memberName(sourceCode, node.callee) ?? "");
   }
   const initializer =
     node.type === "Identifier" ? initializerOf(resolveVariable(sourceCode, node)) : null;
   return initializer ? isIsoText(sourceCode, initializer) : false;
+}
+
+/** `setDate` and its like move a date only when it is one: made here, typed as one or called one. */
+function isMovedDate(sourceCode: SourceCode, holder: AstNode) {
+  const node = unwrap(holder);
+  if (node.type === "NewExpression") {
+    return isDateClass(sourceCode, node.callee);
+  }
+  if (node.type !== "Identifier") {
+    return CALLED_A_DATE.test(memberName(sourceCode, node) ?? "");
+  }
+  const variable = resolveVariable(sourceCode, node);
+  const made = initializerOf(variable);
+  const name = variable?.identifiers[0];
+  const annotation = name && "typeAnnotation" in name ? name.typeAnnotation : null;
+  return (
+    CALLED_A_DATE.test(node.name) ||
+    Boolean(made && /\bDate\b/.test(sourceCode.getText(made))) ||
+    Boolean(annotation && /\bDate\b/.test(sourceCode.getText(annotation)))
+  );
+}
+
+/** `toLocaleDateString("en-CA")` without a time zone is the local clock's day as YYYY-MM-DD. */
+function isLocalDayText(sourceCode: SourceCode, method: string, args: readonly AstNode[]) {
+  const [locale, options] = args;
+  return (
+    method === "toLocaleDateString" &&
+    YEAR_FIRST.has((locale && staticText(sourceCode, locale)) ?? "") &&
+    !(options && /\btimeZone\b/.test(sourceCode.getText(options)))
+  );
 }
 
 /** A day worked out with `Date.UTC` or read as `${day}T00:00:00Z` has no time zone left in it. */
@@ -66,8 +102,15 @@ function isWholeDay(sourceCode: SourceCode, value: AstNode, depth = 0): boolean 
   }
   let found = false;
   walk(sourceCode, node, (inner) => {
-    if (inner.type === "CallExpression" && memberName(sourceCode, inner.callee) === "UTC") {
-      found = true;
+    if (inner.type === "CallExpression") {
+      found ||=
+        memberName(sourceCode, inner.callee) === "UTC" || calleeName(inner) === "calendarDayMs";
+    }
+    // `calendarDayMs(day)` kept in a constant, with whole days added to it.
+    if (inner.type === "Identifier" && inner !== node && depth < 4) {
+      const made = initializerOf(resolveVariable(sourceCode, inner));
+      const call = made ? unwrap(made) : null;
+      found ||= call?.type === "CallExpression" && calleeName(call) === "calendarDayMs";
     }
     if (inner.type === "TemplateLiteral" && inner.quasis.at(-1)?.value.cooked?.endsWith("Z")) {
       found = true;
@@ -106,7 +149,7 @@ export const calendarDatesRule = guardRule(
       localClock:
         "`{{method}}` reads the clock of whichever computer runs this, so the day changes with the time zone. Use indiaCalendarDate(timestamp) for a day, or shiftCalendarDate(day, n) to move one, from {{helper}}. See {{page}}, `{{guard}}`.",
       parse:
-        "This turns text into a date without checking it: 2030-02-31 becomes 3 March. Use calendarDayMs(day) for a YYYY-MM-DD day or instantMs(text) for a stored time, from {{helper}}; both answer null for text that is not real. See {{page}}, `{{guard}}`.",
+        "This turns text into a date without checking it: 2030-02-31 becomes 3 March. Use calendarDayMs(day) for a YYYY-MM-DD day counted in UTC, or instantMs(text) for a stored time, from {{helper}}; both answer null for text that is not real. For the moment a day starts in India, ask isCalendarDate(day) first and then read `${day}T00:00:00+05:30`. See {{page}}, `{{guard}}`.",
       utcDay:
         "This cuts the day out of a UTC time, so everything before 05:30 in India lands on the day before. Use indiaCalendarDate(timestamp) from {{helper}}. See {{page}}, `{{guard}}`.",
     },
@@ -122,7 +165,10 @@ export const calendarDatesRule = guardRule(
         if (callee.type !== "MemberExpression" || !method) {
           return;
         }
-        if (LOCAL_FIELDS.has(method)) {
+        const isLocal = LOCAL_FIELDS.has(method)
+          ? method.startsWith("get") || isMovedDate(context.sourceCode, callee.object)
+          : isLocalDayText(context.sourceCode, method, node.arguments);
+        if (isLocal) {
           report({
             data: { ...data, method: `${method}()` },
             guard: "local-clock",
@@ -153,7 +199,8 @@ export const calendarDatesRule = guardRule(
         // A date written out in the code is checked by whoever reads it.
         const made = text ? unwrap(text) : null;
         const isRealDay =
-          made?.type === "CallExpression" && DAY_HELPERS.has(calleeName(made) ?? "");
+          (made?.type === "CallExpression" && DAY_HELPERS.has(calleeName(made) ?? "")) ||
+          (made && call && isCheckedDay(context.sourceCode, made, call));
         if (!(isRealDay || (text && staticText(context.sourceCode, text)?.endsWith("Z")))) {
           report({ data, guard: "raw-date-parse", messageId: "parse", node });
         }
@@ -180,7 +227,7 @@ export const calendarDatesRule = guardRule(
               const part = unwrap(side);
               return part.type === "Literal" && Number.isNaN(Number(part.value));
             }));
-        if (isBuilt) {
+        if (isBuilt && !(text && isCheckedDay(context.sourceCode, text, node))) {
           report({ data, guard: "raw-date-parse", messageId: "parse", node });
         }
       },

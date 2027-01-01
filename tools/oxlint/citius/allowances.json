@@ -208,6 +208,10 @@
       "count": 1,
       "reason": "Good morning or good evening goes by the reader's own clock on purpose."
     },
+    "src/components/portal/travellerApp/parts/announcements/announcementWords.ts": {
+      "count": 1,
+      "reason": "Shows a time as the customer app does, by the clock of whoever reads it."
+    },
     "src/components/portal/workspace/usePortalReferenceClock.ts": {
       "count": 7,
       "reason": "Old: counts days on the reader's own clock, which is India time for staff. Move to the India-day helper when next edited."
@@ -299,10 +303,6 @@
     "convex/crm/leavePolicy.ts": {
       "count": 6,
       "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
-    },
-    "convex/crm/lib/validators.ts": {
-      "count": 1,
-      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "convex/crm/metricAggregates.ts": {
       "count": 2,
@@ -425,7 +425,7 @@
       "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
     },
     "src/lib/portal/passportExpiry.js": {
-      "count": 2,
+      "count": 1,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
     },
     "src/lib/portal/paymentLinkPresentation.ts": {
@@ -581,6 +581,20 @@
     "convex/customerTripInviteEmails.ts": {
       "count": 2,
       "reason": "Whether emails or phone messages are paused. Sending checks again in its own mutation."
+    }
+  },
+  "unnamed-table": {
+    "convex/crm/jobCardDeletion.ts": {
+      "count": 1,
+      "reason": "Old: one loop clears the rows of each table of a deleted Job Card in turn."
+    },
+    "convex/crm/pnrCleanup.ts": {
+      "count": 1,
+      "reason": "Old: one loop clears the tickets and then the seats of a deleted PNR."
+    },
+    "convex/sacredBharatEditionEvents.ts": {
+      "count": 1,
+      "reason": "Old: deletes an event it has just read. Name the table when next edited."
     }
   }
 }

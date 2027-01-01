@@ -184,6 +184,11 @@ export const oneOwnerWritesRule = guardRule(
         const [table] = node.arguments;
         if (method === "delete") {
           const tableName = table ? staticText(context.sourceCode, table) : null;
+          if (node.arguments.length === 1) {
+            const data = { method, page: GUARDS_PAGE };
+            report({ data, guard: "unnamed-table", messageId: "unnamedTable", node });
+            return;
+          }
           const owner = tableName ? DELETE_OWNERS.get(tableName) : undefined;
           if (tableName && owner && owner !== path()) {
             const data = { owner, page: GUARDS_PAGE, table: tableName };

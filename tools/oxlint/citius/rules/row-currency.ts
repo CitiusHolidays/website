@@ -137,6 +137,12 @@ export const rowCurrencyRule = guardRule(
       }
     }
     return {
+      BinaryExpression(node) {
+        const sign = node.operator === "+" ? staticText(context.sourceCode, node.left) : null;
+        if (sign && RUPEE_BEFORE.test(sign)) {
+          flag(node.right, node);
+        }
+      },
       CallExpression(node) {
         const [amount, currency] = node.arguments;
         if (!amount) {
