@@ -33,7 +33,8 @@ the rooms all count people in one way.
 
 | Action | Undo | Not possible when |
 | --- | --- | --- |
-| A passport read by itself, or settled by a person | `crm/tripPassports:undo` | Somebody changed or checked the details since, or the person is on another trip. Who has other work on them stays on the trip, without the passport |
+| A passport settled by a person | `crm/tripPassports:undo` | Somebody changed or checked the details since, or the person is on another trip. Who has other work on them stays on the trip, without the passport |
+| A passport read by itself | No Undo on a screen. Staff press Compare, then Needs a correction and Send back, or Delete the passport on the person. `crm/tripPassports:undo` takes it back too, but no screen calls it for these | |
 | Not a passport | `crm/tripPassports:undo`, which then waits again | Ten minutes are over: the picture is deleted. Or a colleague settled it since |
 | Move somebody to a room, or out of the rooms | `crm/rooms:undoMove` with the answer of `moveToRoom` | They moved on, or the old room is full |
 | The kind of a room | `crm/rooms:undoRoomKind` with the answer of `setRoomKind` | The kind or the people changed since |
