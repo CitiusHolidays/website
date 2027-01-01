@@ -22,7 +22,7 @@ function PaneNote({ children }: { children: ReactNode }) {
 function PaneLoading() {
   return (
     <PaneNote>
-      <p className="flex items-center gap-2" role="status">
+      <p aria-busy="true" className="flex items-center gap-2" role="status">
         <Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />
         Loading the scan…
       </p>

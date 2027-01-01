@@ -9,6 +9,7 @@ import {
   openRow,
   recordDrawer,
   recordRows,
+  WAITING,
   type WorkspacePage,
   workspaceMain,
   workspaceOf,
@@ -292,45 +293,46 @@ async function deadLines(page: Page, openMenu: (afresh: boolean) => Promise<void
   return dead;
 }
 
-/** A part's own data can come after its frame, so it is read once its buttons have stopped changing. */
+/** A page of a PDF has this size until something is drawn on it. */
+const UNDRAWN = { height: 150, width: 300 };
+
+/** Whether every picture of a part that shows is drawn. */
+const isDrawn = (part: Locator) =>
+  part
+    .locator("canvas, img")
+    .evaluateAll(
+      (pictures, { height, width }) =>
+        pictures
+          .filter((picture) => picture.checkVisibility())
+          .every((picture) =>
+            picture instanceof HTMLCanvasElement
+              ? picture.width !== width || picture.height !== height
+              : !(picture instanceof HTMLImageElement) || picture.complete
+          ),
+      UNDRAWN
+    );
+
+/** Waits until every picture of a part is drawn, for one that comes late would answer for any button. */
+const waitUntilDrawn = (part: Locator) =>
+  expect.poll(() => isDrawn(part), { timeout: 15_000 }).toBe(true);
+
+/**
+ * A part's own data can come after its frame, and the buttons of a passport only with its picture. So it
+ * is read once nothing in it waits, its pictures are drawn and its buttons have stopped changing.
+ */
 async function waitUntilWhole(part: Locator) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 15_000;
   let last = "";
   let since = Date.now();
   while (Date.now() < deadline && Date.now() - since < 300) {
     const now = (await part.locator("button, a").allInnerTexts()).join("\n");
-    if (now !== last) {
+    const isWaiting = (await part.locator(WAITING).filter({ visible: true }).count()) > 0;
+    if (now !== last || isWaiting || !(await isDrawn(part))) {
       last = now;
       since = Date.now();
     }
     await part.page().waitForTimeout(50);
   }
-}
-
-/** A page of a PDF has this size until something is drawn on it. */
-const UNDRAWN = { height: 150, width: 300 };
-
-/** Waits until every picture of a part is drawn, for one that comes late would answer for any button. */
-async function waitUntilDrawn(part: Locator) {
-  await expect
-    .poll(
-      () =>
-        part
-          .locator("canvas, img")
-          .evaluateAll(
-            (pictures, { height, width }) =>
-              pictures
-                .filter((picture) => picture.checkVisibility())
-                .every((picture) =>
-                  picture instanceof HTMLCanvasElement
-                    ? picture.width !== width || picture.height !== height
-                    : !(picture instanceof HTMLImageElement) || picture.complete
-                ),
-            UNDRAWN
-          ),
-      { timeout: 15_000 }
-    )
-    .toBe(true);
 }
 
 /** Presses every button of a part, and every line of the menus they open. Returns those that did nothing. */

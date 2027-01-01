@@ -99,7 +99,7 @@ export async function saveThing(page: Page, kind: string) {
 }
 
 /** What waits: a part that says so, or a grey stand-in. A list has only the second until its rows come. */
-const WAITING = '[aria-busy="true"], [class*="animate-pulse"]';
+export const WAITING = '[aria-busy="true"], [class*="animate-pulse"]';
 
 /** The part shows something, nothing in it is still loading, and nothing says that it failed. */
 export async function expectLoadedWithoutError(part: Locator) {
