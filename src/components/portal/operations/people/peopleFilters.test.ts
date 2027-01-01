@@ -72,6 +72,21 @@ test("Only who may see passports can filter by them", () => {
   expect(ids(false)).not.toContain("passport");
 });
 
+test("A passport whose day needs somebody says ending soon, has ended or dates look wrong", () => {
+  const states = ["endingSoon", "ended", "looksWrong"] as const;
+  const lines = states.map((state) => {
+    const one = line(state, { passportCheckStatus: "verified" });
+    const passportsRunningOut = [fromPartial<Departure["passportsRunningOut"][number]>({ state })];
+    return { person: one.person, trip: { ...one.trip, passportsRunningOut } };
+  });
+  const column = allowedColumns(OFFICE, false).find(({ id }) => id === "passport");
+  const words = ["Ending soon", "Has ended", "Dates look wrong"];
+  expect(lines.map((one) => column?.text(one))).toEqual(words);
+  expect(words.map((word) => column?.tone?.(word))).toEqual(["act", "act", "act"]);
+  const options = allowedFilters(OFFICE).find(({ id }) => id === "passport")?.options;
+  expect(options).toEqual(expect.arrayContaining(words));
+});
+
 test("Ticketing reads whether a passport came in and when it runs out, and no more of it", () => {
   const about = (reader: typeof OFFICE) =>
     allowedColumns(reader, false)

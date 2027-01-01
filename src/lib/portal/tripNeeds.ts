@@ -17,6 +17,8 @@ export interface TripReader {
   canEdit: boolean;
   /** Google Drive is connected and the automatic passports are on. */
   canTakePassports: boolean;
+  /** Automatic reading is switched off by choice, so details are typed and a picture can wait. */
+  readingOff?: boolean;
   /** Whether a passport came in and when it runs out, which Ticketing books against. */
   readsExpiry: boolean;
   readsPassports: boolean;
@@ -46,7 +48,47 @@ export type NeedKind =
   | "tourManager"
   | "visas";
 
+/**
+ * Every case that can wait for somebody, in the order a person does them: dates, the sheet, passports,
+ * comparing, children, visas, tickets, rooms, the tour manager and the number on the Job Card. Every
+ * view takes its first thing from this order; `tripToDo` has the sentence for each.
+ */
+export const TRIP_CASES = [
+  "datesMissing",
+  "newDatesMissing",
+  "sheetStopped",
+  "sheetComing",
+  "passportDatesWrong",
+  "passportsEnding",
+  "passportsDoubtful",
+  "filesFailed",
+  "passportsReading",
+  "noDetails",
+  "nobodyYet",
+  "driveMissing",
+  "passportsToCome",
+  "noPicture",
+  "toCorrect",
+  "toCompare",
+  "childrenToSettle",
+  "visasRefused",
+  "visasNotBack",
+  "visasToAsk",
+  "noTicket",
+  "roomsToFill",
+  "noHotel",
+  "noRoom",
+  "sharedRoom",
+  "noTourManager",
+  "jobCardNumber",
+] as const;
+export type TripCase = (typeof TRIP_CASES)[number];
+
 export interface TripNeed {
+  /** What it is, or null for what is done or comes later. */
+  case: TripCase | null;
+  /** How many people or things it is about. */
+  count: number;
   /** YYYY-MM-DD, or null for a trip without dates. */
   due: string | null;
   kind: NeedKind;
@@ -186,10 +228,17 @@ export const waitingPassportsStay = (trips: readonly Pick<Departure, "steps">[])
     : "";
 
 interface Words {
+  case: TripCase | null;
+  count: number;
   mark: TripMark;
   text: string;
 }
-const say = (mark: TripMark, text: string): Words => ({ mark, text });
+const say = (mark: TripMark, text: string, what: TripCase | null = null, count = 1): Words => ({
+  case: what,
+  count,
+  mark,
+  text,
+});
 
 interface Facts {
   allIn: boolean;
@@ -201,55 +250,108 @@ interface Facts {
   trip: Departure;
 }
 
-function passportWords({ beingRead, late, reader, step, trip }: Facts): Words {
-  const doubtful = countOf(step, "passports_doubtful");
-  const failed = countOf(step, "passport_files_failed");
+/** A trip nobody is on yet, by how its people can come in. */
+function nobodyWords({ late, reader }: Facts) {
+  if (reader.canTakePassports) {
+    return say("act", "Waiting for its passports", "nobodyYet");
+  }
+  return reader.readingOff
+    ? say(late ? "act" : "todo", "Nobody is on this trip yet", "nobodyYet")
+    : say("other", "Waiting for Google Drive", "driveMissing");
+}
+
+function peopleWithoutWords({ late, reader, step, trip }: Facts): Words[] {
   const bare = trip.travellers - step.done;
   const typed = countOf(step, "passport_pictures_to_add");
-  if (beingRead > 0) {
-    return say(
-      "move",
-      `Reading ${step.done + doubtful} of ${Math.max(step.total, beingRead + step.done + doubtful)}`
-    );
-  }
-  if (doubtful > 0) {
-    return say("act", `${plural(doubtful, "passport")} ${doubtful === 1 ? "needs" : "need"} you`);
-  }
-  if (failed > 0) {
-    return say("act", `${plural(failed, "file")} did not get in`);
-  }
-  if (trip.travellers === 0) {
-    return reader.canTakePassports
-      ? say("act", "Waiting for its passports")
-      : say("other", "Waiting for Google Drive");
-  }
+  const words: Words[] = [];
   if (bare > 0) {
     const others = typed > 0 ? `, ${countWords(typed)} more have no picture` : "";
-    return say("act", `${peopleHave(bare, trip.withoutPassport, "no passport yet")}${others}`);
+    words.push(
+      say(
+        "act",
+        `${peopleHave(bare, trip.withoutPassport, "no passport yet")}${others}`,
+        "noDetails",
+        bare
+      )
+    );
   }
   if (typed > 0) {
-    return say(
-      late ? "act" : "todo",
-      typed === 1
-        ? "1 number is typed, its picture is missing"
-        : `${countWords(typed)} numbers are typed, their pictures are missing`
+    words.push(
+      say(
+        late && !reader.readingOff ? "act" : "todo",
+        typed === 1
+          ? "1 number is typed, its picture is missing"
+          : `${countWords(typed)} numbers are typed, their pictures are missing`,
+        "noPicture",
+        typed
+      )
     );
+  }
+  return words;
+}
+
+/** Everything about the passports at once. The step of a trip says the first of these. */
+function passportCases(facts: Facts): Words[] {
+  const { beingRead, late, step, trip } = facts;
+  const doubtful = countOf(step, "passports_doubtful");
+  const failed = countOf(step, "passport_files_failed");
+  if (beingRead > 0) {
+    return [
+      say(
+        "move",
+        `Reading ${step.done + doubtful} of ${Math.max(step.total, beingRead + step.done + doubtful)}`,
+        "passportsReading",
+        beingRead
+      ),
+    ];
+  }
+  const words: Words[] = [];
+  if (doubtful > 0) {
+    words.push(
+      say(
+        "act",
+        `${plural(doubtful, "passport")} ${doubtful === 1 ? "needs" : "need"} you`,
+        "passportsDoubtful",
+        doubtful
+      )
+    );
+  }
+  if (failed > 0) {
+    words.push(say("act", `${plural(failed, "file")} did not get in`, "filesFailed", failed));
+  }
+  if (trip.travellers > 0) {
+    words.push(...peopleWithoutWords(facts));
+  }
+  if (words.length > 0) {
+    return words;
+  }
+  if (trip.travellers === 0) {
+    return [nobodyWords(facts)];
   }
   const toCome = countOf(step, "passports_to_add");
   if (toCome > 0) {
-    return say(late ? "act" : "wait", `${plural(toCome, "passport")} still to come`);
+    return [
+      say(
+        late ? "act" : "wait",
+        `${plural(toCome, "passport")} still to come`,
+        "passportsToCome",
+        toCome
+      ),
+    ];
   }
   // While a sheet is not wholly in, nobody knows yet that these are all.
-  return trip.steps.some((one) => one.step === "people")
-    ? say("wait", `${countWords(step.done)} are in so far`)
-    : say("done", `All ${countWords(step.done)} are in`);
+  return [
+    trip.steps.some((one) => one.step === "people")
+      ? say("wait", `${countWords(step.done)} are in so far`)
+      : say("done", `All ${countWords(step.done)} are in`),
+  ];
 }
 
 function sheetWords({ step }: Facts): Words {
   const isIn = `${countWords(step.done)} of ${countWords(step.total)}`;
   return countOf(step, "sheet_stopped") > 0
-    ? say("act", `The sheet stopped at ${isIn}`)
-    : say("move", `A sheet is coming in, ${isIn} so far`);
+    ? say("act", `The sheet stopped at ${isIn}`, "sheetStopped")
+    : say("move", `A sheet is coming in, ${isIn} so far`, "sheetComing");
 }
 
 function ticketWords({ step, trip }: Facts): Words {
@@ -263,9 +365,9 @@ function ticketWords({ step, trip }: Facts): Words {
   const words = `${plural(without, "person has", "people have")} no ticket yet`;
   // The server knows who may issue tickets: for everybody else they are with Ticketing.
   if (countOf(step, "waiting_for_ticketing") > 0) {
-    return say("other", `Waiting for Ticketing: ${words}`);
+    return say("other", `Waiting for Ticketing: ${words}`, "noTicket", without);
   }
-  return say(step.state === "needs_person" ? "act" : "wait", words);
+  return say(step.state === "needs_person" ? "act" : "wait", words, "noTicket", without);
 }
 
 function compareWords({ allIn, beingRead, late, passports, step }: Facts): Words {
@@ -275,10 +377,15 @@ function compareWords({ allIn, beingRead, late, passports, step }: Facts): Words
     return say("wait", "After the passports are read");
   }
   if (toCompare > 0) {
-    return say(late ? "act" : "todo", `${plural(toCompare, "passport")} to compare`);
+    return say(
+      late ? "act" : "todo",
+      `${plural(toCompare, "passport")} to compare`,
+      "toCompare",
+      toCompare
+    );
   }
   if (toCorrect > 0) {
-    return say("act", `${plural(toCorrect, "passport")} to correct`);
+    return say("act", `${plural(toCorrect, "passport")} to correct`, "toCorrect", toCorrect);
   }
   if (countOf(passports, "passport_pictures_to_add") > 0) {
     return say("wait", "After their pictures are in");
@@ -292,15 +399,25 @@ function visaWords({ allIn, late, step, trip }: Facts): Words {
   const asked = countOf(step, "visas_asked") + notBack;
   const toAsk = countOf(step, "visas_to_ask");
   if (refused > 0) {
-    return say("act", `${plural(refused, "visa was", "visas were")} refused`);
+    return say(
+      "act",
+      `${plural(refused, "visa was", "visas were")} refused`,
+      "visasRefused",
+      refused
+    );
   }
   if (toAsk > 0) {
     return allIn || asked + step.done > 0
-      ? say("act", `${plural(toAsk, "visa")} to apply for`)
+      ? say("act", `${plural(toAsk, "visa")} to apply for`, "visasToAsk", toAsk)
       : say("wait", "After the passports are in");
   }
   if (asked > 0) {
-    return say(late || notBack > 0 ? "act" : "move", `${plural(asked, "visa")} not back yet`);
+    return say(
+      late || notBack > 0 ? "act" : "move",
+      `${plural(asked, "visa")} not back yet`,
+      "visasNotBack",
+      asked
+    );
   }
   if (!allIn) {
     return say("wait", "All granted so far");
@@ -311,7 +428,7 @@ function visaWords({ allIn, late, step, trip }: Facts): Words {
 function roomWords({ allIn, reader, step, trip }: Facts): Words {
   const without = countOf(step, "people_without_room");
   if (countOf(step, "rooms_to_fill") > 0) {
-    return say("act", "The rooms can be filled now");
+    return say("act", "The rooms can be filled now", "roomsToFill");
   }
   if (step.done === 0 && !allIn) {
     return say(
@@ -320,16 +437,18 @@ function roomWords({ allIn, reader, step, trip }: Facts): Words {
     );
   }
   if (countOf(step, "hotel_to_add") > 0) {
-    return say("act", "No hotel yet");
+    return say("act", "No hotel yet", "noHotel");
   }
   if (without > 0) {
-    return say("act", peopleHave(without, trip.withoutRoom, "no room"));
+    return say("act", peopleHave(without, trip.withoutRoom, "no room"), "noRoom", without);
   }
   const toLookAt = countOf(step, "people_in_room_to_look_at");
   if (toLookAt > 0) {
     return say(
       "act",
-      `${plural(toLookAt, "person shares", "people share")} a room, check that this is right`
+      `${plural(toLookAt, "person shares", "people share")} a room, check that this is right`,
+      "sharedRoom",
+      toLookAt
     );
   }
   return trip.travellers < step.total || step.done < trip.travellers
@@ -346,8 +465,8 @@ function tourManagerWords({ reader, step, trip }: Facts, othersDone: boolean): W
     return say("wait", "No tour manager yet");
   }
   return reader.canEdit && !reader.canChooseTourManager
-    ? say("other", "The Operations Head chooses the tour manager")
-    : say(soon ? "act" : "todo", "No tour manager yet");
+    ? say("other", "The Operations Head chooses the tour manager", "noTourManager")
+    : say(soon ? "act" : "todo", "No tour manager yet", "noTourManager");
 }
 
 const LABELS = {
@@ -365,14 +484,21 @@ const LABELS = {
 
 const WORDS = {
   compare: compareWords,
-  dates: ({ trip }: Facts) =>
-    trip.canSetDates
-      ? say("act", trip.isPostponed ? "Add the new dates" : "The travel dates are missing")
-      : say(
-          "other",
-          trip.isPostponed ? "The new dates are missing" : "The travel dates are missing"
-        ),
-  passports: passportWords,
+  dates: ({ trip }: Facts) => {
+    const what = trip.isPostponed ? "newDatesMissing" : "datesMissing";
+    if (trip.canSetDates) {
+      return say(
+        "act",
+        trip.isPostponed ? "Add the new dates" : "The travel dates are missing",
+        what
+      );
+    }
+    return say(
+      "other",
+      trip.isPostponed ? "The new dates are missing" : "The travel dates are missing",
+      what
+    );
+  },
   people: sheetWords,
   rooms: roomWords,
   tickets: ticketWords,
@@ -400,56 +526,77 @@ function isAllIn(trip: Departure, reader: TripReader) {
   );
 }
 
-/** The steps of one departing group, in their order. Once it has left there is nothing to get ready. */
-export function tripSteps(trip: Departure, reader: TripReader): TripNeed[] {
+const LISTED: ReadonlySet<TripMark> = new Set(["act", "move", "other", "todo"]);
+/** Every case of each step, the most urgent first. Only the passports have more than one at a time. */
+function stepCases(trip: Departure, reader: TripReader): TripNeed[][] {
   const passports = trip.steps.find(({ step }) => step === "passports");
   const beingRead = countOf(passports, "passports_being_read");
   const allIn = isAllIn(trip, reader);
-  const needs: TripNeed[] = [];
+  const needs: TripNeed[][] = [];
   const shown = reader.seesRooming ? trip.steps : trip.steps.filter(({ step }) => step !== "rooms");
   for (const step of shown) {
-    const late = (step.daysLate ?? 0) > 0;
-    const facts = { allIn, beingRead, late, passports, reader, step, trip };
-    const words =
-      step.step === "tourManager"
-        ? tourManagerWords(
-            facts,
-            allIn && needs.every((need) => ["done", "move", "other"].includes(need.mark))
-          )
-        : WORDS[step.step](facts);
-    const mark = hasLeft(trip) ? "done" : words.mark;
-    needs.push({
-      due: step.dueDate,
-      kind: step.step,
-      late: late && mark === "act",
-      mark,
-      text: words.text,
-      ...placeOf(step, trip),
-    });
+    const isPast = (step.daysLate ?? 0) > 0;
+    const facts = { allIn, beingRead, late: isPast, passports, reader, step, trip };
+    let cases: Words[];
+    if (step.step === "passports") {
+      cases = passportCases(facts);
+    } else if (step.step === "tourManager") {
+      const othersDone =
+        allIn && needs.every(([need]) => ["done", "move", "other"].includes(need?.mark ?? "done"));
+      cases = [tourManagerWords(facts, othersDone)];
+    } else {
+      cases = [WORDS[step.step](facts)];
+    }
+    needs.push(
+      (hasLeft(trip) ? cases.slice(0, 1) : cases).map((words) => {
+        const mark = hasLeft(trip) ? "done" : words.mark;
+        // While details are typed by choice, no day is set for a picture.
+        const due = words.case === "noPicture" && reader.readingOff ? null : step.dueDate;
+        return {
+          ...words,
+          due,
+          kind: step.step,
+          // What says "2 days late" is late wherever that is counted or coloured. See `dueWords`.
+          late: isPast && due !== null && LISTED.has(mark),
+          mark,
+          ...placeOf(step, trip),
+        };
+      })
+    );
     if (
       step.step === "compare" &&
       reader.seesVisas &&
       !trip.steps.some((one) => one.step === "visas")
     ) {
-      needs.push({
-        due: null,
-        kind: "visas",
-        label: LABELS.visas,
-        late: false,
-        mark: trip.travellers === 0 && !hasLeft(trip) ? "wait" : "done",
-        text: trip.travellers === 0 ? "After the passports are in" : "No visa needed",
-        thing: tripThing("visas", trip),
-      });
+      needs.push([
+        {
+          case: null,
+          count: 0,
+          due: null,
+          kind: "visas",
+          label: LABELS.visas,
+          late: false,
+          mark: trip.travellers === 0 && !hasLeft(trip) ? "wait" : "done",
+          text: trip.travellers === 0 ? "After the passports are in" : "No visa needed",
+          thing: tripThing("visas", trip),
+        },
+      ]);
     }
   }
   return needs;
 }
+
+/** The steps of one departing group, in their order. Once it has left there is nothing to get ready. */
+export const tripSteps = (trip: Departure, reader: TripReader): TripNeed[] =>
+  stepCases(trip, reader).flatMap((cases) => cases.slice(0, 1));
 
 /** "608 people, but the Job Card says 100": of the whole trip, so it stands beside one of its groups. */
 function mismatch({ startDate, trip: whole, ...trip }: Departure): TripNeed[] {
   return whole && startDate && whole.travellers > whole.confirmedPax
     ? [
         {
+          case: "jobCardNumber",
+          count: 1,
           due: null,
           kind: "people",
           label: LABELS.people,
@@ -462,9 +609,104 @@ function mismatch({ startDate, trip: whole, ...trip }: Departure): TripNeed[] {
     : [];
 }
 
+/** People whose passport dates look wrong, and those whose passport has ended or is ending soon. */
+export function passportDatePeople(trip: Departure) {
+  const wrong = trip.passportsRunningOut.filter(({ state }) => state === "looksWrong");
+  const ending = trip.passportsRunningOut.filter(({ state }) => state !== "looksWrong");
+  return {
+    ending,
+    endingCount: Math.max(ending.length, (trip.passportsRunningOutTotal ?? 0) - wrong.length),
+    wrong,
+  };
+}
+
+/** "9 passports are ending soon", "2 passports have ended", or both in one sentence. */
+export function endingWords(people: Departure["passportsRunningOut"], count: number) {
+  const ended = people.filter(({ state }) => state === "ended").length;
+  const [only] = people;
+  if (only && count === 1) {
+    return `${personName(only.fullName)}'s passport ${ended > 0 ? "has ended" : "is ending soon"}`;
+  }
+  if (ended === count) {
+    return `${plural(count, "passport")} have ended`;
+  }
+  return `${plural(count, "passport")} ${ended > 0 ? "have ended or " : ""}are ending soon`;
+}
+
+type PassportDay = Departure["passportsRunningOut"][number]["state"];
+/** What stands behind a name in the list of passports that end. */
+export const passportEndWord = (state: PassportDay) => {
+  if (state === "ended") {
+    return "Has ended";
+  }
+  return state === "endsBeforeTripOver" ? "Ends before the trip is over" : "Ending soon";
+};
+/** What to do about passports that end: a new one, or the visa desk where it outlasts the trip. */
+export function endingWhy(people: Departure["passportsRunningOut"], count: number) {
+  const has = (state: PassportDay) => people.some((person) => person.state === state);
+  const reasons = [
+    has("ended") && "has ended",
+    has("endsBeforeTripOver") && "ends before the trip is over",
+  ].filter(Boolean);
+  const isOne = count === 1;
+  const ask = isOne ? "Ask for the new passport." : "Ask for the new passports.";
+  if (reasons.length === 0) {
+    return `${isOne ? "It ends" : "They end"} less than six months after the trip. Ask the visa desk if they can travel.`;
+  }
+  // Who is not named ends later than everybody who is.
+  if (has("endingSoon") || count > people.length) {
+    return `Ask for a new passport where it ${reasons.join(" or ")}. For the others, ask the visa desk if they can travel.`;
+  }
+  if (reasons.length > 1) {
+    return `${ask} Each ${reasons.join(" or ")}.`;
+  }
+  return has("ended")
+    ? `Nobody can travel on ${isOne ? "it" : "them"} any more. ${ask}`
+    : `${isOne ? "It ends" : "They end"} before the trip is over. ${ask}`;
+}
+
+function passportDateNeeds(trip: Departure, startDate: string, today: string): TripNeed[] {
+  const { ending, endingCount, wrong } = passportDatePeople(trip);
+  const due = addDays(startDate, -PASSPORT_DAYS);
+  const needOf = (
+    what: "passportDatesWrong" | "passportsEnding",
+    which: string,
+    people: Departure["passportsRunningOut"],
+    count: number,
+    text: string
+  ): TripNeed[] => {
+    const [first] = people;
+    return first
+      ? [
+          {
+            case: what,
+            count,
+            due,
+            kind: "expiry",
+            label: LABELS.expiry,
+            late: due < today,
+            mark: "act",
+            text,
+            thing:
+              count === 1 ? tripThing("person", trip, first.id) : tripThing("expiry", trip, which),
+          },
+        ]
+      : [];
+  };
+  const [only] = wrong;
+  const wrongText =
+    only && wrong.length === 1
+      ? `${personName(only.fullName)}'s passport dates look wrong`
+      : `${plural(wrong.length, "passport date")} look wrong`;
+  return [
+    ...needOf("passportDatesWrong", "wrong", wrong, wrong.length, wrongText),
+    ...needOf("passportsEnding", "ending", ending, endingCount, endingWords(ending, endingCount)),
+  ];
+}
+
 /** Small things beside the steps. */
 export function tripExtras(trip: Departure, reader: TripReader, today: string): TripNeed[] {
-  const { childrenToSettle: children, passportsRunningOut, startDate } = trip;
+  const { childrenToSettle: children, startDate } = trip;
   const reading = trip.steps.some((step) => countOf(step, "passports_being_read") > 0);
   if (!(reader.readsPassports && startDate) || hasLeft(trip) || reading) {
     return [];
@@ -473,6 +715,8 @@ export function tripExtras(trip: Departure, reader: TripReader, today: string): 
   const childrenDue = addDays(startDate, -CHILDREN_DAYS);
   if (children > 0) {
     extras.push({
+      case: "childrenToSettle",
+      count: children,
       due: childrenDue,
       kind: "children",
       label: LABELS.children,
@@ -482,33 +726,7 @@ export function tripExtras(trip: Departure, reader: TripReader, today: string): 
       thing: tripThing("children", trip),
     });
   }
-  for (const { fullName, id } of passportsRunningOut) {
-    extras.push({
-      due: addDays(startDate, -PASSPORT_DAYS),
-      kind: "expiry",
-      label: LABELS.expiry,
-      late: false,
-      mark: "act",
-      text: `${personName(fullName)}'s passport runs out too soon`,
-      thing: tripThing("person", trip, id),
-    });
-  }
-  return [...extras, ...mismatch(trip)];
-}
-
-export interface TripItem extends TripNeed {
-  trip: Departure;
-}
-
-const LISTED: ReadonlySet<TripMark> = new Set(["act", "move", "other", "todo"]);
-
-/** What a trip puts on the list of things. Somebody who may only look has no list. */
-function tripItems(trip: Departure, reader: TripReader, today: string): TripItem[] {
-  return reader.canEdit && !hasLeft(trip)
-    ? [...tripSteps(trip, reader), ...tripExtras(trip, reader, today)]
-        .filter(({ mark }) => LISTED.has(mark))
-        .map((need) => ({ ...need, trip }))
-    : [];
+  return [...extras, ...passportDateNeeds(trip, startDate, today), ...mismatch(trip)];
 }
 
 const RANK = {
@@ -520,40 +738,25 @@ const RANK = {
   todo: 1,
   wait: 4,
 } satisfies Record<TripMark, number>;
-const byRank = (left: TripNeed, right: TripNeed) => RANK[left.mark] - RANK[right.mark];
-
-/** What has no day comes last, but a sheet that is not wholly in is missing people now. */
-const dayOf = ({ due, label }: TripNeed) => due ?? (label === SHEET ? "" : "9");
-
-/** The things of every trip: what needs a person first, then what is due first. */
-export function allItems(trips: readonly Departure[], reader: TripReader, today: string) {
-  const seen = new Set<string>();
-  return (
-    trips
-      .flatMap((trip) => tripItems(trip, reader, today))
-      // What is about the whole trip comes with each of its groups, and is listed once.
-      .filter(({ kind, thing }) => {
-        const key = `${kind} ${thing}`;
-        const isNew = !seen.has(key);
-        seen.add(key);
-        return isNew;
-      })
-      .sort((left, right) => byRank(left, right) || dayOf(left).localeCompare(dayOf(right)))
+const placeInOrder = (need: TripNeed) =>
+  need.case ? TRIP_CASES.indexOf(need.case) : TRIP_CASES.length;
+/** What needs a person first, and each kind in the order of `TRIP_CASES`. */
+export const inOrder = (needs: readonly TripNeed[]) =>
+  [...needs].sort(
+    (left, right) => RANK[left.mark] - RANK[right.mark] || placeInOrder(left) - placeInOrder(right)
   );
-}
 
-export function headline(items: readonly TripItem[], reader: TripReader) {
-  if (!reader.canEdit) {
-    return "Trips";
-  }
-  const waiting = items.filter(({ mark }) => mark === "act");
-  const late = waiting.filter((item) => item.late).length;
-  return waiting.length === 0
-    ? "Nothing needs you"
-    : `${plural(waiting.length, "thing needs", "things need")} you${late ? `, ${late} late` : ""}`;
-}
+/** All that waits for somebody on one trip, in order. Somebody who may only look has no list. */
+export const listedNeeds = (trip: Departure, reader: TripReader, today: string): TripNeed[] =>
+  reader.canEdit && !hasLeft(trip)
+    ? inOrder(
+        [...stepCases(trip, reader).flat(), ...tripExtras(trip, reader, today)].filter(({ mark }) =>
+          LISTED.has(mark)
+        )
+      )
+    : [];
 
-export interface TripHead extends Omit<TripNeed, "kind" | "thing"> {
+export interface TripHead extends Pick<TripNeed, "due" | "label" | "late" | "mark" | "text"> {
   /** How many more things of this trip need a person. */
   more: number;
   /** Blank when there is nothing to open. */
@@ -579,7 +782,7 @@ export function tripHead(trip: Departure, reader: TripReader, today: string): Tr
   if (trip.emptyGroup && trip.steps.length === 0) {
     return { ...plain, mark: "quiet", text: "Nobody is in this group yet" };
   }
-  const needs = [...tripSteps(trip, reader), ...tripExtras(trip, reader, today)];
+  const needs = inOrder([...stepCases(trip, reader).flat(), ...tripExtras(trip, reader, today)]);
   const inTurn = (mark: TripMark) => needs.find((need) => need.mark === mark);
   const first =
     inTurn("act") ?? inTurn("move") ?? inTurn("todo") ?? inTurn("other") ?? inTurn("wait");

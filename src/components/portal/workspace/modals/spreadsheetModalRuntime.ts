@@ -149,7 +149,7 @@ export interface SpreadsheetImportPreviewRow {
   isUnchanged?: boolean;
   /** What the preview says about the row, for example about the guest's saved passport details. */
   message?: string;
-  passport?: { number?: string };
+  passport?: { expiryDate?: string; issueDate?: string; number?: string };
   roomType?: string;
   /** Room, group and hub after the upload, while the saved values stay. */
   saved?: { roomType: string; travelBatchCode: string; travelHub: string };

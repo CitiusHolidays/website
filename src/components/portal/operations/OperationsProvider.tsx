@@ -14,22 +14,18 @@ import {
 import { useActiveIndiaReferenceDate } from "@/components/portal/workspace/usePortalReferenceClock";
 import { canViewPassportScansInWorkspace } from "@/lib/portal/permissions";
 import { mapMutationError } from "@/lib/portal/runMutation";
-import {
-  addDays,
-  allItems,
-  DAYS_AHEAD,
-  type Departure,
-  hasEnded,
-  tripName,
-} from "@/lib/portal/tripNeeds";
+import { addDays, DAYS_AHEAD, type Departure, hasEnded, tripName } from "@/lib/portal/tripNeeds";
+import { toDoList } from "@/lib/portal/tripToDo";
 import { clearOldChanges } from "./manyChange";
 import {
   backOne,
   closeThing,
+  closeTrip,
   isOnItsWay,
   panelIsShown,
   parseThing,
   pushThing,
+  pushTrip,
   replaceThing,
   thingIn,
   thingShown,
@@ -46,7 +42,7 @@ const DAYS_BACK = 45;
 const NOT_CONNECTED =
   "Google Drive is not connected. Passports cannot be added until an Admin connects it in Settings. Everything else works.";
 const SWITCHED_OFF =
-  "Automatic reading of passports is switched off. An Admin can switch it on in Settings. You can still type a passport's details on the person.";
+  "Automatic reading is switched off, so passport details are typed by hand on the person.";
 
 function useReader() {
   const access = usePortalServerAccess();
@@ -61,7 +57,12 @@ function useReader() {
   } else if (availability && !availability.isOn) {
     passportsOff = SWITCHED_OFF;
   }
-  return { passportsOff, reader: tripReaderOf(access, passportsOff === "") };
+  return {
+    driveOff: passportsOff === NOT_CONNECTED ? NOT_CONNECTED : "",
+    passportsOff,
+    // Until the answer is here, pictures are taken to wait, so that nothing is called late too soon.
+    reader: tripReaderOf(access, passportsOff === "", !availability?.isOn),
+  };
 }
 
 /** As many as the server starts in one call. */
@@ -93,7 +94,7 @@ const matches = (trip: Departure, search: string) =>
 export function OperationsProvider({ children }: { children: ReactNode }) {
   const toast = usePortalToast();
   const today = useActiveIndiaReferenceDate(true);
-  const { passportsOff, reader } = useReader();
+  const { driveOff, passportsOff, reader } = useReader();
   const [search, setSearch] = useState("");
   const [mine, setMine] = useState(false);
   const answer = useQuery(api.crm.tripSteps.listTrips, {
@@ -107,7 +108,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   useEffect(clearOldChanges, []);
   const words = search.trim().toLowerCase();
   const shown = (trips ?? []).filter((trip) => (!mine || trip.isMine) && matches(trip, words));
-  const items = allItems(shown, reader, today);
+  const toDo = toDoList(shown, reader, today);
   const thing = parseThing(useSearchParams().get("thing"));
   const shownKey = thing?.key ?? "";
   useEffect(() => panelIsShown(shownKey), [shownKey]);
@@ -177,10 +178,11 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
     <OperationsContext
       value={{
         back: () => leave(backOne),
+        chooseTrip: (key) => leave(() => (key ? pushTrip(key) : closeTrip())),
         close: () => leave(closeThing),
+        driveOff,
         drops,
         finish,
-        items,
         mine,
         more: answer?.more ?? false,
         open,
@@ -191,6 +193,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         setSearch,
         shown,
         thing,
+        toDo,
         today,
         trips,
       }}

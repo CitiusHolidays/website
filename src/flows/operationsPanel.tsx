@@ -5,7 +5,7 @@ import {
   OperationsContext,
   type OperationsState,
 } from "@/components/portal/operations/operationsContext";
-import { ThingBeside } from "@/components/portal/operations/ThingPanel";
+import { ShownThing } from "@/components/portal/operations/ThingPanel";
 import { tripReaderOf } from "@/components/portal/operations/tripReader";
 import { PortalAccessProvider } from "@/components/portal/PortalAccessContext";
 import { PortalConfirmProvider } from "@/components/portal/PortalConfirmDialog";
@@ -103,7 +103,9 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
   let finished = 0;
   const state: OperationsState = {
     back: nothing,
+    chooseTrip: nothing,
     close: nothing,
+    driveOff: "",
     drops: {
       add: async () => undefined,
       lost: () => [],
@@ -113,7 +115,6 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     finish: () => {
       finished += 1;
     },
-    items: [],
     mine: false,
     more: false,
     open: nothing,
@@ -124,6 +125,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     setSearch: nothing,
     shown: [],
     thing: parseThing(thing),
+    toDo: [],
     today: new Date().toISOString().slice(0, 10),
     trips: undefined,
   };
@@ -133,7 +135,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
         <PortalToastProvider>
           <PortalConfirmProvider>
             <OperationsContext value={state}>
-              <ThingBeside pressed thing={state.thing} />
+              {state.thing ? <ShownThing thing={state.thing} withClose={false} /> : null}
             </OperationsContext>
           </PortalConfirmProvider>
         </PortalToastProvider>

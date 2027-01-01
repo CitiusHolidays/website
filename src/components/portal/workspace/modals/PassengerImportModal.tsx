@@ -1,6 +1,7 @@
 "use client";
 
 import type { Id } from "@convex/_generated/dataModel";
+import { looksWrong } from "@convex/crm/lib/passportDates";
 import type { ChangeEvent } from "react";
 import { use, useEffect, useEffectEvent, useId, useState } from "react";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
@@ -24,10 +25,12 @@ import { usePatchReducer } from "@/lib/portal/patchReducer";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import { formatRoomSummaryText, summarizeRoomTypes } from "@/lib/portal/roomSummary";
 import type { SheetChoices } from "@/lib/portal/sheetReading";
+import { fullDay } from "@/lib/portal/tripNeeds";
 import { unreadCellRows } from "@/lib/portal/unreadCells";
 import type { PortalJobCardOption } from "../portalViewTypes";
 import { formatConvexError, strong } from "../portalWorkspaceListHelpers";
 import { Badge } from "../portalWorkspaceListUi";
+import { useActiveIndiaReferenceDate } from "../usePortalReferenceClock";
 import { ImportChoiceList } from "./ImportChoiceList";
 import { ImportReconciliationModal } from "./ImportReconciliationModal";
 import { RoomSummaryPanel } from "./RoomSummaryPanel";
@@ -797,10 +800,27 @@ function SavedGuests({ view }: { view: PassengerImportView }) {
   );
 }
 
+/** Passports of the sheet whose end cannot be right. They are only pointed out: the rows are saved. */
+function wrongPassportDates(rows: PassengerImportView["savedRows"], today: string) {
+  return rows.flatMap(({ fullName, id, passport, sourceRowNumber, sourceSheet }) =>
+    passport && looksWrong(passport, today)
+      ? [
+          {
+            id: String(id),
+            message: `The passport of ${fullName || "this person"} ends on ${fullDay(passport.expiryDate ?? "")}, which ${looksWrong({ expiryDate: passport.expiryDate }, today) ? "is more than twenty years ago" : "is before it was issued"}.`,
+            sourceRowNumber,
+            sourceSheet,
+          },
+        ]
+      : []
+  );
+}
+
 function PassengerImportPreview({ view }: { view: PassengerImportView }) {
   const { createCount, errors, isPreviewing, preview, refusedCount, rows, skipped, updateCount } =
     view;
   const isKnown = Boolean(preview) && !isPreviewing;
+  const today = useActiveIndiaReferenceDate(true);
   const { refused, uploaded } = rowsWithMessage(view);
   return (
     <EntityModalFieldSection
@@ -819,6 +839,11 @@ function PassengerImportPreview({ view }: { view: PassengerImportView }) {
         ]}
       />
       <ImportIssueList rows={errors} title="Rows needing correction" />
+      <ImportIssueList
+        rows={wrongPassportDates(view.savedRows, today)}
+        title="These passport dates look wrong. You can save, but look at the passports first."
+        uploaded
+      />
       <ImportIssueList
         rows={isKnown ? refused : []}
         title="Rows that could change the wrong guest"

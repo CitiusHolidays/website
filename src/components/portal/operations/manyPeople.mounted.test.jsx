@@ -225,7 +225,7 @@ const openPage = async (what = "table") => {
   await render(what);
 };
 function Page({ what }) {
-  const panel = { id: "", pressed: true, trip: TRIP };
+  const panel = { id: "", trip: TRIP };
   if (what === "visas") {
     return <parts.VisasPanel {...panel} />;
   }

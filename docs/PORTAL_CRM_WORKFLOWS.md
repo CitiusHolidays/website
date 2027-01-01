@@ -567,16 +567,20 @@ out in a view. The server side is in [Operations trip steps](OPERATIONS_TRIP_STE
 - The layout holds the trips, so changing the view or the page reads nothing again. The first visit opens To
   do, later ones the last view chosen, kept on that computer. "My trips" are those whose Operations owner is
   that person.
-- A thing opens in the side panel, wider where it has a picture or a table, and as a sheet on a phone. On To
-  do it stands beside the list from 1024px. Its address is `?thing=<kind>.<trip>.<id>`. Back closes one
+- To do has one line for each trip, those that need somebody first, and beside it what to do for one of them
+  today, in order, and what can wait. The order is `TRIP_CASES` in `tripNeeds.ts`; the sentence and the button
+  of each case are in `src/lib/portal/tripToDo.ts`. The trip on show is `?trip=<trip>`. A phone shows the trips
+  first and then one of them.
+- A thing opens in the side panel, wider where it has a picture or a table, and as a sheet on a phone. Its
+  address is `?thing=<kind>.<trip>.<id>`. Back closes one
   panel, X closes all. Only yes or no questions stand in the middle.
 - Leaving typed text asks "Leave without saving what you typed?". After a passport is settled or compared the
   next one of the trip opens.
 - Each departing group of a trip in series is a line of its own, because it has its own dates.
 - People without the right to change travellers see no To do, no hotels, no passport words or pictures and no
   fields: `TripReader` in `tripNeeds.ts` and `LOOKING` in `ThingPanel.tsx`. The server refuses the rest.
-- With Google Drive not connected, or the automatic passports or rooms switched off, the page says so, and
-  everything by hand goes on.
+- With Google Drive not connected, every page says so to who adds passports. With automatic reading switched
+  off, only the place to drop passports says that details are typed by hand. Everything by hand goes on.
 - Undo stands on a room move and on "Not travelling". A whole automatic change of rooms is taken back after a
   question.
 - A sheet is read and made on the trip, under **Sheets**. `panels/SheetReader.tsx` is the one place that knows

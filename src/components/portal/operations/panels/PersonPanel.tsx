@@ -560,6 +560,40 @@ function PersonPresses({
   );
 }
 
+/** Why To do asks somebody to look at the day this passport ends. */
+function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
+  const { open } = useOperations();
+  const found = trip.passportsRunningOut.find(({ id }) => id === person.id);
+  if (!(found && person.passportExpiryDate)) {
+    return null;
+  }
+  const day = fullDay(person.passportExpiryDate);
+  if (found.state === "looksWrong") {
+    return (
+      <p className="ops-doubt">
+        The passport dates look wrong: it is saved as ending on {day}. Look at the passport.{" "}
+        <Button
+          className="ops-link"
+          onClick={() => open(tripThing("compare", trip, person.id))}
+          type="button"
+        >
+          Correct the dates
+        </Button>
+      </p>
+    );
+  }
+  if (found.state === "ended") {
+    return <p className="ops-doubt">This passport has ended, on {day}. Ask for the new one.</p>;
+  }
+  return (
+    <p className="ops-doubt">
+      {found.state === "endsBeforeTripOver"
+        ? `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`
+        : `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`}
+    </p>
+  );
+}
+
 function PersonForm({
   onNewPicture,
   person,
@@ -606,7 +640,6 @@ function PersonForm({
   const isOff = !isGoing(person);
   const hasPassport = hasPassportOf(person);
   const fields = { draft, person, set, trip };
-  const isShort = trip.passportsRunningOut.some(({ id }) => id === person.id);
   return (
     <PanelForm
       extra={
@@ -633,12 +666,7 @@ function PersonForm({
       {isOff ? (
         <p className="ops-doubt">Not travelling. Not counted for passports, visas or rooms.</p>
       ) : null}
-      {isShort && person.passportExpiryDate ? (
-        <p className="ops-doubt">
-          This passport runs out on {fullDay(person.passportExpiryDate)}. It must be good for six
-          months after travel.
-        </p>
-      ) : null}
+      <PassportEnds person={person} trip={trip} />
       <h4 className="ops-sub">On this trip</h4>
       <TripFields {...fields}>{visaNotes.field}</TripFields>
       <ChildFields {...fields} />

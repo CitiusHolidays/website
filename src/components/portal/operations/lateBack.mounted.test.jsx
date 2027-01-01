@@ -90,7 +90,7 @@ mock.module("./ThingPanel", () => ({
     return (
       <parts.PanelWork>
         {thing.kind === "add" ? (
-          <parts.AddPersonPanel id="" key={thing.key} pressed trip={TRIP} />
+          <parts.AddPersonPanel id="" key={thing.key} trip={TRIP} />
         ) : (
           <Words key={thing.key} />
         )}

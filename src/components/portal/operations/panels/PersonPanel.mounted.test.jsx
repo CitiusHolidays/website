@@ -184,6 +184,7 @@ const open = ({
   permissions = ["manage:visa"],
   readsPassports = true,
   seesVisas = true,
+  runningOut = [],
   thingId = "travellers_1",
   tripsOnShow = [],
   tripSteps = [],
@@ -211,7 +212,7 @@ const open = ({
                   destination: "Bali",
                   endDate: "2027-02-05",
                   jobCardId: "jobCards_1",
-                  passportsRunningOut: [],
+                  passportsRunningOut: runningOut,
                   startDate: "2027-02-01",
                   steps: tripSteps,
                   travelBatchId: null,
@@ -293,6 +294,30 @@ test("Whoever may read passports downloads the stored scan by its private addres
   person = { ...PERSON, hasPassportScan: false };
   await open();
   expect(link()).toBeNull();
+});
+
+test.each([
+  [
+    "looksWrong",
+    "The passport dates look wrong: it is saved as ending on 1 June 2033. Look at the passport. Correct the dates",
+  ],
+  ["ended", "This passport has ended, on 1 June 2033. Ask for the new one."],
+  [
+    "endingSoon",
+    "This passport is ending soon, on 1 June 2033. That is less than six months after the trip. Ask the visa desk if they can travel.",
+  ],
+  [
+    "endsBeforeTripOver",
+    "This passport is ending soon, on 1 June 2033. That is before the trip is over. Ask for the new one.",
+  ],
+])("The person says why the day of their passport needs somebody: %s", async (state, words) => {
+  await open({ runningOut: [{ fullName: "ASHA RAO", id: "travellers_1", state }] });
+  expect(container.querySelector(".ops-doubt").textContent).toBe(words);
+  expect(sent).toEqual([]);
+  if (state === "looksWrong") {
+    await pressNamed("Correct the dates");
+    expect(opened).toEqual(["compare.jobCards_1.travellers_1"]);
+  }
 });
 
 const notesField = () => container.querySelector('textarea[data-field-key="visaNotes"]');

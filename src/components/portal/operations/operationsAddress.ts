@@ -14,6 +14,8 @@ export type OperationsPage = TripView | "hotels" | "managers" | "people" | "trip
 
 const LAST_VIEW_KEY = "citius:operations:view";
 const THING = "thing";
+/** The trip whose steps To do shows. */
+const CHOSEN = "trip";
 
 export const viewHref = (view: string) => `${OPERATIONS_HOME}/${view}`;
 export const tripHref = ({ jobCardId }: Pick<Departure, "jobCardId">) =>
@@ -168,6 +170,35 @@ export function pushThing(key: string) {
   }
   window.history.pushState({ operationsDepth: depth() + 1 }, "", addressWith(key));
 }
+/** Shows a trip on To do, with no panel over it. Back returns to what was there before. */
+export function pushTrip(key: string) {
+  const address = new URL(window.location.href);
+  if (address.searchParams.get(CHOSEN) === key && !thingIn(address)) {
+    return;
+  }
+  const isFromList = !address.searchParams.has(CHOSEN);
+  address.searchParams.delete(THING);
+  address.searchParams.set(CHOSEN, key);
+  window.history.pushState(
+    { operationsDepth: 0, operationsFromList: isFromList },
+    "",
+    `${address.pathname}${address.search}`
+  );
+}
+/** From a trip to the list of them: one step back where the list was, or the list in its place. */
+export function closeTrip() {
+  const address = new URL(window.location.href);
+  if (window.history.state?.operationsFromList === true) {
+    window.history.back();
+    return;
+  }
+  address.searchParams.delete(CHOSEN);
+  address.searchParams.delete(THING);
+  window.history.replaceState({ operationsDepth: 0 }, "", `${address.pathname}${address.search}`);
+}
+export const chosenTripIn = (parameters: Pick<URLSearchParams, "get">) =>
+  parameters.get(CHOSEN) ?? "";
+
 /** Puts the next thing in place of this one, or takes it away, without another step for Back. */
 export function replaceThing(key: string | null, saved = false) {
   const shown = thingShown();

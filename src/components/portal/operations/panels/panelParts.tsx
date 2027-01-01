@@ -21,8 +21,6 @@ import { problemWords } from "../problemWords";
 export interface TripPanelProps {
   /** What stands after the trip in the address: a person, a file, a hotel. */
   id: string;
-  /** False while To do shows the first thing by itself. */
-  pressed: boolean;
   trip: Departure;
 }
 

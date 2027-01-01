@@ -1,106 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { tripSteps as serverSteps, type TripFacts } from "../../../convex/crm/lib/tripSteps";
 import {
-  allItems,
   type Departure,
   dayRange,
   dueWords,
   groupLabel,
-  headline,
   isReady,
+  listedNeeds,
   peopleWords,
   personName,
-  type TripReader,
   tripCount,
   tripHead,
   tripPeople,
   tripSteps,
   waitingPassportsStay,
 } from "./tripNeeds";
+import { departure, EVERYBODY, HEAD, TODAY } from "./tripNeeds.fixture";
+import { headline, toDoList } from "./tripToDo";
 
-const TODAY = "2027-01-04";
-const HEAD: TripReader = {
-  canChooseTourManager: true,
-  canEdit: true,
-  canTakePassports: true,
-  readsExpiry: true,
-  readsPassports: true,
-  seesHotels: true,
-  seesManagers: true,
-  seesPayment: true,
-  seesRooming: true,
-  seesVisas: true,
-};
-const NOTHING: TripFacts = {
-  active: 0,
-  confirmedPax: 38,
-  everAdded: 0,
-  hasHotel: true,
-  hasTourManager: false,
-  isEmptyGroup: false,
-  mayFillRooms: false,
-  mayIssueTickets: false,
-  needsTickets: false,
-  passportFilesBeingRead: 0,
-  passportFilesDoubtful: 0,
-  passportFilesFailed: 0,
-  passportsAdded: 0,
-  passportsCompared: 0,
-  passportsExpiring: 0,
-  passportsToCorrect: 0,
-  passportsWithoutPicture: 0,
-  roomToLookAt: 0,
-  sheets: [],
-  startDate: "2027-02-12",
-  visasAsked: 0,
-  visasDone: 0,
-  visasNeeded: 0,
-  visasRefused: 0,
-  withoutTicket: 0,
-  withRoom: 0,
-};
-const EVERYBODY = { active: 38, everAdded: 38, passportsAdded: 38, visasNeeded: 38 };
-
-/** The server's own rules make the steps, so a change there that these words do not follow fails here. */
-function departure(changes: Partial<TripFacts>, more: Partial<Departure> = {}): Departure {
-  const facts = { ...NOTHING, ...changes };
-  // SAFETY: Made-up ids; nothing here reads a database.
-  const jobCardId = "trip1" as Departure["jobCardId"];
-  return {
-    batchCode: "",
-    batchReference: "",
-    bookedPax: facts.confirmedPax,
-    canAddPassports: true,
-    canReadPassports: true,
-    canSetDates: true,
-    childrenToSettle: 0,
-    clientName: "Tarang Textiles",
-    confirmedPax: facts.confirmedPax,
-    counting: false,
-    daysToGo: 39,
-    destination: "Tbilisi",
-    emptyGroup: false,
-    endDate: "2027-02-18",
-    extraBeds: 0,
-    isMine: true,
-    isPostponed: false,
-    jobCardId,
-    jobCode: "JC-1",
-    operationsOwnerName: "",
-    passportsRunningOut: [],
-    startDate: facts.startDate ?? null,
-    status: "Open",
-    steps: serverSteps(facts, TODAY),
-    tourManagerName: "",
-    travelBatchId: null,
-    travellers: facts.active,
-    trip: null,
-    visasOnArrival: 0,
-    withoutPassport: [],
-    withoutRoom: [],
-    ...more,
-  };
-}
 const words = (trip: Departure, reader = HEAD) =>
   tripSteps(trip, reader).map(({ mark, text }) => `${mark} ${text}`);
 
@@ -128,8 +44,7 @@ describe("What a trip still needs", () => {
       "act 3 passports need you",
       "todo 35 passports to compare",
     ]);
-    const items = allItems([trip], HEAD, TODAY);
-    expect(headline(items, HEAD)).toBe("1 thing needs you");
+    expect(headline(toDoList([trip], HEAD, TODAY), HEAD)).toBe("1 trip needs you");
     expect(tripHead(trip, HEAD, TODAY)).toMatchObject({ more: 0, text: "3 passports need you" });
   });
 
@@ -234,10 +149,11 @@ describe("What a trip still needs", () => {
       { daysToGo: 6 }
     );
     const head = tripHead(trip, HEAD, TODAY);
-    expect(head).toMatchObject({ late: false, mark: "other", more: 0 });
+    // It says "8 days late", so it is late. Nobody here can do it, so no trip needs you.
+    expect(head).toMatchObject({ late: true, mark: "other", more: 0 });
     expect(head.text).toBe("Waiting for Ticketing: 12 people have no ticket yet");
     expect(dueWords(head, TODAY)).toBe("8 days late");
-    expect(headline(allItems([trip], HEAD, TODAY), HEAD)).toBe("Nothing needs you");
+    expect(headline(toDoList([trip], HEAD, TODAY), HEAD)).toBe("Nothing needs you");
     expect(isReady(trip, HEAD, TODAY)).toBe(false);
     expect(tripHead(ticketing, HEAD, TODAY)).toMatchObject({
       late: true,
@@ -258,18 +174,7 @@ describe("What a trip still needs", () => {
     const empty = departure({}, { emptyGroup: true, steps: [] });
     expect(tripHead(empty, HEAD, TODAY).text).toBe("Nobody is in this group yet");
     expect([counting, empty].some((one) => isReady(one, HEAD, TODAY))).toBe(false);
-    expect(allItems([counting, empty], HEAD, TODAY)).toEqual([]);
-  });
-
-  test("more people than the Job Card says is listed once for a trip with two groups", () => {
-    const whole = { confirmedPax: 100, travellers: 608 };
-    const items = allItems(
-      [departure({}, { trip: whole }), departure({}, { trip: whole })],
-      HEAD,
-      TODAY
-    );
-    const people = items.filter(({ kind }) => kind === "people");
-    expect(people.map(({ text }) => text)).toEqual(["608 people, but the Job Card says 100"]);
+    expect([counting, empty].flatMap((one) => listedNeeds(one, HEAD, TODAY))).toEqual([]);
   });
 
   test("a list of trips says how many trips it has, and in how many groups", () => {
@@ -305,7 +210,7 @@ describe("What a trip still needs", () => {
       ...trip,
       steps: trip.steps.filter(({ step }) => step === "visas" || step === "tourManager"),
     };
-    expect(allItems([seen], look, TODAY)).toEqual([]);
+    expect(toDoList([seen], look, TODAY)).toEqual([]);
     expect(headline([], look)).toBe("Trips");
     expect(tripHead(seen, look, TODAY).text).toBe("38 visas not back yet");
   });
@@ -315,7 +220,7 @@ describe("What a trip still needs", () => {
       { startDate: "2027-01-02" },
       { daysToGo: -2, endDate: "2027-01-08", tourManagerName: "Ritu Sondhvi" }
     );
-    expect(allItems([away], HEAD, TODAY)).toEqual([]);
+    expect(toDoList([away], HEAD, TODAY)).toEqual([]);
     expect(tripHead(away, HEAD, TODAY).text).toBe("Away until 8 Jan with Ritu Sondhvi");
   });
 
