@@ -285,7 +285,9 @@ export default function SacredSitesVisual({ className }) {
       )}
     >
       <div aria-hidden="true" className={`${PUBLIC_DOODLE_LAYER} -z-10 opacity-60`} />
-      <div className={`${PUBLIC_FRAME} grid gap-x-6 gap-y-12 md:grid-cols-2 lg:grid-cols-12`}>
+      <div
+        className={`${PUBLIC_FRAME} grid grid-cols-1 gap-x-6 gap-y-12 md:grid-cols-2 lg:grid-cols-12`}
+      >
         <div className="lg:col-span-5">
           <h2
             className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em]"
@@ -313,7 +315,9 @@ export default function SacredSitesVisual({ className }) {
               Heights are to scale. The line shows the order of the days, not distance.
             </p>
           </div>
-          <ol className={`${PUBLIC_FRAME} grid gap-y-16 md:grid-cols-12 md:gap-x-6 lg:gap-y-15`}>
+          <ol
+            className={`${PUBLIC_FRAME} grid grid-cols-1 gap-y-16 md:grid-cols-12 md:gap-x-6 lg:gap-y-15`}
+          >
             {STOPS.map((site) => (
               <RouteStop key={site.id} site={site} />
             ))}
