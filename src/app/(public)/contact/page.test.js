@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { Suspense } from "react";
 
 const redirects = [];
 mock.module("next/navigation", () => ({
@@ -8,15 +9,19 @@ mock.module("next/navigation", () => ({
   },
 }));
 mock.module("./page.client", () => ({ default: () => null }));
-mock.module("@/components/ui/ModernContactForm", () => ({ default: () => null }));
+mock.module("@/components/ui/ModernContactForm", () => ({
+  ContactPrefill: () => null,
+  default: () => null,
+}));
 
 const { getContactIntentPrefill } = await import("@/lib/public/contactIntent");
 
+const { default: ModernContactForm } = await import("@/components/ui/ModernContactForm");
 const { default: ContactPage } = await import("./page.js");
 
 async function renderContent(query) {
   const page = ContactPage({ searchParams: Promise.resolve(query) });
-  const content = page.props.form.props.children;
+  const content = page.props.form.props.fromAddress.props.children;
   return await content.type(content.props);
 }
 
@@ -45,11 +50,13 @@ describe("Contact page intents", () => {
     expect(await from("Free money at evil.test")).toEqual({ message: "", subject: "" });
   });
 
-  test("Puts the whole page in the static shell with the general enquiry form as the fallback", () => {
-    const page = ContactPage({ searchParams: Promise.resolve({}) });
+  test("Puts the whole page in the static shell with the general enquiry form, and never swaps the form", () => {
+    const { form } = ContactPage({ searchParams: Promise.resolve({}) }).props;
 
-    expect(page.props.form.props.fallback.props.initialValues).toEqual(
-      getContactIntentPrefill(null)
-    );
+    expect(form.type).toBe(ModernContactForm);
+    expect(form.props.initialValues).toEqual(getContactIntentPrefill(null));
+    // What the address asks for comes late and by itself, so nothing stands in for a form.
+    expect(form.props.fromAddress.type).toBe(Suspense);
+    expect(form.props.fromAddress.props.fallback).toBeNull();
   });
 });

@@ -8,11 +8,12 @@ import {
   Phone,
   User,
 } from "lucide-react";
-import { useEffect, useReducer, useRef } from "react";
+import { createContext, use, useEffect, useEffectEvent, useReducer, useRef } from "react";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
 import { PRIVATE_FORM } from "@/lib/privateForm";
 import { getContactIntentPrefill } from "@/lib/public/contactIntent";
+import { useEarlyInput } from "@/lib/useEarlyInput";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
 import TurnstileWidget from "./TurnstileWidget";
@@ -144,17 +145,32 @@ function focusOnMount(node) {
   node?.focus();
 }
 
+const PREFILLED = ["destination", "message", "subject"];
+
+const prefillOf = (values) =>
+  Object.fromEntries(PREFILLED.map((name) => [name, values?.[name] || ""]));
+
 function createInitialFormState({ initialValues, intent }) {
+  const prefill = prefillOf(initialValues);
   return {
     ...INITIAL_FORM_STATE,
-    formValues: {
-      ...EMPTY_FORM_VALUES,
-      destination: initialValues?.destination || "",
-      message: initialValues?.message || "",
-      subject: initialValues?.subject || "",
-    },
+    asksForPlace: Boolean(prefill.destination),
+    formValues: { ...EMPTY_FORM_VALUES, ...prefill },
     intent,
+    prefill,
   };
+}
+
+/** What the address asks for, in every field the visitor has not written in. */
+function withPrefill(state, { initialValues, intent }) {
+  const prefill = prefillOf(initialValues);
+  const formValues = { ...state.formValues };
+  for (const name of PREFILLED) {
+    if (!state.edited[name] && formValues[name] === state.prefill[name]) {
+      formValues[name] = prefill[name];
+    }
+  }
+  return { ...state, asksForPlace: Boolean(formValues.destination), formValues, intent, prefill };
 }
 
 /** The subject and the message name the place until the visitor writes their own. */
@@ -173,6 +189,7 @@ function valuesFollowingPlace({ edited, formValues, intent }, destination) {
 
 function contactFormReducer(state, action) {
   const reducers = {
+    PREFILL: () => withPrefill(state, action),
     SET_BUTTON: () =>
       state.buttonState === "processing" && action.buttonState === "idle"
         ? state
@@ -257,8 +274,13 @@ function useModernContactForm(initialValues, intent) {
   const clearFocusedField = () => dispatch({ field: null, type: "SET_FOCUSED" });
   const focusField = (event) => dispatch({ field: event.currentTarget.name, type: "SET_FOCUSED" });
 
+  useEarlyInput(formRef, (event) => {
+    // The server refuses a form that was filled faster than anybody types, and this one was open before.
+    formLoadedAtRef.current = Math.round(performance.timeOrigin);
+    updateFormValue(event);
+  });
   useEffect(() => {
-    formLoadedAtRef.current = Date.now();
+    formLoadedAtRef.current ||= Date.now();
   }, []);
   // A longer place can make the message a line longer.
   useEffect(() => {
@@ -363,6 +385,7 @@ function useModernContactForm(initialValues, intent) {
 
   return {
     announcement,
+    asksForPlace: state.asksForPlace,
     buttonState,
     clearFocusedField,
     errors,
@@ -374,6 +397,7 @@ function useModernContactForm(initialValues, intent) {
     handleTurnstileVerify,
     messageRef,
     onSubmit,
+    prefill: (values) => dispatch({ ...values, type: "PREFILL" }),
     startAnother,
     submitted,
     turnstileGeneration: state.turnstileGeneration,
@@ -410,8 +434,9 @@ function ContactFormSuccess({ onStartAnother }) {
   );
 }
 
-function ContactEnquiryForm({ form, initialValues }) {
+function ContactEnquiryForm({ form }) {
   const {
+    asksForPlace,
     buttonState,
     clearFocusedField,
     errors,
@@ -434,6 +459,7 @@ function ContactEnquiryForm({ form, initialValues }) {
       aria-busy={buttonState === "processing"}
       className="space-y-7"
       hidden={submitted}
+      method="dialog"
       noValidate
       onSubmit={onSubmit}
       ref={formRef}
@@ -453,7 +479,7 @@ function ContactEnquiryForm({ form, initialValues }) {
         />
       </div>
 
-      {initialValues?.destination ? (
+      {asksForPlace ? (
         <div>
           <label className="mb-2 block font-medium text-public-ink text-sm" htmlFor="destination">
             Destination
@@ -609,7 +635,21 @@ function ContactEnquiryForm({ form, initialValues }) {
   );
 }
 
-export default function ModernContactForm({ initialValues, intent = null }) {
+const PrefillContext = createContext(null);
+
+/** Fills in what the address asks for once the server has read it. It draws nothing. */
+export function ContactPrefill({ initialValues, intent }) {
+  const prefill = use(PrefillContext);
+  const { destination, message, subject } = initialValues;
+  const fillIn = useEffectEvent((values) => prefill?.(values));
+  useEffect(() => {
+    fillIn({ initialValues: { destination, message, subject }, intent });
+  }, [destination, intent, message, subject]);
+  return null;
+}
+
+/** `fromAddress` holds a `ContactPrefill` that may come later than the form. */
+export default function ModernContactForm({ fromAddress = null, initialValues, intent = null }) {
   const form = useModernContactForm(initialValues, intent);
 
   return (
@@ -628,7 +668,8 @@ export default function ModernContactForm({ initialValues, intent = null }) {
         {form.announcement}
       </p>
       {form.submitted ? <ContactFormSuccess onStartAnother={form.startAnother} /> : null}
-      <ContactEnquiryForm form={form} initialValues={initialValues} />
+      <ContactEnquiryForm form={form} />
+      <PrefillContext value={form.prefill}>{fromAddress}</PrefillContext>
     </div>
   );
 }
