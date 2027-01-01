@@ -1051,11 +1051,15 @@ body {
   }
 }
 
-/* A phone's keyboard lies over the page: the form ends above it (src/lib/portal/panelKeyboard.ts). */
+/* A phone's keyboard lies over the page: the panel ends above it (src/lib/portal/panelKeyboard.ts).
+   The field in use stops clear of the buttons that stay at the panel's end. */
 @media (width < 1024px) {
-  .portal-drawer-form,
-  .portal-drawer-wide {
+  .portal-record-drawer {
     bottom: var(--portal-panel-keyboard, 0);
+  }
+
+  .portal-record-drawer :is(input, textarea, [role="combobox"]) {
+    scroll-margin-block: 5rem;
   }
 }
 

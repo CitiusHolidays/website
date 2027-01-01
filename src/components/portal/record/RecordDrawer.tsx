@@ -1,7 +1,8 @@
 "use client";
 
-import { type ReactNode, type RefObject, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useSyncExternalStore } from "react";
 import { Dialog as BaseDialog } from "@/components/ui/foundation/base";
+import { keepAboveKeyboard } from "@/lib/portal/panelKeyboard";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { loopTab, useSkipCoveredStops } from "./drawerFocus";
 
@@ -67,6 +68,7 @@ export function RecordDrawer({
   // A close by the keyboard is at once too: globals.css asks data-portal-input.
   const still = open && instant;
   useSkipCoveredStops(popupRef, open && besideList && !covered);
+  useEffect(() => (open ? keepAboveKeyboard() : undefined), [open]);
 
   return (
     <BaseDialog.Root

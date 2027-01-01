@@ -35,6 +35,8 @@ const BY_HAND = [
   /\.showModal\(/,
 ];
 const RECORD_DRAWER = /["'][^"']*\/RecordDrawer["']/;
+const KEYBOARD_RULE =
+  /@media \(width < 1024px\) \{\s*\.portal-record-drawer \{\s*bottom: var\(--portal-panel-keyboard, 0\);/;
 const CODE_FILE = /\.(?:jsx?|tsx?)$/;
 const TEST_FILE = /\.test\.(?:jsx?|tsx?)$/;
 
@@ -115,6 +117,20 @@ describe("One side panel", () => {
         "components/portal/record/RecordDrawerFrame.tsx",
       ])
     );
+  });
+
+  test("Every side panel ends above a phone's keyboard", () => {
+    // Without this, Save lies under the keyboard while somebody types.
+    const panels = Object.keys(WINDOWS).filter((file) =>
+      readFileSync(join(SRC, file), "utf8").includes("portal-record-drawer ")
+    );
+    expect(panels).toContain("components/portal/PortalPanel.tsx");
+    expect(panels).toContain("components/portal/record/RecordDrawer.tsx");
+    const without = panels.filter(
+      (file) => !readFileSync(join(SRC, file), "utf8").includes("keepAboveKeyboard()")
+    );
+    expect(without).toEqual([]);
+    expect(readFileSync(join(SRC, "app/globals.css"), "utf8")).toMatch(KEYBOARD_RULE);
   });
 
   test("Components from outside the portal folder are looked at too", () => {
