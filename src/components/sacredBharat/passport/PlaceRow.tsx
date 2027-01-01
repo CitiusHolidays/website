@@ -2,6 +2,7 @@
 
 import { type FormEvent, useId, useRef, useState } from "react";
 import type { SacredSite } from "@/data/sacredBharat/sites";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { sitePoints } from "@/lib/sacredBharat/catalogue";
 import { parseVisitDate } from "@/lib/sacredBharat/passportDraft";
 import { LampPicture } from "./GameParts";
@@ -49,7 +50,7 @@ function DateForm({
   };
 
   return (
-    <form className={styles.dateForm} id={id} noValidate onSubmit={save}>
+    <form {...PRIVATE_FORM} className={styles.dateForm} id={id} noValidate onSubmit={save}>
       <label>
         Year
         <input

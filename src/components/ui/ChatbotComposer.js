@@ -2,6 +2,7 @@
 
 import { Square } from "lucide-react";
 import { useRef } from "react";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { SendIcon, useAnimatedIconTrigger } from "./AnimatedLucideIcons";
 
 export function shouldSubmitChatKey(event) {
@@ -29,6 +30,7 @@ export function ChatbotComposer({
   return (
     <div className="flex-shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4">
       <form
+        {...PRIVATE_FORM}
         className="rounded-[22px] bg-public-surface p-2 shadow-[0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_11%,transparent),0_12px_30px_-18px_color-mix(in_oklch,var(--color-public-night)_40%,transparent)] transition-shadow duration-200 ease-out focus-within:shadow-[0_0_0_2px_color-mix(in_oklch,var(--color-public-blue)_55%,transparent),0_12px_30px_-18px_color-mix(in_oklch,var(--color-public-night)_40%,transparent)] motion-reduce:transition-none"
         onSubmit={onSubmit}
       >

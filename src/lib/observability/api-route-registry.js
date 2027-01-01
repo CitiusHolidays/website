@@ -69,6 +69,11 @@ const ROUTE_DEFINITIONS = {
     methods: ["GET"],
     responseMode: "json",
   },
+  "/api/early-form": {
+    family: "security",
+    methods: ["POST"],
+    responseMode: "delegated",
+  },
   "/api/event-photo-booth/events": {
     family: "engagement",
     methods: ["POST"],

@@ -1,14 +1,40 @@
 import { NextResponse } from "next/server";
+import { withoutPrivateParams } from "@/lib/privateAddress";
 import { withReturnPathHeader } from "@/lib/requestReturnPath";
 
-// Hands the requested Staff Workspace path to the portal layout, so a signed-out visitor is sent
-// back to that page after signing in. No auth decision is made here.
+const isStaffWorkspace = (pathname) => pathname === "/portal" || pathname.startsWith("/portal/");
+
+/**
+ * Hands the requested Staff Workspace path to the portal layout, so a signed-out visitor is sent
+ * back to that page after signing in. No auth decision is made here.
+ *
+ * An old address can hold a password or a message, from a form that was sent before its scripts were
+ * there. The browser is sent to the same page without them before the page or its counters run.
+ */
 export function proxy(request) {
-  return NextResponse.next({
-    request: { headers: withReturnPathHeader(request.headers, request.url) },
-  });
+  const address = new URL(request.url);
+  if (isStaffWorkspace(address.pathname)) {
+    return NextResponse.next({
+      request: { headers: withReturnPathHeader(request.headers, request.url) },
+    });
+  }
+  const clean = withoutPrivateParams(address);
+  if (clean.searchParams.size === address.searchParams.size) {
+    return NextResponse.next();
+  }
+  const answer = NextResponse.redirect(clean, 303);
+  answer.headers.set("Cache-Control", "no-store");
+  answer.headers.set("Referrer-Policy", "no-referrer");
+  return answer;
 }
 
 export const config = {
-  matcher: ["/portal", "/portal/:path*"],
+  matcher: [
+    "/portal",
+    "/portal/:path*",
+    "/auth",
+    "/auth/:path*",
+    // Only for an address that the Contact form made. Any other visit does not pass through here.
+    { has: [{ key: "message", type: "query" }], source: "/contact" },
+  ],
 };

@@ -2,6 +2,7 @@
 
 import { type ComponentProps, type ReactNode, useRef } from "react";
 import type { NamedProblems } from "@/lib/portal/fieldProblems";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { FormChecksContext, useFieldMessage } from "./formChecksContext";
 import { type FormChecks, useFormChecks } from "./useFormChecks";
 
@@ -66,7 +67,7 @@ export function PortalForm({ children, onSubmit, problems, ...props }: PortalFor
     }
   };
   return (
-    <form {...props} noValidate onSubmit={submit}>
+    <form {...props} {...PRIVATE_FORM} noValidate onSubmit={submit}>
       <FormChecksProvider checks={checks}>{children}</FormChecksProvider>
     </form>
   );

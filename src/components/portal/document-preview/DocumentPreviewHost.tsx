@@ -34,6 +34,7 @@ import {
 } from "@/lib/portal/documentPreview";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import {
   isRuntimeBoolean,
   isRuntimeFunction,
@@ -523,6 +524,7 @@ function DocumentPreviewHeader({
       </div>
       {canSearch ? (
         <form
+          {...PRIVATE_FORM}
           className="flex min-w-64 items-center gap-1"
           onSubmit={(event) => {
             event.preventDefault();

@@ -7,6 +7,7 @@ import { type FormEvent, type RefObject, useEffect, useRef, useState } from "rea
 import { Button } from "@/components/ui/application-button";
 import { signInHrefWithReturn } from "@/lib/auth-return-path";
 import { getAuthVariant } from "@/lib/auth-sign-in-targets";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { ProfileInput } from "../AccountUi";
 import { savePhoneNumber } from "./paymentRequests";
 import {
@@ -71,7 +72,7 @@ function PhoneForm({ name, onSaved }: { name: string; onSaved: () => void }) {
     }
   };
   return (
-    <form className="mt-4 max-w-sm" noValidate onSubmit={submit} ref={formRef}>
+    <form {...PRIVATE_FORM} className="mt-4 max-w-sm" noValidate onSubmit={submit} ref={formRef}>
       <ProfileInput
         autoComplete="tel"
         disabled={saving}

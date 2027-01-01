@@ -11,6 +11,7 @@ import {
 import { useEffect, useReducer, useRef } from "react";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { getContactIntentPrefill } from "@/lib/public/contactIntent";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
@@ -429,6 +430,7 @@ function ContactEnquiryForm({ form, initialValues }) {
 
   return (
     <form
+      {...PRIVATE_FORM}
       aria-busy={buttonState === "processing"}
       className="space-y-7"
       hidden={submitted}

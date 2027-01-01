@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { type ChosenNameProblem, checkChosenName } from "@/lib/sacredBharat/chosenName";
 import { levelForPoints } from "@/lib/sacredBharat/scoring";
 import { PLACES } from "./GameParts";
@@ -102,7 +103,7 @@ function NameForm({ current, onDone }: { current?: string; onDone?: () => void }
     }
   };
   return (
-    <form noValidate onSubmit={submit}>
+    <form {...PRIVATE_FORM} noValidate onSubmit={submit}>
       <label>
         Name others will see
         <input

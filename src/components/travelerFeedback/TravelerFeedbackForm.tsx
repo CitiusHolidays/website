@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { Input, Textarea } from "@/components/ui/application-field";
 import { inputVariants } from "@/components/ui/application-field-variants";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { cn } from "@/lib/utils";
 import logo from "@/static/logos/logo.webp";
 import FeedbackTripPhoto from "./FeedbackTripPhoto";
@@ -289,7 +290,12 @@ function ResponseForm({ token, form }: { token: string; form: PublicFeedbackForm
             </p>
           </section>
         ) : (
-          <form aria-busy={busy} aria-describedby={`${id}-guidance`} onSubmit={submit}>
+          <form
+            {...PRIVATE_FORM}
+            aria-busy={busy}
+            aria-describedby={`${id}-guidance`}
+            onSubmit={submit}
+          >
             <header>
               <h1 className={headingClass}>How was your trip?</h1>
               <p

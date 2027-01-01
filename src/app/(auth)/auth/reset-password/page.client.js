@@ -9,6 +9,7 @@ import { AuthRecoveryTransition } from "@/components/auth/AuthRecoveryTransition
 import { authClient } from "@/lib/auth-client";
 import { formatAuthRecoveryError } from "@/lib/auth-errors";
 import { authRecoveryHref, getAuthVariantFromArea } from "@/lib/auth-sign-in-targets";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 
 const RECOVERY_LINK_CLASS =
   "inline-flex min-h-11 items-center gap-2 rounded-sm font-medium text-auth-accent-ink text-sm transition-colors hover:text-auth-accent-ink/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2";
@@ -82,7 +83,7 @@ function ResetPasswordFields({
   showPassword,
 }) {
   return (
-    <form aria-busy={isLoading} className="space-y-5" onSubmit={onSubmit}>
+    <form {...PRIVATE_FORM} aria-busy={isLoading} className="space-y-5" onSubmit={onSubmit}>
       <div className="group">
         <label
           className="mb-1.5 ml-1 block font-medium text-[#0f172a] text-sm"

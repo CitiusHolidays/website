@@ -9,6 +9,7 @@ import { AuthRecoveryTransition } from "@/components/auth/AuthRecoveryTransition
 import { authClient } from "@/lib/auth-client";
 import { formatAuthRecoveryError } from "@/lib/auth-errors";
 import { authRecoveryHref, getAuthVariantFromArea } from "@/lib/auth-sign-in-targets";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 
 function ForgotPasswordForm() {
   // The sign-in page that sent the person here; the reset email and "Back to sign in" return to it.
@@ -70,7 +71,12 @@ function ForgotPasswordForm() {
         ) : null}
 
         {status.type === "success" ? null : (
-          <form aria-busy={isLoading} className="space-y-5" onSubmit={handleSubmit}>
+          <form
+            {...PRIVATE_FORM}
+            aria-busy={isLoading}
+            className="space-y-5"
+            onSubmit={handleSubmit}
+          >
             <div className="group">
               <label
                 className="mb-1.5 ml-1 block font-medium text-[#0f172a] text-sm"

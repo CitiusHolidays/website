@@ -4,6 +4,7 @@ import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react
 import { useId, useRef, useState } from "react";
 import { tripFromTalk } from "@/lib/concierge/tripFromTalk";
 import { submissionIdentity } from "@/lib/contact/submissionIdentity";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import {
   describeSacredBharatIntentContext,
   normalizeSacredBharatIntentContext,
@@ -412,6 +413,7 @@ function InboundHandoffForm({
 }) {
   return (
     <form
+      {...PRIVATE_FORM}
       aria-busy={status.state === "sending"}
       className="mt-3 space-y-3"
       id={formRegionId}
