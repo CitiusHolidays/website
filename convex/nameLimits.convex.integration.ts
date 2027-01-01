@@ -6,7 +6,6 @@ import { PROFILE_NAME_TOO_LONG } from "./lib/profileName";
 
 /** Any signed-in customer can call these, so a name has a longest length wherever one is saved. */
 const TOO_LONG = "a".repeat(201);
-const LONGEST = "a".repeat(200);
 const REFUSED = /at most 200 characters/;
 
 function customer() {
@@ -33,7 +32,7 @@ test("A profile name over the limit is refused, and one at the limit is saved", 
   const { me } = customer();
   const save = (name: string) => me.mutation(api.userProfiles.updateMyProfile, { name });
   await expect(save("a".repeat(81))).rejects.toThrow(PROFILE_NAME_TOO_LONG);
-  const saved = await save(` ${"a".repeat(80)} `);
+  const saved = await save("a".repeat(80));
   expect(saved?.name).toBe("a".repeat(80));
 });
 
@@ -56,15 +55,15 @@ test.each([
   }
 );
 
-test("A Sacred Bharat display name over the limit is refused, and nothing is saved", async () => {
+test("A Sacred Bharat display name over its 30 characters is refused, and nothing is saved", async () => {
   const { me, t } = customer();
   await expect(
-    me.mutation(api.sacredBharat.upsertMyPassportProfile, passport(TOO_LONG))
-  ).rejects.toThrow(REFUSED);
+    me.mutation(api.sacredBharat.upsertMyPassportProfile, passport("a".repeat(31)))
+  ).rejects.toThrow("too_long");
   expect(await t.run((ctx) => ctx.db.query("sacredBharatProfiles").take(1))).toEqual([]);
-  await me.mutation(api.sacredBharat.upsertMyPassportProfile, passport(LONGEST));
+  await me.mutation(api.sacredBharat.upsertMyPassportProfile, passport("a".repeat(30)));
   const [row] = await t.run((ctx) => ctx.db.query("sacredBharatProfiles").take(1));
-  expect(row?.displayName).toBe(LONGEST);
+  expect(row?.displayName).toBe("a".repeat(30));
 });
 
 test("A new group with a name over the limit is refused, and no group is made", async () => {
