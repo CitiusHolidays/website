@@ -238,7 +238,7 @@ function ConfirmedTripPackets({
           className="account-display text-2xl text-[var(--account-ink)] sm:text-3xl"
           id="confirmed-trip-packets-heading"
         >
-          Confirmed trip packet
+          {packets.length > 1 || hasMore ? "Your confirmed trips" : "Your confirmed trip"}
         </h2>
         <p className="mt-1 text-[var(--account-muted)] text-sm">
           A read-only record of your confirmed travel.
@@ -300,6 +300,8 @@ function JourneyOverview({
   const isConfirmed = ({ booking }) => booking.status === "confirmed";
   const primaryJourney = upcomingBookings.find(isConfirmed) ?? upcomingBookings[0];
   const otherJourneys = upcomingBookings.filter((journey) => journey !== primaryJourney);
+  // A confirmed trip stands above, so "No upcoming trips" would deny it.
+  const hasConfirmedTrip = confirmedTrips.length > 0 || confirmedTripsHasMore;
   return (
     <m.div
       animate="visible"
@@ -329,50 +331,52 @@ function JourneyOverview({
         referenceNow={referenceNow}
         reminders={reminders}
       />
-      <section aria-labelledby="upcoming-journey-heading">
-        <div className="mb-4 flex items-end justify-between gap-4">
-          <h2
-            className="account-display text-2xl text-[var(--account-ink)] sm:text-3xl"
-            id="upcoming-journey-heading"
-          >
-            Upcoming journey
-          </h2>
-          {upcomingBookings.length > 1 ? (
-            <span className="text-[var(--account-muted)] text-xs">
-              {upcomingBookings.length} journeys
-            </span>
-          ) : null}
-        </div>
-
-        {primaryJourney ? (
-          <div className="space-y-4">
-            <JourneyOverviewCard
-              booking={primaryJourney}
-              onOpen={onOpenBooking}
-              referenceNow={referenceNow}
-              tripKey={primaryJourney.tripKey}
-            />
+      {primaryJourney || !hasConfirmedTrip ? (
+        <section aria-labelledby="upcoming-journey-heading">
+          <div className="mb-4 flex items-end justify-between gap-4">
+            <h2
+              className="account-display text-2xl text-[var(--account-ink)] sm:text-3xl"
+              id="upcoming-journey-heading"
+            >
+              Upcoming journey
+            </h2>
             {upcomingBookings.length > 1 ? (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {otherJourneys.map((booking) => (
-                  <PastJourneyCard
-                    booking={booking}
-                    key={booking.booking.id}
-                    onOpen={onOpenBooking}
-                    tripKey={booking.tripKey}
-                  />
-                ))}
-              </div>
+              <span className="text-[var(--account-muted)] text-xs">
+                {upcomingBookings.length} journeys
+              </span>
             ) : null}
           </div>
-        ) : (
-          <EmptyInfoCard
-            icon={<Compass size={21} />}
-            text="When you book your next trip with Citius, its dates and itinerary will appear here."
-            title="No upcoming trips"
-          />
-        )}
-      </section>
+
+          {primaryJourney ? (
+            <div className="space-y-4">
+              <JourneyOverviewCard
+                booking={primaryJourney}
+                onOpen={onOpenBooking}
+                referenceNow={referenceNow}
+                tripKey={primaryJourney.tripKey}
+              />
+              {upcomingBookings.length > 1 ? (
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {otherJourneys.map((booking) => (
+                    <PastJourneyCard
+                      booking={booking}
+                      key={booking.booking.id}
+                      onOpen={onOpenBooking}
+                      tripKey={booking.tripKey}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <EmptyInfoCard
+              icon={<Compass size={21} />}
+              text="When you book your next trip with Citius, its dates and itinerary will appear here."
+              title="No upcoming trips"
+            />
+          )}
+        </section>
+      ) : null}
 
       {primaryJourney ? (
         <section aria-label="Upcoming journey travel details" className="grid gap-4 lg:grid-cols-2">

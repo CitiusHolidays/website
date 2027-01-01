@@ -6,6 +6,7 @@ import { useId } from "react";
 import { accountPaymentsHref } from "@/lib/account/accountAddress";
 import { dateRange, packForConfirmedTrip, planOfConfirmedTrip } from "@/lib/account/arrivalPack";
 import { formatCount } from "@/lib/countMessage";
+import { getJourneyAccessLabel } from "./AccountUi";
 import { ArrivalPackButton } from "./ArrivalPackButton";
 import { DayPlan, PLAN_LINK, planTitleClass } from "./DayPlan";
 import { TripReminder } from "./TripReminder";
@@ -74,11 +75,11 @@ function TripRecord({ canPay, hasArrivalPacks, id, referenceNow, reminders, trip
       <dl>
         <Fact label="Status" value="Confirmed" />
         {trip.queryCode ? <Fact label="Reference" value={trip.queryCode} /> : null}
-        <Fact label="Job card" value={trip.jobCode || "In preparation"} />
-        <Fact label="Preparation status" value={trip.jobStatus || "Confirmed offer received"} />
+        <Fact label="Trip number" value={trip.jobCode || "In preparation"} />
+        <Fact label="Preparation status" value={trip.jobStatus || "We have your booking"} />
         <Fact
-          label="Your access"
-          value={trip.entitlement?.role === "organizer" ? "Organizer access" : "Traveller access"}
+          label="Your role"
+          value={getJourneyAccessLabel(trip.entitlement ?? { role: "traveller" })}
         />
       </dl>
       {canPay ? (
@@ -91,8 +92,8 @@ function TripRecord({ canPay, hasArrivalPacks, id, referenceNow, reminders, trip
       ) : null}
       <TripReminder referenceNow={referenceNow} reminders={reminders} trip={trip} />
       <p className="mt-5 text-pretty text-[var(--account-muted)] text-sm leading-normal">
-        This packet reflects the confirmed Citius record and cannot change staff, payment, passport,
-        or visa records.
+        This is your trip as we confirmed it. You cannot change it here. If something is wrong,
+        please contact us.
       </p>
     </section>
   );

@@ -12,17 +12,15 @@ test.describe("@criticaL Customer Account entitlement", () => {
     await page.goto("/account");
 
     await expect(
-      page.getByRole("heading", { exact: true, level: 2, name: "Confirmed trip packet" })
+      page.getByRole("heading", { exact: true, level: 2, name: "Your confirmed trip" })
     ).toBeVisible({ timeout: 30_000 });
     const packet = page.locator("article").filter({ hasText: "Q-E2E-CUSTOMER-ACCOUNT" });
     await expect(packet).toBeVisible();
     await expect(packet.getByRole("heading", { name: "E2E Customer Journey" })).toBeVisible();
-    await expect(packet.getByText("Organizer access")).toBeVisible();
+    await expect(packet.getByText("You organise this trip")).toBeVisible();
     await expect(packet.getByText("In preparation")).toBeVisible();
-    await expect(packet.getByText("Confirmed offer received")).toBeVisible();
-    await expect(
-      packet.getByText(/cannot change staff, payment, passport, or visa records/i)
-    ).toBeVisible();
+    await expect(packet.getByText("We have your booking")).toBeVisible();
+    await expect(packet.getByText(/You cannot change it here/)).toBeVisible();
     await expect(packet.getByText(/selling price|tax rate|created by|payment id/i)).toHaveCount(0);
 
     await page.getByRole("button", { exact: true, name: "Profile" }).click();
