@@ -49,8 +49,10 @@ test("a payment not in rupees says what is left of it, and to look at Received b
   });
   const part = paymentWords(row({ ...paid, refundedMinor: 2000 }));
   expect(part.what).toContain("INV-7, and USD 20 was refunded.");
-  expect(part.advice).toContain("If Received on INV-7 already counts only the USD 30 left, mark");
-  expect(part.advice).toContain("refund the rest in Cashfree");
+  // Received can hold the whole payment too, so nothing tells them to add more to it.
+  expect(part.advice).toBe(
+    "If Received on INV-7 includes this payment, make sure it counts only the USD 30 left, then mark this as checked. If not, refund the rest in Cashfree, or add its value in rupees to Received and mark this as checked."
+  );
 });
 
 test("an amount shows its paise only when it has some", () => {

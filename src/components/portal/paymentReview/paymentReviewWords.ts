@@ -123,7 +123,7 @@ export function paymentWords(row: PaymentRow) {
       };
     case "other_currency":
       return {
-        advice: `If Received on ${invoice} already ${left ? `counts only the ${left} left` : "includes it"}, mark this as checked. If not, refund ${left ? "the rest" : "it"} in Cashfree, or add its value in rupees to Received and mark this as checked.`,
+        advice: `If Received on ${invoice} ${left ? `includes this payment, make sure it counts only the ${left} left, then` : "already includes it,"} mark this as checked. If not, refund ${left ? "the rest" : "it"} in Cashfree, or add its value in rupees to Received and mark this as checked.`,
         what: `${amount} came in on a payment link of ${invoice}${left ? `, and ${money(row.refundedMinor, row.currency)} was refunded` : ""}. Only rupees are added automatically, so this was not.`,
       };
     case "other_currency_added":
