@@ -6,6 +6,7 @@ import {
 } from "@/lib/portal/notificationTargets";
 import { isRecordKind } from "@/lib/portal/recordLink";
 import { serializeUrlFilterState } from "@/lib/portal/urlFilterState";
+import { isQueryDecided } from "@/lib/portal/workflow";
 
 function focusedQueryRows(targetId, detail) {
   if (
@@ -97,6 +98,18 @@ export function syncNotificationDeepLink({
   }
 
   if (!isDeepLinkDataReady(resolved.modal, deepLinkCollections)) {
+    return;
+  }
+
+  // A notice or an email keeps asking for the decision after it was made. There is nothing left to
+  // decide, so it opens the query, in place of this address: Back does not come here again.
+  if (
+    resolved.modal === "salesDecision" &&
+    isQueryDecided(queryRows.find((row) => row.id === resolved.entityId))
+  ) {
+    const params = new URLSearchParams(searchParams);
+    params.set("open", "query");
+    window.history.replaceState(window.history.state, "", `${pathname}?${params}`);
     return;
   }
 

@@ -41,14 +41,14 @@ afterAll(() => {
   dom.window.close();
 });
 
+/** Still to be decided, and not in the list that is loaded. */
 const retained = {
   clientName: "Acme",
-  contractingStatus: "Order Lost",
+  contractingStatus: "Proposal sent",
   id: "lost-123",
-  lostReason: "Competition",
   paxCount: 10,
   queryCode: "Q-123",
-  salesStatus: "Order Lost",
+  salesStatus: "Proposal in discussion",
 };
 
 async function mountNotification(open = "salesDecision", id = "lost-123", has = () => true) {
@@ -266,5 +266,33 @@ test("A link to a query is left to the record drawer: no form, no error, and the
     id: "lost-123",
     open: "query",
   });
+  await view.unmount();
+});
+
+for (const status of ["Order Confirmed", "Order Lost"]) {
+  test(`A notice that asks for a decision opens the query once it is ${status}`, async () => {
+    list = { results: [], status: "Exhausted" };
+    detail = undefined;
+    const view = await mountNotification("salesDecision", "lost-123");
+    detail = { ...retained, contractingStatus: status, salesStatus: status };
+    await view.render();
+    expect(view.opened).toEqual([]);
+    expect(view.errors).toEqual([]);
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+      id: "lost-123",
+      open: "query",
+    });
+    await view.unmount();
+  });
+}
+
+test("The decision form stays open while its own save confirms the query", async () => {
+  list = { results: [], status: "Exhausted" };
+  detail = retained;
+  const view = await mountNotification("salesDecision", "lost-123");
+  expect(view.opened).toHaveLength(1);
+  detail = { ...retained, contractingStatus: "Order Confirmed", salesStatus: "Order Confirmed" };
+  await view.render();
+  expect(new URLSearchParams(window.location.search).get("open")).toBe("salesDecision");
   await view.unmount();
 });

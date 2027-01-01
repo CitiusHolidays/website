@@ -28,6 +28,11 @@ export function getPipelineStage(query) {
   return "Query Received";
 }
 
+/** Sales Decision is final once the order is confirmed or lost. */
+export function isQueryDecided(query) {
+  return ["Order Confirmed", "Order Lost"].includes(getPipelineStage(query));
+}
+
 export function getPipelineBuckets(queries = []) {
   const buckets = Object.fromEntries(PIPELINE_STAGES.map((stage) => [stage, []]));
   for (const query of queries) {
