@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
-import { type Contents, codeDoubt, newTestDoubt, testDoubt } from "./harmless";
+import { type Contents, codeDoubt, newTestDoubt, TEST_FILE, testDoubt } from "./harmless";
+import { testsChangedWithCode, weakerChecks } from "./warning-signs";
 
 /**
  * Says whether a change needs a second reader, why, and which files to read first. It names what is
@@ -109,8 +110,11 @@ const TOPICS: readonly Topic[] = [
   },
 ];
 
-const TEST_FILE =
-  /\.(?:test|spec|contract)\.|\.convex\.integration\.|\.mounted\.|\.fixture\.|^e2e\//;
+/** The names of the risks, in order. The table in docs/agents/second-reader.md must match. */
+export const RISKS = TOPICS.map(({ risk }) => risk);
+/** All that goes without a second reader, as the answer and that page both say it. */
+export const GOES_WITHOUT = "plain documents, added tests, or changes to comments or layout only";
+
 const PLAIN_DOCUMENT = /^(?:docs|diagrams)\/.*\.(?:md|svg|png|excalidraw)$/;
 /** The digest of the backend's source that a test keeps in step. It says nothing by itself. */
 const FINGERPRINT = "convex/e2eDeploymentIdentity.ts";
@@ -331,11 +335,20 @@ const SENTENCE_END = /\.$/;
 /** "It adds a test that is skipped." reads as "adds a test that is skipped" in a list. */
 const asPhrase = (risk: string) => risk.replace(SENTENCE_START, "").replace(SENTENCE_END, "");
 
-function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number) {
+const MOST_NAMED = 3;
+/** One line for a warning sign, which says so too when there is nothing. */
+function signLine(sign: string, found: readonly string[]) {
+  const more = found.length > MOST_NAMED ? ` and ${found.length - MOST_NAMED} more` : "";
+  const named = found.slice(0, MOST_NAMED).join(", ");
+  return `${sign}: ${found.length > 0 ? `${found.length} (${named}${more})` : "none"}`;
+}
+
+function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, files: readonly ChangedFile[]) {
+  const count = files.length;
   console.log(
     needed
       ? "Second reader: NEEDED"
-      : `Second reader: not needed. All ${count} files are plain documents, added tests, or changes to comments or layout only.`
+      : `Second reader: not needed. All ${count} files are ${GOES_WITHOUT}.`
   );
   if (reasons.length > 0) {
     const counted = reasons.map(({ paths, risk }) =>
@@ -353,8 +366,10 @@ function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number
       console.log(`   and ${readFirst.length - MOST_LISTED} more`);
     }
   }
+  console.log(`\n${signLine("Checks switched off or lists raised", weakerChecks(files))}`);
+  console.log(signLine("Old tests changed with the code they guard", testsChangedWithCode(files)));
   console.log(
-    "\nThis says who should read it, not whether to merge. The owner approves every merge."
+    "\nThis says who should read it, not whether to merge. The owner approves every merge. How: docs/agents/second-reader.md"
   );
 }
 
@@ -362,11 +377,11 @@ function printAnswer({ needed, readFirst, reasons }: ReviewAnswer, count: number
 function judge(base: string | undefined, head: string | undefined) {
   try {
     const files = changeAgainst(base ?? mainBranch(), head);
-    return { answer: reviewAnswer(files), count: files.length };
+    return { answer: reviewAnswer(files), files };
   } catch (error) {
     const why = `The change could not be read: ${error instanceof Error ? error.message : error}`;
     const answer = { needed: true, readFirst: [], reasons: [{ paths: [], risk: why, why }] };
-    return { answer, count: 0 };
+    return { answer, files: [] };
   }
 }
 
@@ -376,14 +391,18 @@ if (import.meta.main) {
     console.log(formatCliHelp(REVIEW_CLI));
   } else {
     const { base, head, json } = parsed.values;
-    const { answer, count } = judge(
+    const { answer, files } = judge(
       base ? String(base) : undefined,
       head ? String(head) : undefined
     );
     if (json) {
-      console.log(JSON.stringify(answer));
+      const warnings = {
+        testsChangedWithCode: testsChangedWithCode(files),
+        weakerChecks: weakerChecks(files),
+      };
+      console.log(JSON.stringify({ ...answer, warnings }));
     } else {
-      printAnswer(answer, count);
+      printAnswer(answer, files);
     }
   }
 }

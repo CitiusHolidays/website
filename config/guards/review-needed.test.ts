@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
-import { type ChangedFile, readDiff, reviewAnswer } from "./review-needed";
+import { type ChangedFile, GOES_WITHOUT, RISKS, readDiff, reviewAnswer } from "./review-needed";
 
 /** Every file that decides what is checked, or how strictly. */
 const LOCKED =
@@ -10,6 +11,8 @@ const LOCKED =
 function file(path: string, added: string[] = ["a"], more: Partial<ChangedFile> = {}): ChangedFile {
   return { added, path, removed: [], status: "changed", ...more };
 }
+const PAGE_ROW = /^\| (.+) \| `(.+)` \|$/gm;
+const SPACES = /\s+/g;
 const needed = (...files: ChangedFile[]) => reviewAnswer(files).needed;
 
 describe("A second reader is always needed", () => {
@@ -397,4 +400,31 @@ Binary files /dev/null and b/p.png differ
     { added: [], path: "gone.ts", previousPath: undefined, removed: ["x"], status: "deleted" },
     { added: ["(binary)"], path: "p.png", previousPath: undefined, removed: [], status: "added" },
   ]);
+});
+
+describe("The page for people says what the command says", () => {
+  const root = resolve(import.meta.dir, "../..");
+  const page = readFileSync(resolve(root, "docs/agents/second-reader.md"), "utf8");
+  const rows = [...page.matchAll(PAGE_ROW)].map(([, risk = "", path = ""]) => ({ path, risk }));
+
+  test("The same risks, in the same order", () => {
+    expect(rows.map(({ risk }) => risk)).toEqual(RISKS);
+  });
+
+  test("Each example is a real file, and the command gives it that risk", () => {
+    for (const { path, risk } of rows) {
+      expect(existsSync(resolve(root, path))).toBe(true);
+      expect(reviewAnswer([file(path)]).reasons.map((reason) => reason.risk)).toContain(risk);
+    }
+  });
+
+  test("The same kinds of change go without a reader", () => {
+    expect(page.replace(SPACES, " ")).toContain(`all ${GOES_WITHOUT}.`);
+  });
+
+  test("It is short enough to be read", () => {
+    expect(page.split("\n").length).toBeLessThan(61);
+    const brief = readFileSync(resolve(root, "docs/agents/brief-template.md"), "utf8");
+    expect(brief.split("\n").length).toBeLessThan(41);
+  });
 });

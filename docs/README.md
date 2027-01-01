@@ -133,6 +133,8 @@ provider or production proof.
 - [Specification handoff](agents/spec-handoff.md) - artifact kinds, readiness, authorization, and structural check.
 - [Specification template](agents/templates/spec.md) - reusable implementation handoff profile.
 - [UI change brief](agents/ui-change-brief.md) - preservation-first visible-state and accessibility extension.
+- [Second reader](agents/second-reader.md) - when a change needs one, what they get, and the warning signs.
+- [Brief template](agents/brief-template.md) - how one job is handed to a worker.
 - [Change-program brief](agents/change-program-brief.md) - local multi-ticket brief how-to.
 - [Triage labels](agents/triage-labels.md) - repository label vocabulary.
 - [React Doctor triage](agents/react-doctor-triage.md) - pinned local frontend analyzer.
