@@ -1636,6 +1636,19 @@ describe("Money of the trip names no group", () => {
     });
   });
 
+  test.each([
+    ["oneGroup", false],
+    ["wholeTrip", true],
+  ] as const)("that it was paid back is offered as it is accepted: %s", async (who, offered) => {
+    const { actor, expenseId, t } = await accounts(who);
+    await t.run((ctx) => ctx.db.patch("expenseEntries", expenseId, { approvalStatus: "Approved" }));
+    const row = await actor.query(f.getExpenseListRow, { expenseId });
+    expect(row?.canSetPaidBack).toBe(offered);
+    expect(await outcome(actor.mutation(f.setExpensePaidBack, { expenseId, paidBack: true }))).toBe(
+      offered ? "saved" : NO
+    );
+  });
+
   test("who may manage every expense decides on the trip's, also with one group", async () => {
     for (const [, write] of writes.slice(3)) {
       const a = await accounts("oneGroup");
