@@ -1,0 +1,13 @@
+crm/documentPreview:getStatus for Admin
+  canRetry: false
+  errorCode: null
+  fileName: "file.pdf"
+  generation: 0
+  mimeType: "application/pdf"
+  pageCount: null
+  previewKind: "pdf"
+  sheetCount: null
+  sourceId: "<commercialFiles workingFile>"
+  sourceType: "commercialFile"
+  status: "ready"
+  warningCodes: []

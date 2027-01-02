@@ -1,0 +1,3 @@
+crm/fieldPassportActions:getFieldPassportFile (action)
+  no  FORBIDDEN: everyone else
+  no  Passports open in the app from the day before the trip starts until the day after it ends: Tour Manager, Outside Manager

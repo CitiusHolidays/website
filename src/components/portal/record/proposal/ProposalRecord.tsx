@@ -11,6 +11,8 @@ import {
 } from "../../workspace/portalWorkspaceListHelpers";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { linkedQueryCount, previewQueries } from "../../workspace/proposalList/linkedQueryPreview";
+import { editedLine } from "../editedLine";
+import { askedFact } from "../missingFact";
 import { canReadQueryRecord } from "../query/queryRecordModel";
 import {
   RecordBody,
@@ -20,12 +22,13 @@ import {
   RecordTitle,
 } from "../RecordDocument";
 import { RecordFileRow, RecordLinkRow, RecordRows, RecordSectionAction } from "../RecordParts";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps, RecordWorkspace } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
 import {
   canReadProposal,
+  missingFacts,
   priceFacts,
   progressFacts,
   proposalChips,
@@ -102,12 +105,14 @@ function ProposalDocument({
   workspace: RecordWorkspace;
 }) {
   const { main, menu, openFiles } = proposalRecordActions(proposal, workspace);
+  const asked = askedFact([main, ...menu], missingFacts(proposal));
   return (
     <>
       <RecordHeader
         actions={menu}
         area={AREA}
         code={proposal.proposalCode ?? ""}
+        edited={editedLine(proposal.lastEditedAt ?? proposal.updatedAt, proposal.lastEditedByName)}
         main={main}
         noun={NOUN}
         state={
@@ -124,15 +129,18 @@ function ProposalDocument({
           title={proposal.clientName || proposal.proposalCode || "Proposal"}
         />
         <div className="mt-6">
-          <RecordSection title="Itinerary">
-            {proposal.itinerarySummary?.trim() ? (
-              <p className="max-w-prose whitespace-pre-line text-pretty break-words text-brand-dark text-sm leading-relaxed">
-                {proposal.itinerarySummary.trim()}
-              </p>
-            ) : (
-              <p className="text-brand-muted text-sm">No itinerary yet.</p>
-            )}
-          </RecordSection>
+          <MissingFactPrompt asked={asked} />
+          {asked?.id === "itinerary" ? null : (
+            <RecordSection title="Itinerary">
+              {proposal.itinerarySummary?.trim() ? (
+                <p className="max-w-prose whitespace-pre-line text-pretty break-words text-brand-dark text-sm leading-relaxed">
+                  {proposal.itinerarySummary.trim()}
+                </p>
+              ) : (
+                <p className="text-brand-muted text-sm">No itinerary yet.</p>
+              )}
+            </RecordSection>
+          )}
           <RecordSection
             action={
               loadMoreQueries ? (

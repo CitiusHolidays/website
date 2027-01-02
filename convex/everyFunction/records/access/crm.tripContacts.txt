@@ -1,0 +1,12 @@
+crm/tripContacts:list (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/tripContacts:remove (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/tripContacts:save (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide

@@ -1,0 +1,9 @@
+crm/notificationEmailLedger:listDeliverySummary (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  no  FORBIDDEN: everyone else
+  yes answered (c): Sales Head
+  yes answered (d): Contracting Head, Operations Head, Head of Ticketing
+  yes answered (e): Accounts Head
+  yes answered (f): HR
+  yes answered (g): Director Cement

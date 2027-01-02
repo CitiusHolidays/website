@@ -1,0 +1,12 @@
+a PNR
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    textarea Job Card: JC/SA/001/26-27 - Journey Textiles
+    text PNR (needed): JRNY01
+    list Flight: No flight [No flight, Thu 10/12/2026, 09:00 · JA 100 BOM-GYD · Journey Air · Outbound]
+    text Airline: Journey Air
+    text Route: BOM-GYD
+    text Fare Type: nothing yet
+    number Total Seats: 4
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

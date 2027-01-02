@@ -1,0 +1,47 @@
+crm/leave:balances for Admin
+  - {"accruedDays":0,"availableDays":21,"carriedForwardDays":10,"encashableDays":11,"fiscalYear":"2026-2027","leaveType":"Privilege","openingDays":21,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":8,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Casual","openingDays":8,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":10,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Sick","openingDays":10,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":182,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Maternity","openingDays":182,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":10,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Paternity","openingDays":10,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":5,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Bereavement","openingDays":5,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+  - {"accruedDays":0,"availableDays":5,"carriedForwardDays":0,"encashableDays":0,"fiscalYear":"2026-2027","leaveType":"Marriage","openingDays":5,"staffId":"<staffUsers Admin>","staffName":"Admin","usedDays":0}
+crm/leave:getListRow for Admin
+  canApproveFinal: false
+  canApproveHead: true
+  canApproveHr: false
+  canDelete: true
+  canEdit: true
+  canReject: true
+  createdAt: "now"
+  days: 2
+  decisionNote: ""
+  department: "General"
+  endDate: "2026-11-26"
+  finalAuthorityName: ""
+  finalDecisionNote: ""
+  finalReviewStatus: "Approved"
+  finalReviewedByName: ""
+  fiscalYear: "2026-2027"
+  headApproverName: ""
+  headDecisionNote: ""
+  headReviewStatus: "Pending"
+  headReviewedByName: ""
+  headReviewerRole: "Sales Head"
+  hrCopyName: ""
+  hrReviewStatus: "Pending"
+  hrReviewedByName: ""
+  id: "<staffLeaveRecords #1>"
+  leaveType: "Casual"
+  reason: "Family"
+  staffEmail: "sales@citius.test"
+  staffId: "<staffUsers Sales>"
+  staffName: "Sales"
+  startDate: "2026-11-25"
+  status: "Pending"
+  updatedAt: "now"
+crm/leave:list for Admin
+  - {"canApproveFinal":false,"canApproveHead":true,"canApproveHr":false,"canDelete":true,"canEdit":true,"canReject":true,"createdAt":"now","days":2,"decisionNote":"","department":"General","endDate":"2026-11-26","finalAuthorityName":"","finalDecisionNote":"","finalReviewStatus":"Approved","finalReviewedByName":"","fiscalYear":"2026-2027","headApproverName":"","headDecisionNote":"","headReviewStatus":"Pending","headReviewedByName":"","headReviewerRole":"Sales Head","hrCopyName":"","hrReviewStatus":"Pending","hrReviewedByName":"","id":"<staffLeaveRecords #1>","leaveType":"Casual","reason":"Family","staffEmail":"sales@citius.test","staffId":"<staffUsers Sales>","staffName":"Sales","startDate":"2026-11-25","status":"Pending","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

@@ -15,13 +15,18 @@ export interface OperationsState {
   driveOff: string;
   drops: TripDrops;
   /** This thing is finished: says so, and goes on to the next one. */
-  finish: (options?: {
-    message?: string;
-    next?: string;
-    undo?: () => Promise<object | null>;
-    /** What opens once it is undone. */
-    undoneTo?: string;
-  }) => void;
+  finish: (
+    options?: {
+      message?: string;
+      next?: string;
+      undo?: () => Promise<object | null>;
+      /** What opens once it is undone. */
+      undoneTo?: string;
+    },
+    /** Says what was saved, and moves nothing. */ left?: boolean
+  ) => void;
+  /** Whether the panel that asks was left, as it can be while it saves. The same one may be open again. */
+  isLeft: () => boolean;
   mine: boolean;
   more: boolean;
   open: (key: string) => void;

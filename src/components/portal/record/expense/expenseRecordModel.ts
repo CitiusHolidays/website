@@ -16,6 +16,7 @@ import {
 } from "../../workspace/admin/expenseList/expenseSteps";
 import type { PortalExpenseListRow } from "../../workspace/portalViewTypes";
 import type { useRowDecisions } from "../../workspace/useRowDecisions";
+import type { MissingFact } from "../missingFact";
 import type { RecordAction, RecordChip } from "../RecordDocument";
 import type { RecordFact } from "../RecordSection";
 import { deleteRecordAction } from "../recordDelete";
@@ -168,4 +169,22 @@ export function expenseActions(
       remove ? { ...remove, pending } : null,
     ].filter((item) => item !== null),
   };
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalExpenseListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Add proof",
+      id: "proof",
+      message: "No proof is attached yet.",
+      missing: !row.proofAttachment,
+    },
+    {
+      actionLabel: "Add date",
+      id: "date",
+      message: "The date is not set.",
+      missing: !row.expenseDate,
+    },
+  ];
 }

@@ -1,0 +1,17 @@
+customerTripAccess:giveBack by Operations
+  answers {"opened":0}
+  + activityLogs {"action":"customer_trip_access_given_back","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a customer's access to the trip was given back","metadata":null}
+  ~ <customerTripAccessHolds #1> givenBackAt: none -> "now"; givenBackByName: none -> "Operations"; givenBackByStaffId: none -> "<staffUsers Operations>"; givenBackReason: none -> "Back again"
+customerTripAccess:takeAway by Operations
+  answers ["Asha Rao"]
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"customer_trip_access_taken_away","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a customer's access to the trip was taken away","metadata":null}
+  ~ <customerJourneyEntitlements #2> revokedAt: none -> "now"; updatedAt: "now" -> "now"
+  + customerTripAccessHolds {"authUserIds":["https://auth.citius.test|Customer","Customer"],"emails":["asha@guests.test","customer@citius.test"],"endedTripIds":["<customerJourneyEntitlements #2>","<customerJourneyEntitlements #2>"],"jobCardId":"<jobCards Journey Textiles>","letInBySales":false,"takenAt":"now","takenByName":"Operations","takenByStaffId":"<staffUsers Operations>","takenReason":"Left the company","travellerId":"<travellers Asha Rao>"}
+  ~ <customerTripInvites #1> revokedAt: none -> "now"; revokedByName: none -> "Operations"; status: "pending" -> "revoked"; updatedAt: "now" -> "now"
+customerTripAccess:takeAway when somebody else opened the invite by Operations
+  answers ["Asha Rao"]
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"customer_trip_access_taken_away","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a customer's access to the trip was taken away","metadata":null}
+  ~ <customerJourneyEntitlements #2> revokedAt: none -> "now"; updatedAt: "now" -> "now"
+  + customerTripAccessHolds {"authUserIds":["https://auth.citius.test|Customer","Customer"],"emails":["customer@citius.test"],"endedTripIds":["<customerJourneyEntitlements #2>","<customerJourneyEntitlements #2>"],"jobCardId":"<jobCards Journey Textiles>","letInBySales":false,"takenAt":"now","takenByName":"Operations","takenByStaffId":"<staffUsers Operations>","takenReason":"Left the company","wrongAccountOf":"<travellers Asha Rao>"}

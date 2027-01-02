@@ -232,19 +232,21 @@ export const update = seenMutation({
   returns: queryIdResultValidator,
 });
 
-export const assignContracting = mutation({
+export const assignContracting = seenMutation({
   args: { queryId: v.string(), staffId: v.string() },
   handler: async (ctx, args) => {
     const access = await requireHeadOrAdmin(ctx, ["Contracting Head", "Operations Head"]);
     return await applyQueryTeamAssignments(ctx, access, {
       contractingStaffId: args.staffId,
       queryId: args.queryId,
+      seen: args.seen,
+      seenAsStaffId: "contractingStaffId",
     });
   },
   returns: queryIdResultValidator,
 });
 
-export const assignQueryTicketing = mutation({
+export const assignQueryTicketing = seenMutation({
   args: { queryId: v.string(), staffId: v.string() },
   handler: async (ctx, args) => {
     const access = await requireHeadOrAdmin(ctx, [
@@ -254,6 +256,8 @@ export const assignQueryTicketing = mutation({
     ]);
     return await applyQueryTeamAssignments(ctx, access, {
       queryId: args.queryId,
+      seen: args.seen,
+      seenAsStaffId: "ticketingStaffId",
       ticketingStaffId: args.staffId,
     });
   },

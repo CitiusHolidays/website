@@ -1,0 +1,86 @@
+crm/proposals:getDetail for Admin
+  airfarePerPax: 500
+  attachmentCount: 1
+  attachments: [{"createdAt":"now","fileName":"file.pdf","fileSize":4,"id":"<proposalAttachments file.pdf>","mimeType":"application/pdf"}]
+  canDelete: false
+  canEdit: true
+  clientName: "Journey Textiles"
+  collaboratorStaffIds: []
+  costPrice: 1600
+  createdAt: "now"
+  decisions: {"confirmed":1,"elsewhere":0,"lost":0,"total":1}
+  finalizedPdf: null
+  id: "<proposals Journey Textiles>"
+  itinerarySummary: "Four nights in Baku"
+  landCostPerPax: 1000
+  lastEditedAt: "now"
+  lastEditedByName: "Contracting"
+  preparedBy: "Contracting"
+  pricingEnteredAt: "now"
+  proposalCode: "P-0004"
+  proposalRevision: 1
+  queries: []
+  queriesToSend: []
+  query: null
+  queryId: null
+  queryIds: []
+  sellingPrice: 2500
+  sentAt: null
+  sentToClientAt: null
+  sentToSalesAt: "now"
+  status: "Sent"
+  taxRate: null
+  updatedAt: "now"
+  visaCostPerPax: 100
+crm/proposals:getFinalizedPdfRecord for Admin
+  null
+crm/proposals:getListRow for Admin
+  airfarePerPax: 500
+  attachmentCount: 1
+  attachments: [{"createdAt":"now","fileName":"file.pdf","fileSize":4,"id":"<proposalAttachments file.pdf>","mimeType":"application/pdf"}]
+  canDelete: false
+  canEdit: true
+  clientName: "Journey Textiles"
+  collaboratorStaffIds: []
+  costPrice: 1600
+  createdAt: "now"
+  decisions: {"confirmed":1,"elsewhere":0,"lost":0,"total":1}
+  finalizedPdf: null
+  id: "<proposals Journey Textiles>"
+  itinerarySummary: "Four nights in Baku"
+  landCostPerPax: 1000
+  lastEditedAt: "now"
+  lastEditedByName: "Contracting"
+  preparedBy: "Contracting"
+  pricingEnteredAt: "now"
+  proposalCode: "P-0004"
+  proposalRevision: 1
+  queries: []
+  queriesToSend: []
+  query: null
+  queryId: null
+  queryIds: []
+  sellingPrice: 2500
+  sentAt: null
+  sentToClientAt: null
+  sentToSalesAt: "now"
+  status: "Sent"
+  taxRate: null
+  updatedAt: "now"
+  visaCostPerPax: 100
+crm/proposals:listLinkedQueriesPage for Admin
+  - {"approxMargin":null,"batchingNotes":"","budgetAmount":0,"clientName":"Journey Textiles","confirmedAt":"now","contactMobile":"","contactPerson":"","contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStatus":"Order Confirmed","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Journey Textiles>","jobCardCreatorName":"","jobCardCreatorStaffId":"","leadStage":"Confirmation","lostReason":"","notes":"","paxCount":2,"queryCode":"Q-0006","queryType":"MICE","salesOwnerName":"Sales","salesStatus":"Order Confirmed","source":"Client","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/proposals:listPage for Admin
+  - {"airfarePerPax":500,"attachmentCount":0,"attachments":[],"canDelete":false,"canEdit":true,"clientName":"Spare Spices","costPrice":1600,"createdAt":"now","decisions":{"confirmed":1,"elsewhere":0,"lost":0,"total":1},"finalizedPdf":null,"hasCollaborators":false,"id":"<proposals Spare Spices>","itinerarySummary":"Four nights in Baku","jobCodes":["JC/SA/002/26-27"],"landCostPerPax":1000,"lastEditedAt":"now","lastEditedByName":"Contracting","linkedQueryCount":1,"preparedBy":"Contracting","previewQueryIds":["<queries Spare Spices>"],"pricingEnteredAt":"now","proposalCode":"P-0005","proposalRevision":1,"queriesToSend":[],"query":{"clientName":"Spare Spices","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Spare Spices>","paxCount":2,"queryCode":"Q-0007"},"queryId":"<queries Spare Spices>","queryPreview":[{"clientName":"Spare Spices","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Spare Spices>","paxCount":2,"queryCode":"Q-0007"}],"sellingPrice":2500,"sentAt":null,"sentToClientAt":null,"sentToSalesAt":"now","status":"Sent","taxRate":null,"updatedAt":"now","visaCostPerPax":100}
+  - {"airfarePerPax":500,"attachmentCount":0,"attachments":[],"canDelete":false,"canEdit":true,"clientName":"Journey Textiles","costPrice":1600,"createdAt":"now","decisions":{"confirmed":1,"elsewhere":0,"lost":0,"total":1},"finalizedPdf":null,"hasCollaborators":false,"id":"<proposals Journey Textiles>","itinerarySummary":"Four nights in Baku","jobCodes":["JC/SA/001/26-27"],"landCostPerPax":1000,"lastEditedAt":"now","lastEditedByName":"Contracting","linkedQueryCount":1,"preparedBy":"Contracting","previewQueryIds":["<queries Journey Textiles>"],"pricingEnteredAt":"now","proposalCode":"P-0004","proposalRevision":1,"queriesToSend":[],"query":{"clientName":"Journey Textiles","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Journey Textiles>","paxCount":2,"queryCode":"Q-0006"},"queryId":"<queries Journey Textiles>","queryPreview":[{"clientName":"Journey Textiles","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Journey Textiles>","paxCount":2,"queryCode":"Q-0006"}],"sellingPrice":2500,"sentAt":null,"sentToClientAt":null,"sentToSalesAt":"now","status":"Sent","taxRate":null,"updatedAt":"now","visaCostPerPax":100}
+  - {"airfarePerPax":500,"attachmentCount":0,"attachments":[],"canDelete":false,"canEdit":true,"clientName":"Waiting Weavers","costPrice":1600,"createdAt":"now","decisions":{"confirmed":1,"elsewhere":0,"lost":0,"total":1},"finalizedPdf":null,"hasCollaborators":false,"id":"<proposals Waiting Weavers>","itinerarySummary":"Four nights in Baku","jobCodes":[],"landCostPerPax":1000,"lastEditedAt":"now","lastEditedByName":"Contracting","linkedQueryCount":1,"preparedBy":"Contracting","previewQueryIds":["<queries Waiting Weavers>"],"pricingEnteredAt":"now","proposalCode":"P-0003","proposalRevision":1,"queriesToSend":[],"query":{"clientName":"Waiting Weavers","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Waiting Weavers>","paxCount":2,"queryCode":"Q-0005"},"queryId":"<queries Waiting Weavers>","queryPreview":[{"clientName":"Waiting Weavers","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Waiting Weavers>","paxCount":2,"queryCode":"Q-0005"}],"sellingPrice":2500,"sentAt":null,"sentToClientAt":null,"sentToSalesAt":"now","status":"Sent","taxRate":null,"updatedAt":"now","visaCostPerPax":100}
+  - {"airfarePerPax":500,"attachmentCount":0,"attachments":[],"canDelete":true,"canEdit":true,"clientName":"Offered Optics","costPrice":1600,"createdAt":"now","decisions":{"confirmed":0,"elsewhere":0,"lost":0,"total":1},"finalizedPdf":null,"hasCollaborators":false,"id":"<proposals Offered Optics>","itinerarySummary":"Four nights in Baku","jobCodes":[],"landCostPerPax":1000,"lastEditedAt":"now","lastEditedByName":"Contracting","linkedQueryCount":1,"preparedBy":"Contracting","previewQueryIds":["<queries Offered Optics>"],"pricingEnteredAt":"now","proposalCode":"P-0002","proposalRevision":1,"queriesToSend":[],"query":{"clientName":"Offered Optics","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Offered Optics>","paxCount":2,"queryCode":"Q-0003"},"queryId":"<queries Offered Optics>","queryPreview":[{"clientName":"Offered Optics","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Offered Optics>","paxCount":2,"queryCode":"Q-0003"}],"sellingPrice":2500,"sentAt":null,"sentToClientAt":null,"sentToSalesAt":"now","status":"Sent","taxRate":null,"updatedAt":"now","visaCostPerPax":100}
+  - {"airfarePerPax":500,"attachmentCount":0,"attachments":[],"canDelete":true,"canEdit":true,"clientName":"Priced Paper","costPrice":1600,"createdAt":"now","decisions":{"confirmed":0,"elsewhere":0,"lost":0,"total":1},"finalizedPdf":null,"hasCollaborators":false,"id":"<proposals Priced Paper>","itinerarySummary":"Four nights in Baku","jobCodes":[],"landCostPerPax":1000,"lastEditedAt":"now","lastEditedByName":"Contracting","linkedQueryCount":1,"preparedBy":"Contracting","previewQueryIds":["<queries Priced Paper>"],"pricingEnteredAt":"now","proposalCode":"P-0001","proposalRevision":1,"queriesToSend":[{"id":"<queries Priced Paper>","queryCode":"Q-0002"}],"query":{"clientName":"Priced Paper","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Priced Paper>","paxCount":2,"queryCode":"Q-0002"},"queryId":"<queries Priced Paper>","queryPreview":[{"clientName":"Priced Paper","contractingOwnerId":"<staffUsers Contracting>","id":"<queries Priced Paper>","paxCount":2,"queryCode":"Q-0002"}],"sellingPrice":2500,"sentAt":null,"sentToClientAt":null,"sentToSalesAt":null,"status":"Draft","taxRate":null,"updatedAt":"now","visaCostPerPax":100}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/proposals:listSentForQuery for Admin
+  - {"airfarePerPax":500,"id":"<proposals Journey Textiles>","landCostPerPax":1000,"proposalCode":"P-0004","proposalRevision":1,"sellingPrice":2500,"visaCostPerPax":100}

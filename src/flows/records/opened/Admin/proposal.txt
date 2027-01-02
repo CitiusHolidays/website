@@ -1,0 +1,56 @@
+proposal 1 for Admin
+  Selling = INR 2,500
+  Cost = INR 1,600
+  Land = INR 1,000
+  Airfare = INR 500
+  Visa = INR 100
+  Tax = 1832%
+  Progress = Confirmed: the order is confirmed
+  Prepared by = Contracting
+  Created = 12/11/2026
+  Sales Handoff = 12/11/2026
+  Client Delivery = Not set
+  Last Edit = Contracting · 12/11/2026
+  Version = 1
+  Proposals
+  P-0004
+  Journey Textiles
+  INR 2,500 per person
+  Q-0006
+  2 pax
+  Itinerary
+  Four nights in Baku
+  Linked queries
+  Q-0006Journey Textiles · 2 pax
+  Price per person
+  Files
+  No file yet.
+  Progress
+proposal 2 for Admin
+  Selling = INR 2,500
+  Cost = INR 1,600
+  Land = INR 1,000
+  Airfare = INR 500
+  Visa = INR 100
+  Tax = 1832%
+  Progress = Draft in progress
+  Prepared by = Contracting
+  Created = 12/11/2026
+  Sales Handoff = Not set
+  Client Delivery = Not set
+  Last Edit = Contracting · 12/11/2026
+  Version = 1
+  Proposals
+  P-0001
+  Priced Paper
+  INR 2,500 per person
+  Q-0002
+  2 pax
+  Itinerary
+  Four nights in Baku
+  Linked queries
+  Q-0002Priced Paper · 2 pax
+  Price per person
+  Files
+  No file yet.
+  Progress

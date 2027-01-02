@@ -1,0 +1,10 @@
+somebody's leave
+  Admin, Directors, HR, Director Cement
+    textarea Employee: Sales (Sales)
+    list Leave Type: Casual [Privilege, Casual, Sick, Maternity, Paternity, Bereavement, Marriage, Leave Without Pay]
+    text Start Date (needed): 25/11/2026
+    text End Date (needed): 26/11/2026
+    text Reason for Leave (needed): Family
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement
+    not offered

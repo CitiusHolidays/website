@@ -1,0 +1,2 @@
+accountDeletion:getMyAccountDeletionEligibility for Admin
+  status: "staff_account"

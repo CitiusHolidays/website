@@ -1,0 +1,94 @@
+doubt 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  [Zoom out]
+  [Zoom in]
+  [Fit the scan]
+  [Turn the scan]
+  Asha Rao
+  Somebody on the list has a similar name.
+  Whose passport is this? * required
+  [Whose passport is this?: Choose who this is]
+  Surname holds "RAO"
+  Given names holds "ASHA"
+  Passport number holds "Z1000001"
+  Nationality holds "Indian"
+  Date of birth holds "02/03/1987"
+  Open calendar picker holds "1987-03-02"
+  2 March 1987.
+  Sex
+  [Sex: F (female)]
+  Place of birth holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Place of issue holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Issue date holds ""
+  Open calendar picker holds ""
+  Expiry date holds ""
+  Open calendar picker holds ""
+  [Save]
+  [Not a passport]
+  [Not for this trip]
+doubt 2 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  [Zoom out]
+  [Zoom in]
+  [Fit the scan]
+  [Turn the scan]
+  Meera Iyer
+  Part of the passport was hard to read, so its numbers do not add up.
+  Whose passport is this? * required
+  [Whose passport is this?: Somebody new, in JC/SA/001/26-27 / B01]
+  Surname holds "IYER"
+  Given names holds "MEERA"
+  Passport number holds "Z2000002"
+  Nationality holds "Indian"
+  Date of birth holds "08/07/1990"
+  Open calendar picker holds "1990-07-08"
+  8 July 1990.
+  Sex
+  [Sex: F (female)]
+  Place of birth holds "NASHIK"
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Place of issue holds "THANE"
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Issue date holds "04/02/2023"
+  Open calendar picker holds "2023-02-04"
+  4 February 2023.
+  Expiry date holds "03/02/2033"
+  Open calendar picker holds "2033-02-03"
+  3 February 2033.
+  [Save and add]
+  [Not a passport]
+  [Not for this trip]
+doubt 3 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  [Zoom out]
+  [Zoom in]
+  [Fit the scan]
+  [Turn the scan]
+  No name was read
+  This photo could not be opened. Upload it as a JPEG or PDF.
+  Whose passport is this? * required
+  [Whose passport is this?: Somebody new, in JC/SA/001/26-27 / B01]
+  Surname holds ""
+  Given names holds ""
+  Passport number holds ""
+  Nationality holds ""
+  Date of birth holds ""
+  Open calendar picker holds ""
+  Sex
+  [Sex: Not set]
+  Place of birth holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Place of issue holds ""
+  Always compare this with the scan: nothing else on the passport confirms it.
+  Issue date holds ""
+  Open calendar picker holds ""
+  Expiry date holds ""
+  Open calendar picker holds ""
+  [Save and add]
+  [Not a passport]
+  [Not for this trip]

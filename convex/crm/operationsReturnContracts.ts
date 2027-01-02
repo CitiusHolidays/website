@@ -82,6 +82,8 @@ export const travellerOutputValidator = v.object({
   travelHub: v.string(),
   travelStartDate: v.string(),
   updatedAt: isoDateTimeValidator,
+  /** Which state of the traveller this is (`versionOf`), for a press that deletes them. */
+  version: v.string(),
   visaRequired: v.boolean(),
   visaStatus: v.string(),
 });
@@ -91,7 +93,13 @@ const travellerRowValidator = travellerOutputValidator.extend({
   room: v.string(),
 });
 export const travellerListPageResultValidator = paginationResultValidator(travellerRowValidator);
-export const travellerListRowResultValidator = v.union(travellerRowValidator, v.null());
+export const travellerListRowResultValidator = v.union(
+  travellerRowValidator.extend({
+    /** The same for their passport alone. Empty without one, and for who may not open it. */
+    passportVersion: v.string(),
+  }),
+  v.null()
+);
 /** The slim rows and figures behind the Tour Managers calling board. */
 export const callingBoardResultValidator = v.object({
   complete: v.boolean(),
@@ -211,6 +219,8 @@ export const hotelOutputValidator = v.object({
   specialInstructions: v.string(),
   travelBatchId: v.union(v.id("travelBatches"), v.null()),
   travellerNote: v.string(),
+  /** As on a traveller. */
+  version: v.string(),
 });
 export const hotelListResultValidator = v.array(hotelOutputValidator);
 export const hotelListPageResultValidator = paginationResultValidator(hotelOutputValidator);
@@ -235,6 +245,8 @@ export const tourManagerOutputValidator = v.object({
   staffId: v.union(v.id("staffUsers"), v.literal("")),
   status: v.union(v.literal("Available"), v.literal("Assigned"), v.literal("Inactive")),
   travelBatchId: v.union(v.id("travelBatches"), v.null()),
+  /** As on a traveller. */
+  version: v.string(),
 });
 export const tourManagerListResultValidator = v.array(tourManagerOutputValidator);
 export const tourManagerListPageResultValidator = paginationResultValidator(

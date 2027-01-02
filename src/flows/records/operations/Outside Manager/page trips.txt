@@ -1,0 +1,11 @@
+trips for Outside Manager
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  Trips
+  Thursday 12 November. 1 trip, soonest departure first.
+  10 DecIn 28 days
+  [Journey Textiles, Group 1Baku, 4 people]
+  [2 visas to apply forDue by 26 Nov]
+  [Show trips that have ended]

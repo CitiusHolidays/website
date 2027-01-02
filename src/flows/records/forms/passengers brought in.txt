@@ -1,0 +1,7 @@
+passengers brought in
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    list Job Card (needed): Select job card… [Select job card…, JC/SA/002/26-27 - Spare Spices, JC/SA/001/26-27 - Journey Textiles]
+    file Ticketing passenger spreadsheet: nothing yet
+    buttons: Upload Ticketing List (off)
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

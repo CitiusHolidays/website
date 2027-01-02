@@ -6,7 +6,9 @@ import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import { PaymentLinksSection } from "../../paymentLinks/PaymentLinksSection";
 import type { PortalInvoiceListRow } from "../../workspace/portalViewTypes";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
+import { editedLine } from "../editedLine";
 import { JobCardFact } from "../JobCardFact";
+import { askedFact } from "../missingFact";
 import {
   RecordBody,
   RecordHeader,
@@ -14,11 +16,11 @@ import {
   RecordMissing,
   RecordTitle,
 } from "../RecordDocument";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
-import { invoiceActions, invoiceChips, paymentFacts } from "./invoiceRecordModel";
+import { invoiceActions, invoiceChips, missingFacts, paymentFacts } from "./invoiceRecordModel";
 
 const { area: AREA, noun: NOUN } = RECORD_NAMES.invoice;
 
@@ -38,12 +40,14 @@ export function InvoiceRecord({ id, workspace }: RecordDocumentProps) {
     return <RecordLoading area={AREA} noun={NOUN} />;
   }
   const { main, menu } = invoiceActions(invoice, workspace);
+  const asked = askedFact([main, ...menu], missingFacts(invoice));
   return (
     <>
       <RecordHeader
         actions={menu}
         area={AREA}
         code={invoice.invoiceNumber}
+        edited={editedLine(invoice.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="invoice" status={invoice.status} />}
@@ -51,6 +55,7 @@ export function InvoiceRecord({ id, workspace }: RecordDocumentProps) {
       <RecordBody>
         <RecordTitle chips={invoiceChips(invoice)} title={invoice.invoiceNumber} />
         <div className="mt-6">
+          <MissingFactPrompt asked={asked} />
           <RecordSection
             facts={[
               { id: "client", label: "Client", value: invoice.clientName },

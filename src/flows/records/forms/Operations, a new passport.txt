@@ -1,0 +1,10 @@
+Operations, a new passport
+  Admin, Directors, Operations, Operations Head, Director Cement
+    text Passport number: nothing yet
+    text Issue date: nothing yet
+    text Expiry date: nothing yet
+    buttons: Open the person | Save the new passport
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

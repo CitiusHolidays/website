@@ -1,0 +1,41 @@
+crm/ops:createHotel (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement
+crm/ops:createTourManager (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:getHotelListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement
+crm/ops:getTourManagerListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement
+crm/ops:listHotels (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement
+crm/ops:listTourManagers (query)
+  yes 3 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement
+crm/ops:removeHotel (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:removeManyHotels (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:removeManyTourManagers (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:removeTourManager (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:updateHotel (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ops:updateTourManager (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

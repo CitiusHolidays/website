@@ -1,0 +1,15 @@
+crm/travelerFeedback:getAppFeedback for Admin
+  closedAt: null
+  inApp: true
+crm/travelerFeedback:getRequestAccess for Admin
+  canManage: true
+crm/travelerFeedback:listRequests for Admin
+  - {"createdAt":"now","expiresAt":"2026-12-12T06:00:00.000Z","id":"<travelerFeedbackRequests #1>","publicTripLabel":"Baku in December","responseCount":1,"responseLimit":300,"revokedAt":null}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/travelerFeedback:listResponses for Admin
+  - {"comments":{"food":"","hotel":"Good beds","improvements":"","itinerary":"","overall":"Happy","whatWentWell":""},"createdAt":"now","id":"<travelerFeedbackResponses #1>","job":{"clientName":"Journey Textiles","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"},"photos":[{"category":"hotel","fileName":"photo.jpg","fileSize":4,"id":"<travelerFeedbackPhotos hotel>","mimeType":"image/jpeg"}],"respondentName":"Asha Rao"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

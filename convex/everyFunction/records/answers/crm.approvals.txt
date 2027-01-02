@@ -1,0 +1,26 @@
+crm/approvals:getExpenseIdForApproval for Admin
+  "<expenseEntries Hotel>"
+crm/approvals:getListRow for Admin
+  amount: 900
+  canDecide: true
+  createdAt: "now"
+  currency: "INR"
+  decidedAt: null
+  decidedByName: ""
+  decisionNote: ""
+  entityId: "<expenseEntries Hotel>"
+  entityType: "expense"
+  expense: {"jobCode":"Office","particulars":"","proofAttachment":null}
+  id: "<approvalRequests #2>"
+  requestCode: "APR-0002"
+  requestedByName: "Admin"
+  status: "Pending"
+  summary: "Hotel expense for INR 900"
+  type: "Expense"
+  updatedAt: "now"
+crm/approvals:list for Admin
+  - {"amount":900,"canDecide":true,"createdAt":"now","currency":"INR","decidedAt":null,"decidedByName":"","decisionNote":"","entityId":"<expenseEntries Hotel>","entityType":"expense","expense":{"jobCode":"Office","particulars":"","proofAttachment":null},"id":"<approvalRequests #2>","requestCode":"APR-0002","requestedByName":"Admin","status":"Pending","summary":"Hotel expense for INR 900","type":"Expense","updatedAt":"now"}
+  - {"amount":40,"canDecide":false,"createdAt":"now","currency":"INR","decidedAt":"now","decidedByName":"Finance","decisionNote":"Paid","entityId":"<expenseEntries Tips>","entityType":"expense","expense":{"jobCode":"JC/SA/001/26-27","particulars":"","proofAttachment":null},"id":"<approvalRequests #1>","requestCode":"APR-0001","requestedByName":"Admin","status":"Approved","summary":"Tips expense for INR 40","type":"Expense","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

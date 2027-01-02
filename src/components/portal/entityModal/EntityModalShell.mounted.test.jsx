@@ -134,7 +134,7 @@ async function verifyEntityClose(closeMethod) {
 
   act(() => {
     if (closeMethod === "outside") {
-      const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+      const backdrop = document.querySelector(".portal-record-scrim");
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     } else {
@@ -220,7 +220,7 @@ async function openDraft({ pendingQueryFiles = [] } = {}) {
     },
     header: () => press('[aria-label="Close dialog"]'),
     outside: async () => {
-      const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+      const backdrop = document.querySelector(".portal-record-scrim");
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       // A browser moves focus off the field between the press and the click.
       document.activeElement.blur();
@@ -342,12 +342,10 @@ describe("Mounted entity modal shell", () => {
       "Create Proposal"
     );
     expect(dialog.tagName).toBe("FORM");
-    expect(dialog.className).toContain("max-w-3xl");
-    expect(dialog.className).toContain("max-h-[90vh]");
-    expect(dialog.className).toContain("max-sm:h-[100dvh]");
+    expect(dialog.className).toContain("portal-record-drawer");
     expect(dialog.className).toContain("pointer-events-auto");
     expect(dialog.parentElement.className).toContain("z-[80]");
-    expect(document.querySelector(".portal-entity-modal-backdrop")).not.toBeNull();
+    expect(document.querySelector(".portal-record-scrim")).not.toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(dialog.textContent).toContain(
       "Add costs, tax, itinerary details, and the Proposal Doc."
@@ -377,7 +375,7 @@ describe("Mounted entity modal shell", () => {
     container.remove();
   });
 
-  test("Fills a phone screen for every size of form", async () => {
+  test("Opens every size of form in the side panel", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -389,8 +387,7 @@ describe("Mounted entity modal shell", () => {
     await act(async () => container.querySelector('[data-testid="entity-trigger"]').click());
     await until(dialogIsIn);
     const dialog = document.querySelector('[data-testid="portal-entity-modal"]');
-    expect(dialog.className).toContain("max-w-md");
-    expect(dialog.className).toContain("max-sm:h-[100dvh]");
+    expect(dialog.className).toContain("portal-record-drawer");
 
     await act(async () => root.unmount());
     container.remove();
@@ -402,7 +399,7 @@ describe("Mounted entity modal shell", () => {
     const root = createRoot(container);
     const request = "APR-0216 · Transport expense · Asha · USD 14,990";
     await renderHarness(root, {
-      form: { _decidedRequest: request, approvalStatus: "Rejected", decisionNote: "" },
+      form: { _subject: request, approvalStatus: "Rejected", decisionNote: "" },
       modalType: "approvalDecide",
       onClose: doNothing,
       onSubmit: doNothing,

@@ -44,6 +44,12 @@ const LINT_RATCHET_CLI = {
   options: [
     { name: "family", type: "string" },
     { name: "write-baseline", type: "boolean" },
+    {
+      description:
+        "Also fail on any error or warning, formatting included, from the same single run",
+      name: "zero-warnings",
+      type: "boolean",
+    },
   ],
 } as const;
 
@@ -100,6 +106,13 @@ export function parseBiomeReport(serializedReport: string): BiomeReport {
   };
 }
 
+const PASSING_SEVERITIES = new Set(["hint", "information"]);
+
+/** What `ultracite check --error-on-warnings` refuses: every finding above an information or a hint. */
+export function countBlocking(report: BiomeReport) {
+  return report.diagnostics.filter(({ severity }) => !PASSING_SEVERITIES.has(severity)).length;
+}
+
 export function parseBiomeResult(result: BiomeProcessResult, serializedReport: string) {
   if (result.error) {
     throw new Error("Biome failed to start", { cause: result.error });
@@ -120,7 +133,7 @@ export function parseBiomeResult(result: BiomeProcessResult, serializedReport: s
   if (result.status === 1 && report.diagnostics.length === 0) {
     throw new Error("Biome exited with status 1 but did not report diagnostics");
   }
-  return countDiagnostics(report);
+  return { blocking: countBlocking(report), counts: countDiagnostics(report) };
 }
 
 export function parseLintBaseline(value: JsonValue): LintBaseline {
@@ -218,7 +231,7 @@ export function canWriteBaseline({
   );
 }
 
-function runBiome(): DiagnosticCounts {
+function runBiome(everyCheck: boolean) {
   const reportDirectory = mkdtempSync(join(tmpdir(), "citius-lint-ratchet-"));
   const reportPath = join(reportDirectory, "biome.json");
   const result = spawnSync(
@@ -229,8 +242,7 @@ function runBiome(): DiagnosticCounts {
       "--reporter=json",
       `--reporter-file=${reportPath}`,
       "--max-diagnostics=none",
-      "--formatter-enabled=false",
-      "--assist-enabled=false",
+      ...(everyCheck ? [] : ["--formatter-enabled=false", "--assist-enabled=false"]),
     ],
     { cwd: ROOT, encoding: "utf8" }
   );
@@ -291,9 +303,9 @@ function loadBaselineSafely() {
   }
 }
 
-function runBiomeSafely() {
+function runBiomeSafely(everyCheck: boolean) {
   try {
-    return runBiome();
+    return runBiome(everyCheck);
   } catch (error) {
     printError(error);
     return null;
@@ -343,13 +355,24 @@ function updateBaseline(
   return true;
 }
 
-function main({ family = "lint/", writeBaseline = false } = {}) {
+function main({ family = "lint/", writeBaseline = false, zeroWarnings = false } = {}) {
   const baseline = loadBaselineSafely();
   if (!baseline) {
     return;
   }
-  const currentDiagnostics = runBiomeSafely();
-  if (!currentDiagnostics) {
+  const result = runBiomeSafely(zeroWarnings);
+  if (!result) {
+    return;
+  }
+  const { blocking, counts: currentDiagnostics } = result;
+  if (zeroWarnings && blocking > 0) {
+    // The findings again, in the form people read.
+    spawnSync("bunx", ["--no-install", "ultracite", "check", "--error-on-warnings"], {
+      cwd: ROOT,
+      stdio: "inherit",
+    });
+    console.error(`Lint found ${blocking} errors and warnings; none are allowed.`);
+    process.exitCode = 1;
     return;
   }
 
@@ -394,6 +417,7 @@ if (import.meta.main) {
       main({
         family: isRuntimeString(parsed.values.family) ? parsed.values.family : "lint/",
         writeBaseline: parsed.values["write-baseline"] === true,
+        zeroWarnings: parsed.values["zero-warnings"] === true,
       });
     }
   } catch (error) {

@@ -1,0 +1,39 @@
+Operations, a hotel
+  crm/ops:updateHotel
+    answersClash = true
+    earlyCheckIn = true
+    hotelId = "<hotels Journey Hotel>"
+    lateCheckout = true
+    seen.earlyCheckIn = false
+    seen.lateCheckout = false
+    Who stays here: Group 1
+      but seen.travelBatchId = ""
+      but travelBatchId = "<travelBatches #1>"
+    Who stays here: Group 2
+      but seen.travelBatchId = ""
+      but travelBatchId = "<travelBatches #2>"
+    Early check in: No
+      not earlyCheckIn = true
+      not seen.earlyCheckIn = false
+    Late check out: No
+      not lateCheckout = true
+      not seen.lateCheckout = false
+    every field typed again
+      but address = "Again Address"
+      but checkInDate = "2026-12-25"
+      but checkOutDate = "2026-12-25"
+      but city = "Again City"
+      but mapPlace = "Again Place on the map"
+      but name = "Again Hotel"
+      but phone = "+919800000078"
+      but seen.address = "Own address"
+      but seen.checkInDate = "2026-12-10"
+      but seen.checkOutDate = "2026-12-15"
+      but seen.city = "Baku"
+      but seen.mapPlace = "Own map place"
+      but seen.name = "Journey Hotel"
+      but seen.phone = "Own phone"
+      but seen.specialInstructions = "Own special instructions"
+      but seen.travellerNote = "Own traveller note"
+      but specialInstructions = "Again Notes for the hotel"
+      but travellerNote = "Again Note travellers see in the app"

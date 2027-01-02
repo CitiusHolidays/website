@@ -631,6 +631,8 @@ Use `PortalForm` in place of `<form>`. On save it checks every field, writes und
 
 A form of the shared pages closes when its page is left, because Next keeps that page and shows it again later. Only a link that names the form, Forward or a reload opens it again. A form that is still saving stays until the save ends: it closes when the save lands, and is there with its text, files and message when it fails. An import that is running holds its page.
 
+Everything that is not a record itself (a form, an import or export, a check, the last look before something is sent) opens in the same side panel through `PortalPanel` and `PanelHead` (`src/components/portal/PortalPanel.tsx`), `wide` where a picture or a table needs the room. Opened from a record, it lies over that record and its first line has the way back; the record stays as it was. The only centred box is the yes or no question of `usePortalConfirm`. Quick search and the full-screen file preview keep their own frame. `onePanel.test.ts` fails on any other window. Escape, a click outside and the browser's Back close the panel and leave the page; they ask first when something was changed, and do nothing while a save runs. A form that a link opened together with its page (`?open=jobCard`) goes with the page on Back, to where the link was. A passport scan upload is the exception: its Close button works while it uploads, and the result comes as a notice.
+
 A form with unsaved work asks "Discard changes?" before it closes and before a link, Back, the command palette or a reload takes it away (`useUnsavedChangesGuard`). A part of a page with its own address, such as a part of the Traveller app, sets `LeaveScope`.
 
 ## Notifications
@@ -747,7 +749,7 @@ Current ordering principles:
 - The record drawer covers the phone header and bottom bar.
 - The notifications popover, menus and tooltips sit above the drawer.
 - The command palette sits above those and below the phone menu sheet, so the sheet closes before it opens.
-- Dialogs sit above the menu sheet. Toasts sit above modals so validation feedback stays visible, and clear the bottom bar on phones.
+- The side panel for forms sits above the menu sheet. Toasts sit above modals so validation feedback stays visible, and clear the bottom bar on phones.
 - Confirm dialogs stay above toasts.
 
 The command palette's window and text box open inside the press, also before its results have loaded; what is typed meanwhile is kept, and Enter pressed early runs the first result once it is there. Its result list scrolls and skips open/close animation. The latest records under a sidebar page start closed, also on the active route, and the sidebar and phone menu must scroll when they hold more than fits.

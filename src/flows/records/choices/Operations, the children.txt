@@ -1,0 +1,21 @@
+Operations, the children
+  crm/travellers:update
+    answersClash = true
+    guardianTravellerIds = ["<travellers Nila Rao>"]
+    parentalConsentReceived = true
+    seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    seen.parentalConsentReceived = false
+    travellerId = "<travellers Tara Rao>"
+    Parent or guardian of Tara Rao: Nobody yet
+      not guardianTravellerIds = ["<travellers Nila Rao>"]
+      but guardianTravellerIds = []
+    Parent or guardian of Tara Rao: Ravi Rao
+      not guardianTravellerIds = ["<travellers Nila Rao>"]
+      but guardianTravellerIds = ["<travellers Ravi Rao>"]
+    Parent or guardian of Tara Rao: Asha Rao
+      not guardianTravellerIds = ["<travellers Nila Rao>"]
+      not seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    The parent's consent for Tara's given name is here: one more or less
+      not parentalConsentReceived = true
+      not seen.parentalConsentReceived = false
+    every field typed again

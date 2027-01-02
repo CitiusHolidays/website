@@ -1,0 +1,3 @@
+crm/putBack:putBack (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else

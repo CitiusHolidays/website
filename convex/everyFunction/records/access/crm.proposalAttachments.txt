@@ -1,0 +1,12 @@
+crm/proposalAttachments:getAttachmentRecord (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachments:getSummaryReadiness (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/proposalAttachments:listForProposal (query)
+  yes 1 rows: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachments:verifyProposalAccess (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else

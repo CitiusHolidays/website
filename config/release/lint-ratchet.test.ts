@@ -61,7 +61,19 @@ describe("Lint ratchet safety contract", () => {
         { status: 1 },
         JSON.stringify({ diagnostics: [{ category: "lint/style/example", severity: "warning" }] })
       )
-    ).toEqual({ warning: { "lint/style/example": 1 } });
+    ).toEqual({ blocking: 1, counts: { warning: { "lint/style/example": 1 } } });
+    // Zero warnings covers formatting too, which the ratchet doesn't count. A hint never blocks.
+    expect(
+      parseBiomeResult(
+        { status: 1 },
+        JSON.stringify({
+          diagnostics: [
+            { category: "format", severity: "error" },
+            { category: "lint/style/example", severity: "information" },
+          ],
+        })
+      ).blocking
+    ).toBe(1);
     expect(() => parseBiomeResult({ status: 1 }, JSON.stringify({ diagnostics: [] }))).toThrow(
       "did not report diagnostics"
     );

@@ -10,6 +10,8 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>");
 let useEditor: typeof useBoothEditor;
 let createRoot: typeof import("react-dom/client").createRoot;
 let failArtwork = false;
+let failEncoding = false;
+let failSource = false;
 let heldArtwork: ((image: HTMLImageElement) => void) | null = null;
 let holdArtwork = false;
 let heldSource: (() => void) | null = null;
@@ -51,6 +53,9 @@ beforeAll(async () => {
   mock.module("@/lib/eventPhotoBooth/imageEngine", () => ({
     exportBoothPhoto: () => {
       encodeCount += 1;
+      if (failEncoding) {
+        return Promise.reject(new Error("No picture came out"));
+      }
       return Promise.resolve(new Blob([String(lastDrawnX)], { type: "image/png" }));
     },
     loadBoothArtwork: () => {
@@ -66,6 +71,9 @@ beforeAll(async () => {
       return Promise.resolve(document.createElement("img"));
     },
     loadSourcePhoto: async () => {
+      if (failSource) {
+        throw new Error("Not a photo");
+      }
       if (holdSource) {
         // Deliberately ignore AbortSignal: losing access must also reject late completions.
         await new Promise<void>((resolve) => {
@@ -263,5 +271,42 @@ test("Losing access mid-operation clears progress, rejects late completions, and
   await until(() => current().ready !== null);
   expect(current().hasPhoto).toBe(true);
   expect(current().ready?.destination).toBe("Paris");
+  await act(() => root.unmount());
+});
+
+test("a file that is no photo, and a picture that cannot be made, are both said and can be tried again", async () => {
+  let editor: ReturnType<typeof useBoothEditor> | undefined;
+  const look = () => ({ busy: editor?.busy, error: editor?.error });
+  function Harness() {
+    editor = useEditor({
+      canParticipate: true,
+      format: "portrait",
+      language: "en",
+      metrics,
+      mode: "frame",
+      scene: scenes[0],
+      transform: DEFAULT_TRANSFORM,
+    });
+    return <canvas ref={editor.previewCanvas} />;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(() => root.render(<Harness />));
+
+  failSource = true;
+  await act(() => editor?.selectPhoto(new File(["words"], "notes.txt")));
+  await until(() => editor?.error);
+  expect(look()).toEqual({ busy: false, error: "uploadError" });
+
+  failSource = false;
+  failEncoding = true;
+  await act(() => editor?.selectPhoto(new File(["photo"], "photo.jpg")));
+  await until(() => editor?.error === "renderError");
+  expect(look()).toEqual({ busy: false, error: "renderError" });
+
+  failEncoding = false;
+  await act(() => editor?.retryPreview());
+  await until(() => editor?.ready !== null);
+  expect(editor?.ready?.destination).toBe("Paris");
+  expect(look()).toEqual({ busy: false, error: null });
   await act(() => root.unmount());
 });

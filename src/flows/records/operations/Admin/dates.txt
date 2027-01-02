@@ -1,0 +1,10 @@
+dates 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  When does it travel?
+  The dates are saved on the Job Card. The days by which everything has to be ready follow from them.
+  Leaves on holds "10/12/2026"
+  Open calendar picker holds "2026-12-10"
+  Comes back on holds "15/12/2026"
+  Open calendar picker holds "2026-12-15"
+  [Save the dates]

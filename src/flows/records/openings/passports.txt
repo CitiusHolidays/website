@@ -1,0 +1,40 @@
+passports 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Look at the 2
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=doubt.<jobCards Journey Textiles>~<travelBatches #1>.<tripPassportFiles #2>
+    sends crm/tripPassportActions:getPicture of.fileId = "<tripPassportFiles #2>", of.kind = "file"
+    sends crm/tripPassports:openWaiting fileId = "<tripPassportFiles #2>"
+  Asha RaoSimilar name
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=doubt.<jobCards Journey Textiles>~<travelBatches #1>.<tripPassportFiles #2>
+    sends crm/tripPassportActions:getPicture of.fileId = "<tripPassportFiles #2>", of.kind = "file"
+    sends crm/tripPassports:openWaiting fileId = "<tripPassportFiles #2>"
+  Meera IyerCheck number
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=doubt.<jobCards Journey Textiles>~<travelBatches #1>.<tripPassportFiles #3>
+    sends crm/tripPassportActions:getPicture of.fileId = "<tripPassportFiles #3>", of.kind = "file"
+    sends crm/tripPassports:openWaiting fileId = "<tripPassportFiles #3>"
+  Nila RaoMissing
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Nila Rao>
+  Asha RaoNot compared
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Asha Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Asha Rao>"
+  Ravi RaoNot compared
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Ravi Rao>"
+  Tara RaoNot compared
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Tara Rao>"
+  Undo, file 1
+    sends crm/tripPassports:undo fileId = "<tripPassportFiles #4>", revision = 1
+  Open file 1
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=doubt.<jobCards Journey Textiles>~<travelBatches #1>.<tripPassportFiles #1>
+    sends crm/tripPassportActions:getPicture of.fileId = "<tripPassportFiles #1>", of.kind = "file"
+    sends crm/tripPassports:openWaiting fileId = "<tripPassportFiles #1>"
+  Try again, file 1
+    sends crm/tripPassports:tryAgain fileId = "<tripPassportFiles #1>"
+  Remove file 1
+    sends crm/tripPassports:markNotPassport fileId = "<tripPassportFiles #1>", revision = 1
+  Choose files
+    does nothing that shows

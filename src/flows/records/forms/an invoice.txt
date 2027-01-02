@@ -1,0 +1,10 @@
+an invoice
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    textarea Job Card: JC/SA/001/26-27 - Journey Textiles
+    text Invoice Number (needed): INV-1
+    number Expected Amount: 5000
+    number Received Amount: 1500
+    text Due Date: 01/11/2026
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

@@ -1,0 +1,427 @@
+accounts-job-cards
+  Columns
+  Filters
+  Job Card creators
+  Payment terms reference
+  Waiting for a Job Card0
+activity
+  All
+  Notification email delivery
+  Unread
+approvals
+  Columns
+  Filters
+contracting
+  Active queries
+  Assign teams
+  Client
+  Columns
+  Contracting SPOC
+  Contracting team0
+  Destination
+  Files
+  Filters
+  Job Card
+  Lost queries
+  More actions for Q-0001
+  Open Q-0001
+  Pax
+  Query
+  Status
+  Travel dates
+  Travel in Series
+  Waiting
+dashboard
+  30d
+  Active
+  Active queries0No changeSame as the 30 days before
+  All time
+  Confirmation1
+  Confirmed
+  Confirmed jobs11Up 1 on the 30 days before
+  Create
+  Create query
+  Custom
+  Departures in 30 days1Next on 27 Nov
+  Finance: unpaid invoices1
+  INV-1 has overdue balance
+  Inquiry0
+  Journey Textiles
+  Lost
+  Lost0
+  Negotiation0
+  Open job cards11Up 1 on the 30 days before
+  Operations: open Job Cards1
+  OutstandingINR 5001 unpaid invoiceINR 500 on 1 unpaid invoice
+  Passports0 of 11 missing
+  Payment receivedINR 200 of 70029%
+  Period: All time
+  Proposal0
+  Proposals sent11Up 1 on the 30 days before
+  Rooms0 of 11 missing
+  See all departures
+  See all people
+  Stage
+  Team
+  This month
+  Tickets pending issue1
+  Tour manager0 of 11 missing
+  Traveller details0 of 11 missing
+  Visa Follow-ups1
+  Visas0 of 11 missing
+employees-on-leave
+  Columns
+  Filters
+  Record Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+finance
+  Balance
+  Client
+  Columns
+  Due date
+  Edit INV-1
+  Expected
+  Filters
+  Invoice
+  Job Card
+  More actions for INV-1
+  Needs attention: Overdue: due 11/11/2026
+  Open INV-1
+  Status
+finance, the invoice opened
+  Close invoice
+  Edit invoice
+  JC-0001
+  More actions for INV-1
+  Next invoice
+  Previous invoice
+  More: Close More actions for INV-1
+  More: Delete invoice
+flights
+  Add PNR
+  Filters
+  More
+  PNRs
+  Schedule
+inbound-leads
+  Columns
+  Filters
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+  Office setup
+  Today
+pipeline
+  Board
+  Calendar
+  Confirmation–, total not available
+  Details: Journey Textiles
+  Filters
+  Fold Confirmation
+  Fold Inquiry
+  Fold Lost
+  Fold Negotiation
+  Fold Proposal
+  Fold board
+  Inquiry0, 0 queries
+  List
+  Lost–, total not available
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  New Query
+  Open Journey Textiles
+  Proposal0, 0 queries
+  Show details
+  View: Board
+proposals
+  Client
+  Columns
+  Files
+  Filters
+  Job Card
+  More actions for P-0001
+  Needs attention: Blocked: no linked query
+  New Proposal
+  Open P-0001
+  Prepared by
+  Proposal
+  Queries
+  Selling/Pax
+  Status
+proposals, the proposal opened
+  All files
+  Close proposal
+  Files
+  More actions for P-0001
+  Next proposal
+  Previous proposal
+  More: Close More actions for P-0001
+  More: Delete proposal
+  More: Edit proposal
+  More: Invite Contracting
+queries
+  Add file
+  Board
+  Calendar
+  Client
+  Columns
+  Confirmation–, total not available
+  Destination
+  Filters
+  Inquiry0, 0 queries
+  Job Card
+  List
+  Lost–, total not available
+  More actions for Q-0001
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  New Query
+  Open Q-0001
+  Pax
+  Proposal0, 0 queries
+  Query
+  Sales owner
+  Stage
+  Travel dates
+  View: List
+queries, the query opened
+  All files
+  Assign
+  Close query
+  Edit client
+  Edit commercial
+  Edit trip
+  More actions for Q-0001
+  Next query
+  Previous query
+  More: Assign teams
+  More: Close More actions for Q-0001
+  More: Delete query
+  More: Edit query
+  More: Files
+  More: Reference Itinerary
+reports
+  Filters
+  Headcount
+  Location
+  Pipeline Budget
+  Queries
+  Type
+seat-allocation
+  Add seat
+  Columns
+  Filters
+settings
+  Add Staff
+  Dropdown values
+  Edit
+  Health
+  Integrations
+  Leave workbook
+  Live controls
+  More actions for Admin
+  Name
+  Show all columns
+  Staff1
+team
+  Columns
+  Department
+  Email
+  Email Admin at person@citius.test
+  Filters
+  Function
+  Location
+  Name
+  Role
+ticketing
+  All tickets
+  Columns
+  Copy PNR JRNY01
+  Edit Asha Rao
+  FIT tickets–
+  Filters
+  Group tickets–
+  Issue Ticket
+  Issued–
+  Job Card
+  More
+  More actions for Asha Rao
+  Name change
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  PNRs–
+  Pending–
+  Refund pending
+  Reissue
+  Seats issued–
+  Status
+  Ticket number
+  Traveller
+ticketing, the pnr opened
+  Close PNR
+  Copy PNR JRNY01
+  Edit PNR
+  JC-0001
+  More actions for JRNY01
+  More: Close More actions for JRNY01
+  More: Delete PNR
+tickets
+  Columns
+  Copy PNR JRNY01
+  Edit Asha Rao
+  Filters
+  Issue Ticket
+  Job Card
+  More actions for Asha Rao
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  Status
+  Ticket number
+  Travel date
+  Traveller
+tickets, the ticket opened
+  Close ticket
+  Copy PNR JRNY01
+  Edit ticket
+  JC-0001
+  More actions for No ticket number
+  Next ticket
+  Previous ticket
+  More: Close More actions for No ticket number
+  More: Delete ticket
+operations todo
+  Back to the trips
+  Calendar
+  Journey TextilesLeaves in 15 days, still counting the people
+  Open the trip
+  To do
+  Trips
+  Whose trips
+operations trips
+  Asha Rao has no passport yet15 days late, and 2 more
+  Calendar
+  Journey TextilesBaku, 1 of 2 people
+  Show trips that have ended
+  To do 1
+  Trips
+  Whose trips
+operations calendar
+  Asha Rao has no passport yet15 days late
+  Calendar
+  Four weeks earlier
+  Four weeks later
+  Journey TextilesBaku, 1 of 2 people
+  To do 1
+  Today
+  Trips
+  Whose trips
+operations hotels
+  Open Journey Textiles
+operations managers
+  Add someone
+operations people
+  Asha Rao
+  Bring in a sheet
+  Columns
+  Filter
+  Name
+  Passport
+  Room
+  Trip
+  Visa
+  Welcome call
+operations trip
+  Add a person
+  Add passports
+  Asha Rao
+  Calendar
+  Columns
+  CompareAfter the passports are read
+  Filter
+  Name
+  Passport
+  PassportsAsha Rao has no passport yet
+  Room
+  RoomsFilled when the passports are in
+  Sheets
+  Tickets1 person has no ticket yet
+  To do 1
+  Tour managerNo tour manager yet
+  Trip details
+  Trips
+  Visa
+  VisasAfter the passports are in
+  Welcome call
+beside the trip, details
+  Add a group
+  Change the dates
+  Close
+  JC-0001
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, hotel
+  Close
+  Delete
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+  No
+  Save
+beside the trip, person
+  Change
+  Client
+  Close
+  Company Paid
+  Delete from the trip
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+  No
+  Not called
+  Not recorded
+  Not started
+  Not travelling
+  Save
+  Veg
+beside the trip, rooms
+  Add a hotel
+  Asha Rao
+  Change Journey Hotel
+  Close
+  Give 1 person a room
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, sheets
+  Choose a sheet
+  Close
+  Download Insurance sheet
+  Download Passenger list
+  Download Passport sheet
+  Download Passports to put right
+  Download Rooming list
+  Download Traveller list
+  Download Visa sheet
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tickets
+  Asha Rao
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tourManager
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, visas
+  All applied for
+  Asha Rao
+  Close
+  Get the visa sheet
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people

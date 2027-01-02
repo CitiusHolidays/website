@@ -1,0 +1,2 @@
+bookingInvoices:getMyBookingInvoice for Customer
+  status: "preparing"

@@ -1,18 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import React, { act } from "react";
-import { createRoot } from "react-dom/client";
 import { until } from "@/components/portal/portalTestWaits";
-import { JourneyPlanResponse } from "@/components/sacredBharat/JourneyPlannerPanel";
-import { ChatbotAnnouncement, ChatbotMessageList } from "./ChatbotMessages";
-import { useChatbotConversation } from "./useChatbotConversation";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com",
 });
 const originalFetch = globalThis.fetch;
+let ChatbotAnnouncement;
+let ChatbotComposer;
+let ChatbotMessageList;
+let createRoot;
+let JourneyPlanResponse;
+let useChatbotConversation;
 
-beforeAll(() => {
+beforeAll(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -27,6 +29,12 @@ beforeAll(() => {
     configurable: true,
     value: dom.window.navigator,
   });
+  // React looks once, as it loads, whether there is a page to hear typing on.
+  ({ createRoot } = await import("react-dom/client"));
+  ({ JourneyPlanResponse } = await import("@/components/sacredBharat/JourneyPlannerPanel"));
+  ({ ChatbotComposer } = await import("./ChatbotComposer"));
+  ({ ChatbotAnnouncement, ChatbotMessageList } = await import("./ChatbotMessages"));
+  ({ useChatbotConversation } = await import("./useChatbotConversation"));
 });
 
 beforeEach(() => {
@@ -459,5 +467,147 @@ describe("Mounted AI clients", () => {
     expect(sessionStorage.length).toBeGreaterThan(0);
     expect(localStorage.length).toBe(0);
     await act(async () => mounted.root.unmount());
+  });
+
+  /** The chat as a visitor has it: the conversation, and the box people type in. */
+  async function openChat(options) {
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    function Chat() {
+      const chat = useChatbotConversation(options);
+      return React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(ChatbotMessageList, {
+          errorMessage: chat.errorMessage,
+          isLoading: chat.isLoading,
+          messages: chat.messages,
+          onAnswerAgain: chat.answerAgain,
+        }),
+        React.createElement(ChatbotComposer, {
+          input: chat.input,
+          inputRows: chat.inputRows,
+          isLoading: chat.isLoading,
+          onCancel: chat.cancelActiveRequest,
+          onInputChange: chat.handleInputChange,
+          onSubmit: chat.handleSubmit,
+        })
+      );
+    }
+    await act(async () => root.render(React.createElement(Chat)));
+    const box = () => container.querySelector("textarea");
+    const button = (words) =>
+      [...container.querySelectorAll("button")].find((each) =>
+        [each.getAttribute("aria-label"), each.textContent].includes(words)
+      );
+    const pressEnter = () =>
+      box().dispatchEvent(
+        new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" })
+      );
+    return {
+      box,
+      button,
+      close: async () => {
+        await act(async () => root.unmount());
+        container.remove();
+      },
+      conversation: () => container.querySelector('[role="log"]').textContent,
+      press: (words) => act(async () => button(words).click()),
+      pressEnter: (times = 1) =>
+        act(async () => {
+          for (let press = 0; press < times; press += 1) {
+            pressEnter();
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }),
+      type: (words) =>
+        act(() => {
+          const { set } = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype,
+            "value"
+          );
+          set.call(box(), words);
+          box().dispatchEvent(new window.Event("input", { bubbles: true }));
+        }),
+    };
+  }
+  const isFree = (chat) => () => chat.button("Send message") && !chat.button("Stop");
+
+  test("While an answer comes, nothing is asked a second time and the next question stays in the box", async () => {
+    const capture = streamingFetchCapture();
+    let asked = 0;
+    globalThis.fetch = (...given) => {
+      asked += 1;
+      return capture.fetchImpl(...given);
+    };
+    const chat = await openChat();
+    await chat.type("Plan a retreat");
+    // Two presses before the page is drawn again.
+    await chat.pressEnter(2);
+    expect(asked).toBe(1);
+    expect(chat.conversation().split("Plan a retreat")).toHaveLength(2);
+    expect(chat.button("Send message")).toBeUndefined();
+    await chat.type("And Goa?");
+    await chat.pressEnter();
+    expect(asked).toBe(1);
+    expect(chat.box().value).toBe("And Goa?");
+    expect(chat.conversation()).not.toContain("And Goa?");
+    await chat.press("Stop");
+    expect(chat.button("Send message").disabled).toBe(false);
+    await chat.pressEnter();
+    expect(asked).toBe(2);
+    expect(chat.conversation()).toContain("And Goa?");
+    await chat.press("Stop");
+    await chat.close();
+  });
+
+  test("A question the server refuses is said, and the box is free again", async () => {
+    globalThis.fetch = () =>
+      Promise.resolve(Response.json({ error: "Too many questions" }, { status: 429 }));
+    const chat = await openChat();
+    await chat.type("Plan a retreat");
+    await chat.pressEnter();
+    await until(isFree(chat));
+    expect(chat.conversation()).toContain("Plan a retreat");
+    expect(chat.conversation()).toContain("is handling many requests. Please try again shortly.");
+    globalThis.fetch = completedFetchCapture().fetchImpl;
+    await chat.type("And Goa?");
+    expect(chat.button("Send message").disabled).toBe(false);
+    await chat.pressEnter();
+    await until(() => chat.conversation().includes("Answer 1"));
+    expect(chat.conversation()).toContain("And Goa?");
+    await chat.close();
+  });
+
+  test("Without the security check a question is kept and the person is told", async () => {
+    let token = "";
+    const capture = completedFetchCapture();
+    globalThis.fetch = capture.fetchImpl;
+    const chat = await openChat({
+      isBoxShown: () => true,
+      takeSecurityToken: () => Promise.resolve(token),
+      turnstileRequired: true,
+    });
+    const reminder = "Complete the security check";
+    await chat.type("Plan a retreat");
+    await chat.pressEnter();
+    await until(isFree(chat));
+    expect(capture.getRequestCount()).toBe(0);
+    expect(chat.conversation()).toContain(reminder);
+    expect(chat.conversation()).toContain("Plan a retreat");
+    // The box is ticked, and the same question goes without being typed again.
+    token = "made-up";
+    await chat.press("Retry response");
+    await until(() => chat.conversation().includes("Answer 1"));
+    expect(chat.conversation()).not.toContain(reminder);
+    expect(chat.conversation().split("Plan a retreat")).toHaveLength(2);
+    // Asking again needs a new check, and says so too.
+    token = "";
+    await chat.press("Regenerate response");
+    await until(isFree(chat));
+    expect(capture.getRequestCount()).toBe(1);
+    expect(chat.conversation()).toContain(reminder);
+    expect(chat.conversation()).toContain("Plan a retreat");
+    await chat.close();
   });
 });

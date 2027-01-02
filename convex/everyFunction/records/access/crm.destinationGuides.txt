@@ -1,0 +1,32 @@
+crm/destinationGuides:forTrip (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/destinationGuides:get (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/destinationGuides:list (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/destinationGuides:publish (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/destinationGuides:remove (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/destinationGuides:saveDraft (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/destinationGuides:setForTrip (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/destinationGuides:tripsWithoutPage (query)
+  yes answered (a): Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Second Group Guide
+  yes answered (c): Operations Cement
+crm/destinationGuides:visaForTrip (query)
+  yes nothing: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide

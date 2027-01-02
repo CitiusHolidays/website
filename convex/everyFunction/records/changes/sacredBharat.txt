@@ -1,0 +1,56 @@
+sacredBharat:archiveGroup by Customer
+  answers {"id":"<sacredBharatGroups Family>"}
+  ~ <sacredBharatGroups Family> isArchived: false -> true
+sacredBharat:clearMyPassport by Sales
+  answers {"completedTrailCount":0,"level":{"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"},"levelSlug":"first-step","levelTitle":"First Step","score":0,"templeCount":0,"totalTrails":21,"version":0,"visitedTempleIds":[],"visits":[],"wishlist":[]}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+sacredBharat:createGroup by Sales
+  answers {"id":"<new sacredBharatGroups>","inviteCode":"<invite code>"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatGroupMembers {"authUserId":"https://auth.citius.test|Sales","groupId":"<new sacredBharatGroups>","joinedAt":"now","role":"owner"}
+  + sacredBharatGroups {"createdAt":"now","inviteCode":"<invite code>","isArchived":false,"memberCount":1,"name":"New Name","ownerAuthUserId":"https://auth.citius.test|Sales","updatedAt":"now"}
+sacredBharat:joinGroupByInviteCode by Sales
+  answers {"id":"<sacredBharatGroups Family>"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatGroupMembers {"authUserId":"https://auth.citius.test|Sales","groupId":"<sacredBharatGroups Family>","joinedAt":"now","role":"member"}
+  ~ <sacredBharatGroups Family> memberCount: 2 -> 3
+  + sacredBharatInviteAttempts {"attemptCount":1,"authUserId":"https://auth.citius.test|Sales","updatedAt":"now","windowStartedAt":"now"}
+sacredBharat:joinLeaderboard by Sales
+  answers {"displayName":"New Name","rank":null,"score":0,"templeCount":0,"totalPlayers":0}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatLeaderboardSummaries {"authUserId":"https://auth.citius.test|Sales","completedTrailCount":0,"displayName":"New Name","joinedAt":"now","levelSlug":"first-step","levelTitle":"First Step","optedOut":false,"passportSlug":null,"score":0,"templeCount":0,"updatedAt":"now"}
+sacredBharat:leaveGroup by Stranger
+  answers {"id":"<sacredBharatGroups Family>"}
+  - <sacredBharatGroupMembers #2>
+  ~ <sacredBharatGroups Family> memberCount: 2 -> 1
+sacredBharat:leaveLeaderboard by Sales
+  answers null
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatLeaderboardSummaries {"authUserId":"https://auth.citius.test|Sales","completedTrailCount":0,"displayName":"A sacred pilgrim","levelSlug":"","levelTitle":"","optedOut":true,"passportSlug":null,"score":0,"templeCount":0,"updatedAt":"now"}
+sacredBharat:markTempleVisited by Sales
+  answers {"completedTrailCount":0,"level":{"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"},"levelSlug":"first-step","levelTitle":"First Step","score":120,"templeCount":1,"totalTrails":21,"version":"now","visitedTempleIds":["kedarnath"],"visits":[{"isTripDate":false,"note":null,"source":"self","templeId":"kedarnath","visitedAt":"now","visitedOn":null}],"wishlist":[]}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatVisits {"authUserId":"https://auth.citius.test|Sales","datedAt":0,"savedAt":"now","source":"self","templeId":"kedarnath","visitedAt":"now"}
+sacredBharat:mergeGuestProgress by Sales
+  answers {"completedTrailCount":0,"level":{"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"},"levelSlug":"first-step","levelTitle":"First Step","score":120,"templeCount":1,"totalTrails":21,"version":"now","visitedTempleIds":["kedarnath"],"visits":[{"isTripDate":false,"note":null,"source":"self","templeId":"kedarnath","visitedAt":"now","visitedOn":null}],"wishlist":[]}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatVisits {"authUserId":"https://auth.citius.test|Sales","datedAt":0,"savedAt":"now","source":"self","templeId":"kedarnath","visitedAt":"now"}
+sacredBharat:readServerTime by Sales
+  answers "now"
+sacredBharat:renameGroup by Customer
+  answers {"id":"<sacredBharatGroups Family>"}
+  ~ <sacredBharatGroups Family> name: "Family" -> "New Name"
+sacredBharat:rotateGroupInviteCode by Customer
+  answers {"id":"<sacredBharatGroups Family>","inviteCode":"<invite code>"}
+  ~ <sacredBharatGroups Family> inviteCode: "<invite code>" -> "<invite code>"
+sacredBharat:toggleWishlistItem by Sales
+  answers {"completedTrailCount":0,"level":{"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"},"levelSlug":"first-step","levelTitle":"First Step","score":0,"templeCount":0,"totalTrails":21,"version":"now","visitedTempleIds":[],"visits":[],"wishlist":[{"createdAt":"now","itemId":"kedarnath","itemType":"temple"}]}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatWishlist {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","itemId":"kedarnath","itemType":"temple"}
+sacredBharat:unmarkTempleVisited by Sales
+  answers {"completedTrailCount":0,"level":{"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"},"levelSlug":"first-step","levelTitle":"First Step","score":0,"templeCount":0,"totalTrails":21,"version":0,"visitedTempleIds":[],"visits":[],"wishlist":[]}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+sacredBharat:upsertMyPassportProfile by Sales
+  answers {"id":"<new sacredBharatProfiles>","slug":"traveller-one"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + sacredBharatProfiles {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","displayName":"Traveller","isPublic":true,"shareRecentVisits":true,"shareWishlist":true,"slug":"traveller-one","updatedAt":"now"}

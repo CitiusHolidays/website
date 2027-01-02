@@ -1,0 +1,6 @@
+crm/openImports:finishSheetAsItIs (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/openImports:listOpenSheets (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else

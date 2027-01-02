@@ -265,7 +265,9 @@ describe("Job Cards list", () => {
     const missing = { contractingOwnerName: "", ticketingOwnerName: "" };
     const manager = await mount({ job: missing, ...MANAGER });
     await click(manager.row.querySelector('button[title="Assign Contracting"]'));
-    expect(manager.opened).toEqual([["assignContractingOwner", { jobCardId: "job-1" }]]);
+    // With whom each card had, so that the server can tell of a colleague who chose somebody meanwhile.
+    const seen = { _owners: { "job-1": "" }, jobCardId: "job-1" };
+    expect(manager.opened).toEqual([["assignContractingOwner", seen]]);
     expect(words(await menuOf(manager.row))).not.toContain("Assign Contracting");
     await unmount();
 

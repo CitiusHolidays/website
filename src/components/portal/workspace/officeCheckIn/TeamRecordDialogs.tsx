@@ -13,11 +13,14 @@ import {
   useState,
 } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { useClashMutation } from "@/components/portal/useClashMutation";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import {
   AWAY_REASON_LABELS,
   formatOfficeDateTime,
@@ -32,6 +35,7 @@ import {
   timestampToClockTime,
 } from "@/lib/officeCheckIn/presentation";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { propertiesWhen } from "@/lib/runtimeValues";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { AwayLocationNote } from "./AwayLocationNote";
 import { DeleteSessionForm } from "./DeleteSessionForm";
@@ -45,6 +49,7 @@ import {
   ServerError,
   SignalList,
   ToneBadge,
+  useLeaveForm,
 } from "./OfficeCheckInParts";
 import type { CheckInRecord, TeamDayRow } from "./officeCheckInTypes";
 
@@ -154,15 +159,9 @@ function RecordSummary({ record, timeZone }: { record: CheckInRecord; timeZone: 
   );
 }
 
-function DialogHeading({ subtitle, title }: { subtitle: string; title: string }) {
-  return (
-    <div className="mb-4">
-      <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-        {title}
-      </ControlledDialogTitle>
-      <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
-    </div>
-  );
+/** What the record is about, under the panel's own first line. */
+function DialogSubtitle({ subtitle }: { subtitle: string }) {
+  return <p className="mb-4 text-brand-muted text-sm">{subtitle}</p>;
 }
 
 function useDialogSubmit(onBusyChange: (busy: boolean) => void) {
@@ -299,12 +298,20 @@ function DecisionField({
 
 function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
   const toast = usePortalToast();
-  const review = useMutation(api.crm.officeCheckIns.review);
+  const review = useSaveAgain(
+    useClashMutation(api.crm.officeCheckIns.review),
+    ({ checkInId }) => checkInId
+  );
   const { busy, run, serverError } = useDialogSubmit(context.onBusyChange);
   const [decision, setDecision] = useState<ReviewDecision | null>(null);
   const [reason, setReason] = useState("");
   useReportUnsavedChanges(Boolean(decision || reason.trim()));
   const { row, session: record } = context;
+  /** The decision this person saw. One that a colleague saves meanwhile is told before it is replaced. */
+  const [seen] = useState({
+    decision: record?.review?.decision ?? "",
+    reason: record?.review?.reason ?? "",
+  });
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -312,7 +319,7 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
       return;
     }
     await run(async () => {
-      await review({ checkInId: record._id, decision, reason: reason.trim() });
+      await review({ checkInId: record._id, decision, reason: reason.trim(), seen });
       toast.success(`Review saved for ${row.name}.`);
       context.onDone();
     }, "Couldn't save the review. Try again.");
@@ -330,8 +337,9 @@ function ReviewMode({ context, focusFirst, onBack }: ModeProps) {
         reason: reasonProblem(reason),
       })}
     >
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         <RecordSummary record={record} timeZone={row.timeZone} />
         <DecisionField decision={decision} focusFirst={focusFirst} onChange={setDecision} />
         <div className="mt-4">
@@ -422,11 +430,15 @@ function validateTimes(draft: TimesDraft, workDate: string, timeZone: string) {
   return { clockInAt, clockOutAt, problems };
 }
 
-type SaveTimes = (input: {
+interface Times {
   clockInAt: number;
   clockOutAt: number | null;
-  reason: string;
-}) => Promise<void>;
+}
+/** `isChanged` says which of the two times this person typed. */
+type SaveTimes = (
+  input: Times & { reason: string },
+  isChanged: Record<keyof Times, boolean>
+) => Promise<void>;
 
 function TimesMode({
   context,
@@ -459,7 +471,14 @@ function TimesMode({
       return;
     }
     await run(
-      () => onSave({ clockInAt, clockOutAt, reason: draft.reason.trim() }),
+      () =>
+        onSave(
+          { clockInAt, clockOutAt, reason: draft.reason.trim() },
+          {
+            clockInAt: draft.clockIn !== startingDraft.clockIn,
+            clockOutAt: draft.clockOut !== startingDraft.clockOut,
+          }
+        ),
       "Couldn't save these times. Try again."
     );
   };
@@ -470,8 +489,9 @@ function TimesMode({
       onSubmit={submit}
       problems={() => validateTimes(draft, workDate, row.timeZone).problems}
     >
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         {context.session ? (
           <RecordSummary record={context.session} timeZone={row.timeZone} />
         ) : null}
@@ -514,13 +534,25 @@ function TimesMode({
 
 function CorrectMode(props: ModeProps) {
   const toast = usePortalToast();
-  const correctTimes = useMutation(api.crm.officeCheckIns.correctTimes);
+  const correctTimes = useSaveAgain(
+    useClashMutation(api.crm.officeCheckIns.correctTimes),
+    ({ checkInId }) => checkInId
+  );
   const { row, session: record } = props.context;
+  /** The times this person saw when they started. */
+  const [opened] = useState({
+    clockInAt: record?.clockInAt ?? null,
+    clockOutAt: record?.clockOutAt ?? null,
+  });
   if (!record) {
     return null;
   }
-  const save: SaveTimes = async (input) => {
-    await correctTimes({ checkInId: record._id, ...input });
+  const save: SaveTimes = async (input, isChanged) => {
+    const seen = {
+      ...propertiesWhen(isChanged.clockInAt, () => ({ clockInAt: opened.clockInAt })),
+      ...propertiesWhen(isChanged.clockOutAt, () => ({ clockOutAt: opened.clockOutAt })),
+    };
+    await correctTimes({ checkInId: record._id, ...input, seen });
     toast.success(`Times corrected for ${row.name}.`);
     props.context.onDone();
   };
@@ -639,8 +671,9 @@ function DetailsMode({
   const addSession = () => onChoose({ kind: "manual" });
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <PanelHead title={context.heading.title} />
       <DialogBody>
-        <DialogHeading {...context.heading} />
+        <DialogSubtitle subtitle={context.heading.subtitle} />
         {row.sessions.length > 0 ? (
           <div className="grid gap-5">
             {row.sessions.map((session) => (
@@ -687,6 +720,7 @@ function RecordDialogContent({
   target: TeamRecordDialogTarget;
 }) {
   const { row, workDate } = target;
+  const leaveForm = useLeaveForm();
   const [firstMode] = useState<Mode>(() => initialMode(row));
   const [chosen, setMode] = useState<Mode>(firstMode);
   const session =
@@ -710,7 +744,7 @@ function RecordDialogContent({
     workDate,
   };
   // Back returns to the details whenever there are sessions to show there.
-  const back = row.sessions.length > 0 ? () => setMode(DETAILS) : null;
+  const back = row.sessions.length > 0 ? () => leaveForm(() => setMode(DETAILS)) : null;
   const switched = mode !== firstMode;
   switch (mode.kind) {
     case "review":

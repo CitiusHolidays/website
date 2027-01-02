@@ -1,3 +1,4 @@
+import { querySubject } from "./formSubject";
 import { approvedLeave } from "./leavePolicy.js";
 import { proposalLinkedQueryIds, proposalPrimaryQuery } from "./proposalLinks.js";
 
@@ -117,6 +118,7 @@ function buildQueryStatusInitial({ entityId }, collections) {
     return null;
   }
   return {
+    _subject: querySubject(row),
     approxMargin: row.approxMargin === null ? "" : String(row.approxMargin),
     budgetAmount: String(row.budgetAmount || ""),
     contractingAirlinesCost: String(row.contractingAirlinesCost ?? ""),
@@ -135,6 +137,7 @@ function buildSalesDecisionInitial({ entityId }, collections) {
     return null;
   }
   return {
+    _subject: querySubject(row),
     approxMargin: row.approxMargin === null ? "" : String(row.approxMargin),
     contractingStatus: row.contractingStatus,
     leadStage: row.leadStage || "Inquiry",

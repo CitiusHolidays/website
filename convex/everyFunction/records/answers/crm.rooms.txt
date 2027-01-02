@@ -1,0 +1,8 @@
+crm/rooms:getTripRooms for Admin
+  automatic: true
+  fillOffered: false
+  firstFilling: {"id":"<roomFillRuns #2>","isHalfUndone":false,"people":0}
+  groups: [{"batchCode":"B01","extraBeds":0,"hasHotel":true,"roomEach":{"byName":"Operations","id":"<roomFillRuns #1>","people":1},"rooms":[{"beds":2,"kind":"Double","kindConfirmed":true,"people":[{"extraBed":false,"fullName":"Nila Rao","gender":"","id":"<travellers Nila Rao>","isMinor":false,"placedBy":"staff","roomType":"Double","roomTypeConfirmed":true}],"room":"Room 1","setByStaff":true,"toLookAt":false},{"beds":1,"kind":"Single","kindConfirmed":true,"people":[{"extraBed":false,"fullName":"Asha Rao","gender":"","id":"<travellers Asha Rao>","isMinor":false,"placedBy":"staff","roomType":"Single","roomTypeConfirmed":true}],"room":"Room 2","setByStaff":true,"toLookAt":false}],"travelBatchId":"<travelBatches #1>","waiting":[{"fullName":"Ravi Rao","gender":"","id":"<travellers Ravi Rao>","isMinor":false,"reason":"gender_not_recorded","roomType":"Double","roomTypeConfirmed":true},{"fullName":"Tara Rao","gender":"","id":"<travellers Tara Rao>","isMinor":true,"reason":"guardian_set_by_staff","roomType":"Double","roomTypeConfirmed":true}]},{"batchCode":"B02","extraBeds":0,"hasHotel":true,"roomEach":null,"rooms":[],"travelBatchId":"<travelBatches #2>","waiting":[]}]
+  notice: null
+  runs: [{"at":"now","canUndo":true,"id":"<roomFillRuns #2>","people":0,"undoneByName":null}]
+  tooManyPeople: false

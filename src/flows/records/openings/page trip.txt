@@ -1,0 +1,74 @@
+trip
+  To do 2
+    leads to /portal/operations/todo
+  Trips
+    leads to /portal/operations/trips
+  Calendar
+    leads to /portal/operations/calendar
+  Calendar
+    leads to /portal/operations/calendar
+  Trip details
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=details.<jobCards Journey Textiles>~<travelBatches #1>
+  Sheets
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=sheets.<jobCards Journey Textiles>~<travelBatches #1>
+  Add passports
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  Passports2 passports need you
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  Compare2 passports to compare
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>
+  Visas2 visas to apply for
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=visas.<jobCards Journey Textiles>~<travelBatches #1>
+  Tickets3 people have no ticket yet
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=tickets.<jobCards Journey Textiles>~<travelBatches #1>
+  Rooms2 people have no room
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  Tour managerTour Manager and Outside Manager
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=tourManager.<jobCards Journey Textiles>~<travelBatches #1>
+  Children1 child needs a guardian and consent
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=children.<jobCards Journey Textiles>~<travelBatches #1>
+  PassportRavi Rao's passport is ending soon
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Look at it
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  People4 people, but the Job Card says 2
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=details.<jobCards Journey Textiles>
+  Everybody, 4
+    does nothing that shows
+  Group 1, 4
+    changes the page
+  Group 2, 0
+    changes the page
+  Filter
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=filters.<jobCards Journey Textiles>
+  Columns
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=columns.<jobCards Journey Textiles>
+  Add a person
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=add.<jobCards Journey Textiles>~<travelBatches #1>
+  Choose all 4
+    changes the page
+  Name
+    changes the page
+  Group
+    changes the page
+  Passport
+    changes the page
+  Visa
+    changes the page
+  Room
+    changes the page
+  Welcome call
+    changes the page
+  Nila Rao
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Nila Rao>
+  Asha Rao
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Asha Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Asha Rao>"
+  Ravi Rao
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Tara Rao
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Tara Rao>"

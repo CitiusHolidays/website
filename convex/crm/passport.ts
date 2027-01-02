@@ -20,6 +20,7 @@ import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
+import { assertNotChangedSince, seenVersionArgs } from "./seenValues";
 import { copyUploadToTrip, forgetTripPassports } from "./tripPassportErase";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
@@ -143,6 +144,7 @@ export const savePassportMetadata = internalMutation({
 
 export const deletePassportMetadata = internalMutation({
   args: {
+    ...seenVersionArgs,
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -152,6 +154,11 @@ export const deletePassportMetadata = internalMutation({
       PERMISSIONS.MANAGE_VISA
     );
     if (existing) {
+      assertNotChangedSince(
+        existing,
+        args.seenVersion,
+        "This passport was changed meanwhile, so it was not deleted. Look again, then delete it if it should still go."
+      );
       await invalidateDocumentPreviewSource(ctx, "passport", String(traveller._id));
       await ctx.db.delete("passportDetails", existing._id);
       await forgetKeptOf(ctx, [existing._id]);

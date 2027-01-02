@@ -3,6 +3,7 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import { createActivity, publishWorkflowNotification, requireHeadOrAdmin } from "./lib";
+import { assertStillAsSeen, type SeenValues, seenLink } from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
 
 export async function assertTicketingTeamStaff(ctx: MutationCtx, staffId: Id<"staffUsers">) {
@@ -23,6 +24,7 @@ export async function handleAssignTicketingOwner(
   ctx: MutationCtx,
   args: {
     jobCardId: string;
+    seen?: SeenValues;
     staffId: string;
   }
 ) {
@@ -42,6 +44,9 @@ export async function handleAssignTicketingOwner(
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  assertStillAsSeen(args, {
+    staffId: seenLink("Ticketing SPOC", job.ticketingOwnerId, job.ticketingOwnerName),
+  });
   const ownerName = staff.name.trim();
   await Promise.all([
     ctx.db.patch("jobCards", jobCardId, {

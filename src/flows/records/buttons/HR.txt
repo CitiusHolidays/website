@@ -1,0 +1,35 @@
+activity
+  All
+  Notification email delivery
+  Unread
+approvals
+  Columns
+  Filters
+dashboard
+  Add expense
+employees-on-leave
+  Columns
+  Filters
+  Record Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+office-check-in
+team
+  Columns
+  Department
+  Email
+  Email HR at person@citius.test
+  Filters
+  Function
+  Location
+  Name
+  Role
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

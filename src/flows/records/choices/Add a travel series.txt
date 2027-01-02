@@ -1,0 +1,70 @@
+Add a travel series
+  crm/jobCards:createTravelBatch
+    confirmedPax = 2
+    contractingOwnerId = "<staffUsers Contracting>"
+    contractingOwnerName = "Contracting"
+    destination = "Baku"
+    jobCardId = "<jobCards Journey Textiles>"
+    operationsOwnerId = "<staffUsers Operations>"
+    operationsOwnerName = "Operations"
+    roomCount = 68
+    status = "Open"
+    ticketingOwnerId = "<staffUsers Ticketing>"
+    ticketingOwnerName = "Ticketing"
+    tourManagerName = "Outside Manager"
+    travelEndDate = "2026-12-15"
+    travelStartDate = "2026-12-10"
+    Contracting SPOC: Unassigned
+      not contractingOwnerId = "<staffUsers Contracting>"
+      not contractingOwnerName = "Contracting"
+    Contracting SPOC: Second Group Guide
+      not contractingOwnerId = "<staffUsers Contracting>"
+      not contractingOwnerName = "Contracting"
+      but contractingOwnerId = "<staffUsers Second Group Guide>"
+      but contractingOwnerName = "Second Group Guide"
+    Operations SPOC: Unassigned
+      not operationsOwnerId = "<staffUsers Operations>"
+      not operationsOwnerName = "Operations"
+    Operations SPOC: Second Group Guide
+      not operationsOwnerId = "<staffUsers Operations>"
+      not operationsOwnerName = "Operations"
+      but operationsOwnerId = "<staffUsers Second Group Guide>"
+      but operationsOwnerName = "Second Group Guide"
+    Ticketing SPOC: Unassigned
+      not ticketingOwnerId = "<staffUsers Ticketing>"
+      not ticketingOwnerName = "Ticketing"
+    Ticketing SPOC: Head of Ticketing
+      not ticketingOwnerId = "<staffUsers Ticketing>"
+      not ticketingOwnerName = "Ticketing"
+      but ticketingOwnerId = "<staffUsers Head of Ticketing>"
+      but ticketingOwnerName = "Head of Ticketing"
+    Ticketing SPOC: Second Group Guide
+      not ticketingOwnerId = "<staffUsers Ticketing>"
+      not ticketingOwnerName = "Ticketing"
+      but ticketingOwnerId = "<staffUsers Second Group Guide>"
+      but ticketingOwnerName = "Second Group Guide"
+    Status: In Operations
+      not status = "Open"
+      but status = "In Operations"
+    Status: Ready for Departure
+      not status = "Open"
+      but status = "Ready for Departure"
+    Status: On Tour
+      not status = "Open"
+      but status = "On Tour"
+    Status: Closed
+      not status = "Open"
+      but status = "Closed"
+    every field typed again
+      not confirmedPax = 2
+      not destination = "Baku"
+      not roomCount = 68
+      not tourManagerName = "Outside Manager"
+      not travelEndDate = "2026-12-15"
+      not travelStartDate = "2026-12-10"
+      but confirmedPax = 105
+      but destination = "Again Destination"
+      but roomCount = 158
+      but tourManagerName = "Again Tour Manager"
+      but travelEndDate = "2026-12-25"
+      but travelStartDate = "2026-12-24"

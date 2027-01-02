@@ -1,0 +1,8 @@
+crm/tripPhotos:remove by Operations
+  answers null
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 photo removed","metadata":null}
+  - <tripPhotos #1>
+  - <stored file #16>
+crm/tripPhotos:setFocus by Operations
+  answers null
+  ~ <tripPhotos #1> focus: {"x":0.5,"y":0.5} -> {"x":0.2,"y":0.3}; updatedAt: "now" -> "now"

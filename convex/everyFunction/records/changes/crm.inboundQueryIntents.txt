@@ -1,0 +1,66 @@
+crm/inboundQueryIntents:convertToQuery by Sales
+  answers {"intentId":"<inboundQueryIntents Website Visitor>","queryCode":"Q-0008","queryId":"<new queries>","replayed":false}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new queries>"],"sourceType":"queries"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new queries>","entityType":"query","message":"Q-0008 created for Website Visitor","metadata":null}
+  + clients {"contactPerson":"","createdAt":"now","email":"visitor@public.test","emailNormalized":"visitor@public.test","name":"Website Visitor","phone":"","updatedAt":"now"}
+  ~ <crmHandoffEvents #1> convertedQueryId: none -> "<new queries>"
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <inboundQueryIntents Website Visitor> convertedAt: none -> "now"; convertedQueryId: none -> "<new queries>"; status: "pending" -> "converted"; triagedAt: none -> "now"; triagedByStaffId: none -> "<staffUsers Sales>"
+  + email to admin@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to contracting-head@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to directors@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to operations-head@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Contracting Head>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Directors>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Operations Head>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to Head of Ticketing: Query ready for assignment: Q-0008 was raised by Sales. Ticketing Scope is not set.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + queries {"attachmentCount":0,"attachmentPreview":[],"batchingNotes":"","budgetAmount":0,"clientId":"<new clients>","clientName":"Website Visitor","commercialProjectionGeneration":0,"commercialProjectionState":"ready","commercialProjectionVersion":3,"contactMobile":"","contactPerson":"","contractingStageChangedAt":"now","contractingStatus":"Query Received","createdAt":"now","createdBy":"https://auth.citius.test|Sales","destination":"Leh","inboundIntentId":"<inboundQueryIntents Website Visitor>","leadStage":"Proposal","listSearchText":"Q-0008 Website Visitor Leh FIT Sales","notes":"","paxCount":12,"queryCode":"Q-0008","queryType":"FIT","salesOwnerId":"https://auth.citius.test|Sales","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","source":"Website","sourceConsentAt":"now","submittedToContractingAt":"now","travelEndDate":"","travelInBatches":false,"travelStartDate":"","travelType":"Domestic Travel","updatedAt":"now"}
+crm/inboundQueryIntents:dismiss by Sales
+  answers {"intentId":"<inboundQueryIntents Website Visitor>","replayed":false,"status":"dismissed"}
+  ~ <inboundQueryIntents Website Visitor> dismissalReason: none -> "duplicate_enquiry"; dismissedAt: none -> "now"; status: "pending" -> "dismissed"; triagedAt: none -> "now"; triagedByStaffId: none -> "<staffUsers Sales>"
+crm/inboundQueryIntents:submitIntentGateway by Sales
+  answers {"effects":{"crmIntake":"created","infoMailboxEmail":"queued","salesBell":"queued","salesEmail":"queued"},"intentId":"<new inboundQueryIntents>","status":"created"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + crmHandoffEvents {"createdAt":"now","inboundIntentId":"<new inboundQueryIntents>","source":"Website"}
+  + inboundIntentRateLimits {"count":1,"expiresAt":"2026-11-13T06:15:00.001Z","keyHash":"<hash>","resetAt":"2026-11-12T06:15:00.001Z"}
+  + inboundQueryIntents {"clientName":"Second Textiles","consentAt":"now","contactEmail":"second@public.test","contactEmailNormalized":"second@public.test","createdAt":"now","handoffEventId":"<new crmHandoffEvents>","listSearchText":"Second Textiles second@public.test Website","source":"Website","status":"pending","submissionKeyHash":"<hash>"}
+  + email to info@citius.in: New website enquiry: New inbound lead from Website: Second Textiles
+  + email to sales-head@citius.test: New website enquiry: New inbound lead from Website: Second Textiles
+  + email to sales@citius.test: New website enquiry: New inbound lead from Website: Second Textiles
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to Sales Head: New website enquiry: New inbound lead from Website: Second Textiles
+  + notice to Sales: New website enquiry: New inbound lead from Website: Second Textiles
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/inboundQueryIntents:submitIntentGateway when it comes from the concierge by Sales
+  answers {"effects":{"crmIntake":"created","infoMailboxEmail":"not_applicable","salesBell":"queued","salesEmail":"queued"},"intentId":"<new inboundQueryIntents>","status":"created"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + crmHandoffEvents {"createdAt":"now","inboundIntentId":"<new inboundQueryIntents>","source":"Citius Concierge"}
+  + inboundIntentRateLimits {"count":1,"expiresAt":"2026-11-13T06:15:00.001Z","keyHash":"<hash>","resetAt":"2026-11-12T06:15:00.001Z"}
+  + inboundQueryIntents {"clientName":"Second Textiles","consentAt":"now","contactEmail":"second@public.test","contactEmailNormalized":"second@public.test","createdAt":"now","handoffEventId":"<new crmHandoffEvents>","listSearchText":"Second Textiles second@public.test Citius Concierge","source":"Citius Concierge","status":"pending","submissionKeyHash":"<hash>"}
+  + email to sales-head@citius.test: Qualified inbound query: New inbound lead from Citius Concierge: Second Textiles
+  + email to sales@citius.test: Qualified inbound query: New inbound lead from Citius Concierge: Second Textiles
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to Sales Head: Qualified inbound query: New inbound lead from Citius Concierge: Second Textiles
+  + notice to Sales: Qualified inbound query: New inbound lead from Citius Concierge: Second Textiles
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows

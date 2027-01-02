@@ -1,0 +1,3 @@
+sacredBharatTripStamps:stampFinishedTrips by the clock
+  answers null
+  then sacredBharatTripStamps:releaseFallenStamps {}

@@ -1,0 +1,22 @@
+pipeline for Admin
+  Destination = Goa
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·40 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax
+  Destination = Baku
+  Travel dates = 10 – 15 Dec10/12/2026 – 15/12/2026
+  Pax = ·2 pax

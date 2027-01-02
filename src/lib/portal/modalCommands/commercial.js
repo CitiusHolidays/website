@@ -1,6 +1,7 @@
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { toNumber } from "@/lib/portal/formUtils";
 import { allTogether, changedFields } from "@/lib/portal/recordChanges";
+import { propertiesWhen } from "@/lib/runtimeValues";
 import {
   NOTHING_CHANGED,
   saveChanges,
@@ -148,7 +149,33 @@ function decisionTrip(form, decision) {
   return { fields: change?.fields ?? {}, opened, seen: { seen: Object.fromEntries(checked) } };
 }
 
+/**
+ * Gives a Query or a Job Card one owner. The form shows nobody at first, so `_owners` holds whom each
+ * record had when it opened. After a refusal the form has read who it is now.
+ */
+async function assignOwner(form, { id, recordId, send, staffId }) {
+  const known = form._saved?.staffId ?? form._owners?.[recordId];
+  await sendSeen(
+    form,
+    // Whoever this person chose stays chosen, also when the record had them already at first.
+    { current: { staffId }, opened: {} },
+    async () =>
+      await send({
+        [id]: recordId,
+        staffId,
+        ...propertiesWhen(known !== undefined, () => ({ seen: { staffId: known } })),
+      })
+  );
+}
+
 export function createCommercialModalCommands(deps) {
+  const assignJobCardOwner = (send) => async (form) =>
+    await assignOwner(form, {
+      id: "jobCardId",
+      recordId: form.jobCardId,
+      send,
+      staffId: form.staffId,
+    });
   return {
     addJobCardCollaborator: async (form) =>
       await deps.addJobCardCollaborator({
@@ -161,13 +188,16 @@ export function createCommercialModalCommands(deps) {
         staffId: form.staffId,
       }),
     assignContracting: async (form) =>
-      await deps.assignContracting({ queryId: form.queryId, staffId: form.staffId }),
-    assignContractingOwner: async (form) =>
-      await deps.assignContractingOwner({ jobCardId: form.jobCardId, staffId: form.staffId }),
+      await assignOwner(form, {
+        id: "queryId",
+        recordId: form.queryId,
+        send: deps.assignContracting,
+        staffId: form.staffId,
+      }),
+    assignContractingOwner: assignJobCardOwner(deps.assignContractingOwner),
     assignJobCardCreator: async (form) =>
       await deps.assignJobCardCreator({ queryId: form.queryId, staffId: form.staffId }),
-    assignOperationsOwner: async (form) =>
-      await deps.assignOperationsOwner({ jobCardId: form.jobCardId, staffId: form.staffId }),
+    assignOperationsOwner: assignJobCardOwner(deps.assignOperationsOwner),
     assignQueryTeams: async (form) => {
       const written = await saveChanges(form, {
         choices: ["contractingStaffId", "ticketingScope", "ticketingStaffId"],
@@ -177,12 +207,13 @@ export function createCommercialModalCommands(deps) {
       return written ? undefined : NOTHING_CHANGED;
     },
     assignQueryTicketing: async (form) =>
-      await deps.assignQueryTicketing({
-        queryId: form.queryId,
+      await assignOwner(form, {
+        id: "queryId",
+        recordId: form.queryId,
+        send: deps.assignQueryTicketing,
         staffId: form.ticketingStaffId || form.staffId,
       }),
-    assignTicketingOwner: async (form) =>
-      await deps.assignTicketingOwner({ jobCardId: form.jobCardId, staffId: form.staffId }),
+    assignTicketingOwner: assignJobCardOwner(deps.assignTicketingOwner),
     jobCard: async (form) => {
       if (!form.entityId) {
         await deps.createJobCard({

@@ -1,0 +1,21 @@
+crm/travelerFeedback:getAppFeedback (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/travelerFeedback:getRequestAccess (query)
+  yes answered (a): Admin, Directors, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/travelerFeedback:listRequests (query)
+  yes 1 rows: Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/travelerFeedback:listResponses (query)
+  yes 1 rows: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/travelerFeedback:revokeRequest (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/travelerFeedback:setAppFeedbackOpen (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide

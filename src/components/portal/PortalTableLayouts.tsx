@@ -170,6 +170,7 @@ function SaveLayoutForm({
   return (
     <SidePanelForm
       focusAfter={focusAfter}
+      fromMenu
       help="Keeps the columns, their order and the sorting of this list. Search and filters are not part of it."
       onClose={onClose}
       open={open}

@@ -1,0 +1,6 @@
+crm/googleDriveConnection:clearLeftoverTempDocs (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/googleDriveConnection:getConnectionStatus (query)
+  yes answered: Admin
+  no  FORBIDDEN: everyone else

@@ -36,9 +36,18 @@
     "react-grab",
     "react-scan"
   ],
-  "ignoreFiles": ["src/lib/dev/react-inspection-client.ts"],
+  "ignoreFiles": [
+    "config/test/clock-watch.ts",
+    "src/lib/dev/react-inspection-client.ts"
+  ],
   "ignoreUnresolved": ["config/test/run-target-neutral-tests.ts"],
   "ignoreExportsUsedInFile": { "interface": true, "type": true },
+  "bun": {
+    "entry": [
+      "**/*.{test,spec}.{js,jsx,ts,tsx,cjs,mjs,cts,mts}",
+      "**/*_{test,spec}.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
+    ]
+  },
   "next": true,
   "playwright": { "config": ["playwright.config.ts"] },
   "vitest": {

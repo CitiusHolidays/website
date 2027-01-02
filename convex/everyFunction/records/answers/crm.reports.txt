@@ -1,0 +1,6 @@
+crm/reports:overview for Admin
+  aggregateCoverage: {"bucketCount":1,"complete":true,"detailRowLimit":240,"dirty":{"hasPending":false,"oldestUpdatedAt":null},"freshnessMinutes":15,"updatedAt":"now"}
+  cut: {"headcount":false,"totals":false}
+  locationHeadcount: [{"count":19,"id":"Unassigned","location":"Unassigned"},{"count":2,"id":"Pune","location":"Pune"}]
+  revenueByType: [{"count":6,"queryType":"MICE","revenue":0},{"count":1,"queryType":"Cement","revenue":0}]
+  summary: {"confirmedOnly":false,"confirmedQueries":3,"confirmedRevenue":5900,"lostQueries":0,"totalPipelineBudget":0}

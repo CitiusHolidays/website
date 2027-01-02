@@ -1,0 +1,12 @@
+crm/recovery:counts for Admin
+  - {"complete":true,"count":0,"kind":"imports"}
+  - {"complete":true,"count":1,"kind":"exports"}
+  - {"complete":true,"count":0,"kind":"job_card_clean_up"}
+  - {"complete":true,"count":0,"kind":"email"}
+  - {"complete":true,"count":0,"kind":"reminders"}
+  - {"complete":true,"count":0,"kind":"passport_clean_up"}
+crm/recovery:list for Admin
+  - {"count":2,"href":"/portal/job-cards/<jobCards Journey Textiles>","id":"<passengerExportOperations failed.xlsx>","retry":{"commandId":"00000000-0000-4000-8000-000000000052","exportKind":"visa","jobCardId":"<jobCards Journey Textiles>","kind":"export","verifiedPassportsOnly":false},"state":"failed","subject":"JC/SA/001/26-27 visa","total":null,"updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

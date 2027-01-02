@@ -8,6 +8,7 @@ import {
   jobCardsById,
   ticketTravelDate,
 } from "../../workspace/ticketing/ticketList/ticketFacts";
+import type { MissingFact } from "../missingFact";
 import type { RecordAction, RecordChip } from "../RecordDocument";
 import type { RecordFact } from "../RecordSection";
 import { deleteRecordAction } from "../recordDelete";
@@ -77,4 +78,22 @@ export function ticketActions(row: PortalTicketListRow, workspace: RecordWorkspa
     remove: removeTicket,
   });
   return { main, menu: [remove] };
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalTicketListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Add ticket number",
+      id: "number",
+      message: "The ticket is issued and has no number.",
+      missing: row.ticketStatus === "Issued" && !row.ticketNumber,
+    },
+    {
+      actionLabel: "Choose traveller",
+      id: "traveller",
+      message: "No traveller is on this ticket yet.",
+      missing: !row.travellerId,
+    },
+  ];
 }

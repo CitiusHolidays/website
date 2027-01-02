@@ -1,0 +1,18 @@
+Operations, a passport in doubt
+  Admin, Directors, Operations, Operations Head, Director Cement
+    list Whose passport is this? (needed): Somebody new, in JC/SA/001/26-27 / B01 [Choose who this is, Somebody new, in JC/SA/001/26-27 / B01, Somebody new, in JC/SA/001/26-27 / B02, Tara Rao, Nila Rao, Ravi Rao, Asha Rao]
+    text Surname: IYER
+    text Given names (needed): MEERA
+    text Passport number: Z2000002
+    text Nationality: Indian
+    text Date of birth: 08/07/1990
+    list Sex: F (female) [Not set, F (female), M (male), X (not stated)]
+    text Place of birth: NASHIK
+    text Place of issue: THANE
+    text Issue date: 04/02/2023
+    text Expiry date: 03/02/2033
+    buttons: Zoom out | Zoom in | Fit the scan | Turn the scan | Save and add | Not a passport | Not for this trip
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

@@ -638,20 +638,24 @@ export async function takeVisaBack(
   ]);
 }
 
+type VisaStatus = Doc<"visaRecords">["status"];
+
 /**
  * The visa status of one person, with a record for who has none, and everything that follows it. Answers
- * with the person when it is new for them.
+ * whether it is new for them. With `seenStatus`, what a screen showed for them, somebody else's newer
+ * status stays and is the answer.
  */
 export async function setVisaOf(
   ctx: MutationCtx,
   access: PortalAccess,
   {
     press,
+    seenStatus,
     status,
     travellerId: rawId,
-  }: { press?: string; status: Doc<"visaRecords">["status"]; travellerId: string },
+  }: { press?: string; seenStatus?: string; status: VisaStatus; travellerId: string },
   now: number
-) {
+): Promise<{ isNew: boolean; left?: VisaStatus; travellerId: Id<"travellers"> }> {
   const travellerId = ctx.db.normalizeId("travellers", rawId);
   const traveller = travellerId ? await ctx.db.get("travellers", travellerId) : null;
   if (!traveller) {
@@ -659,10 +663,16 @@ export async function setVisaOf(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  const isGuess = traveller.notRecordedFields?.includes("visaRequired") ?? false;
+  const isAsSeen =
+    seenStatus === undefined ||
+    [status, seenStatus].includes(traveller.visaStatus) ||
+    (isGuess && seenStatus === "");
+  if (!isAsSeen) {
+    return { isNew: false, left: traveller.visaStatus, travellerId: traveller._id };
+  }
   const record = await visaRecordOf(ctx, traveller._id);
-  const isNew =
-    traveller.visaStatus !== status ||
-    Boolean(traveller.notRecordedFields?.includes("visaRequired"));
+  const isNew = traveller.visaStatus !== status || isGuess;
   // Who has it already got it from somebody else: it is chosen again, and no part of this press.
   startPress(ctx, isNew ? press : undefined);
   const fields = {
@@ -706,7 +716,7 @@ export async function setVisaOf(
     scheduleCrmMetricSync(ctx, "travellers", String(traveller._id)),
     syncTravellerCounts(ctx, traveller._id),
   ]);
-  return isNew ? [traveller._id] : [];
+  return { isNew, travellerId: traveller._id };
 }
 
 /** "All applied for" and "All granted": one status for several people, with a record for who has none. */
@@ -714,6 +724,11 @@ export const setMany = mutation({
   args: {
     /** The press this part belongs to, for its way back (`putBack`). */
     press: v.optional(v.string()),
+    /**
+     * The status the screen showed for each of them, empty for one nobody had recorded. Who has another
+     * one by now keeps it and is in `left`. A page that sends none writes over it, as before.
+     */
+    seenStatuses: v.optional(v.record(v.string(), v.string())),
     status: visaStatusValidator,
     travellerIds: v.array(v.string()),
   },
@@ -725,23 +740,34 @@ export const setMany = mutation({
     }
     const now = Date.now();
     const changedIds: Id<"travellers">[] = [];
+    const left: { status: VisaStatus; travellerId: Id<"travellers"> }[] = [];
     for (const travellerId of ids) {
-      changedIds.push(
-        // biome-ignore lint/performance/noAwaitInLoops: The people share one trip's saved counts, so they change in turn.
-        ...(await setVisaOf(
-          ctx,
-          access,
-          { press: args.press, status: args.status, travellerId },
-          now
-        ))
+      // biome-ignore lint/performance/noAwaitInLoops: The people share one trip's saved counts, so they change in turn.
+      const answer = await setVisaOf(
+        ctx,
+        access,
+        {
+          press: args.press,
+          seenStatus: args.seenStatuses?.[travellerId],
+          status: args.status,
+          travellerId,
+        },
+        now
       );
+      if (answer.left) {
+        left.push({ status: answer.left, travellerId: answer.travellerId });
+      } else if (answer.isNew) {
+        changedIds.push(answer.travellerId);
+      }
     }
-    return { changed: ids.length, changedIds };
+    return { changed: ids.length - left.length, changedIds, left };
   },
   returns: v.object({
     changed: v.number(),
     /** Those for whom it is new. The others got it from somebody else. */
     changedIds: v.array(v.id("travellers")),
+    /** Whom somebody else gave another status since the screen showed them. Nothing changed for them. */
+    left: v.array(v.object({ status: visaStatusValidator, travellerId: v.id("travellers") })),
   }),
 });
 

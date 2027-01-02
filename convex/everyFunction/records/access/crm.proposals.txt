@@ -1,0 +1,51 @@
+crm/proposals:addCollaborator (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can add collaborators: Head of Ticketing
+crm/proposals:create (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can create proposals: Head of Ticketing
+crm/proposals:getDetail (query)
+  yes answered (a): Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  yes answered (b): Sales, Sales Head, Accounts, Accounts Head, Operations Head, Head of Ticketing
+  no  FORBIDDEN: everyone else
+  yes nothing: Contracting Cement, Sales Cement, Second Group Guide
+crm/proposals:getFinalizedPdfRecord (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/proposals:getListRow (query)
+  yes answered (a): Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  yes answered (b): Sales, Sales Head, Accounts, Accounts Head, Operations Head, Head of Ticketing
+  no  FORBIDDEN: everyone else
+  yes nothing: Contracting Cement, Sales Cement, Second Group Guide
+crm/proposals:listLinkedQueriesPage (query)
+  yes 1 rows: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Contracting Cement, Sales Cement, Second Group Guide
+crm/proposals:listPage (query)
+  yes 5 rows (a): Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  yes 5 rows (b): Sales, Sales Head, Accounts Head, Head of Ticketing
+  yes 3 rows: Accounts
+  no  FORBIDDEN: everyone else
+  yes 5 rows (c): Operations Head
+  yes 0 rows: Contracting Cement, Sales Cement, Second Group Guide
+crm/proposals:listSentForQuery (query)
+  yes 1 rows: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Contracting Cement, Sales Cement, Second Group Guide
+crm/proposals:remove (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can delete this proposal: Head of Ticketing
+crm/proposals:removeCollaborator (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can remove collaborators: Head of Ticketing
+crm/proposals:sendToSales (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can send this proposal to Sales: Head of Ticketing
+crm/proposals:update (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Only assigned Contracting or Ticketing SPOC, collaborators, and heads can edit this proposal: Head of Ticketing

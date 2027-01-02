@@ -1,0 +1,2 @@
+crm/tripContacts:list for Admin
+  - {"id":"<tripContacts Baku desk>","name":"Baku desk","phone":"+994120000000","role":"Local help","shownToTravellers":true}

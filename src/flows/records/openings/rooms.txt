@@ -1,0 +1,19 @@
+rooms 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Give 1 person a room
+    asks Give 1 person a room each?1 person without a room gets 1 new room, one person in each. You can take it back in one press.CancelGive the room
+  Nila Rao
+    changes the page
+  Asha Rao
+    changes the page
+  Ravi Rao
+    changes the page
+  Tara Rao
+    changes the page
+  Change Journey Hotel
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=hotel.<jobCards Journey Textiles>~<travelBatches #1>.<hotels Journey Hotel>
+  Add a hotel
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=hotel.<jobCards Journey Textiles>~<travelBatches #1>.new

@@ -1,0 +1,77 @@
+manager 1 for Admin
+  Tour manager
+  [Close]
+  Outside Manager
+  Full name holds "Outside Manager"
+  Email holds "outside@guides.test"
+  This email is their app and CRM sign-in. Ask an administrator to change it.
+  Phone holds "Own phone"
+  Add an email or phone so the team can reuse the right person.
+  Destinations handled holds "Baku"
+  Separate destinations with commas. Leave unknown experience blank.
+  Years of experience, optional holds ""
+  Tour experience
+  Tour experience holds "Own experience summary"
+  Reported history
+  Past tours, optional holds ""
+  History sourceTour manager reportedStaff recorded holds "Tour manager reported"
+  Tour manager reported
+  Staff recorded
+  Source and context
+  Source and context holds "Own reported past tours note"
+  Use for new assignments
+  [Save profile]
+  [Cancel]
+  Can sign in to the app
+  App and CRM access
+  [App and CRM access: On]
+  On, setup pending. A setup email went to outside@guides.test. They can sign in once they set a password.
+  With access they see their assigned Job Cards, their own group's travellers, visa and ticket rows, field headcounts and announcements, the post-tour feedback and report for those trips, and their own trip expenses. Passports open only in the app during the trip. Nothing else, and no leave or HR records. Access stays on until someone turns it off.
+  [Resend setup email]
+  Trips
+  JC-linked assignments
+  These are linked assignment records. A recorded assignment does not confirm a completed tour.
+  [JC/SA/001/26-27 · Baku]
+  Journey Textiles · Assigned · JC/SA/001/26-27 / B01
+  10/12/2026 to 15/12/2026
+  Assign to a Job Card holds "Choose a Job Card"
+  Choose a Job Card
+  JC/SA/002/26-27 · Baku
+  JC/SA/001/26-27 · Baku
+  [Add assignment]
+  Link an existing assignment
+  Choose a previous external assignment for this person. Its contact details will use this profile.
+  Unlinked assignment holds "Choose an assignment"
+  Choose an assignment
+  [Link assignment]
+manager 2 for Admin
+  Tour manager
+  [Close]
+  Add a tour manager
+  Full name holds ""
+  Email holds ""
+  Phone holds ""
+  Add an email or phone so the team can reuse the right person.
+  Destinations handled holds ""
+  Separate destinations with commas. Leave unknown experience blank.
+  Years of experience, optional holds ""
+  Tour experience holds ""
+  Reported history
+  Past tours, optional holds ""
+  History sourceTour manager reportedStaff recorded holds "Tour manager reported"
+  Tour manager reported
+  Staff recorded
+  Source and context holds ""
+  [Save profile]
+  [Cancel]
+manager 3 for Admin
+  Tour manager
+  [Close]
+  Tour Manager
+  Citius staff. Their details are changed in Team.
+  Based in
+  Based in = Not recorded
+  Phone
+  Phone = Not recorded
+  Email
+  Email = tour-manager@citius.test

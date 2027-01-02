@@ -1,0 +1,15 @@
+tourManager 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Choose Second Group Guide
+    sends crm/ops:createTourManager email = "second-group-guide@citius.test", jobCardId = "<jobCards Journey Textiles>", name = "Second Group Guide", phone = "", staffId = "<staffUsers Second Group Guide>", travelBatchId = "<travelBatches #1>"
+  Save the note for Outside Manager
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=tourManager.<jobCards Journey Textiles>~<travelBatches #1>
+  Take Outside Manager off
+    asks Take Outside Manager off this trip?Outside Manager no longer leads this group, and stops seeing it.CancelTake Outside Manager off
+  Save the note for Tour Manager
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=tourManager.<jobCards Journey Textiles>~<travelBatches #1>
+  Take Tour Manager off
+    asks Take Tour Manager off this trip?Tour Manager no longer leads this group, and stops seeing it.CancelTake Tour Manager off

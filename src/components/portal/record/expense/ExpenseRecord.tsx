@@ -8,6 +8,8 @@ import type { PortalExpenseListRow } from "../../workspace/portalViewTypes";
 import { openQueryAttachment } from "../../workspace/portalWorkspaceListHelpers";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { useRowDecisions } from "../../workspace/useRowDecisions";
+import { editedLine } from "../editedLine";
+import { askedFact } from "../missingFact";
 import {
   RecordBody,
   RecordHeader,
@@ -16,7 +18,7 @@ import {
   RecordTitle,
 } from "../RecordDocument";
 import { RecordFileRow, RecordJobCard, RecordRows } from "../RecordParts";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps, RecordWorkspace } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
@@ -25,6 +27,7 @@ import {
   expenseActions,
   expenseChips,
   expenseName,
+  missingFacts,
   paymentFacts,
 } from "./expenseRecordModel";
 
@@ -58,6 +61,7 @@ function ExpenseDocument({
 }) {
   const decisions = useRowDecisions();
   const { kept, main, menu } = expenseActions(expense, workspace, decisions);
+  const asked = askedFact([main, ...menu], missingFacts(expense));
   const proof = expense.proofAttachment;
   const name = expenseName(expense);
   return (
@@ -66,6 +70,7 @@ function ExpenseDocument({
         actions={menu}
         area={AREA}
         code={name}
+        edited={editedLine(expense.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="expense" status={expense.approvalStatus} />}
@@ -73,6 +78,7 @@ function ExpenseDocument({
       <RecordBody>
         <RecordTitle chips={expenseChips(expense)} title={expense.particulars?.trim() || name} />
         <div className="mt-6">
+          <MissingFactPrompt asked={asked} />
           <RecordSection
             facts={[
               { id: "category", label: "Category", value: expense.category },
@@ -100,21 +106,23 @@ function ExpenseDocument({
             title="Expense"
           />
           <RecordSection facts={paymentFacts(expense)} title="Payment" />
-          <RecordSection title="Proof">
-            {proof ? (
-              <RecordRows>
-                <RecordFileRow
-                  meta="Proof"
-                  name={proof.fileName}
-                  onOpen={() =>
-                    openQueryAttachment(proof.id, workspace.getExpenseAttachmentUrl, "expense")
-                  }
-                />
-              </RecordRows>
-            ) : (
-              <p className="text-brand-muted text-sm">No proof yet.</p>
-            )}
-          </RecordSection>
+          {proof || asked?.id !== "proof" ? (
+            <RecordSection title="Proof">
+              {proof ? (
+                <RecordRows>
+                  <RecordFileRow
+                    meta="Proof"
+                    name={proof.fileName}
+                    onOpen={() =>
+                      openQueryAttachment(proof.id, workspace.getExpenseAttachmentUrl, "expense")
+                    }
+                  />
+                </RecordRows>
+              ) : (
+                <p className="text-brand-muted text-sm">No proof yet.</p>
+              )}
+            </RecordSection>
+          ) : null}
           <RecordSection
             facts={approvalFacts(expense)}
             help={kept ? "Once an expense is submitted, it is kept as a record." : undefined}

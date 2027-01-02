@@ -1,0 +1,57 @@
+somebody new on the staff
+  Admin, Directors
+    text Name (needed): nothing yet
+    email Email (needed): nothing yet
+    text Mobile: nothing yet
+    text Location: nothing yet
+    text Department: nothing yet
+    text Function: nothing yet
+    list Reporting manager: Select reporting manager... [Select reporting manager..., Accounts, Accounts Head, Admin, Contracting, Contracting Cement, Contracting Head, Director Cement, Directors, Finance, Head of Ticketing, HR, 21 in all]
+    text Confirmation date: nothing yet
+    list Leave head approver: Use leave matrix default [Use leave matrix default, Contracting Head (Contracting Head), Directors (Directors), Head of Ticketing (Head of Ticketing), Operations Head (Operations Head), Sales Head (Sales Head)]
+    text Leave policy group: nothing yet
+    number Maternity leave taken (times): 0
+    number Paternity leave taken (times): 0
+    list Marriage leave taken: No [No, Yes]
+    list Active: Active [Active, Inactive]
+    box Admin: empty
+    box Directors: empty
+    box Sales: ticked
+    box Sales Head: empty
+    box Contracting: empty
+    box Contracting Head: empty
+    box Accounts: empty
+    box Accounts Head: empty
+    box Operations: empty
+    box Operations Head: empty
+    box Ticketing: empty
+    box Head of Ticketing: empty
+    box Tour Manager: empty
+    box Finance: empty
+    box HR: empty
+    box Contracting Cement: empty
+    box Operations Cement: empty
+    box Sales Cement: empty
+    box Director Cement: empty
+    box Admin: empty
+    box Directors: empty
+    box Sales: empty
+    box Sales Head: empty
+    box Contracting: empty
+    box Contracting Head: empty
+    box Accounts: empty
+    box Accounts Head: empty
+    box Operations: empty
+    box Operations Head: empty
+    box Ticketing: empty
+    box Head of Ticketing: empty
+    box Tour Manager: empty
+    box Finance: empty
+    box HR: empty
+    box Contracting Cement: empty
+    box Operations Cement: empty
+    box Sales Cement: empty
+    box Director Cement: empty
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+    not offered

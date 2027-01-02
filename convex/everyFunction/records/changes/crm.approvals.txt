@@ -1,0 +1,66 @@
+crm/approvals:decide by Finance
+  answers {"id":"<approvalRequests #2>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"approved","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<approvalRequests #2>","entityType":"approval","message":"APR-0002 approved","metadata":null}
+  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; decisionNote: none -> "Fine"; status: "Pending" -> "Approved"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalStatus: "Pending" -> "Approved"; financeReviewStatus: "Pending" -> "Approved"; financeReviewedAt: none -> "now"; financeReviewedBy: none -> "https://auth.citius.test|Finance"; financeReviewedByName: none -> "Finance"
+  + email to admin@citius.test: Approval Approved: APR-0002: Hotel expense for INR 900. Note: Fine
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Admin>: Approval Approved: APR-0002: Hotel expense for INR 900. Note: Fine
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/approvals:remove by Finance
+  answers {"id":"<approvalRequests #2>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<approvalRequests #2>","entityType":"approval","message":"APR-0002 approval deleted","metadata":null}
+  - <approvalRequests #2>
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ! <notifications Expense finance approval requested> entityId still names <approvalRequests #2>
+crm/approvals:decide when it says no by Finance
+  answers {"id":"<approvalRequests #2>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"rejected","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<approvalRequests #2>","entityType":"approval","message":"APR-0002 rejected","metadata":null}
+  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; decisionNote: none -> "Too much"; status: "Pending" -> "Rejected"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalStatus: "Pending" -> "Rejected"; financeReviewStatus: "Pending" -> "Rejected"; financeReviewedAt: none -> "now"; financeReviewedBy: none -> "https://auth.citius.test|Finance"; financeReviewedByName: none -> "Finance"; reimbursementStatus: "Pending" -> "Not Submitted"; rejectionReason: none -> "Too much"
+  + email to admin@citius.test: Approval Rejected: APR-0002: Hotel expense for INR 900. Reason: Too much
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Admin>: Approval Rejected: APR-0002: Hotel expense for INR 900. Reason: Too much
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/approvals:decide when it asks for more by Finance
+  answers {"id":"<approvalRequests #2>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"needs_info","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<approvalRequests #2>","entityType":"approval","message":"APR-0002 needs info","metadata":null}
+  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; decisionNote: none -> "Fine"; status: "Pending" -> "Needs Info"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalVersion: 1 -> 2; managerApprovedProofDigest: "" -> none; managerApprovedVersion: 1 -> none; managerReviewStatus: "Approved" -> "Pending"; managerReviewedAt: "now" -> none; managerReviewedBy: "https://auth.citius.test|Admin" -> none; managerReviewedByName: "Admin" -> none; reimbursementStatus: "Pending" -> "Not Submitted"; submittedForApprovalAt: "now" -> none
+  + email to admin@citius.test: Approval Needs Info: APR-0002: Hotel expense for INR 900. Note: Fine
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Admin>: Approval Needs Info: APR-0002: Hotel expense for INR 900. Note: Fine
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows

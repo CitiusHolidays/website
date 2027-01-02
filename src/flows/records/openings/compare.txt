@@ -1,0 +1,21 @@
+compare 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Start comparing
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Tara Rao>"
+compare 2
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Load the scan again
+    does nothing that shows
+  Download
+    leads to /api/portal/files/passport/<travellers Ravi Rao>
+  Needs a correction
+    changes the page
+  It matches
+    changes the page

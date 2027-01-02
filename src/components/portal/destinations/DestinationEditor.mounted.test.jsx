@@ -143,7 +143,8 @@ beforeAll(async () => {
     useMutation: (reference) => (args) => {
       const name = getFunctionName(reference);
       calls.push([name.split(":")[1], args]);
-      return Promise.resolve().then(() => answer(name, args));
+      // Offline, Convex keeps the call and gives no answer.
+      return online ? Promise.resolve().then(() => answer(name, args)) : new Promise(nothing);
     },
     usePaginatedQuery: nothing,
     useQuery: () =>

@@ -1,0 +1,30 @@
+Assign teams
+  crm/queries:assignQueryTeams
+    answersClash = true
+    contractingStaffId = "<staffUsers Contracting Head>"
+    queryId = "<queries Asked Mills>"
+    seen.contractingStaffId = "<staffUsers Contracting>"
+    seen.ticketingStaffId = "<staffUsers Ticketing>"
+    ticketingStaffId = "<staffUsers Head of Ticketing>"
+    Contracting SPOC: Contracting Cement
+      not contractingStaffId = "<staffUsers Contracting Head>"
+      but contractingStaffId = "<staffUsers Contracting Cement>"
+    Contracting SPOC: Second Group Guide
+      not contractingStaffId = "<staffUsers Contracting Head>"
+      but contractingStaffId = "<staffUsers Second Group Guide>"
+    Ticketing SPOC: Second Group Guide
+      not ticketingStaffId = "<staffUsers Head of Ticketing>"
+      but ticketingStaffId = "<staffUsers Second Group Guide>"
+    Ticketing SPOC: Ticketing
+      not seen.ticketingStaffId = "<staffUsers Ticketing>"
+      not ticketingStaffId = "<staffUsers Head of Ticketing>"
+    Ticketing Scope: Domestic
+      but seen.ticketingScope = "International"
+      but ticketingScope = "Domestic"
+    Ticketing Scope: Both
+      but seen.ticketingScope = "International"
+      but ticketingScope = "Both"
+    Ticketing Scope: Not required
+      but seen.ticketingScope = "International"
+      but ticketingScope = "Not required"
+    every field typed again

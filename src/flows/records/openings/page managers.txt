@@ -1,0 +1,17 @@
+managers
+  Add someone
+    opens /portal/operations/managers?thing=manager.profile.new
+  Journey Textiles, Group 1
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Open Outside Manager
+    opens /portal/operations/managers?thing=manager.profile.<externalTourManagerProfiles Outside Manager>
+  Journey Textiles, Group 2
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Open Second Group Guide
+    opens /portal/operations/managers?thing=manager.staff.<staffUsers Second Group Guide>
+  Journey Textiles, Group 1
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Journey Textiles, Group 2
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Open Tour Manager
+    opens /portal/operations/managers?thing=manager.staff.<staffUsers Tour Manager>

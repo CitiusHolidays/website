@@ -1,0 +1,19 @@
+crm/paymentLinks:getForStaffAction (query)
+  yes answered: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/paymentLinks:listForInvoice (query)
+  yes answered (a): Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations Head
+crm/paymentLinks:listOutdated (query)
+  yes 0 rows: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/paymentLinks:prepare (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/paymentLinks:recordCreateFailed (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/paymentLinks:recordCreated (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/paymentLinks:recordStatus (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

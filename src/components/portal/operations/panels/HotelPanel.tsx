@@ -10,11 +10,13 @@ import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { changedFields } from "@/lib/portal/recordChanges";
 import { type Departure, groupName, tripThing } from "@/lib/portal/tripNeeds";
+import { mayChangeHotel } from "../offered";
 import { useOperations } from "../operationsContext";
 import type { Hotel } from "../useHotels";
 import { useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type TripPanelProps, useSave } from "./panelParts";
 import { useSaveAgain } from "./useSaveAgain";
+import { showSaved, useSeenVersion, versionSent } from "./useSeenVersion";
 import { YES_NO, yesNo } from "./yesNo";
 
 function draftFrom(hotel: Hotel | null, trip: Departure) {
@@ -49,9 +51,17 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const update = useSaveAgain(useClashMutation(api.crm.ops.updateHotel), ({ hotelId }) => hotelId);
   const remove = useMutation(api.crm.ops.removeHotel);
   const groups = useTripGroups(trip.jobCardId) ?? [];
-  const save = useSave();
-  const [before] = useState(() => draftFrom(hotel, trip));
+  const version = useSeenVersion(hotel?.version);
+  const [shownVersion, setShownVersion] = useState(version.seen);
+  const [before, setBefore] = useState(() => draftFrom(hotel, trip));
   const [draft, setDraft] = useState(before);
+  if (version.seen !== shownVersion) {
+    const shown = showSaved(draft, before, draftFrom(hotel, trip));
+    setShownVersion(version.seen);
+    setBefore(shown.before);
+    setDraft(shown.draft);
+  }
+  const save = useSave(draft.name || "The hotel");
   useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
@@ -59,11 +69,8 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
   const send = async () => {
     const isSaved = await save.run(async () => {
       if (!hotel) {
-        const { earlyCheckIn, lateCheckout, ...texts } = asSaved(draft);
-        const { id } = await create({ ...texts, jobCardId: trip.jobCardId });
-        if (earlyCheckIn || lateCheckout) {
-          await update({ earlyCheckIn, hotelId: id, lateCheckout });
-        }
+        // All in one call: with a second one that is refused, the next Save would make another hotel.
+        await create({ ...asSaved(draft), jobCardId: trip.jobCardId });
         return;
       }
       // Every field of the form is compared here, so a new one is never sent without what was seen.
@@ -86,8 +93,13 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
       message: `${hotel.name} leaves this trip.`,
       title: "Delete this hotel?",
     });
-    if (agreed && (await save.run(() => remove({ hotelId: hotel.id })))) {
+    if (!agreed) {
+      return;
+    }
+    if (await save.run(() => remove({ ...versionSent(version), hotelId: hotel.id }))) {
       finish({ message: `${hotel.name} is deleted.`, next: rooms });
+    } else {
+      version.lookAgain();
     }
   };
   return (
@@ -126,7 +138,10 @@ function HotelForm({ hotel, trip }: { hotel: Hotel | null; trip: Departure }) {
             label="Who stays here"
             onChange={set("travelBatchId")}
             options={[
-              { label: "Everybody", value: "" },
+              // One who leads a group alone gives a hotel to that group only.
+              ...(mayChangeHotel(trip, { travelBatchId: null }) || !draft.travelBatchId
+                ? [{ label: "Everybody", value: "" }]
+                : []),
               ...groups.flatMap((group) =>
                 group.travelBatchId
                   ? [{ label: groupName(group), value: String(group.travelBatchId) }]
@@ -210,6 +225,9 @@ export function HotelPanel({ id, trip }: TripPanelProps) {
         {hotel === undefined ? "Opening…" : "This hotel is not here any more."}
       </PanelMessage>
     );
+  }
+  if (!mayChangeHotel(trip, hotel ?? trip)) {
+    return <PanelMessage>Operations of this trip keeps this hotel.</PanelMessage>;
   }
   return <HotelForm hotel={hotel ?? null} trip={trip} />;
 }

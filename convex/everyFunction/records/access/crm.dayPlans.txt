@@ -1,0 +1,20 @@
+crm/dayPlans:discardDraft (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/dayPlans:editor (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/dayPlans:publish (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/dayPlans:returnToTripPlan (mutation)
+  no  B01 has no published plan of its own: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide
+crm/dayPlans:saveDraft (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Job Card not found or not assigned to you: Operations Cement, Second Group Guide

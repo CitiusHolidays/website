@@ -1,9 +1,19 @@
 import { spawn, spawnSync } from "node:child_process";
-import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { isRuntimeString } from "../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
-import { shouldRunTestLanesConcurrently } from "../test/run-target-neutral-tests";
+import {
+  coreShare,
+  FULL_SPEED_OPTION,
+  needOf,
+  SHORT_OF_MEMORY,
+  splitShare,
+  takeShare,
+  type Work,
+  waitForTurn,
+  workersFor,
+} from "../test/run-share";
+import { turnInput } from "../test/turn";
 
 export interface TargetNeutralQualityGate {
   args: string[];
@@ -72,12 +82,30 @@ export const TARGET_NEUTRAL_QUALITY_GATES: readonly TargetNeutralQualityGate[] =
   },
 ] as const;
 
-const HEAVY_TEST_GATE_IDS = new Set(["bun-tests", "convex-tests", "coverage"]);
+/** These fill every core they may take, so they run one after the other, in this order. */
+const TEST_GATE_IDS = ["bun-tests", "coverage", "convex-tests"];
+
+/** What each static gate does, for its part of the memory and the cores. */
+const WORK_OF_GATE = new Map<string, Work>([
+  ["app-types", "types"],
+  ["convex-types", "types"],
+  ["deadcode", "deadcode"],
+  ["doctor", "doctor"],
+  ["flows", "flows"],
+  ["lint-all", "lint"],
+]);
+
+/** Two share the cores and the memory of the check between them. With too little for both they take turns. */
+const STATIC_GATES_AT_ONCE = 2;
+/** The longest starts first, so that the other lane is done with all the rest when it ends. */
+const LONGEST_FIRST = ["flows", "doctor", "lint-all"];
+
+const COVERAGE_DIR = "coverage";
 
 const QUALITY_CLI = {
   command: "bun run quality:target-neutral",
   description:
-    "Run the required target-neutral quality gates in parallel waves (fast static checks first, then test/coverage suites), or only the named ones.",
+    "Run the required target-neutral quality gates in waves (static checks first, then the test suites), or only the named ones.",
   options: [
     {
       description: "Comma-separated gate ids to run, for example lint-all,app-types",
@@ -89,6 +117,12 @@ const QUALITY_CLI = {
       name: "sequential",
       type: "boolean",
     },
+    {
+      description: "Run one part of the Bun tests, as 2/3. Their coverage is then judged by itself",
+      name: "bun-shard",
+      type: "string",
+    },
+    FULL_SPEED_OPTION,
   ],
 } as const;
 
@@ -114,22 +148,65 @@ export function assertPinnedBunVersion(version: string | undefined) {
   }
 }
 
-/**
- * Split gates into the fast static/in-memory ones, then the full test/coverage suites. A machine
- * with too few cores for both test lanes at once runs the Convex suite last, by itself.
- */
+/** The static gates together, the longest first, then each test suite by itself. */
 export function partitionQualityGateWaves(
-  gates: readonly TargetNeutralQualityGate[],
-  lanesTogether = shouldRunTestLanesConcurrently()
+  gates: readonly TargetNeutralQualityGate[]
 ): TargetNeutralQualityGate[][] {
-  const runsAlone = (gate: TargetNeutralQualityGate) =>
-    gate.id === "convex-tests" && !lanesTogether;
-  const heavy = gates.filter((gate) => HEAVY_TEST_GATE_IDS.has(gate.id));
+  const place = ({ id }: TargetNeutralQualityGate) => {
+    const found = LONGEST_FIRST.indexOf(id);
+    return found < 0 ? LONGEST_FIRST.length : found;
+  };
   return [
-    gates.filter((gate) => !HEAVY_TEST_GATE_IDS.has(gate.id)),
-    heavy.filter((gate) => !runsAlone(gate)),
-    heavy.filter(runsAlone),
+    gates
+      .filter((gate) => !TEST_GATE_IDS.includes(gate.id))
+      .toSorted((one, other) => place(one) - place(other)),
+    ...TEST_GATE_IDS.map((id) => gates.filter((gate) => gate.id === id)),
   ].filter((wave) => wave.length > 0);
+}
+
+/** Does all the work, so many pieces at once. The next piece starts as soon as any one ends. */
+export async function inLanes<Piece>(
+  pieces: readonly Piece[],
+  lanes: number,
+  work: (piece: Piece, lane: number) => Promise<void>
+) {
+  const line = pieces.entries();
+  const workOn = async (lane: number): Promise<void> => {
+    const { done, value } = line.next();
+    if (!done) {
+      await work(value[1], lane);
+      await workOn(lane);
+    }
+  };
+  await Promise.all(Array.from({ length: lanes }, (_, lane) => workOn(lane)));
+}
+
+/**
+ * The Bun tests can measure coverage while they run. When both gates are asked for, the coverage gate then only judges
+ * what that run measured. By itself it runs the tests, as `bun run coverage:check` does.
+ */
+export function shareCoverageRun(
+  gates: readonly TargetNeutralQualityGate[],
+  env: NodeJS.ProcessEnv = process.env,
+  bunShard?: string
+) {
+  if (bunShard) {
+    // One part cannot be judged. It leaves its report for `coverage:check --lcov`, which joins the parts.
+    const partOf = { CITIUS_BUN_SHARD: bunShard, CITIUS_COVERAGE_DIR: COVERAGE_DIR };
+    return { env: { ...env, ...partOf }, gates };
+  }
+  const ids = new Set(gates.map((gate) => gate.id));
+  if (!(ids.has("bun-tests") && ids.has("coverage"))) {
+    return { env, gates };
+  }
+  return {
+    env: { ...env, CITIUS_COVERAGE_DIR: COVERAGE_DIR },
+    gates: gates.map((gate) =>
+      gate.id === "coverage"
+        ? { ...gate, args: [...gate.args, "--", "--lcov", `${COVERAGE_DIR}/lcov.info`] }
+        : gate
+    ),
+  };
 }
 
 export function runTargetNeutralQuality(
@@ -169,7 +246,7 @@ function runGateBuffered(
     const child = spawn(gate.command, gate.args, {
       cwd,
       env,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [turnInput(), "pipe", "pipe"],
     });
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -192,13 +269,18 @@ function runGateBuffered(
   });
 }
 
-function runSingleGateStreaming(gate: TargetNeutralQualityGate, root: string) {
+function runSingleGateStreaming(
+  gate: TargetNeutralQualityGate,
+  root: string,
+  env: NodeJS.ProcessEnv
+) {
   console.log(`Running ${gate.label}...`);
   const started = performance.now();
   const status =
     spawnSync(gate.command, gate.args, {
       cwd: root,
-      stdio: "inherit",
+      env,
+      stdio: [turnInput(), "inherit", "inherit"],
     }).status ?? 1;
   const durationSec = ((performance.now() - started) / 1000).toFixed(1);
   if (status !== 0) {
@@ -212,54 +294,74 @@ function runSingleGateStreaming(gate: TargetNeutralQualityGate, root: string) {
 async function runQualityWave(
   wave: readonly TargetNeutralQualityGate[],
   root: string,
-  cpus: number
+  env: NodeJS.ProcessEnv
 ) {
   if (wave.length === 1) {
     const [gate] = wave;
-    return runSingleGateStreaming(gate, root);
+    return runSingleGateStreaming(gate, root, withThreadLimits(gate, env));
   }
 
-  const isHeavyWave = wave.every((gate) => HEAVY_TEST_GATE_IDS.has(gate.id));
-  const perGateWorkers = isHeavyWave
-    ? String(Math.max(2, Math.floor(cpus / wave.length)))
-    : undefined;
+  const works = wave.map((gate) => WORK_OF_GATE.get(gate.id) ?? "types");
+  // Any two can meet, so each lane gets what the largest of them needs.
+  const largest = works.reduce((most, work) => (needOf(work, 1) > needOf(most, 1) ? work : most));
+  const shares = splitShare(
+    Array.from({ length: STATIC_GATES_AT_ONCE }, () => largest),
+    { env }
+  );
+  if (!shares) {
+    console.log(
+      `Too little memory or too few cores for ${STATIC_GATES_AT_ONCE} gates at once. They take turns, which takes longer.`
+    );
+  }
   console.log(
-    `Running ${wave.length} gates in parallel: ${wave.map((gate) => gate.label).join(", ")}...`
+    `Running ${wave.length} gates, ${shares ? STATIC_GATES_AT_ONCE : 1} at a time: ${wave.map((gate) => gate.label).join(", ")}...`
   );
 
-  const results = await Promise.all(
-    wave.map((gate) => {
-      const env: NodeJS.ProcessEnv = perGateWorkers
-        ? { ...process.env, BUN_TEST_PARALLEL: process.env.BUN_TEST_PARALLEL || perGateWorkers }
-        : process.env;
-      return runGateBuffered(gate, root, env);
-    })
-  );
-
+  // Each says what it found, also after another has failed.
   let failedGate: string | null = null;
-  for (const result of results) {
+  await inLanes(wave, shares ? STATIC_GATES_AT_ONCE : 1, async (gate, lane) => {
+    const result = await runGateBuffered(
+      gate,
+      root,
+      withThreadLimits(gate, { ...env, ...shares?.[lane] })
+    );
+    for (const line of result.output.split("\n")) {
+      if (line.startsWith(SHORT_OF_MEMORY)) {
+        console.log(line);
+      }
+    }
     if (result.status === 0) {
-      console.log(`Passed: ${result.gate.label} (${result.durationSec}s)`);
+      console.log(`Passed: ${gate.label} (${result.durationSec}s)`);
     } else {
-      failedGate ??= result.gate.id;
-      console.log(`Failed: ${result.gate.label} (${result.durationSec}s)`);
+      failedGate ??= gate.id;
+      console.log(`Failed: ${gate.label} (${result.durationSec}s)`);
       if (result.output.trim().length > 0) {
         process.stderr.write(result.output);
       }
     }
-  }
+  });
   return failedGate === null ? { failedGate: null, ok: true } : { failedGate, ok: false };
+}
+
+/** Tells each static tool how many threads it may start: Biome and oxlint, the type checker, React Doctor. */
+function withThreadLimits(gate: TargetNeutralQualityGate, env: NodeJS.ProcessEnv) {
+  const threads = String(coreShare(env));
+  return {
+    ...env,
+    GOMAXPROCS: threads,
+    RAYON_NUM_THREADS: threads,
+    ...(gate.id === "doctor" && { REACT_DOCTOR_PARALLEL: String(workersFor("doctor", { env })) }),
+  };
 }
 
 async function runTargetNeutralQualityParallel(
   gates: readonly TargetNeutralQualityGate[],
-  root: string
+  root: string,
+  env: NodeJS.ProcessEnv
 ) {
-  const cpus = availableParallelism();
-
   for (const wave of partitionQualityGateWaves(gates)) {
     // biome-ignore lint/performance/noAwaitInLoops: each wave starts only when the one before it passed
-    const result = await runQualityWave(wave, root, cpus);
+    const result = await runQualityWave(wave, root, env);
     if (!result.ok) {
       return result;
     }
@@ -280,8 +382,15 @@ if (import.meta.main) {
       console.log(formatCliHelp(QUALITY_CLI));
     } else {
       assertPinnedBunVersion(process.versions.bun);
-      const gates = selectTargetNeutralQualityGates(
+      const selected = selectTargetNeutralQualityGates(
         isRuntimeString(parsed.values.only) ? parsed.values.only : undefined
+      );
+      takeShare(Boolean(parsed.values["full-speed"]));
+      await waitForTurn();
+      const { env, gates } = shareCoverageRun(
+        selected,
+        process.env,
+        isRuntimeString(parsed.values["bun-shard"]) ? parsed.values["bun-shard"] : undefined
       );
       const root = resolve(import.meta.dir, "../..");
       const sequential = Boolean(parsed.values.sequential);
@@ -290,14 +399,15 @@ if (import.meta.main) {
             (gate) =>
               spawnSync(gate.command, gate.args, {
                 cwd: root,
-                stdio: "inherit",
+                env: withThreadLimits(gate, env),
+                stdio: [turnInput(), "inherit", "inherit"],
               }).status === 0
                 ? 0
                 : 1,
             console.log,
             gates
           )
-        : await runTargetNeutralQualityParallel(gates, root);
+        : await runTargetNeutralQualityParallel(gates, root, env);
       if (!result.ok) {
         process.exitCode = 1;
       }

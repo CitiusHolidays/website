@@ -115,7 +115,10 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
   useEffect(watchPanel, []);
 
   const openRef = useRef<((key: string) => void) | null>(null);
-  const finish: OperationsState["finish"] = ({ message = "", next = "", undo, undoneTo } = {}) => {
+  const finish: OperationsState["finish"] = (
+    { message = "", next = "", undo, undoneTo } = {},
+    left = false
+  ) => {
     if (message && undo) {
       toast.success(message, {
         label: "Undo",
@@ -133,7 +136,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
       toast.success(message);
     }
     // Somebody who went on to another panel while this one was being saved stays there.
-    if (thingShown() !== shownKey) {
+    if (left || thingShown() !== shownKey) {
       return;
     }
     if (next) {
@@ -183,6 +186,7 @@ export function OperationsProvider({ children }: { children: ReactNode }) {
         driveOff,
         drops,
         finish,
+        isLeft: () => false,
         mine,
         more: answer?.more ?? false,
         open,

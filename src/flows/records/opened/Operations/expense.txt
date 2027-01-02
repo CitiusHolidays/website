@@ -1,0 +1,30 @@
+expense 1 for Operations
+  Category = Transport
+  Date = 09/11/2026
+  Job Card = JC/SA/001/26-27
+  Tour Manager = Admin
+  Notes = Own notes
+  Amount = INR 123
+  Currency = INR
+  Split = Card INR 100 / Cash INR 20 / E-Pay INR 3
+  Paid by = Company card
+  Approval = Pending · Not submitted
+  Reimbursement = Not Submitted
+  Manager review = Pending · Own manager reviewed by name
+  Finance review = Pending · Own finance reviewed by name
+  Expenses
+  Transport expense
+  Own particulars
+  INR 123
+  09/11/2026
+  JC/SA/001/26-27
+  Expense
+  Payment
+  Proof
+  No proof yet.
+  Approval
+expense 2 for Operations
+  Expenses
+  Not available
+  This expense is not available
+  It may have been deleted, or your role does not include it.

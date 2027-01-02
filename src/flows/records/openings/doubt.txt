@@ -1,0 +1,57 @@
+doubt 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Zoom out
+    does nothing that shows
+  Zoom in
+    does nothing that shows
+  Fit the scan
+    does nothing that shows
+  Turn the scan
+    does nothing that shows
+  Save
+    changes the page
+  Not a passport
+    sends crm/tripPassports:markNotPassport fileId = "<tripPassportFiles #2>", revision = 1
+  Not for this trip
+    asks Is this passport not for this trip?The CRM's copy and the file in Google Drive are deleted, with everything read from it. This cannot be undone.CancelHold to delete itHold to delete it
+doubt 2
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Zoom out
+    does nothing that shows
+  Zoom in
+    does nothing that shows
+  Fit the scan
+    does nothing that shows
+  Turn the scan
+    does nothing that shows
+  Save and add
+    sends crm/tripPassportActions:settlePassport fields.dateOfBirth = "1990-07-08", fields.expiryDate = "2033-02-03", fields.issueDate = "2023-02-04", fields.nationality = "Indian", fields.number = "Z2000002", fields.placeOfBirth = "NASHIK", fields.placeOfIssue = "THANE", fields.sex = "F", fileId = "<tripPassportFiles #3>", givenNames = "MEERA", replaceDiffering = false, revision = 1, surname = "IYER", target.kind = "new", target.travelBatchId = "<travelBatches #1>"
+  Not a passport
+    sends crm/tripPassports:markNotPassport fileId = "<tripPassportFiles #3>", revision = 1
+  Not for this trip
+    asks Is this passport not for this trip?The CRM's copy and the file in Google Drive are deleted, with everything read from it. This cannot be undone.CancelHold to delete itHold to delete it
+doubt 3
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Zoom out
+    does nothing that shows
+  Zoom in
+    does nothing that shows
+  Fit the scan
+    does nothing that shows
+  Turn the scan
+    does nothing that shows
+  Save and add
+    changes the page
+  Not a passport
+    sends crm/tripPassports:markNotPassport fileId = "<tripPassportFiles #1>", revision = 1
+  Not for this trip
+    asks Is this passport not for this trip?The CRM's copy and the file in Google Drive are deleted, with everything read from it. This cannot be undone.CancelHold to delete itHold to delete it

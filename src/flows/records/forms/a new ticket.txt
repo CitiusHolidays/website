@@ -1,0 +1,16 @@
+a new ticket
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    list Job Card (needed): Select job card… [Select job card…, JC/SA/002/26-27 - Spare Spices, JC/SA/001/26-27 - Journey Textiles]
+    list Traveller: Select job card first… [Select job card first…, Tara Rao - JC/SA/001/26-27, Nila Rao - JC/SA/001/26-27, Ravi Rao - JC/SA/001/26-27, Asha Rao - JC/SA/001/26-27]
+    list PNR: Select job card first… [Select job card first…, BACK01 - GYD-BOM, JRNY01 - BOM-GYD]
+    text Ticket Number: nothing yet
+    list Ticket Type: FIT Ticket [FIT Ticket, Group Ticket]
+    list Ticket Status: Issued [Pending Issue, Issued, Name Change Required, Reissue Required, Cancelled, Refund Pending, Refunded]
+    list Payment Type: Company Paid [Company Paid, Self Paid, Upgraded Self Paid]
+    list Cabin Class: Economy [Economy, Premium Economy, Business]
+    list Meal Preference: Veg [Veg, Non-Veg, Jain, Vegan]
+    text Seat Preference: nothing yet
+    text Seat Number: nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

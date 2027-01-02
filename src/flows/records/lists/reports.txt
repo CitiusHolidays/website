@@ -1,0 +1,11 @@
+reports for Admin
+  MICE | Type: MICE
+  MICE | Pipeline Budget: INR 0
+  MICE | Queries: 6
+  Cement | Type: Cement
+  Cement | Pipeline Budget: INR 0
+  Cement | Queries: 1
+  Unassigned | Location: Unassigned
+  Unassigned | Headcount: 19
+  Pune | Location: Pune
+  Pune | Headcount: 2

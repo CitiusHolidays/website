@@ -1,0 +1,26 @@
+eventPhotoBooth:getManagementState (query)
+  yes answered: Admin, Directors
+  no  FORBIDDEN: everyone else
+eventPhotoBooth:getMyAccess (query)
+  yes answered (a): Admin, Directors
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+eventPhotoBooth:getParticipantState (query)
+  yes answered (a): Admin, Directors
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+eventPhotoBooth:listAssignableStaff (query)
+  yes 21 rows: Admin, Directors
+  no  FORBIDDEN: everyone else
+eventPhotoBooth:publishScenes (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+eventPhotoBooth:recordMetricGateway (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+eventPhotoBooth:saveDraftScenes (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+eventPhotoBooth:setAvailability (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else
+eventPhotoBooth:setStaffAssignment (mutation)
+  yes done: Admin, Directors
+  no  FORBIDDEN: everyone else

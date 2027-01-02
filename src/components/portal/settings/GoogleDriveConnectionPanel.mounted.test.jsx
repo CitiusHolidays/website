@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { questionIsIn, until } from "@/components/portal/portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -82,8 +83,6 @@ beforeEach(() => {
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
 
-const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
-
 async function mountPanel() {
   const container = document.createElement("div");
   document.body.append(container);
@@ -163,7 +162,7 @@ describe("GoogleDriveConnectionPanel", () => {
     expect(view.container.textContent).toContain("Connect again to resume");
     expect(findButton(view.container, "Connect Google Drive")).toBeDefined();
     await act(async () => findButton(view.container, "Disconnect").click());
-    await flush();
+    await until(questionIsIn);
     expect(document.body.textContent).toContain("Disconnect the CRM Google account?");
     expect(document.body.textContent).toContain("Hold to disconnect");
     expect(actionCalls).toEqual([]);
@@ -200,7 +199,7 @@ describe("GoogleDriveConnectionPanel", () => {
     actionResults.set("retryRevocations", { attempted: 1, letGo: 1, revoked: 0 });
     const view = await mountPanel();
     await act(async () => findButton(view.container, "Retry removing access").click());
-    await flush();
+    await until(() => document.body.textContent.includes("This server has let go"));
     expect(document.body.textContent).toContain(
       "This server has let go of Google Drive. Other servers keep their access."
     );
@@ -268,11 +267,11 @@ describe("GoogleDriveConnectionPanel", () => {
     );
     expect(buttons).toHaveLength(2);
     await act(async () => buttons[1].click());
-    await flush();
+    await until(questionIsIn);
     expect(document.body.textContent).toContain("Have you deleted these temporary copies");
     expect(actionCalls).toEqual([]);
     await act(async () => findButton(document.body, "Clear the records").click());
-    await flush();
+    await until(() => actionCalls.length > 0);
     expect(actionCalls).toEqual([
       { args: { accountEmail: "old-drive@citius.example" }, reference: "clearLeftoverTempDocs" },
     ]);
@@ -304,10 +303,10 @@ describe("GoogleDriveConnectionPanel", () => {
       "https://drive.google.com/drive/folders/folder-1",
     ]);
     await act(async () => findButton(view.container, "deleted these in Drive").click());
-    await flush();
+    await until(questionIsIn);
     expect(actionCalls).toEqual([]);
     await act(async () => findButton(document.body, "Clear the records").click());
-    await flush();
+    await until(() => actionCalls.length > 0);
     expect(actionCalls).toEqual([
       {
         args: {

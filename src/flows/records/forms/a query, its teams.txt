@@ -1,0 +1,14 @@
+a query, its teams
+  Admin, Directors, Contracting Head, Operations Head, Director Cement
+    list Query (needed): Q-0001 - Asked Mills [Q-0007 - Spare Spices, Q-0006 - Journey Textiles, Q-0005 - Waiting Weavers, Q-0004 - Cement Works, Q-0003 - Offered Optics, Q-0002 - Priced Paper, Q-0001 - Asked Mills]
+    list Contracting SPOC: Contracting [Contracting, Contracting Cement, Contracting Head, Second Group Guide]
+    list Ticketing SPOC: Ticketing [Head of Ticketing, Second Group Guide, Ticketing]
+    list Ticketing Scope: International [Domestic, International, Both, Not required]
+    buttons: Save
+  Sales, Sales Head, Contracting, Accounts, Accounts Head, Operations, Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered
+  Head of Ticketing
+    list Query (needed): Q-0001 - Asked Mills [Q-0007 - Spare Spices, Q-0006 - Journey Textiles, Q-0005 - Waiting Weavers, Q-0004 - Cement Works, Q-0003 - Offered Optics, Q-0002 - Priced Paper, Q-0001 - Asked Mills]
+    list Ticketing SPOC: Ticketing [Head of Ticketing, Second Group Guide, Ticketing]
+    list Ticketing Scope: International [Domestic, International, Both, Not required]
+    buttons: Save

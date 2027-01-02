@@ -385,6 +385,18 @@ describe("Contacts", () => {
     expect(phone()).not.toContain(CONTACT.name);
   });
 
+  test("offline, hiding a contact says so and leaves it on the phone", async () => {
+    await openContacts();
+    await setOnline(false);
+    await press(`Travellers see ${CONTACT.name}`);
+    expect(alertText()).toContain("offline");
+    expect(named(`Travellers see ${CONTACT.name}`).getAttribute("aria-checked")).toBe("true");
+    expect(calls).toEqual([]);
+    await setOnline(true);
+    await press(`Travellers see ${CONTACT.name}`);
+    expect(calls).toHaveLength(1);
+  });
+
   test("removing asks first, says who loses the number, and leaves the focus in the list", async () => {
     await openContacts();
     answers.remove = () => {
@@ -793,6 +805,18 @@ describe("Flights", () => {
     expect(text()).not.toContain("no flight");
     expect(text()).not.toContain("Everyone has a flight");
     expect(phone()).not.toContain("SK 214");
+  });
+
+  test.each([
+    ["bookings", "/portal/tickets?"],
+    ["cancelled", "/portal/tickets?"],
+    ["newBooking", "/portal/flights?"],
+    ["sameDay", "/portal/flights?"],
+    ["seats", "/portal/flights?"],
+  ])("a flight hidden by %s leads to the page where it is put right", async (hiddenBy, address) => {
+    await openFlights({ flights: [flight("214", { hiddenBy, seenBy: 80 })] });
+    const ways = [...host.querySelectorAll("li a")].map((way) => way.getAttribute("href"));
+    expect(ways.filter((way) => way.startsWith(address) && way.includes("job-1"))).not.toEqual([]);
   });
 
   test("two flights hidden for one reason explain it once, and a phone never shows both of a day", async () => {

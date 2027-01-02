@@ -1,0 +1,40 @@
+sacredBharat:getGroupLeaderboard for Customer
+  entries: [{"displayName":"A sacred pilgrim","isCurrentUser":true,"levelTitle":"First Step","memberId":"<sacredBharatGroupMembers #1>","rank":1,"score":120,"templeCount":1},{"displayName":"A sacred pilgrim","isCurrentUser":false,"levelTitle":"First Step","memberId":"<sacredBharatGroupMembers #2>","rank":2,"score":0,"templeCount":0}]
+  group: {"id":"<sacredBharatGroups Family>","inviteCode":"<invite code>","memberCount":2,"name":"Family","role":"owner"}
+sacredBharat:getLeaderboard for Admin
+  no rows
+sacredBharat:getLeaderboardWithMe for Admin
+  entries: []
+  myRank: null
+sacredBharat:getMyLeaderboardRank for Admin
+  null
+sacredBharat:getMyPassportProfile for Customer
+  bio: ""
+  displayName: "Temple Traveller"
+  homeCity: ""
+  id: "<sacredBharatProfiles #1>"
+  isPublic: true
+  shareRecentVisits: true
+  shareWishlist: true
+  slug: "temple-traveller"
+sacredBharat:getMyProgress for Admin
+  completedTrailCount: 0
+  level: {"maxScore":299,"minScore":0,"slug":"first-step","title":"First Step"}
+  levelSlug: "first-step"
+  levelTitle: "First Step"
+  score: 0
+  templeCount: 0
+  totalTrails: 21
+  version: 0
+  visitedTempleIds: []
+  visits: []
+  wishlist: []
+sacredBharat:getPublicPassportBySlug for Admin
+  displayName: "A sacred pilgrim"
+  levelTitle: "First Step"
+  rank: null
+  score: 120
+  slug: "temple-traveller"
+  templeCount: 1
+sacredBharat:listMyGroups for Customer
+  - {"id":"<sacredBharatGroups Family>","inviteCode":"<invite code>","memberCount":2,"name":"Family","role":"owner"}

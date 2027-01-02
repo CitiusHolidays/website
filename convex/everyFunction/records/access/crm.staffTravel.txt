@@ -1,0 +1,52 @@
+crm/staffTravel:cancel (mutation)
+  yes done: Admin, Directors, Sales, Operations Head, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/staffTravel:create (mutation)
+  yes done: every role, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/staffTravel:getAccess (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes answered (o): HR
+  yes answered (p): Contracting Cement
+  yes answered (q): Operations Cement
+  yes answered (r): Sales Cement
+  yes answered (s): Director Cement
+  yes answered (t): Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/staffTravel:getListRow (query)
+  yes answered (a): Admin, Directors, Sales, Operations Head, HR, Director Cement
+  yes answered (b): Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/staffTravel:list (query)
+  yes 1 rows (a): Admin, Directors, Sales, Operations Head, HR, Director Cement
+  yes 1 rows (b): Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/staffTravel:listJobOptions (query)
+  yes 2 rows: Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+  yes 0 rows (a): Sales, Sales Head, HR, Sales Cement
+  yes 1 rows: Operations, Tour Manager, Second Group Guide
+  yes 0 rows (b): Contracting Cement, Operations Cement
+  no  FORBIDDEN: everyone else
+crm/staffTravel:listMine (query)
+  yes 0 rows: Admin, Directors, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  yes 1 rows: Sales
+  no  FORBIDDEN: everyone else
+crm/staffTravel:listPeople (query)
+  yes 20 rows: Admin, Directors, Operations Head, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/staffTravel:update (mutation)
+  yes done: Admin, Directors, Sales, Operations Head, HR, Director Cement
+  no  FORBIDDEN: everyone else

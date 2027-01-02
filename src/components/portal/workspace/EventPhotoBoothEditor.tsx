@@ -1303,11 +1303,10 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
         <PortalForm
           className="min-w-0"
           onSubmit={(event) => {
-            if (templateAction) {
-              event.preventDefault();
-            } else {
-              save(event);
+            if (!templateAction) {
+              return save(event);
             }
+            event.preventDefault();
           }}
         >
           <fieldset className="min-w-0 space-y-5" disabled={busy}>
@@ -1455,7 +1454,7 @@ function BoothStatus({
 function BoothTotals({ metrics }: { metrics: BoothManagementState["metrics"] }) {
   return (
     <Panel
-      subtitle="Action counts, not unique visitors or confirmed saves and shares."
+      subtitle="These count presses, not people. A press on Share does not prove that the photo was shared."
       title="Event totals"
     >
       <PortalFigureStrip

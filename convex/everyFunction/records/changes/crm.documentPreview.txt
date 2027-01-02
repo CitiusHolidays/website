@@ -1,0 +1,7 @@
+crm/documentPreview:retry by Sales
+  answers {"canRetry":false,"errorCode":null,"fileName":"file.pdf","generation":0,"mimeType":"application/pdf","pageCount":null,"previewKind":"pdf","sheetCount":null,"sourceId":"<commercialFiles workingFile>","sourceType":"commercialFile","status":"ready","warningCodes":[]}
+crm/documentPreview:startWarmActiveSources by the clock
+  answers {"generation":1,"runId":"<new documentPreviewWarmRuns>","scheduled":true}
+  then crm/documentPreview:continueWarmActiveSources {"continuation":0,"runId":"<new documentPreviewWarmRuns>"}
+  then crm/documentPreview:continueWarmActiveSources {"continuation":1,"runId":"<new documentPreviewWarmRuns>"}
+  + documentPreviewWarmRuns {"completedAt":"now","continuation":2,"createdAt":"now","cursor":null,"generation":1,"key":"activeCommercialDocuments","prepared":0,"processed":9,"stage":"complete","status":"completed","updatedAt":"now"}

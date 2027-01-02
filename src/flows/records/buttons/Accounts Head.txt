@@ -1,0 +1,141 @@
+accounts-job-cards
+  Columns
+  Filters
+  Job Card creators
+  Payment terms reference
+  Waiting for a Job Card0
+activity
+  All
+  Notification email delivery
+  Unread
+approvals
+  Columns
+  Filters
+dashboard
+  30d
+  Active
+  Active queries0No changeSame as the 30 days before
+  All time
+  Confirmation1
+  Confirmed
+  Confirmed jobs11Up 1 on the 30 days before
+  Create
+  Create job card
+  Custom
+  Departures in 30 days1Next on 27 Nov
+  Finance: unpaid invoices1
+  INV-1 has overdue balance
+  Inquiry0
+  Journey Textiles
+  Lost
+  Lost0
+  Negotiation0
+  Open job cards11Up 1 on the 30 days before
+  Operations: open Job Cards1
+  OutstandingINR 5001 unpaid invoiceINR 500 on 1 unpaid invoice
+  Period: All time
+  Proposal0
+  See all departures
+  See all people
+  Stage
+  Team
+  This month
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+finance
+  Balance
+  Client
+  Columns
+  Due date
+  Edit INV-1
+  Expected
+  Filters
+  Invoice
+  Job Card
+  More actions for INV-1
+  Needs attention: Overdue: due 11/11/2026
+  Open INV-1
+  Status
+finance, the invoice opened
+  Close invoice
+  Edit invoice
+  JC-0001
+  More actions for INV-1
+  Next invoice
+  Previous invoice
+  More: Close More actions for INV-1
+  More: Delete invoice
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+queries
+  Calendar
+  Client
+  Columns
+  Confirmation–, total not available
+  Destination
+  Filters
+  Inquiry0, 0 queries
+  Job Card
+  List
+  Lost–, total not available
+  More actions for Q-0001
+  Needs attention: Contracting handoff pending
+  Negotiation0, 0 queries
+  Open Q-0001
+  Pax
+  Proposal0, 0 queries
+  Query
+  Sales owner
+  Stage
+  Travel dates
+  View: List
+queries, the query opened
+  All files
+  Close query
+  More actions for Q-0001
+  Next query
+  Previous query
+  More: Close More actions for Q-0001
+  More: Files
+reports
+  Filters
+  Headcount
+  Location
+  Pipeline Budget
+  Queries
+  Type
+team
+  Columns
+  Department
+  Email
+  Email Accounts Head at person@citius.test
+  Filters
+  Function
+  Location
+  Name
+  Role
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

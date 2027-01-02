@@ -1,0 +1,6 @@
+crm/fieldSync:pushHeadcountStop by Tour Manager
+  answers {"applied":true,"id":"<new fieldHeadcountStops>","ignoredTravellerIds":0}
+  + fieldHeadcountStops {"clientStopId":"00000000-0000-4000-8000-000000000070","createdAt":"now","day":"2026-12-10","expectedTravellerIds":["<travellers Asha Rao>","<travellers Ravi Rao>","<travellers Nila Rao>","<travellers Tara Rao>"],"jobCardId":"<jobCards Journey Textiles>","label":"Breakfast","presentTravellerIds":["<travellers Asha Rao>"],"recordedByName":"Tour Manager","recordedByStaffId":"<staffUsers Tour Manager>","startedAt":"now","updatedAt":"now"}
+crm/fieldSync:recordAnnouncement by Tour Manager
+  answers {"applied":true,"id":"<new fieldAnnouncements>","ignoredTravellerIds":0}
+  + fieldAnnouncements {"authorName":"Tour Manager","authorStaffId":"<staffUsers Tour Manager>","body":"The bus leaves at nine.","clientAnnouncementId":"00000000-0000-4000-8000-000000000071","createdAt":"now","jobCardId":"<jobCards Journey Textiles>","recipientTravellerIds":["<travellers Asha Rao>"],"seenByTravellerIds":[],"sharedAt":"now","updatedAt":"now"}

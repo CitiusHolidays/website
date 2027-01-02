@@ -1,0 +1,6 @@
+customerTripAccess:listForJobCard for Admin
+  canChange: true
+  open: [{"fromInvite":true,"name":"Asha Rao","role":"traveller","since":"now","travellerId":"<travellers Asha Rao>","tripId":"<customerJourneyEntitlements #2>"},{"fromInvite":false,"name":"Organizer","role":"organizer","since":"now","travellerId":null,"tripId":"<customerJourneyEntitlements #1>"}]
+  taken: [{"by":"Admin","holdId":"<customerTripAccessHolds #1>","name":"Name not recorded","reason":"Left the company","takenAt":"now","travellerId":null,"wrongPerson":false}]
+customerTripAccess:whoLosesTrip for Admin
+  - "Asha Rao"

@@ -75,7 +75,7 @@ beforeAll(async () => {
       }
       const loadMore = (count) => {
         loads.push(count);
-        saidTooEarly ||= text().includes("Nothing recent you can see here is stuck.");
+        saidTooEarly ||= text().includes("Nothing recent here needs you.");
         setAsked(true);
         setTimeout(() => setAsked(false), 0);
       };
@@ -144,13 +144,13 @@ test("while it loads it never says that nothing is stuck", async () => {
   page = { results: [], status: "Exhausted" };
   await draw();
   expect(text()).toContain(
-    "No email to one person failed, and none about an update that was also for you."
+    "No email to you has failed, alone or with others, and none to a single colleague."
   );
 });
 
 test("a head, who reads only about updates for them, is told no more than that", async () => {
   await open({ results: [], status: "Exhausted" }, { access: head });
-  expect(text()).toContain("No email about an update that was also for you failed.");
+  expect(text()).toContain("No email to you, alone or with others, has failed.");
 });
 
 test("a head's page with nothing stuck names only what it watches for them", async () => {
@@ -158,19 +158,21 @@ test("a head's page with nothing stuck names only what it watches for them", asy
     { results: [], status: "Exhausted" },
     { access: head, counts: [stuck("email", 0)], kind: "" }
   );
-  expect(text()).toContain("This page watches email about updates that were also for you.");
+  expect(text()).toContain(
+    "Problems with these show up on this page: emails to you (alone or with others)."
+  );
 });
 
 test.each([
   [
     "recipient",
     "ready",
-    "Ask Priya Sample to send it again: only they can, on their own Recovery page.",
+    "Ask Priya Sample to send it again from their own Recovery page. Nobody else can.",
   ],
   [
     "recipient",
     "off",
-    "Then ask Priya Sample to send it again: only they can, on their own Recovery page.",
+    "Then ask Priya Sample to send it again from their own Recovery page. Nobody else can.",
   ],
   ["nobody", "ready", "Nobody can send it again from here. Tell Priya Sample yourself."],
   ["nobody", "off", "Nobody can send it again from here. Tell Priya Sample yourself."],
@@ -219,10 +221,10 @@ test("the person it was for is spoken to, and has the button", async () => {
 
 test("an empty first page looks further by itself, then says only that nothing recent is stuck", async () => {
   await open({ results: [], status: "CanLoadMore" }, { access: admin });
-  await until(() => text().includes("Nothing recent you can see here is stuck."));
+  await until(() => text().includes("Nothing recent here needs you."));
   expect(saidTooEarly).toBe(false);
   expect(loads).toEqual([50, 50, 50]);
-  expect(text()).toContain("Nothing recent you can see here is stuck.");
+  expect(text()).toContain("Nothing recent here needs you.");
   expect(text()).toContain("Look further back");
 });
 
@@ -322,22 +324,43 @@ test("a kind in the address opens, also when another one has something stuck", a
     { access: admin, counts: [stuck("imports", 4), stuck("email", 0)], kind: "email" }
   );
   expect(chosen()).toContain("Email (0)");
-  expect(text()).toContain("No email to one person failed");
+  expect(text()).toContain("No email to you has failed");
 });
 
 test("with nothing stuck anywhere it says so once, for every kind, and not before it knows", async () => {
   await open({ results: [], status: "Exhausted" }, { access: admin, kind: "" });
-  expect(text()).not.toContain("stuck.");
+  expect(text()).not.toContain("needs you");
   expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   counts = [stuck("imports", 0), stuck("job_card_clean_up", 0), stuck("email", 0)];
   await draw();
   expect(chosen()).toContain("All kinds");
   expect(text()).toContain(
-    "Nothing you can see here is stuck. This page watches your imports, the clean-up of Job Cards you deleted, email to any one person and email about updates that were also for you."
+    "Nothing here needs you. Problems with these show up on this page: your imports, the clean-up of Job Cards you deleted, emails to a single colleague and emails to you (alone or with others)."
   );
   counts = [stuck("imports", 0, false), stuck("email", 0)];
   await draw();
-  expect(text()).toContain("Nothing recent you can see here is stuck.");
+  expect(text()).toContain("Nothing recent here needs you.");
+});
+
+test("a passport file that Drive kept is left to the next clean-up, which is not a daily one", async () => {
+  const file = {
+    count: 6,
+    href: "/portal/settings",
+    id: "file-1",
+    retry: { kind: "passport_file", tempDocId: "file-1" },
+    state: "failed",
+    subject: "",
+    updatedAt: 1000,
+  };
+  await open(
+    { results: [file], status: "Exhausted" },
+    { access: { ...admin, permissions: ["manage:settings"] }, kind: "passport_clean_up" }
+  );
+  expect(text()).toContain("Press Try again, and the next clean-up tries once more.");
+  await act(async () => document.querySelector('[aria-label^="Try again"]').click());
+  expect(calls).toEqual([["crm/recovery:retryPassportFile", { tempDocId: "file-1" }]]);
+  await until(() => document.body.textContent.includes("The next clean-up tries it again"));
+  expect(document.body.textContent).not.toContain("daily");
 });
 
 test("an import that stopped says where the sheet goes in now", async () => {
@@ -358,7 +381,7 @@ test("an import that stopped says where the sheet goes in now", async () => {
   };
   await open({ results: [sheet], status: "Exhausted" }, { access: operations, kind: "imports" });
   expect(text()).toContain(
-    "Import the same sheet again: in Operations, under Sheets on the trip's page. A ticketing list goes in under Ticketing, with Import Passengers."
+    "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers."
   );
   expect(text()).not.toContain("on the Job Card");
 });

@@ -1,0 +1,21 @@
+New Proposal
+  crm/proposals:create
+    airfarePerPax = 92
+    clientName = "Asked Mills"
+    itinerarySummary = "Typed Itinerary Summary"
+    landCostPerPax = 57
+    queryIds = ["<queries Asked Mills>","<queries Offered Optics>"]
+    sellingPrice = 83
+    taxRate = 0.01
+    visaCostPerPax = 72
+    every field typed again
+      not airfarePerPax = 92
+      not itinerarySummary = "Typed Itinerary Summary"
+      not landCostPerPax = 57
+      not sellingPrice = 83
+      not visaCostPerPax = 72
+      but airfarePerPax = 182
+      but itinerarySummary = "Again Itinerary Summary"
+      but landCostPerPax = 147
+      but sellingPrice = 173
+      but visaCostPerPax = 162

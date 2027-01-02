@@ -1,0 +1,4 @@
+query 1 for Operations
+  nothing opens for this role
+query 2 for Operations
+  nothing opens for this role

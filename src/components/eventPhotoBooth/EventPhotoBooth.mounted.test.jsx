@@ -41,6 +41,10 @@ beforeAll(async () => {
   dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
   Object.defineProperty(document, "fonts", { value: { ready: Promise.resolve() } });
   mock.module("@/lib/eventPhotoBooth/imageEngine", () => ({
+    createCutoutProcessor: () => ({
+      dispose: () => undefined,
+      segment: () => Promise.resolve({ canvas: document.createElement("canvas") }),
+    }),
     exportBoothPhoto: () => Promise.resolve(new Blob(["photo"], { type: "image/png" })),
     loadBoothArtwork: () => Promise.resolve(document.createElement("img")),
     loadSourcePhoto: async () => ({
@@ -229,6 +233,84 @@ describe("Photo Booth participant access and bilingual choices", () => {
     await until(hasFocus(() => container.querySelector("h1")));
     expect(document.activeElement).toBe(container.querySelector("h1"));
     expect(container.querySelector("summary")).toBeNull();
+    await act(() => root.unmount());
+  });
+
+  test("each scene, size and place control changes what it says, and sharing hands the photo over", async () => {
+    const { container, root } = await mount(openState);
+    // There and back: the way back has a button of its own.
+    await act(() => button(container, "हिन्दी").click());
+    expect(button(container, "Ayodhya")).toBeUndefined();
+    await act(() => button(container, "English").click());
+    await act(() => button(container, "Ayodhya").click());
+    expect(button(container, "Ayodhya").getAttribute("aria-pressed")).toBe("true");
+    expect(button(container, "Kashi").getAttribute("aria-pressed")).toBe("false");
+    await selectPhoto(container);
+    await until(() => button(container, "Create my photo")?.disabled === false);
+    await act(() => button(container, "Create my photo").click());
+    await until(() => container.querySelector('input[type="range"]'));
+
+    const sliders = () => [...container.querySelectorAll('input[type="range"]')];
+    expect(sliders()).toHaveLength(3);
+    const { set } = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value");
+    for (const [index, value] of ["0.2", "-0.3", "1.5"].entries()) {
+      const slider = sliders()[index];
+      act(() => {
+        set.call(slider, value);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(sliders()[index].value).toBe(value);
+    }
+
+    const shared = [];
+    const { navigator } = globalThis;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        canShare: () => true,
+        share: (what) => {
+          shared.push(what);
+          return Promise.resolve();
+        },
+      },
+    });
+    const share = () =>
+      [...container.querySelectorAll("button")].find((each) => each.textContent.includes("Share"));
+    await until(() => share()?.disabled === false);
+    await act(async () => share().click());
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: navigator });
+    expect(shared).toHaveLength(1);
+    expect(shared[0].files).toHaveLength(1);
+    await act(() => root.unmount());
+  });
+
+  test("once the event closes, nothing about a photo can be chosen or changed", async () => {
+    const { container, root } = await mount(openState);
+    await selectPhoto(container);
+    await until(() => button(container, "Create my photo")?.disabled === false);
+    await act(() => button(container, "Create my photo").click());
+    await until(() => container.querySelector('input[type="range"]'));
+    await act(() => container.querySelector("summary").click());
+    await act(() =>
+      root.render(
+        <EventPhotoBoothView
+          state={{ ...openState, availability: "closed", canParticipate: false, scenes: [] }}
+        />
+      )
+    );
+    const words = ["Choose a photo", "Take a photo"];
+    for (const each of container.querySelectorAll("button")) {
+      if (words.includes(each.textContent)) {
+        expect(each.disabled).toBe(true);
+      }
+    }
+    expect(button(container, "Choose a photo")).toBeDefined();
+    const groups = [...container.querySelectorAll("fieldset")];
+    // The sizes, the places on the picture, and the languages.
+    expect(groups.length).toBeGreaterThan(2);
+    // Only the language can still be changed.
+    const free = groups.filter((group) => !group.disabled).map((group) => group.textContent);
+    expect(free).toEqual(["Language / भाषाEnglishहिन्दी"]);
     await act(() => root.unmount());
   });
 });

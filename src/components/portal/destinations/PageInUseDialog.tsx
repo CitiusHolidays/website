@@ -1,15 +1,8 @@
 "use client";
 
-import { X } from "lucide-react";
 import Link from "next/link";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
-import { Button } from "@/components/ui/application-button";
-import {
-  ControlledDialog,
-  ControlledDialogClose,
-  ControlledDialogTitle,
-} from "@/components/ui/application-dialog";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import { travellerAppHref } from "../travellerApp/travellerAppAddress";
 import { type Guide, tripsLabel, usedBy } from "./destinationWords";
 
@@ -25,34 +18,18 @@ export function PageInUseDialog({
 }) {
   const { draft, trips } = guide;
   return (
-    <ControlledDialog
-      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      onOpenChange={(next: boolean) => {
-        if (!next) {
-          onClose();
-        }
-      }}
-      open={open}
-      popupClassName="portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal"
-      triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
-    >
+    <PortalPanel onClose={onClose} open={open}>
       <PortalDialogContents open={open}>
-        <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-          <div className="min-w-0 pt-1">
-            <ControlledDialogTitle className="wrap-anywhere text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
+        <PanelHead
+          title={
+            <>
               {draft.title} is used by {tripsLabel(guide)}
-            </ControlledDialogTitle>
-            <p className="mt-1 text-pretty text-brand-muted text-sm">{usedBy(guide)}</p>
-          </div>
-          <ControlledDialogClose
-            render={
-              <Button aria-label="Close dialog" className="portal-record-icon-btn" type="button" />
-            }
-          >
-            <X aria-hidden="true" size={18} />
-          </ControlledDialogClose>
-        </div>
+            </>
+          }
+        />
+        <p className="shrink-0 text-pretty px-6 pt-5 pb-3 text-brand-muted text-sm max-sm:px-4">
+          {usedBy(guide)}
+        </p>
         {trips.length > 0 ? (
           <ul className="min-h-0 flex-1 divide-y divide-brand-border overflow-y-auto px-6 py-1.5 max-sm:px-4">
             {trips.map(({ clientName, jobCardId, jobCode }) => (
@@ -74,6 +51,6 @@ export function PageInUseDialog({
           </ul>
         ) : null}
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }

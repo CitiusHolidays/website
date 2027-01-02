@@ -1,0 +1,16 @@
+crm/proposalAttachments:getAttachmentRecord for Admin
+  fileName: "file.pdf"
+  id: "<proposalAttachments file.pdf>"
+  mimeType: "application/pdf"
+  proposalId: "<proposals Journey Textiles>"
+  storageId: "<stored file #8>"
+crm/proposalAttachments:getSummaryReadiness for Admin
+  generation: 0
+  ready: false
+  state: "pending"
+  updatedAt: null
+  version: 1
+crm/proposalAttachments:listForProposal for Admin
+  - {"createdAt":"now","fileName":"file.pdf","fileSize":4,"id":"<proposalAttachments file.pdf>","mimeType":"application/pdf"}
+crm/proposalAttachments:verifyProposalAccess for Admin
+  id: "<proposals Journey Textiles>"

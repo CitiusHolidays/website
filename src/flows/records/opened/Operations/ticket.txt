@@ -1,0 +1,25 @@
+ticket 1 for Operations
+  Ticket number = T-1
+  Type = Group Ticket
+  Class = Economy
+  Payment type = Company Paid
+  Seat = 12A
+  Seat preference = Own seat preference
+  Food preference = Vegan
+  Progress = Issued: the ticket is done
+  PNR = JRNY01Copy
+  Airline = Journey Air
+  Route = BOM-GYD
+  Travel date = Set by series
+  Traveller = Asha Rao
+  Job Card = JC/SA/001/26-27
+  Travel in Series = JC/SA/001/26-27 / B01
+  Tickets
+  T-1
+  Asha Rao
+  Journey Air, BOM-GYD
+  JC/SA/001/26-27
+  Group Ticket
+  Ticket
+  Flight
+  Traveller

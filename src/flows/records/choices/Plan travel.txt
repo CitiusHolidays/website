@@ -1,0 +1,23 @@
+Plan travel
+  crm/staffTravel:create
+    destination = "Typed Destination"
+    endDate = "2026-12-22"
+    jobCardId = ""
+    startDate = "2026-12-21"
+    Person: Admin
+      but staffId = "<staffUsers Admin>"
+    Person: Directors
+      but staffId = "<staffUsers Directors>"
+    Job Card, optional: JC/SA/002/26-27 · Baku
+      not jobCardId = ""
+      but jobCardId = "<jobCards Spare Spices>"
+    Job Card, optional: JC/SA/001/26-27 · Baku
+      not jobCardId = ""
+      but jobCardId = "<jobCards Journey Textiles>"
+    every field typed again
+      not destination = "Typed Destination"
+      not endDate = "2026-12-22"
+      not startDate = "2026-12-21"
+      but destination = "Again Destination"
+      but endDate = "2026-12-25"
+      but startDate = "2026-12-24"

@@ -1,5 +1,5 @@
 {
-  "configSha256": "945eef5f4b3f1c964f2f5f1a1744dc51999675be5a91c55cab2b4862e99bd389",
+  "configSha256": "4295a007fcd0a1cc8a7333c8068a47f0773963777b66876c32390eed84053276",
   "counts": {
     "dependencies": 5,
     "devDependencies": 10,
@@ -56,7 +56,7 @@
     "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TravelName\"}",
     "types|src/components/motion-ui/ui-theme/index.ts|{\"name\":\"TravelTokens\"}"
   ],
-  "generatedAt": "2026-12-27T19:02:52.794Z",
+  "generatedAt": "2026-12-31T19:20:51.804Z",
   "knipVersion": "6.57.0",
   "schemaVersion": 1
 }

@@ -1,0 +1,69 @@
+activity
+  All
+  Unread
+dashboard
+  30d
+  Active queries0No changeSame as the 30 days before
+  All time
+  Confirmed jobs0No changeSame as the 30 days before
+  Create
+  Create query
+  Custom
+  Open pipeline
+  Period: All time
+  Proposals sent0No changeSame as the 30 days before
+  Source
+  Status
+  This month
+  Type
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+office-check-in
+pipeline
+  Board
+  Calendar
+  Confirmation
+  Filters
+  Fold Confirmation
+  Fold Inquiry
+  Fold Lost
+  Fold Negotiation
+  Fold Proposal
+  Fold board
+  Inquiry0, 0 queries
+  List
+  Lost
+  Negotiation0, 0 queries
+  New Query
+  Proposal0, 0 queries
+  Show details
+  View: Board
+proposals
+  Columns
+  Filters
+queries
+  Board
+  Calendar
+  Columns
+  Confirmation
+  Filters
+  Inquiry0, 0 queries
+  List
+  Lost
+  Negotiation0, 0 queries
+  New Query
+  Proposal0, 0 queries
+  View: List
+operations todo
+operations trips
+operations calendar
+operations hotels
+operations managers
+operations people
+operations trip

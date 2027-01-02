@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRuntimeString } from "../../src/lib/runtimeValues";
 import { formatCliHelp, parseCliArguments } from "../commands/cli";
+import { coreShare, waitForTurn } from "../test/run-share";
 import { changedLines, changedTests, REPOSITORY } from "./changedLines";
 import { Lane } from "./lane";
 import { CONVEX_TEST, findNearbyTests } from "./nearbyTests";
@@ -309,6 +310,7 @@ async function main() {
     console.info(formatCliHelp(CLI));
     return;
   }
+  await waitForTurn();
   const started = Date.now();
   const limit = Number(values.seconds ?? USUAL_SECONDS) * 1000;
   if (!(limit > 0)) {
@@ -327,7 +329,7 @@ async function main() {
   const planFile = join(folder, "plan.json");
   writeFileSync(planFile, JSON.stringify(plan));
   // One core stays free for the person at the computer.
-  const count = Math.max(1, Math.min(6, availableParallelism() - 1));
+  const count = Math.max(1, Math.min(6, coreShare() - 1));
   const lanes = Array.from({ length: count }, () => new Lane(folder, planFile));
   const close = () => {
     for (const lane of lanes) {

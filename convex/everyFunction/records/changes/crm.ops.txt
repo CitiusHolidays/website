@@ -1,0 +1,59 @@
+crm/ops:createHotel by Operations
+  answers {"id":"<new hotels>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<new hotels>","entityType":"hotel","message":"New Name hotel added","metadata":null}
+  + hotels {"checkInDate":"","checkOutDate":"","city":"","createdAt":"now","createdBy":"https://auth.citius.test|Operations","earlyCheckIn":false,"jobCardId":"<jobCards Journey Textiles>","lateCheckout":false,"name":"New Name","specialInstructions":"","updatedAt":"now"}
+crm/ops:createTourManager by Operations Head
+  answers {"id":"<new tourManagerAssignments>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<new tourManagerAssignments>","entityType":"tourManager","message":"New Name added as Tour Manager","metadata":null}
+  + tourManagerAssignments {"availabilityDate":"","callingStatus":"Pending","createdAt":"now","createdBy":"https://auth.citius.test|Operations Head","email":"","languages":[],"name":"New Name","notes":"","phone":"","reportingInstructions":"","status":"Available","updatedAt":"now"}
+crm/ops:removeHotel by Operations
+  answers {"id":"<hotels Journey Hotel>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<hotels Journey Hotel>","entityType":"hotel","message":"Journey Hotel hotel deleted","metadata":null}
+  - <hotels Journey Hotel>
+  ! <roomingListEntries #1> hotelId still names <hotels Journey Hotel>
+  ! <roomingListEntries #2> hotelId still names <hotels Journey Hotel>
+crm/ops:removeManyHotels by Operations
+  answers {"deletedCount":1}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<hotels Journey Hotel>","entityType":"hotel"}]}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<hotels Journey Hotel>","entityType":"hotel","message":"Journey Hotel hotel deleted","metadata":null}
+  - <hotels Journey Hotel>
+  ! <roomingListEntries #1> hotelId still names <hotels Journey Hotel>
+  ! <roomingListEntries #2> hotelId still names <hotels Journey Hotel>
+crm/ops:removeManyTourManagers by Operations Head
+  answers {"deletedCount":1}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tourManagerAssignments Tour Manager>","entityType":"tourManager"}]}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<tourManagerAssignments Tour Manager>","entityType":"tourManager","message":"Tour Manager deleted","metadata":null}
+  ~ <jobCards Journey Textiles> assignedTourManagerStaffIds: ["<staffUsers Tour Manager>","<staffUsers Second Group Guide>"] -> ["<staffUsers Second Group Guide>"]
+  - <notifications Tour Manager allocated>
+  * notificationTargetCounts follows
+  - <tourManagerAssignments Tour Manager>
+crm/ops:removeTourManager by Operations Head
+  answers {"id":"<tourManagerAssignments Tour Manager>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<tourManagerAssignments Tour Manager>","entityType":"tourManager","message":"Tour Manager deleted","metadata":null}
+  ~ <jobCards Journey Textiles> assignedTourManagerStaffIds: ["<staffUsers Tour Manager>","<staffUsers Second Group Guide>"] -> ["<staffUsers Second Group Guide>"]
+  - <notifications Tour Manager allocated>
+  * notificationTargetCounts follows
+  - <tourManagerAssignments Tour Manager>
+crm/ops:updateHotel by Operations
+  answers {"id":"<hotels Journey Hotel>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<hotels Journey Hotel>","entityType":"hotel","message":"Journey Lodge hotel updated","metadata":null}
+  ~ <hotels Journey Hotel> city: "Baku" -> "Sheki"; name: "Journey Hotel" -> "Journey Lodge"
+crm/ops:updateTourManager by Operations Head
+  answers {"id":"<tourManagerAssignments Tour Manager>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<jobCards Journey Textiles>"],"sourceType":"jobCards"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<tourManagerAssignments Tour Manager>","entityType":"tourManager","message":"Tour Manager tour manager updated","metadata":null}
+  * crmMetricDirty follows
+  ~ <jobCards Journey Textiles> tourManagerId: "<tourManagerAssignments Outside Manager>" -> "<tourManagerAssignments Tour Manager>"; tourManagerName: "Outside Manager" -> "Tour Manager"
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting>: Tour Manager changed: JC/SA/001/26-27 was changed by Operations Head. Tour Manager: Outside Manager → Tour Manager.
+  + notice to <staffUsers Operations>: Tour Manager changed: JC/SA/001/26-27 was changed by Operations Head. Tour Manager: Outside Manager → Tour Manager.
+  + notice to <staffUsers Ticketing>: Tour Manager changed: JC/SA/001/26-27 was changed by Operations Head. Tour Manager: Outside Manager → Tour Manager.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <tourManagerAssignments Tour Manager> notes: "" -> "Speaks Azeri"
+crm/ops:updateTourManager when the manager stops by Operations Head
+  answers {"id":"<tourManagerAssignments Tour Manager>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<tourManagerAssignments Tour Manager>","entityType":"tourManager","message":"Tour Manager tour manager updated","metadata":null}
+  ~ <jobCards Journey Textiles> assignedTourManagerStaffIds: ["<staffUsers Tour Manager>","<staffUsers Second Group Guide>"] -> ["<staffUsers Second Group Guide>"]
+  ~ <tourManagerAssignments Tour Manager> notes: "" -> "Speaks Azeri"; status: "Assigned" -> "Inactive"

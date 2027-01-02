@@ -22,9 +22,12 @@ provisioning is allowed.
 | `bun run test:local` | Target-neutral tests, then strict authenticated Playwright |
 | `bun run test:flows` | Tier 1 Staff flows on the real screens + real Convex functions in warm multi-worker `happy-dom` pool |
 | `bun run test:flows -- --browser` | Tier 2 Staff flows in `blood-browser` (real layout + PNG screenshots) over a loopback `convex-test` bridge |
+| `bun run test:backend-records` | Accepts what changed in who may call the backend, what it changes and what it answers. Prints every accepted line, and first of all who is newly let in: read it before you commit |
+| `bun run test:screen-records` | The same for the buttons each role sees, every cell an Admin sees in the lists, what each opened record says to Admin and to Operations, and what each staff form sends for every choice in it |
 | `bunx vitest run --config vitest.flows.config.mts` | Vitest fallback runner for the same `src/flows/*.flow.tsx` suite |
 | `bun run test:crm-flows` | The signed-in specs in memory, and the layout of every screen they open; CI requires it |
 | `bun run test:e2e:signed-in` | The specs that need a real browser, on their own throwaway backend and build; CI requires it |
+| `bun run test:layout` | Every public page in a real browser at 390 and 1440 pixels, and every public button and link; CI requires it |
 | `bun run test:e2e` | All Playwright specs in strict mode |
 | `bun run test:e2e:optional` | Skip-friendly discovery; never authenticated proof |
 | `bun run test:e2e:critical` | `@critical` tag only |
@@ -56,13 +59,20 @@ against the real React Staff Workspace screens wired to the real Convex function
   multi-worker Bun IPC pool using `happy-dom`, `NODE_ENV=production`, table-level reactive Convex
   invalidation, batched `setImmediate` lost-update emulation on writes, and per-step DOM state
   frames. Pass `--workers N`, `--filter <text>`, or `--repeat N` for scaled stress runs.
+  Walks never wait by the computer's clock (`src/flows/pageClock.ts`); `--slow` holds every answer and
+  all late code back, and must give the same answers.
   (`bunx vitest run --config vitest.flows.config.mts` remains available as a Vitest runner.)
 - **Tier 2 (real layout + PNG screenshots):** `bun run test:flows -- --browser` (or
   `FLOW_BROWSER=blood bun run test:flows`) bundles `<PortalShell><PortalWorkspace /></PortalShell>`
   in memory, binds an ephemeral loopback `convex-test` RPC bridge on `127.0.0.1` (OS-assigned port),
-  and drives the exact same flows in `blood-browser` over CDP with real PNG screenshot capture at
+  and drives the flows that open their pages with `openOffice` in `blood-browser` over CDP with real PNG screenshot capture at
   every `page.frame()` call (`--screenshots-dir <dir>` to persist PNGs). If `blood-browser` is not
   installed, the command exits with an install hint; CI `quality:target-neutral` never requires it.
+
+`staffControls.flow.tsx` presses what is no form of its own: menus, questions, busy buttons, refusals.
+`everyStaffForm.flow.tsx` also presses each save twice while the backend is slow. A new staff form or a
+new list needs nothing in either: the form list fails until the form is named, and the lists are read
+from the menu.
 
 When a step times out waiting for a control, a form closing, or the screen settling, the failure
 prints the current screen text and every backend failure recorded behind it (assertion failures
@@ -100,7 +110,11 @@ out from the compiled Tailwind styles for the window's width.
 **The layout check** has `blood-browser` (pinned in `bun.lock`) draw every screen the flows were on, at
 its own width, with the app's real styles. It fails when something covers a button, link or field, when
 the page is wider than its window, and when words run past the edge outside anything that scrolls. The
-shell clips what is too wide, so the page's own scroll width never shows that last one.
+shell clips what is too wide, so the page's own scroll width never shows that last one. It also fails for words
+over words, words that nobody can see, words that are cut off and two small buttons side by side. Those
+rules (`e2e/helpers/layoutRules.ts`) are the ones `bun run test:layout` holds the public pages to. The
+screens are drawn in the app's own fonts, which come with `bun install`, so every machine sees one width.
+`journeys/everyLayout.spec.ts` opens what no other flow opens on a phone: records, their menus and edit forms.
 
 CI keeps the pictures of each run for download (`crm-pictures-1` and `-2`), on success as well.
 
@@ -142,6 +156,7 @@ server beside it is safe. One run at a time per checkout.
 | Spec | Why it needs a browser |
 |---|---|
 | `auth-smoke` | Real sign-in for every role, and sign-out |
+| `customer-account-layout` | How a customer's own pages are drawn, at 390 and 1440 pixels |
 | `customer-account-confirmed-trip`, `customer-and-recovery` | A customer's own sign-in and page, and the real reset email |
 | `journeys/earlyTap`, `journeys/newButtons` | A press before React has started the server's page |
 | `journeys/serverPages` | Every page and tab, as every role that has it, opened by its address as the server drew it |
@@ -178,6 +193,11 @@ server beside it is safe. One run at a time per checkout.
   no menu and lead on to the new ones.
 - **A new "New ..." button** needs a line in `e2e/helpers/newButtons.ts`, and a new line of a list's More
   menu one in `e2e/helpers/listMenus.ts`: they say what must open.
+- **What is drawn wrongly** (too wide, cut off, covered, words over words or not to be seen, too small
+  to press) is looked for from the top of a page to its foot, and fails with its name. The faults of today
+  are in `e2e/layout`, each with its reason: `known-crm-faults.json` for the CRM, with the flow that shows
+  it, and `known-faults.json` for the rest. One that is mended has to leave its list. Lower the number in
+  `src/flows/browser/layoutCheck.test.ts` or `e2e/public/layoutRules.spec.ts` with it.
 - **What a role should see** is read from the app's own menu and permission tables, so the journeys
   prove that buttons work, not that a role has the right ones. The `*permissions*` tests own that.
 

@@ -1,0 +1,38 @@
+todo
+  To do 2
+    leads to /portal/operations/todo
+  Trips
+    leads to /portal/operations/trips
+  Calendar
+    leads to /portal/operations/calendar
+  Journey Textiles, Group 1Leaves in 28 days, 6 to sort out today, 7 more
+    opens /portal/operations/todo?trip=<jobCards Journey Textiles>~<travelBatches #1>
+  Spare SpicesLeaves in 28 days, 1 to sort out today
+    opens /portal/operations/todo?trip=<jobCards Spare Spices>
+  Journey Textiles, Group 2Leaves in 28 days, nobody is in this group yet
+    opens /portal/operations/todo?trip=<jobCards Journey Textiles>~<travelBatches #2>
+  Back to the trips
+    does nothing that shows
+  Open the trip
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  See the person
+    opens /portal/operations/todo?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Look at the 2
+    opens /portal/operations/todo?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  See the file
+    opens /portal/operations/todo?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  See the 2 people
+    opens /portal/operations/todo?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  See the visas
+    opens /portal/operations/todo?thing=visas.<jobCards Journey Textiles>~<travelBatches #1>
+  See the 3 people
+    opens /portal/operations/todo?thing=tickets.<jobCards Journey Textiles>~<travelBatches #1>
+  Give them rooms
+    opens /portal/operations/todo?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  Start comparing
+    opens /portal/operations/todo?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>
+  See the child
+    opens /portal/operations/todo?thing=children.<jobCards Journey Textiles>~<travelBatches #1>
+  See the trip details
+    opens /portal/operations/todo?thing=details.<jobCards Journey Textiles>

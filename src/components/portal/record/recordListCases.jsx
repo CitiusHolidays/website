@@ -617,7 +617,8 @@ export const LISTS = [
 
 /**
  * Which test file checks which lists: `recordLists.<share>.mounted.test.jsx`, about the same work in each,
- * so that several workers can share it. A new list goes to the share with the least.
+ * so that several workers can share it. A new list goes to the share with the least. Lists that read the local clock
+ * stay together in one share, since the check repeats that file in India's time.
  */
 export const SHARES = {
   first: ["expense", "tourFeedback", "trip"],

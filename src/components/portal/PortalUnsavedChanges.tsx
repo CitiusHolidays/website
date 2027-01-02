@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
-import { guardPageLeave } from "@/lib/portal/pageLeave";
+import { guardPageLeave, stayInPanel } from "@/lib/portal/pageLeave";
 
 type ReportUnsavedChanges = (source: string, unsaved: boolean) => void;
 
@@ -57,7 +57,8 @@ export function LeaveScope({
 /**
  * Asks before unsaved work is lost: when its dialog closes, and when the page is left by a link, Back,
  * the command window or a reload. `allowClose` answers a dialog's close request; `requestClose` is
- * for buttons that close directly. A saved form closes without either.
+ * for buttons that close directly, and `leaveForm` for a button that leads from the form to another
+ * part of the same dialog. A saved form closes without any of them.
  */
 export function useUnsavedChangesGuard({
   busy,
@@ -124,21 +125,31 @@ export function useUnsavedChangesGuard({
     }).then((agreed) => {
       if (agreed) {
         move();
+      } else {
+        stayInPanel();
       }
     });
   };
-  const allowClose = () => {
+  /** Whether `move` may run now. When something would be lost it asks, and a yes runs `move`. */
+  const mayLeave = (move: () => void) => {
     if (!open) {
       return true;
     }
     if (active || busy?.()) {
+      stayInPanel();
       return false;
     }
     if (!unsaved && sources.size === 0) {
       return true;
     }
-    ask(close, "Closing it will lose them.");
+    ask(move, "Closing it will lose them.");
     return false;
+  };
+  const allowClose = () => mayLeave(close);
+  const leaveForm = (move: () => void) => {
+    if (mayLeave(move)) {
+      move();
+    }
   };
 
   const pagePathRef = useRef("");
@@ -164,11 +175,7 @@ export function useUnsavedChangesGuard({
       discard: () => discardWork(),
     });
   }, []);
-  const requestClose = () => {
-    if (allowClose()) {
-      close();
-    }
-  };
+  const requestClose = () => leaveForm(close);
 
-  return { allowClose, report, requestClose };
+  return { allowClose, leaveForm, report, requestClose };
 }

@@ -1,0 +1,8 @@
+group 1 for Outside Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.
+group 2 for Outside Manager
+  Operations
+  [Close]
+  This is not here any more, or you may not open it.

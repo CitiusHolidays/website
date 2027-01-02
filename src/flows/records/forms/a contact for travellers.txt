@@ -1,0 +1,9 @@
+a contact for travellers
+  Admin, Directors, Operations, Operations Head, Director Cement
+    text Name (needed): nothing yet
+    tel Phone number (needed): nothing yet
+    text What they help with (needed): nothing yet
+    list Who sees it: Travellers and tour managers [Travellers and tour managers, Tour managers only]
+    buttons: Add contact
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

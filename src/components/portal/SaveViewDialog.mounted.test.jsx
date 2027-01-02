@@ -97,12 +97,10 @@ describe("SaveViewDialog", () => {
     const buttons = [...dialog.querySelectorAll("button")];
 
     expect(dialog.parentElement.className).toContain("z-[80]");
-    expect(dialog.className).toContain("max-sm:h-[100dvh]");
     expect(dialog.querySelector(`label[for="${input.id}"]`).textContent).toBe("View name");
     expect(input.maxLength).toBe(80);
     expect(dialog.tagName).toBe("FORM");
-    expect(dialog.className).toContain("max-w-md");
-    expect(dialog.className).toContain("rounded-xl");
+    expect(dialog.className).toContain("portal-record-drawer");
     expect(dialog.textContent).toContain("Save current view");
     expect(dialog.textContent).toContain("View name");
     expect(input.placeholder).toBe("e.g. My open queries");
@@ -178,7 +176,7 @@ describe("SaveViewDialog", () => {
 
     const input = document.querySelector('[role="dialog"] input');
     await enterViewName(input, "Temporary name");
-    const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+    const backdrop = document.querySelector(".portal-record-scrim");
     await act(async () => {
       backdrop.dispatchEvent(
         new globalThis.PointerEvent("pointerdown", {
@@ -229,7 +227,7 @@ describe("SaveViewDialog", () => {
         new dom.window.KeyboardEvent("keydown", { bubbles: true, key: "Escape" })
       )
     );
-    const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+    const backdrop = document.querySelector(".portal-record-scrim");
     await act(async () => {
       backdrop.dispatchEvent(
         new globalThis.PointerEvent("pointerdown", {

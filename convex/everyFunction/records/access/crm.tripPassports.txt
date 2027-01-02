@@ -1,0 +1,39 @@
+crm/tripPassports:endDrop (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Operations
+crm/tripPassports:getAvailability (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Tour Manager, Operations Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/tripPassports:getDeparture (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:getProgress (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:listFiles (query)
+  yes 4 rows: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:listProgress (query)
+  yes 0 rows: Admin, Directors, Operations, Operations Head, Tour Manager, Operations Cement, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/tripPassports:listWaiting (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:markNotPassport (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:notForThisTrip (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:openWaiting (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:startDrop (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:tryAgain (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/tripPassports:undo (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

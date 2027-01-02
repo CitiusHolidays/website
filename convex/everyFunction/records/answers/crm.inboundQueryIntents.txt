@@ -1,0 +1,24 @@
+crm/inboundQueryIntents:getForSales for Admin
+  clientName: "Website Visitor"
+  consentAt: "now"
+  contactEmail: "visitor@public.test"
+  createdAt: "now"
+  destination: "Leh"
+  source: "Website"
+  status: "pending"
+crm/inboundQueryIntents:getPendingIntent for Admin
+  clientName: "Website Visitor"
+  consentAt: "now"
+  contactEmail: "visitor@public.test"
+  createdAt: "now"
+  destination: "Leh"
+  source: "Website"
+  status: "pending"
+crm/inboundQueryIntents:handoffSummary for Admin
+  converted: 0
+  total: 1
+crm/inboundQueryIntents:list for Admin
+  - {"clientName":"Website Visitor","consentAt":"now","contactEmail":"visitor@public.test","createdAt":"now","destination":"Leh","source":"Website","status":"pending"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

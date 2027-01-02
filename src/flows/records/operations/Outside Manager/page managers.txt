@@ -1,0 +1,3 @@
+managers for Outside Manager
+  Tour managers are not open to you
+  Operations keeps the list of who leads trips.

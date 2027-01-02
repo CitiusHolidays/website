@@ -101,7 +101,7 @@ function buildCommittedReportRows(previewRows, batches, rowResults) {
 }
 
 export function passengerImportReportToCsv(rows) {
-  const header = ["Row", "Traveller", "Disposition", "Message"];
+  const header = ["Row", "Traveller", "Result", "Message"];
   const lines = [
     header.join(","),
     ...rows.map((row) =>

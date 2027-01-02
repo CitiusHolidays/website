@@ -1,6 +1,7 @@
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import type { PortalSeatListRow } from "../../workspace/portalViewTypes";
 import { seatFormFields } from "../../workspace/ticketing/ticketList/rowForms";
+import type { MissingFact } from "../missingFact";
 import type { RecordAction } from "../RecordDocument";
 import { deleteRecordAction } from "../recordDelete";
 import type { RecordWorkspace } from "../recordTypes";
@@ -29,4 +30,16 @@ export function seatActions(row: PortalSeatListRow, workspace: RecordWorkspace) 
     remove: removeSeatAllocation,
   });
   return { main, menu: [remove] };
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalSeatListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Choose traveller",
+      id: "traveller",
+      message: "The seat is assigned and has no traveller.",
+      missing: row.status === "Assigned" && !row.travellerId,
+    },
+  ];
 }

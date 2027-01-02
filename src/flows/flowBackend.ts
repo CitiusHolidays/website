@@ -5,6 +5,7 @@ import { type FunctionReference, getFunctionName, makeFunctionReference } from "
 import { ConvexError, convexToJson, type JSONValue, jsonToConvex, type Value } from "convex/values";
 import { isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
 import { createPaginatedWatch } from "./flowPaginatedWatch";
+import { coming, heldBack, tellBackendApart } from "./pageClock";
 
 export type FlowRpcKind = "action" | "mutation" | "query";
 type Args = Record<string, Value>;
@@ -55,6 +56,7 @@ interface BackendCallContext {
 
 // One async context per backend call so concurrent connections never clobber each other's trackers.
 const backendCallContext = new AsyncLocalStorage<BackendCallContext>();
+tellBackendApart(isInBackendCall);
 
 /** Whether the code that asks runs inside a backend function, a scheduled one too, and not in a page. */
 export function isInBackendCall() {
@@ -452,7 +454,8 @@ export function connectFlowBackend(
         notifyIdle();
       }
     );
-    return answer;
+    // A save is held back in `write`, once the page has its rows.
+    return coming(kind === "query" ? heldBack(answer) : answer, getFunctionName(reference));
   }
 
   async function answerRead(read: ReadSubscription) {
@@ -499,7 +502,7 @@ export function connectFlowBackend(
     const result = await call(kind, reference, args, undefined, writeTracker);
     // The browser has the new rows before the caller hears that the write is done.
     await connections.refresh(writeTracker);
-    return result;
+    return await coming(heldBack(Promise.resolve(result)), "the answer to a save");
   }
 
   /** What was written while this page was behind another one. Null while it is in front. */

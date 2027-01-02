@@ -61,7 +61,7 @@ function ChildrenForm({ adults, kids }: { adults: readonly Person[]; kids: reado
   const { finish } = useOperations();
   const update = useClashMutation(api.crm.travellers.update);
   const updateAgain = useSaveAgain(update, ({ travellerId }) => travellerId);
-  const save = useSave();
+  const save = useSave(kids.map(({ fullName }) => personName(fullName)).join(", "));
   const [changed, setChanged] = useState<Readonly<Record<string, ChildChange>>>({});
   const typedFor = (child: Person) => changesOf(child, changed[child.id] ?? {});
   useReportUnsavedChanges(kids.some((child) => typedFor(child) !== null));

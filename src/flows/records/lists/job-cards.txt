@@ -1,0 +1,18 @@
+job-cards for Admin
+  JC/SA/002/26-27 | Job code: JC/SA/002/26-27
+  JC/SA/002/26-27 | Client: Spare Spices
+  JC/SA/002/26-27 | Destination: Baku
+  JC/SA/002/26-27 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026In 28 days
+  JC/SA/002/26-27 | Status: Open
+  JC/SA/002/26-27 | Pax: 2
+  JC/SA/002/26-27 | Ops owner: Unassigned
+  JC/SA/002/26-27 | Tour Manager: Unassigned
+  JC/SA/002/26-27 | Action: Assign Ops
+  JC/SA/001/26-27 | Job code: JC/SA/001/26-27
+  JC/SA/001/26-27 | Client: Journey Textiles
+  JC/SA/001/26-27 | Destination: Baku
+  JC/SA/001/26-27 | Travel dates: 10 – 15 Dec10/12/2026 – 15/12/2026In 28 days
+  JC/SA/001/26-27 | Status: Open
+  JC/SA/001/26-27 | Pax: 2
+  JC/SA/001/26-27 | Ops owner: Operations
+  JC/SA/001/26-27 | Tour Manager: Outside M.Outside Manager

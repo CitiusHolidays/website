@@ -21,11 +21,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The five gates ran one after another in one job (about 6 minutes, 116 green runs). They now run
-  # as parallel shards, each a slice of the same shared quality script, so the wall clock is the
-  # slowest shard (Bun tests, about 3 minutes) instead of the sum. Each shard pays its own checkout
-  # and install (about 15 seconds of runner time). The shards together must name every gate exactly
-  # once; config/release/hosted-quality-workflow.test.ts checks that.
+  # Each shard is a slice of the same shared quality script, and all start at once. A public repository gets 20 runners at
+  # a time: 4 of these, 6 signed-in jobs, the public pages, the build and the pictures of the older flows. The shards
+  # together must name every gate, and each once but for the two parts of the Bun tests;
+  # config/release/hosted-quality-workflow.test.ts checks that.
   quality-shard:
     name: Quality / ${{ matrix.label }}
     runs-on: ubuntu-latest
@@ -39,18 +38,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Lint and types
-            gates: lint-all,app-types,convex-types
-          - label: Bun tests
+          - label: Lint, types, flows, deadcode, and doctor
+            gates: lint-all,app-types,convex-types,flows,deadcode,doctor
+          - label: Bun tests (1 of 2)
             gates: bun-tests
-            # On four cores 151 seconds, against 173 with one worker for each core.
-            workers: 5
+            part: 1/2
+          - label: Bun tests (2 of 2)
+            gates: bun-tests
+            part: 2/2
           - label: Convex tests
             gates: convex-tests
-          - label: Coverage
-            gates: coverage
-          - label: Flows, deadcode, and doctor
-            gates: flows,deadcode,doctor
     steps:
       - name: Check out exact revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -63,12 +60,48 @@ jobs:
       - name: Install root dependencies
         run: bun install --frozen-lockfile
       - name: Install Studio lint dependencies
+        if: contains(matrix.gates, 'lint-all')
         working-directory: citius-blog
         run: bun install --frozen-lockfile
       - name: Run the shared required quality suite
-        env:
-          BUN_TEST_PARALLEL: ${{ matrix.workers }}
-        run: bun run quality:target-neutral --only ${{ matrix.gates }}
+        run: bun run quality:target-neutral --only ${{ matrix.gates }} ${{ matrix.part && format('--bun-shard {0}', matrix.part) }}
+      # v6.0.0. What this part of the Bun tests covered, for the coverage job to join.
+      - name: Hand over the coverage of this part
+        if: matrix.part
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: coverage-part-${{ strategy.job-index }}
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # The Bun tests measure coverage while they run, each part its own. This joins the parts and judges them, which takes no
+  # packages and no tests.
+  coverage:
+    name: Quality / Coverage
+    needs: quality-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      # v8.0.2
+      - name: Fetch what each part covered
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: coverage-part-*
+          path: coverage/parts
+      - name: Judge the joined coverage
+        run: |
+          parts=$(ls coverage/parts/*/lcov.info | paste -sd, -)
+          test "$(ls coverage/parts | wc -l)" = 2
+          bun run coverage:check -- --lcov "${parts}"
 
   # Works through the Staff Workspace as every staff role, in memory and in a real browser, and draws
   # every screen to check its layout. It needs no secret.
@@ -76,11 +109,46 @@ jobs:
     name: Signed-in CRM
     uses: ./.github/workflows/signed-in-crm.yml
 
+  # Every public page in a real browser, on a phone and a computer, and every button and link on it. The pages behind the
+  # sign-in are looked at in signed-in-crm.yml. It needs a build of its own, with a made-up blog.
+  public-layout:
+    name: Layout of every public page
+    runs-on: ubuntu-latest
+    # It takes about two and a half minutes. This leaves room for a slow runner, not for a hang.
+    timeout-minutes: 10
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+      - name: Install pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
+      - name: Install the headless browser
+        run: bunx playwright install --only-shell chromium
+      - name: Look at every public page on a phone and a computer
+        run: bun run test:layout
+      # v6.0.0
+      - name: Keep the traces and screenshots of a failure
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: public-layout
+          path: |
+            .scratch/e2e-public/results/
+            .scratch/layout/*.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The check the merge queue and reviewers wait on keeps its name. It passes only when every shard
   # and every signed-in job passed: one that failed, was cancelled or was skipped fails it.
   target-neutral:
     name: Required quality
-    needs: [quality-shard, signed-in-crm]
+    needs: [quality-shard, coverage, signed-in-crm, public-layout]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,24 +156,34 @@ jobs:
       - name: Require every quality shard and the signed-in run to pass
         env:
           SHARDS: ${{ needs.quality-shard.result }}
+          COVERAGE: ${{ needs.coverage.result }}
           SIGNED_IN: ${{ needs.signed-in-crm.result }}
+          LAYOUT: ${{ needs.public-layout.result }}
         run: |
           echo "Quality shards: ${SHARDS}"
+          echo "Coverage: ${COVERAGE}"
           echo "Signed-in CRM: ${SIGNED_IN}"
+          echo "Public pages: ${LAYOUT}"
           test "${SHARDS}" = "success"
+          test "${COVERAGE}" = "success"
           test "${SIGNED_IN}" = "success"
+          test "${LAYOUT}" = "success"
       - name: Record revision-bound summary
         if: always()
         env:
           SHARDS: ${{ needs.quality-shard.result }}
+          COVERAGE: ${{ needs.coverage.result }}
           SIGNED_IN: ${{ needs.signed-in-crm.result }}
+          LAYOUT: ${{ needs.public-layout.result }}
         run: |
           {
             echo "## Hosted Quality"
             echo "Revision: \`${GITHUB_SHA}\`"
             echo "Scope: zero-warning lint, application and Convex typechecks, all target-neutral tests, coverage, in-memory flows, dead-code ratchet, and zero-warning React Doctor"
             echo "Quality shards: ${SHARDS}"
+            echo "Coverage: ${COVERAGE}"
             echo "Signed-in CRM, its layout and its speed budgets: ${SIGNED_IN}"
+            echo "Layout of every public page: ${LAYOUT}"
             echo "Provider deployment and proof against a hosted target: not run"
           } >> "${GITHUB_STEP_SUMMARY}"
 

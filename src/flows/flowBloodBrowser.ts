@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { fromAny } from "@total-typescript/shoehorn";
 import type { JSONValue } from "convex/values";
 import { isRuntimeBoolean, isRuntimeObject, isRuntimeString } from "@/lib/runtimeValues";
+import { turnInput } from "../../config/test/turn";
 import type { FlowRpcKind } from "./flowBackend";
 import { FLOW_BROWSER_CLIENT_ENTRY } from "./flowBrowserClient";
 import type { FlowPage, OpenFlowPageOptions } from "./flowPage";
@@ -706,7 +707,7 @@ async function readWsUrlFromStderr(
 async function startBloodBrowserProcess(binary: string) {
   const proc = getBunRuntime().spawn(
     [binary, "serve", "--cdp", "--port=0", "--allow-private-networks", "--window-size=1280,800"],
-    { stderr: "pipe", stdout: "ignore" }
+    { stderr: "pipe", stdin: turnInput(), stdout: "ignore" }
   );
   const { stderrText, wsUrl } = await readWsUrlFromStderr(
     proc.stderr.getReader(),

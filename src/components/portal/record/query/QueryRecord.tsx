@@ -8,7 +8,6 @@ import {
   openQueryAttachment,
 } from "@/components/portal/workspace/portalWorkspaceListHelpers";
 import { StatusBadge } from "@/components/portal/workspace/portalWorkspaceListUi";
-import { formatDisplayDate } from "@/lib/formatDate";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { buildJobCardHref } from "@/lib/portal/dashboardLinks";
 import {
@@ -16,6 +15,7 @@ import {
   shouldShowJobCardHandoff,
 } from "@/lib/portal/jobCardHandoffPresentation";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
+import { editedLine } from "../editedLine";
 import {
   RecordBody,
   RecordHeader,
@@ -77,13 +77,14 @@ function stageBadge(leadStage: string | undefined) {
 function QueryDocument({ query, workspace }: { query: QueryDetail; workspace: RecordWorkspace }) {
   const { assign, canManage, files, main, menu } = queryActions(query, workspace);
   const values = queryFormValues(query);
-  const save: RecordSave = (patch, opened) =>
+  const save: RecordSave = (patch, opened, told) =>
     saveRecord({
       commands: { commercial: { updateQuery: workspace.updateQuery } },
       form: values,
       modal: "query",
       opened,
       patch: patch.travelInBatches === "No" ? { ...patch, batchingNotes: "" } : patch,
+      told,
       workspace,
     });
   const editing = (fields: typeof CLIENT_FIELDS) =>
@@ -100,7 +101,7 @@ function QueryDocument({ query, workspace }: { query: QueryDetail; workspace: Re
         actions={menu}
         area={AREA}
         code={query.queryCode}
-        edited={`Edited ${formatDisplayDate(query.updatedAt)}`}
+        edited={editedLine(query.updatedAt)}
         main={main}
         noun={NOUN}
         state={stageBadge(query.leadStage)}

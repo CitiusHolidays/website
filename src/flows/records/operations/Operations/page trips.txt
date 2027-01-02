@@ -1,0 +1,15 @@
+trips for Operations
+  [To do 1]
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  1 trip needs you, 1 late
+  Thursday 12 November. 1 trip in 2 groups, soonest departure first.
+  10 DecIn 28 days
+  [Journey Textiles, Group 1Baku, 4 people]
+  [Ravi Rao's passport is ending soon2 days late, and 5 more]
+  Nothing urgent for you
+  10 DecIn 28 daysNobody is in this group yet
+  [Journey Textiles, Group 2Baku, 1 person]
+  [Show trips that have ended]

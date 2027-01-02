@@ -1,0 +1,21 @@
+customerApp:getMyTrip for Customer
+  announcements: [{"authorName":"Operations","body":"Your room has changed.","id":"<fieldAnnouncements #3>","sharedAt":"now"},{"authorName":"Operations","body":"Bring a warm coat.","id":"<fieldAnnouncements #2>","sharedAt":"now"},{"authorName":"Tour Manager","body":"Meet at the gate.","id":"<fieldAnnouncements #1>","sharedAt":"now"}]
+  checklist: [{"dueDate":"2026-12-01","id":"item-1","kind":"traveller","note":null,"state":"todo","title":"Pack","travellerId":"<travellers Asha Rao>","updatedAt":null},{"dueDate":"2026-12-01","id":"item-1","kind":"traveller","note":null,"state":"todo","title":"Pack","travellerId":"<travellers Tara Rao>","updatedAt":null}]
+  contacts: [{"id":"<tourManagerAssignments Tour Manager>","name":"Tour Manager","phone":null,"reportingInstructions":null,"scope":"trip"},{"id":"<tourManagerAssignments Outside Manager>","name":"Outside Manager","phone":null,"reportingInstructions":null,"scope":"group"}]
+  documents: [{"fullName":"Asha Rao","isMinor":false,"passportStatus":"Pending","ticketStatus":"Issued","travellerId":"<travellers Asha Rao>","visaRequired":true,"visaStatus":"Not Started"},{"fullName":"Tara Rao","isMinor":true,"passportStatus":"Pending","ticketStatus":"Pending Issue","travellerId":"<travellers Tara Rao>","visaRequired":true,"visaStatus":"Not Started"}]
+  feedback: {"closesAt":null,"state":"closed"}
+  flights: [{"airline":"Journey Air","arriveTime":"14:00","date":"2026-12-10","dateLabel":null,"departTime":"09:00","flightNumber":"JA 100","from":"BOM","id":"<flightSegments #1>","to":"GYD"}]
+  localContacts: [{"id":"<tripContacts Baku desk>","name":"Baku desk","phone":"+994120000000","role":"Local help"}]
+  me: {"fullName":"Asha Rao","groupCode":"B01","travellerId":"<travellers Asha Rao>"}
+  minors: [{"consent":"none","consentTurn":0,"fullName":"Tara Rao","travellerId":"<travellers Tara Rao>"}]
+  plan: null
+  stays: [{"address":null,"checkInDate":"2026-12-10","checkOutDate":"2026-12-15","city":"Baku","id":"<hotels Journey Hotel>","mapPlace":null,"name":"Journey Hotel","note":null,"phone":null}]
+  trip: {"cover":{"focus":{"x":0.5,"y":0.5},"height":100,"path":"/trip-photo/public-photo.webp","placeholder":"LEHV6nWB2yk8pyo0adR*.7kCMdnj","width":200},"destination":"Baku","groupCode":"B01","groupName":"Journey Textiles","jobCode":"JC/SA/001/26-27","minorCount":1,"phase":"upcoming","role":"traveller","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","travellerName":"Asha Rao","tripId":"<customerJourneyEntitlements #2>"}
+  updatedAt: "now"
+customerApp:listMyTrips for Customer
+  - {"cover":{"focus":{"x":0.5,"y":0.5},"height":100,"path":"/trip-photo/public-photo.webp","placeholder":"LEHV6nWB2yk8pyo0adR*.7kCMdnj","width":200},"destination":"Baku","groupCode":"B01","groupName":"Journey Textiles","jobCode":"JC/SA/001/26-27","minorCount":1,"phase":"upcoming","role":"traveller","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","travellerName":"Asha Rao","tripId":"<customerJourneyEntitlements #2>"}
+customerApp:previewInvite for Admin
+  firstName: "Asha"
+  minors: [{"firstName":"Tara","travellerId":"<travellers Tara Rao>"}]
+  status: "valid"
+  trip: {"cover":{"focus":{"x":0.5,"y":0.5},"height":100,"path":"/trip-photo/public-photo.webp","placeholder":"LEHV6nWB2yk8pyo0adR*.7kCMdnj","width":200},"destination":"Baku","groupCode":"B01","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"}

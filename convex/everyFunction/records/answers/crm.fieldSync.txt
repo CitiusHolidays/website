@@ -1,0 +1,9 @@
+crm/fieldSync:listAnnouncements for Admin
+  - {"authorName":"Operations","batchLabel":"","body":"Your room has changed.","chosen":true,"fromOffice":true,"id":"<fieldAnnouncements #3>","recipientCount":1,"seenCount":0,"sharedAt":"now","travelBatchId":null,"updatedAt":"now"}
+  - {"authorName":"Operations","batchLabel":"","body":"Bring a warm coat.","chosen":false,"fromOffice":true,"id":"<fieldAnnouncements #2>","recipientCount":4,"seenCount":0,"sharedAt":"now","travelBatchId":null,"updatedAt":"now"}
+  - {"authorName":"Tour Manager","batchLabel":"","body":"Meet at the gate.","chosen":false,"fromOffice":false,"id":"<fieldAnnouncements #1>","recipientCount":1,"seenCount":0,"sharedAt":"now","travelBatchId":null,"updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/fieldSync:listLatestHeadcounts for Admin
+  - {"day":"2026-12-10","latest":[{"batchLabel":"","expectedCount":4,"id":"<fieldHeadcountStops #1>","label":"Airport","missing":[{"fullName":"Ravi Rao","id":"<travellers Ravi Rao>"},{"fullName":"Nila Rao","id":"<travellers Nila Rao>"},{"fullName":"Tara Rao","id":"<travellers Tara Rao>"}],"missingCount":3,"presentCount":1,"recordedByName":"Tour Manager","startedAt":"now","travelBatchId":null,"updatedAt":"now"}],"stopCount":1}

@@ -1,0 +1,14 @@
+approvals for Admin
+  APR-0002 | Request: APR-0002
+  APR-0002 | Amount: INR 900
+  APR-0002 | For: Hotel expense
+  APR-0002 | Requested by: Admin
+  APR-0002 | Job Card: Office
+  APR-0002 | Status: PendingWaiting: Today
+  APR-0002 | Decision: Approve
+  APR-0001 | Request: APR-0001
+  APR-0001 | Amount: INR 40
+  APR-0001 | For: Tips expense
+  APR-0001 | Requested by: Admin
+  APR-0001 | Job Card: JC/SA/001/26-27
+  APR-0001 | Status: Approved

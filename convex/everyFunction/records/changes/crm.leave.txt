@@ -1,0 +1,47 @@
+crm/leave:create by Sales
+  answers {"id":"<new staffLeaveRecords>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + activityLogs {"action":"requested","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new staffLeaveRecords>","entityType":"leave","message":"Leave requested for Sales: 2027-01-04 to 2027-01-05","metadata":null}
+  + email to admin@citius.test: Leave awaiting your approval: Sales requested Casual leave from 2027-01-04 to 2027-01-05. Sales has no head approver, so a Director or Admin approves first.
+  + email to directors@citius.test: Leave awaiting your approval: Sales requested Casual leave from 2027-01-04 to 2027-01-05. Sales has no head approver, so a Director or Admin approves first.
+  + email to hr@citius.test: Leave submitted for HR review: Sales requested Casual leave from 2027-01-04 to 2027-01-05. HR final approval is required after the head approver decides.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to Admin: Leave awaiting your approval: Sales requested Casual leave from 2027-01-04 to 2027-01-05. Sales has no head approver, so a Director or Admin approves first.
+  + notice to Directors: Leave awaiting your approval: Sales requested Casual leave from 2027-01-04 to 2027-01-05. Sales has no head approver, so a Director or Admin approves first.
+  + notice to HR: Leave submitted for HR review: Sales requested Casual leave from 2027-01-04 to 2027-01-05. HR final approval is required after the head approver decides.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + staffLeaveRecords {"createdAt":"now","createdBy":"https://auth.citius.test|Sales","endDate":"2027-01-05","finalAuthorityName":"","finalReviewStatus":"Approved","headApproverName":"","headReviewStatus":"Pending","headReviewerRole":"Sales Head","hrCopyName":"","hrReviewStatus":"Pending","leaveType":"Casual","reason":"Made-up reason","staffId":"<staffUsers Sales>","startDate":"2027-01-04","status":"Pending","updatedAt":"now"}
+crm/leave:decide by Director Cement
+  answers {"id":"<staffLeaveRecords #1>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + activityLogs {"action":"head_reviewed","actorId":"https://auth.citius.test|Director Cement","actorName":"Director Cement","createdAt":"now","entityId":"<staffLeaveRecords #1>","entityType":"leave","message":"Leave for Sales approved at head review","metadata":{"finalReviewStatus":"Approved","headDecisionNote":"Enjoy","headReviewStatus":"Approved","headReviewedAt":"now","headReviewedBy":"https://auth.citius.test|Director Cement","headReviewedByName":"Director Cement","hrReviewStatus":"Pending","status":"Pending","updatedAt":"now"}}
+  + email to hr@citius.test: Leave ready for HR approval: Sales's leave request has prior approval and needs HR final review.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to HR: Leave ready for HR approval: Sales's leave request has prior approval and needs HR final review.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <staffLeaveRecords #1> headDecisionNote: none -> "Enjoy"; headReviewStatus: "Pending" -> "Approved"; headReviewedAt: none -> "now"; headReviewedBy: none -> "https://auth.citius.test|Director Cement"; headReviewedByName: none -> "Director Cement"
+crm/leave:remove by HR
+  answers {"id":"<staffLeaveRecords #1>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|HR","actorName":"HR","createdAt":"now","entityId":"<staffLeaveRecords #1>","entityType":"leave","message":"Leave record deleted for Sales","metadata":null}
+  - <staffLeaveRecords #1>
+  ! <notifications Leave awaiting your approval> entityId still names <staffLeaveRecords #1>
+  ! <notifications Leave submitted for HR review> entityId still names <staffLeaveRecords #1>
+crm/leave:update by Sales
+  answers {"id":"<staffLeaveRecords #1>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<staffLeaveRecords #1>","entityType":"leave","message":"Leave record updated for <staffUsers Sales>","metadata":null}
+  ~ <staffLeaveRecords #1> endDate: "2026-11-26" -> "2026-11-27"; reason: "Family" -> "Wedding"
+crm/leave:decide when it says no by Director Cement
+  answers {"id":"<staffLeaveRecords #1>"}
+  + activityLogs {"action":"head_reviewed","actorId":"https://auth.citius.test|Director Cement","actorName":"Director Cement","createdAt":"now","entityId":"<staffLeaveRecords #1>","entityType":"leave","message":"Leave for Sales rejected at head review","metadata":{"decisionNote":"Enjoy","finalReviewStatus":"Rejected","headDecisionNote":"Enjoy","headReviewStatus":"Rejected","headReviewedAt":"now","headReviewedBy":"https://auth.citius.test|Director Cement","headReviewedByName":"Director Cement","hrReviewStatus":"Rejected","status":"Rejected","updatedAt":"now"}}
+  + notice to <staffUsers Sales>: Leave rejected: Your Casual leave from 25/11/2026 to 26/11/2026 was rejected. Reason: Enjoy
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <staffLeaveRecords #1> decisionNote: none -> "Enjoy"; finalReviewStatus: "Approved" -> "Rejected"; headDecisionNote: none -> "Enjoy"; headReviewStatus: "Pending" -> "Rejected"; headReviewedAt: none -> "now"; headReviewedBy: none -> "https://auth.citius.test|Director Cement"; headReviewedByName: none -> "Director Cement"; hrReviewStatus: "Pending" -> "Rejected"; status: "Pending" -> "Rejected"

@@ -7,6 +7,7 @@ import {
   jobCardOwnerToAssign,
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
+import { ownersSeen } from "@/lib/portal/ownersSeen";
 import { buildTravelBatchModalInitial, TRAVEL_BATCH_MODAL } from "@/lib/portal/workspaceContract";
 import type { JobCardFormRequest } from "./JobCardForms";
 import { type JobCardAccess, type JobCardRecord, readsAsTourManager } from "./jobCardPageModel";
@@ -42,7 +43,10 @@ export function jobCardRecordActions(
   const assignAction = (kind: (typeof JOB_CARD_OWNER_KINDS)[number]): RecordAction => ({
     id: `assign-${kind}`,
     label: `Assign ${JOB_CARD_ASSIGN[kind].team}`,
-    onSelect: () => openForm(JOB_CARD_ASSIGN[kind].modal, { jobCardId }),
+    onSelect: () => {
+      const { modal } = JOB_CARD_ASSIGN[kind];
+      openForm(modal, { ...ownersSeen(modal, [{ ...job, id: jobCardId }]), jobCardId });
+    },
   });
   const status = may.moveOn ? nextJobCardStatus(job.status) : null;
   const moveOn: RecordAction | null = status && {

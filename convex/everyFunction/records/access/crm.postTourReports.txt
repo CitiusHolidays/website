@@ -1,0 +1,29 @@
+crm/postTourReports:archive (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/postTourReports:saveDraft (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Operations, Operations Head, Tour Manager, Second Group Guide, Outside Manager
+crm/postTourReports:submit (mutation)
+  no  FORBIDDEN: everyone else
+  yes done: Operations, Operations Head, Tour Manager, Second Group Guide, Outside Manager
+crm/postTourReports:workspace (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes nothing: HR, Contracting Cement, Operations Cement, Sales Cement
+  yes answered (o): Director Cement
+  yes answered (p): Second Group Guide
+  yes answered (q): Outside Manager
+  no  FORBIDDEN: everyone else

@@ -1,0 +1,107 @@
+crm/jobCards:getAppPilot for Admin
+  canManage: true
+  changedAt: "now"
+  changedByName: "Operations"
+  enabled: true
+crm/jobCards:getCommandCenter for Admin
+  checklistTasks: [{"category":"Operations","completed":false,"title":"Sales/Contracting handover acknowledged"},{"category":"Contracting","completed":false,"title":"Hotel confirmation"},{"category":"Contracting","completed":false,"title":"Destination management company"},{"category":"Contracting","completed":false,"title":"Land arrangement"},{"category":"Operations","completed":false,"title":"Master sheet prepared"},{"category":"Operations","completed":false,"title":"Visa documents verified"},{"category":"Operations","completed":false,"title":"Flights and tickets confirmed"},{"category":"Operations","completed":false,"title":"Rooming list prepared"},{"category":"Operations","completed":false,"title":"Food menu finalized"},{"category":"Operations","completed":false,"title":"Client and internal updates shared"},{"category":"Operations","completed":false,"title":"Tour manager briefing completed"},{"category":"Operations","completed":false,"title":"Final travel kit shared"},{"category":"Operations","completed":false,"title":"Final invoice and balance closure"}]
+  commercialFiles: [{"attachmentId":"<queryAttachments file.pdf>","createdAt":"now","fileKind":"attachment","fileName":"file.pdf","fileSize":4,"mimeType":"application/pdf","readOnly":true,"sourceCode":"Q-0006","sourceId":"<queries Journey Textiles>","sourceLabel":"Query Q-0006","sourceType":"query","storageId":"<stored file #7>"},{"attachmentId":"<proposalAttachments file.pdf>","createdAt":"now","fileKind":"attachment","fileName":"file.pdf","fileSize":4,"mimeType":"application/pdf","readOnly":true,"sourceCode":"P-0004","sourceId":"<proposals Journey Textiles>","sourceLabel":"Proposal P-0004","sourceType":"proposal","storageId":"<stored file #8>"}]
+  destinationCover: {"focus":{"x":0.5,"y":0.5},"height":100,"path":"/trip-photo/public-photo.webp","placeholder":"LEHV6nWB2yk8pyo0adR*.7kCMdnj","width":200}
+  hotels: [{"id":"<hotels Journey Hotel>"}]
+  invoices: [{"balanceAmount":3500,"id":"<invoices INV-1>"},{"balanceAmount":900,"id":"<invoices INV-0>"}]
+  jobCard: {"canEdit":true,"canMoveOn":true,"clientName":"Journey Textiles","collaboratorStaffIds":[],"confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","lastEditedAt":"now","lastEditedByName":"Accounts","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","paymentTerms":{"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70},"preDepartureChecklist":[{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}],"proposalId":"<proposals Journey Textiles>","queryId":"<queries Journey Textiles>","queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingRequired":true,"ticketingScope":"International","tourManagerName":"Outside Manager","travelBatchCount":2,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  localContacts: [{"id":"<tripContacts Baku desk>","name":"Baku desk","phone":"+994120000000","role":"Local help","shownToTravellers":true}]
+  plans: []
+  proposal: {"attachments":[{"createdAt":"now","fileName":"file.pdf","fileSize":4,"id":"<proposalAttachments file.pdf>","mimeType":"application/pdf"}],"clientName":"Journey Textiles","finalizedPdf":null,"id":"<proposals Journey Textiles>","itinerarySummary":"Four nights in Baku","proposalCode":"P-0004","status":"Sent"}
+  query: {"clientName":"Journey Textiles","contractingStatus":"Order Confirmed","destination":"Baku","id":"<queries Journey Textiles>","queryCode":"Q-0006","salesStatus":"Order Confirmed"}
+  rooming: [{"id":"<roomingListEntries #1>"},{"id":"<roomingListEntries #2>"}]
+  tickets: [{"ticketStatus":"Issued"},{"ticketStatus":"Issued"}]
+  travellers: [{"passportStatus":"Pending"},{"passportStatus":"Received"},{"passportStatus":"Received"},{"passportStatus":"Pending"}]
+  visaRecords: [{"status":"Not Started"},{"status":"Not Started"},{"status":"Not Started"}]
+  wholeTrip: true
+  withRoom: 2
+crm/jobCards:getDetail for Admin
+  clientName: "Journey Textiles"
+  collaboratorStaffIds: []
+  confirmedPax: 2
+  contractingOwnerId: "<staffUsers Contracting>"
+  contractingOwnerName: "Contracting"
+  createdAt: "now"
+  destination: "Baku"
+  id: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  lastEditedAt: "now"
+  lastEditedByName: "Accounts"
+  operationsOwnerId: "<staffUsers Operations>"
+  operationsOwnerName: "Operations"
+  paymentTerms: {"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70}
+  preDepartureChecklist: [{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}]
+  proposalId: "<proposals Journey Textiles>"
+  queryCode: "Q-0006"
+  queryId: "<queries Journey Textiles>"
+  queryType: "MICE"
+  roomCount: 0
+  status: "Open"
+  ticketingOwnerId: "<staffUsers Ticketing>"
+  ticketingOwnerName: "Ticketing"
+  ticketingRequired: true
+  ticketingScope: "International"
+  tourManagerName: "Outside Manager"
+  travelBatchCount: 2
+  travelEndDate: "2026-12-15"
+  travelStartDate: "2026-12-10"
+  updatedAt: "now"
+crm/jobCards:getJobCardIdForTourManagerAssignment for Admin
+  "<jobCards Journey Textiles>"
+crm/jobCards:getListRow for Admin
+  clientName: "Journey Textiles"
+  collaboratorStaffIds: []
+  confirmedPax: 2
+  contractingOwnerId: "<staffUsers Contracting>"
+  contractingOwnerName: "Contracting"
+  createdAt: "now"
+  destination: "Baku"
+  id: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  lastEditedAt: "now"
+  lastEditedByName: "Accounts"
+  operationsOwnerId: "<staffUsers Operations>"
+  operationsOwnerName: "Operations"
+  paymentTerms: {"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70}
+  preDepartureChecklist: [{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}]
+  proposalId: "<proposals Journey Textiles>"
+  queryCode: "Q-0006"
+  queryId: "<queries Journey Textiles>"
+  queryType: "MICE"
+  roomCount: 0
+  status: "Open"
+  ticketingOwnerId: "<staffUsers Ticketing>"
+  ticketingOwnerName: "Ticketing"
+  ticketingRequired: true
+  ticketingScope: "International"
+  tourManagerName: "Outside Manager"
+  travelBatchCount: 2
+  travelEndDate: "2026-12-15"
+  travelStartDate: "2026-12-10"
+  updatedAt: "now"
+crm/jobCards:hasTripFolder for Admin
+  false
+crm/jobCards:listMyAssignedPage for Tour Manager
+  - {"clientName":"Journey Textiles","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","hasCollaborators":false,"id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","lastEditedAt":"now","lastEditedByName":"Accounts","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","proposalId":"<proposals Journey Textiles>","queryId":"<queries Journey Textiles>","queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingRequired":true,"ticketingScope":"International","tourManagerName":"Outside Manager","travelBatchCount":2,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/jobCards:listMyDeletionOperations for Admin
+  no rows
+crm/jobCards:listPage for Admin
+  - {"canEdit":true,"canMoveOn":true,"clientName":"Spare Spices","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","hasCollaborators":false,"id":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","lastEditedAt":"now","lastEditedByName":"Accounts","operationsOwnerId":"","operationsOwnerName":"","proposalId":"<proposals Spare Spices>","queryId":"<queries Spare Spices>","queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingRequired":true,"ticketingScope":"International","tourManagerName":"","travelBatchCount":0,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  - {"canEdit":true,"canMoveOn":true,"clientName":"Journey Textiles","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","hasCollaborators":false,"id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","lastEditedAt":"now","lastEditedByName":"Accounts","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","proposalId":"<proposals Journey Textiles>","queryId":"<queries Journey Textiles>","queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingRequired":true,"ticketingScope":"International","tourManagerName":"Outside Manager","travelBatchCount":2,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/jobCards:listTravelBatches for Admin
+  - {"batchCode":"B01","batchReference":"JC/SA/001/26-27 / B01","confirmedPax":2,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","id":"<travelBatches #1>","jobCardId":"<jobCards Journey Textiles>","lastEditedAt":"now","lastEditedByName":"Admin","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","paymentTerms":{"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70},"preDepartureChecklist":[{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}],"queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","tourManagerName":"","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  - {"batchCode":"B02","batchReference":"JC/SA/001/26-27 / B02","confirmedPax":1,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","createdAt":"now","destination":"Baku","id":"<travelBatches #2>","jobCardId":"<jobCards Journey Textiles>","lastEditedAt":"now","lastEditedByName":"Admin","operationsOwnerId":"<staffUsers Operations>","operationsOwnerName":"Operations","paymentTerms":{"label":"70%-90% advance","maxAdvancePercent":90,"minAdvancePercent":70},"preDepartureChecklist":[{"done":false,"key":"handover","label":"Sales/Contracting handover acknowledged"},{"done":false,"key":"hotelConfirmation","label":"Hotel confirmation","owner":"Contracting","status":"Pending"},{"done":false,"key":"dmc","label":"Destination management company","owner":"Contracting","status":"Pending"},{"done":false,"key":"landArrangement","label":"Land arrangement","owner":"Contracting","status":"Pending"},{"done":false,"key":"masterSheet","label":"Master sheet prepared"},{"done":false,"key":"visaDocs","label":"Visa documents verified"},{"done":false,"key":"flights","label":"Flights and tickets confirmed"},{"done":false,"key":"roomingList","label":"Rooming list prepared","owner":"Operations","status":"Pending"},{"done":false,"key":"foodMenu","label":"Food menu finalized","owner":"Operations","status":"Pending"},{"done":false,"key":"updates","label":"Client and internal updates shared","owner":"Operations","status":"Pending"},{"done":false,"key":"tmBriefing","label":"Tour manager briefing completed"},{"done":false,"key":"finalKit","label":"Final travel kit shared"},{"done":false,"key":"financeClosure","label":"Final invoice and balance closure"}],"queryType":"MICE","roomCount":0,"status":"Open","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","tourManagerName":"Tour Manager","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

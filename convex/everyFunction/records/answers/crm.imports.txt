@@ -1,0 +1,13 @@
+crm/imports:listBookedFlightChanges for Admin
+  null
+crm/imports:listFlightItinerary for Admin
+  - {"airline":"Journey Air","arrivalDate":"10-Dec-2026","clientName":"Journey Textiles","departureDate":"10-Dec-2026","id":"<flightGroups Outbound>","importKey":"flights|0","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","name":"Outbound","route":"BOM - GYD","segments":[{"airline":"Journey Air","arriveTime":"14:00","dateLabel":"10-Dec-2026","departTime":"09:00","destination":"GYD","duration":"","flightNumber":"JA 100","id":"<flightSegments #1>","importKey":"segment-1","origin":"BOM","transit":""}],"sourceGroupIndex":0,"sourceSheet":"Flights","travelBatchCode":"","travelBatchId":"","travelBatchReference":"","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/imports:listMyPassengerExportOperations for Admin
+  - {"commandId":"00000000-0000-4000-8000-000000000052","completedAt":"now","exportKind":"visa","fileName":"failed.xlsx","id":"<passengerExportOperations failed.xlsx>","jobCardId":"<jobCards Journey Textiles>","rowsProcessed":2,"stalled":false,"startedAt":"now","status":"failed","updatedAt":"now","verifiedPassportsOnly":false}
+  - {"commandId":"00000000-0000-4000-8000-000000000051","completedAt":"now","exportKind":"visa","fileName":"completed.xlsx","id":"<passengerExportOperations completed.xlsx>","jobCardId":"<jobCards Journey Textiles>","rowsProcessed":2,"stalled":false,"startedAt":"now","status":"expired","updatedAt":"now","verifiedPassportsOnly":false}
+  - {"commandId":"00000000-0000-4000-8000-000000000050","completedAt":"now","exportKind":"visa","fileName":"completed.xlsx","id":"<passengerExportOperations completed.xlsx>","jobCardId":"<jobCards Journey Textiles>","rowsProcessed":2,"stalled":false,"startedAt":"now","status":"completed","updatedAt":"now","verifiedPassportsOnly":false}
+crm/imports:listMyPassengerImportOperations for Operations
+  - {"batchTotal":2,"completedBatches":1,"created":3,"errorSummary":{"retryable":0,"terminal":0},"failed":0,"id":"<passengerImportOperations #1>","importKinds":["traveller"],"jobCardId":"<jobCards Journey Textiles>","processed":3,"remaining":4,"roomSummary":{},"stalled":false,"startedAt":"now","status":"running","total":7,"updated":0,"updatedAt":"now"}

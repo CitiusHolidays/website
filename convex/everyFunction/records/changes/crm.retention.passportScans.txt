@@ -1,0 +1,3 @@
+crm/retention/passportScans:purgeExpired by the clock
+  answers {"counts":{"kept_trip_recent":2},"scheduledContinuation":true}
+  then crm/retention/passportScans:continuePurge {"asOf":"now","cursor":"<place>"}

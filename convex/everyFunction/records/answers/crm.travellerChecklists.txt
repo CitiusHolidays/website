@@ -1,0 +1,24 @@
+crm/travellerChecklists:editor for Admin
+  draft: [{"dueDate":"2026-12-01","id":"item-1","kind":"traveller","note":null,"title":"Pack"}]
+  published: [{"dueDate":"2026-12-01","id":"item-1","kind":"traveller","note":null,"title":"Pack"}]
+  publishedAt: "now"
+  revision: 2
+  updatedAt: "now"
+  updatedByName: "Operations"
+crm/travellerChecklists:grid for Admin
+  - {"behind":0,"fullName":"Asha Rao","groupCode":"B01","isMinor":false,"states":[{"itemId":"item-1","state":"todo","updatedAt":null}],"travellerId":"<travellers Asha Rao>"}
+  - {"behind":0,"fullName":"Ravi Rao","groupCode":"B01","isMinor":false,"states":[{"itemId":"item-1","state":"todo","updatedAt":null}],"travellerId":"<travellers Ravi Rao>"}
+  - {"behind":0,"fullName":"Nila Rao","groupCode":"B01","isMinor":false,"states":[{"itemId":"item-1","state":"todo","updatedAt":null}],"travellerId":"<travellers Nila Rao>"}
+  - {"behind":0,"fullName":"Tara Rao","groupCode":"B01","isMinor":true,"states":[{"itemId":"item-1","state":"todo","updatedAt":null}],"travellerId":"<travellers Tara Rao>"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/travellerChecklists:order for Admin
+  items: [{"done":0,"dueDate":"2026-12-01","id":"item-1","kind":"traveller","notNeeded":0,"note":null,"title":"Pack","todo":4}]
+  travellers: [{"behind":0,"groupCode":"B01","travellerId":"<travellers Asha Rao>"},{"behind":0,"groupCode":"B01","travellerId":"<travellers Nila Rao>"},{"behind":0,"groupCode":"B01","travellerId":"<travellers Ravi Rao>"},{"behind":0,"groupCode":"B01","travellerId":"<travellers Tara Rao>"}]
+crm/travellerChecklists:progress for Admin
+  behindCount: 0
+  items: [{"done":0,"dueDate":"2026-12-01","id":"item-1","kind":"traveller","notNeeded":0,"note":null,"title":"Pack","todo":4}]
+  travellerCount: 4
+crm/travellerChecklists:rows for Admin
+  - {"fullName":"Asha Rao","groupCode":"B01","isMinor":false,"states":[{"itemId":"item-1","state":"todo","updatedAt":null}],"travellerId":"<travellers Asha Rao>"}

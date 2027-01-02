@@ -98,7 +98,7 @@ export function PostTourReportForm({
   const id = useId();
   const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save(true);
+    return save(true);
   };
   const saveDraft = () => save(false);
   const section = { change, draft };
@@ -194,7 +194,7 @@ export function StructuredPostTourReport({
         danger: !restore,
         message: restore
           ? "Restore this report to its previous state. This sends no new submission alert."
-          : "Hide this report from normal views and stop queued submission alerts. Admin can restore it; nothing is permanently deleted.",
+          : "Staff no longer see this report, and alerts about it that are still waiting are not sent. Nothing is deleted: an Admin can restore it.",
         onConfirm: async () => {
           await archive({ expectedRevision: item.revision, reportId: item.id, restore });
           if (workspace) {
@@ -233,7 +233,7 @@ export function StructuredPostTourReport({
           </h3>
           <p className="mt-1 text-brand-muted text-sm">
             {submitted
-              ? "Submitted report. All CRM staff can read this snapshot."
+              ? "Submitted. All CRM staff can read it."
               : "Save a private draft or submit the completed report. This is separate from traveller feedback."}
           </p>
           <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">

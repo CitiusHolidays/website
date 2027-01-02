@@ -1,0 +1,20 @@
+crm/approvals:decide (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/approvals:getExpenseIdForApproval (query)
+  yes answered: Admin, Directors, Finance, Director Cement
+  yes nothing: Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+crm/approvals:getListRow (query)
+  yes answered (a): Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes nothing: Accounts, Accounts Head
+  yes answered (b): HR
+crm/approvals:list (query)
+  yes 2 rows (a): Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 1 rows: Accounts, Accounts Head
+  yes 2 rows (b): HR
+crm/approvals:remove (mutation)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else

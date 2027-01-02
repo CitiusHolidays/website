@@ -86,6 +86,8 @@ let goingAway: { closes: boolean; key: string; saved: boolean } | null = null;
 
 /** Nothing on this panel would be lost by leaving it now. */
 export const isOnItsWay = (key: string) => goingAway?.key === key;
+/** The panel a press was made in goes, or went: what is said in it now, nobody reads. */
+export const panelIsGone = (key: string) => key !== "" && (thingShown() !== key || isOnItsWay(key));
 /**
  * For a save that is pressed again while its panel leaves: what it holds is saved, so nothing is saved
  * twice. A panel that still waits for the browser goes at once, and none stays that would not save.
@@ -107,10 +109,6 @@ export function panelIsShown(key: string | null) {
   }
 }
 
-/** What a person fills in or chooses. A list opens outside its panel, so it is known by its role. */
-const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
-export const isChoice = (target: EventTarget | null) =>
-  target instanceof Element && target.closest(CHOICES) !== null;
 /** The person goes on working in the panel, so it stays after all. */
 export function goOnWorking() {
   goingAway = null;

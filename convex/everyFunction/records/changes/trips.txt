@@ -1,0 +1,3 @@
+trips:createTrip by Sales
+  answers {"availableSeats":6,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-01-05","exclusions":[],"gallery":[],"id":"<new trips>","inclusions":[],"isActive":true,"itinerary":[],"legacyTripId":null,"name":"Somnath","priceInr":40000,"priceUsd":500,"slug":"somnath","startDate":"2027-01-04","totalSeats":6,"updatedAt":"now"}
+  + trips {"availableSeats":6,"coverImage":"","createdAt":"now","description":"","difficulty":"","endDate":"2027-01-05","exclusions":[],"gallery":[],"inclusions":[],"isActive":true,"itinerary":[],"name":"Somnath","priceInr":40000,"priceUsd":500,"slug":"somnath","startDate":"2027-01-04","totalSeats":6,"updatedAt":"now"}

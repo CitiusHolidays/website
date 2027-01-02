@@ -7,13 +7,10 @@ import { DEFAULT_CHECKLIST } from "./jobCardConstants";
 import {
   assertDateExists,
   assertDateRangeOrder,
-  canEditContractingRecord,
-  canEditOperationsRecord,
   canSeeJobCardRecord,
   createActivity,
   editorPatch,
   notifyStaffInApp,
-  PERMISSIONS,
   type PortalAccess,
   requireAnyPermission,
 } from "./lib";
@@ -35,6 +32,7 @@ import {
   parseTravelBatchSequence,
   travelBatchPatchFromArgs,
 } from "./travelBatchPolicy";
+import { GROUP_PERMISSIONS, holdsGroupsOf } from "./tripRights";
 
 interface CreateTravelBatchArgs {
   confirmedPax?: number;
@@ -92,10 +90,7 @@ function buildTravelBatchPayload(
 }
 
 export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTravelBatchArgs) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.MANAGE_JOB_CARDS,
-    PERMISSIONS.MANAGE_OPERATIONS,
-  ]);
+  const access = await requireAnyPermission(ctx, GROUP_PERMISSIONS);
   const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
   if (!jobCardId) {
     throw new ConvexError("Invalid Job Card id");
@@ -108,7 +103,7 @@ export async function handleCreateTravelBatch(ctx: MutationCtx, args: CreateTrav
   if (!canSeeJobCardRecord(access, job, linkedQuery)) {
     throw new ConvexError("FORBIDDEN");
   }
-  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
+  if (!holdsGroupsOf(access, job)) {
     throw new ConvexError(
       "Only assigned SPOCs, collaborators, and heads can create Travel Batches"
     );
@@ -175,10 +170,7 @@ export async function handleUpdateTravelBatch(
     travelStartDate?: string;
   }
 ) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.MANAGE_JOB_CARDS,
-    PERMISSIONS.MANAGE_OPERATIONS,
-  ]);
+  const access = await requireAnyPermission(ctx, GROUP_PERMISSIONS);
   const travelBatchId = ctx.db.normalizeId("travelBatches", args.travelBatchId);
   if (!travelBatchId) {
     throw new ConvexError("Invalid Travel Batch id");
@@ -195,7 +187,7 @@ export async function handleUpdateTravelBatch(
   if (!canSeeJobCardRecord(access, job, linkedQuery)) {
     throw new ConvexError("FORBIDDEN");
   }
-  if (!(canEditOperationsRecord(access, job) || canEditContractingRecord(access, job))) {
+  if (!holdsGroupsOf(access, job)) {
     throw new ConvexError(
       "Only assigned SPOCs, collaborators, and heads can update Travel Batches"
     );

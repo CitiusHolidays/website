@@ -1,0 +1,15 @@
+visas 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  2 visas to apply for
+  The visa sheet is filled in from the passports. Send it to the agent, then say so here.
+  [All applied for]
+  [Get the visa sheet]
+  Not back yet, 1
+  [Ravi Rao]
+  [Granted, Ravi Rao: Granted]
+  To apply for, 2
+  [Nila Rao]
+  [Asha Rao]
+  Granted, 1
+  [Tara Rao]

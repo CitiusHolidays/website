@@ -1,0 +1,10 @@
+authSync:repairAuthLinks by Sales
+  answers {"continueCursor":"<place>","counts":{"ambiguous":0,"inspected":22,"linked":21,"missing":0,"repairable":0,"repaired":0,"skipped":1},"isDone":true,"mode":"inventory","review":[{"email":"leaver@citius.test","reason":"inactive staff records are not repaired","staffId":"<staffUsers Leaver>","status":"skipped"}]}
+authSync:syncMyAuthIdentity by Sales
+  answers {"linkedStaff":false,"profileId":"<new userProfiles>"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + userProfiles {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","email":"sales@citius.test","emailNormalized":"sales@citius.test","image":"","name":"Sales","passportDetailsEncrypted":"","phoneNumber":"","updatedAt":"now"}
+authSync:syncMyPortalAccess by Sales
+  answers {"allowed":true,"authUserId":"https://auth.citius.test|Sales","bootstrap":false,"email":"sales@citius.test","externalTourManager":false,"name":"Sales","permissions":["create:expenses","manage:queries","request:leave","send:proposals","view:dashboard","view:expenses","view:leave","view:proposals","view:queries"],"roles":["Sales"],"staffId":"<staffUsers Sales>"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + userProfiles {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","email":"sales@citius.test","emailNormalized":"sales@citius.test","image":"","name":"Sales","passportDetailsEncrypted":"","phoneNumber":"","updatedAt":"now"}

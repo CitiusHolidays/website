@@ -1,10 +1,11 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useAnswerInView } from "@/components/portal/useAnswerInView";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
 import { type Departure, dayRange, tripName } from "@/lib/portal/tripNeeds";
@@ -19,6 +20,7 @@ import {
 } from "../useManagers";
 import { PanelBody, PanelMessage, Problem, type TripPanelProps, useSave } from "./panelParts";
 import { useSaveAgain } from "./useSaveAgain";
+import { useSeenVersion, versionSent } from "./useSeenVersion";
 
 /** "Farah Khan", "Farah Khan and Omar Ali" */
 const listOf = (names: readonly string[]) =>
@@ -57,12 +59,15 @@ function ReportingNote({
   );
   const remove = useDueSoonMutation(api.crm.ops.removeTourManager);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave(assignment.name);
+  const version = useSeenVersion(assignment.version);
   const report = useTyped(assignment.reportingInstructions);
   const notes = useTyped(assignment.notes);
   useReportUnsavedChanges(report.isChanged || notes.isChanged);
   // Two leaders can share a first name, and then only the whole one says who is meant.
   const first = isOneOfMore ? assignment.name : assignment.name.split(" ")[0] || assignment.name;
+  const partRef = useRef<HTMLElement>(null);
+  const answerInView = useAnswerInView();
   const send = async () => {
     // The note for them tells them, in the bell and by email. The office's own notes tell nobody.
     const isSaved = await save.run(async () => {
@@ -79,6 +84,7 @@ function ReportingNote({
       }
     });
     if (isSaved) {
+      version.lookAgain();
       report.clear();
       notes.clear();
       finish({ message: "The note is saved.", next: thing?.key });
@@ -90,12 +96,25 @@ function ReportingNote({
       message: `${assignment.name} no longer leads this group, and stops seeing it.`,
       title: `Take ${first} off this trip?`,
     });
-    if (agreed && (await save.run(() => remove({ tourManagerId: assignment.id })))) {
+    if (!agreed) {
+      return;
+    }
+    const isOff = await save.run(() =>
+      remove({ ...versionSent(version), tourManagerId: assignment.id })
+    );
+    if (isOff) {
       finish({ message: `${assignment.name} is off this trip.`, next: thing?.key });
+    } else {
+      version.lookAgain();
+    }
+  };
+  const answer = (work: () => Promise<void>) => {
+    if (partRef.current) {
+      answerInView(partRef.current, work);
     }
   };
   return (
-    <section className="mt-6">
+    <section className="mt-6" ref={partRef}>
       <div className="ops-grid">
         <Textarea
           fieldKey="reportingInstructions"
@@ -108,10 +127,10 @@ function ReportingNote({
       </div>
       <Problem>{save.problem}</Problem>
       <div className="ops-do">
-        <Button disabled={save.busy} onClick={send} type="button" variant="outline">
+        <Button disabled={save.busy} onClick={() => answer(send)} type="button" variant="outline">
           {isOneOfMore ? `Save the note for ${first}` : "Save the note"}
         </Button>
-        <Button disabled={save.busy} onClick={takeOff} type="button" variant="danger">
+        <Button disabled={save.busy} onClick={() => answer(takeOff)} type="button" variant="danger">
           Take {first} off
         </Button>
       </div>
@@ -129,7 +148,7 @@ export function TourManagerPanel({ trip }: TripPanelProps) {
   const create = useDueSoonMutation(api.crm.ops.createTourManager);
   const managers = useManagers();
   const assignments = useAssignments();
-  const save = useSave();
+  const save = useSave(`The tour manager of ${tripName(trip)}`);
   if (!(managers && assignments)) {
     return <PanelMessage busy>Seeing who is free…</PanelMessage>;
   }

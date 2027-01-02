@@ -1,0 +1,149 @@
+crm/travellers:create by Operations
+  answers {"id":"<new travellers>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new travellers>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<new travellers>"]}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new visaRecords>"],"sourceType":"visaRecords"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<new travellers>","entityType":"traveller","message":"Meera Iyer added to JC/SA/001/26-27","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + travellers {"arrivingEarly":false,"biometricAppointmentDate":"","callingStatus":"Pending","cancellation":false,"contactNo":"+919800000009","createdAt":"now","createdBy":"https://auth.citius.test|Operations","domesticTravelRequired":false,"email":"meera@guests.test","extensionOfTour":false,"foodPreference":"Jain","fullName":"Meera Iyer","gender":"","givenName":"","guestCompanions":"","guestType":"Employee","hasPassportScan":false,"hotelAllocation":"","importedValues":{"contactNo":"staff","foodPreference":"staff","guestType":"staff","name":"staff","paymentType":"staff","roomType":"staff","visaRequired":"staff"},"jobCardId":"<jobCards Journey Textiles>","lastMinuteDrop":false,"listSearchText":"Meera Iyer JC/SA/001/26-27 Pending Single","passportStatus":"Pending","paymentType":"Company Paid","roomType":"Single","specialRequests":"","surname":"","ticketStatus":"Pending Issue","travelBatchCode":"","travelBatchReference":"","travelDate":"","travelHub":"","updatedAt":"now","visaRequired":true,"visaStatus":"Not Started"}
+  + visaRecords {"createdAt":"now","jobCardId":"<jobCards Journey Textiles>","status":"Not Started","travellerId":"<new travellers>","updatedAt":"now","updatedBy":"https://auth.citius.test|Operations"}
+  + tripCounts {"active":1,"childrenToSettle":0,"everAdded":1,"extraBeds":0,"isComplete":true,"jobCardId":"<jobCards Journey Textiles>","namedRooms":0,"passportsAdded":0,"passportsCompared":0,"passportsToCorrect":0,"passportsWithoutPicture":0,"roomToLookAt":0,"updatedAt":"now","visasAsked":0,"visasDone":0,"visasNeeded":1,"visasOnArrival":0,"visasRefused":0,"withRoom":0,"withoutTicket":1}
+  + travellerCountMarks {"counted":["everAdded","active","withoutTicket","visasNeeded"],"jobCardId":"<jobCards Journey Textiles>","roomFacts":"hq31o7","travellerId":"<new travellers>"}
+crm/travellers:remove by Operations
+  answers {"id":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"passportDetails","travellerId":"<travellers Asha Rao>"}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"visaRecords","travellerId":"<travellers Asha Rao>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"tickets","travellerId":"<travellers Asha Rao>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #2>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs BACK01>"],"sourceType":"pnrs"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tickets #1>","entityType":"ticket"},{"entityId":"<tickets #2>","entityType":"ticket"}]}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"seatAllocations","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"mealPreferences","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"roomingListEntries","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"travelerFeedbackResponses","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"travellerChecklistStates","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"customerTripInvites","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"customerParentalConsents","travellerId":"<travellers Asha Rao>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao deleted","metadata":null}
+  ~ <customerJourneyEntitlements #2> revokedAt: none -> "now"; updatedAt: "now" -> "now"
+  - <customerTripInvites #1>
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs BACK01> issuedSeats: 1 -> 0
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  - <roomingListEntries #2>
+  - <seatAllocations #1>
+  - <tickets #1>
+  - <tickets #2>
+  - <travellers Asha Rao>
+  ~ <travellers Tara Rao> firstGuardianTravellerId: "<travellers Asha Rao>" -> none
+  - <visaRecords #1>
+  ~ <tripCounts #1> active: 4 -> 3; everAdded: 4 -> 3; visasNeeded: 4 -> 3; withRoom: 2 -> 1
+  - <travellerCountMarks #1>
+  ~ <travellerCountMarks #4> roomFacts: "jjcqik" -> "ysnhhj"
+  ! <customerJourneyEntitlements #2> travellerId still names <travellers Asha Rao>
+  ! <fieldAnnouncements #1> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldAnnouncements #2> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldAnnouncements #3> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldHeadcountStops #1> expectedTravellerIds still names <travellers Asha Rao>
+  ! <fieldHeadcountStops #1> presentTravellerIds still names <travellers Asha Rao>
+  ! <tripPassportFiles #2> candidateTravellerIds still names <travellers Asha Rao>
+crm/travellers:removeMany by Operations
+  answers {"deletedCount":1}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"passportDetails","travellerId":"<travellers Asha Rao>"}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"visaRecords","travellerId":"<travellers Asha Rao>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<visaRecords #1>"],"sourceType":"visaRecords"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"tickets","travellerId":"<travellers Asha Rao>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #1>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<tickets #2>"],"sourceType":"tickets"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs JRNY01>"],"sourceType":"pnrs"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<pnrs BACK01>"],"sourceType":"pnrs"}
+  then crm/notificationCleanup:continueEntityGroupCleanup {"identities":[{"entityId":"<tickets #1>","entityType":"ticket"},{"entityId":"<tickets #2>","entityType":"ticket"}]}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"seatAllocations","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"mealPreferences","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"roomingListEntries","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"travelerFeedbackResponses","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"travellerChecklistStates","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"customerTripInvites","travellerId":"<travellers Asha Rao>"}
+  then crm/travellers:continueTravellerCleanup {"mode":"all","stage":"customerParentalConsents","travellerId":"<travellers Asha Rao>"}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao deleted","metadata":null}
+  ~ <customerJourneyEntitlements #2> revokedAt: none -> "now"; updatedAt: "now" -> "now"
+  - <customerTripInvites #1>
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <pnrs BACK01> issuedSeats: 1 -> 0
+  ~ <pnrs JRNY01> issuedSeats: 1 -> 0
+  - <roomingListEntries #2>
+  - <seatAllocations #1>
+  - <tickets #1>
+  - <tickets #2>
+  - <travellers Asha Rao>
+  ~ <travellers Tara Rao> firstGuardianTravellerId: "<travellers Asha Rao>" -> none
+  - <visaRecords #1>
+  ~ <tripCounts #1> active: 4 -> 3; everAdded: 4 -> 3; visasNeeded: 4 -> 3; withRoom: 2 -> 1
+  - <travellerCountMarks #1>
+  ~ <travellerCountMarks #4> roomFacts: "jjcqik" -> "ysnhhj"
+  ! <customerJourneyEntitlements #2> travellerId still names <travellers Asha Rao>
+  ! <fieldAnnouncements #1> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldAnnouncements #2> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldAnnouncements #3> recipientTravellerIds still names <travellers Asha Rao>
+  ! <fieldHeadcountStops #1> expectedTravellerIds still names <travellers Asha Rao>
+  ! <fieldHeadcountStops #1> presentTravellerIds still names <travellers Asha Rao>
+  ! <tripPassportFiles #2> candidateTravellerIds still names <travellers Asha Rao>
+crm/travellers:update by Operations
+  answers {"id":"<travellers Asha Rao>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> foodPreference: "Veg" -> "Vegan"; importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","specialRequests":"staff","travelBatch":"staff","visaRequired":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"foodPreference":[{"at":"now","gave":"Vegan","had":"Veg","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}; specialRequests: "" -> "Window seat"
+crm/travellers:updateCallingStatus by Operations
+  answers {"id":"<travellers Asha Rao>"}
+  + activityLogs {"action":"calling_status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Traveller calling status set to Pending","metadata":null}
+  ~ <travellers Asha Rao> lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"callingStatus":[{"at":"now","gave":"Pending","had":"Pending","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}
+crm/travellers:updateMany by Operations
+  answers {"changed":1,"changedIds":["<travellers Asha Rao>"],"left":[]}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> foodPreference: "Veg" -> "Jain"; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"foodPreference":[{"at":"now","gave":"Jain","had":"Veg","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}
+crm/travellers:update when the email address changes by Operations
+  answers {"id":"<travellers Asha Rao>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
+  then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
+  then crm/metricAggregates:processDirtyUnit {}
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"customer_app_invite_revoked","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a customer app invite ended because the traveller's email changed","metadata":null}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Asha Rao updated","metadata":null}
+  ~ <customerTripInvites #1> revokedAt: none -> "now"; revokedByName: none -> "Operations"; status: "pending" -> "revoked"; updatedAt: "now" -> "now"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <travellers Asha Rao> email: "asha@guests.test" -> "asha.new@guests.test"; foodPreference: "Veg" -> "Vegan"; importedValues: {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","travelBatch":"staff","visaRequired":"staff"} -> {"contactNo":"staff","foodPreference":"staff","guestType":"staff","hotelAllocation":"staff","isMinor":"staff","name":"staff","paymentType":"staff","roomType":"staff","specialRequests":"staff","travelBatch":"staff","visaRequired":"staff"}; lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"foodPreference":[{"at":"now","gave":"Vegan","had":"Veg","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}; specialRequests: "" -> "Window seat"

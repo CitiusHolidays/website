@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/application-button";
 import { PORTAL_PERMISSIONS } from "@/lib/portal/constants";
 import { buildThankYouDraft } from "@/lib/portal/guestContactPresentation";
 import { hasPermission } from "@/lib/portal/permissions";
+import { ChangedMeanwhileError } from "@/lib/portal/recordChanges";
 import {
   type Departure,
   datesThing,
@@ -25,6 +26,7 @@ import {
   tripThing,
   waitingPassportsStay,
 } from "@/lib/portal/tripNeeds";
+import { propertiesWhen } from "@/lib/runtimeValues";
 import { PhoneMessagesSection } from "../../phoneMessages/PhoneMessagesSection";
 import { PassportCheckScanPane } from "../../workspace/operations/PassportCheckScanPane";
 import { sendPassportPicture } from "../../workspace/operations/sendPassportPicture";
@@ -37,13 +39,22 @@ import {
   PAY_CHOICES,
   passportWord,
   VISA_CHOICES,
+  visaFullWord,
 } from "../people/peopleWords";
 import { isGoing, isInGroup, type Person, useTripGroups } from "../useTrip";
-import { PanelForm, PanelMessage, type Save, type TripPanelProps, useSave } from "./panelParts";
+import {
+  PanelForm,
+  PanelMessage,
+  type Save,
+  type TripPanelProps,
+  useSave,
+  useSayIfGone,
+} from "./panelParts";
 import { usePassportOffer, usePerson, useVisaRecord } from "./usePerson";
 import { usePicture } from "./usePicture";
 import { useSaveAgain } from "./useSaveAgain";
-import { useSetVisas } from "./VisasPanel";
+import { type SeenVersion, showSaved, useSeenVersion, versionSent } from "./useSeenVersion";
+import { useSetVisas } from "./useSetVisas";
 import { YES_NO, yesNo } from "./yesNo";
 
 const NOT_RECORDED = { label: "Not recorded", value: "" };
@@ -93,6 +104,7 @@ function draftFrom(person: Person) {
   };
 }
 type Draft = ReturnType<typeof draftFrom>;
+
 type UpdateArgs = Parameters<ReturnType<typeof useMutation<typeof api.crm.travellers.update>>>[0];
 
 const PLAIN = [
@@ -110,12 +122,66 @@ const PLAIN = [
   "travelHub",
 ] as const satisfies readonly (keyof Draft)[];
 const FLAGS = ["arrivingEarly", "domesticTravelRequired", "extensionOfTour"] as const;
+const GUESSED = ["foodPreference", "guestType", "paymentType"] as const;
+const GUESSED_CHOICES = {
+  foodPreference: FOOD_CHOICES,
+  guestType: GUEST_CHOICES,
+  paymentType: PAY_CHOICES,
+} satisfies Record<(typeof GUESSED)[number], readonly string[]>;
+type Changes = Omit<UpdateArgs, "answersClash" | "seen" | "travellerId">;
 
-/** Only what was changed, with what stood there before, so nobody writes over somebody else's change. */
-function changesOf(person: Person, before: Draft, now: Draft) {
-  const fields: Omit<UpdateArgs, "seen" | "travellerId"> = {};
+const isMinorIn = ({ age }: Draft) => (age ? age === "child" : null);
+const guardianIdsOf = ({ guardians }: Person) => guardians.map(({ id }) => String(id));
+
+/** One of the two guardians was changed: the other one goes along as it is now, not as it was. */
+function guardiansAfter(live: Person, before: Draft, now: Draft) {
+  const [first = "", second = ""] = guardianIdsOf(live);
+  const places = [
+    { before: before.guardian, stored: first, typed: now.guardian },
+    { before: before.guardian2, stored: second, typed: now.guardian2 },
+  ];
+  const pick = (of: "before" | "typed") =>
+    places
+      .map((place) => (place.before === place.typed ? place.stored : place[of]))
+      .filter(Boolean);
+  return { next: [...new Set(pick("typed"))], seen: pick("before") };
+}
+
+/** A change of the consent, or of its note alone, which then says nothing new about the consent. */
+function consentAfter(live: Person, before: Draft, now: Draft): [Changes, SeenValues] {
+  const isNoteChanged = before.consentNote !== now.consentNote;
+  if (before.consent === now.consent) {
+    const isReceived = before.consent === "yes" || live.parentalConsent !== null;
+    return [
+      { parentalConsentNote: now.consentNote, parentalConsentReceived: isReceived },
+      { parentalConsentNote: before.consentNote, parentalConsentReceived: isReceived },
+    ];
+  }
+  const isReceived = now.consent === "yes";
+  return [
+    {
+      ...propertiesWhen(isNoteChanged, () => ({ parentalConsentNote: now.consentNote })),
+      parentalConsentReceived: isReceived,
+    },
+    {
+      // The note goes with the consent, so nobody's newer note goes unseen.
+      ...propertiesWhen(isNoteChanged || !isReceived, () => ({
+        parentalConsentNote: before.consentNote,
+      })),
+      parentalConsentReceived: before.consent === "yes",
+    },
+  ];
+}
+
+/**
+ * Only what was changed, with what stood there when the panel opened, so nobody writes over somebody
+ * else's change. What is made of two fields takes the one that was left alone from `live`.
+ */
+function changesOf({ before, live, now }: { before: Draft; live: Person; now: Draft }) {
+  const fields: Changes = {};
   const seen: SeenValues = {};
   const isChanged = (name: keyof Draft) => before[name] !== now[name];
+  const isChild = now.age === "child";
   for (const name of PLAIN.filter(isChanged)) {
     fields[name] = now[name];
     seen[name] = before[name];
@@ -125,30 +191,40 @@ function changesOf(person: Person, before: Draft, now: Draft) {
     seen[name] = before[name] === "yes";
   }
   if (isChanged("surname") || isChanged("givenName")) {
-    fields.fullName = [now.givenName, now.surname].filter(Boolean).join(" ") || person.fullName;
+    const names = (["givenName", "surname"] as const).map((name) =>
+      isChanged(name) ? now[name] : live[name]
+    );
+    fields.fullName = names.filter(Boolean).join(" ") || live.fullName;
+    seen.fullName = live.fullName;
   }
-  if (isChanged("foodPreference")) {
-    fields.foodPreference = FOOD_CHOICES.find((value) => value === now.foodPreference);
+  for (const name of GUESSED.filter(isChanged)) {
+    Object.assign(fields, { [name]: GUESSED_CHOICES[name].find((value) => value === now[name]) });
+    // Nobody had recorded it, so the form showed nothing. An older server knows only what stands in.
+    seen[name] = before[name] || (live.version ? "" : live[name]);
   }
-  if (isChanged("guestType")) {
-    fields.guestType = GUEST_CHOICES.find((value) => value === now.guestType);
-  }
-  if (isChanged("paymentType")) {
-    fields.paymentType = PAY_CHOICES.find((value) => value === now.paymentType);
-  }
-  if (isChanged("marketingConsent") || isChanged("marketingConsentNote")) {
+  if (isChanged("marketingConsent")) {
     fields.marketingConsent = PROMOTION.find(({ value }) => value === now.marketingConsent)?.value;
-    fields.marketingConsentNote = now.marketingConsentNote;
+    seen.marketingConsent = before.marketingConsent;
   }
   if (isChanged("age")) {
-    fields.isMinor = now.age ? now.age === "child" : null;
+    fields.isMinor = isMinorIn(now);
+    seen.isMinor = isMinorIn(before);
   }
-  if (isChanged("guardian") || isChanged("guardian2")) {
-    fields.guardianTravellerIds = [...new Set([now.guardian, now.guardian2].filter(Boolean))];
+  if (isChild && (isChanged("guardian") || isChanged("guardian2"))) {
+    const guardians = guardiansAfter(live, before, now);
+    fields.guardianTravellerIds = guardians.next;
+    seen.guardianTravellerIds = guardians.seen;
   }
-  if (isChanged("consent") || isChanged("consentNote")) {
-    fields.parentalConsentReceived = now.consent === "yes";
-    fields.parentalConsentNote = now.consentNote;
+  if (isChild && (isChanged("consent") || isChanged("consentNote"))) {
+    const [consent, seenConsent] = consentAfter(live, before, now);
+    Object.assign(fields, consent);
+    Object.assign(seen, seenConsent);
+  }
+  if (isChanged("age") && before.age === "child") {
+    // The guardians and the consent go with it, so nobody's newer ones go unseen.
+    seen.guardianTravellerIds = [before.guardian, before.guardian2].filter(Boolean);
+    seen.parentalConsentNote = before.consentNote;
+    seen.parentalConsentReceived = before.consent === "yes";
   }
   return Object.keys(fields).length > 0 ? { ...fields, seen } : null;
 }
@@ -449,11 +525,13 @@ function PersonPresses({
   onNewPicture,
   person,
   save,
+  seen,
   trip,
 }: {
   onNewPicture: () => void;
   person: Person;
   save: Save;
+  seen: SeenOfPerson;
   trip: Departure;
 }) {
   const { finish, reader, thing } = useOperations();
@@ -474,6 +552,7 @@ function PersonPresses({
         travelling: !travelling,
         undoes: press,
       });
+      seen.person.lookAgain();
       if (!answer.changed) {
         toast.error(`${personName(person.fullName)} was changed again since, so that stays.`);
       }
@@ -484,6 +563,7 @@ function PersonPresses({
       isTheirs = changed;
     });
     if (isSaved) {
+      seen.person.lookAgain();
       finish({
         message: travelling
           ? `${personName(person.fullName)} is travelling after all.`
@@ -501,8 +581,13 @@ function PersonPresses({
       message: `${personName(person.fullName)} and their passport leave this trip for good.${waitingPassportsStay([trip])}`,
       title: "Delete from the trip?",
     });
-    if (agreed && (await save.run(() => remove({ travellerId: person.id })))) {
+    if (!agreed) {
+      return;
+    }
+    if (await save.run(() => remove({ ...versionSent(seen.person), travellerId: person.id }))) {
       finish({ message: `${personName(person.fullName)} is deleted.` });
+    } else {
+      seen.person.lookAgain();
     }
   };
   // A picture put on the wrong person. The same people may take it off as in the passport list before.
@@ -518,7 +603,15 @@ function PersonPresses({
       message: `The picture, the details read from it and the copy in Google Drive are deleted. ${name} stays on the trip, without a passport. It cannot be brought back.${waitingPassportsStay([trip])}`,
       title: `Delete the passport of ${name}?`,
     });
-    if (agreed && (await save.run(() => removePassport({ travellerId: person.id })))) {
+    if (!agreed) {
+      return;
+    }
+    const isGone = await save.run(() =>
+      removePassport({ ...versionSent(seen.passport), travellerId: person.id })
+    );
+    seen.passport.lookAgain();
+    if (isGone) {
+      seen.person.lookAgain();
       onNewPicture();
       finish({ message: `The passport of ${name} is deleted.`, next: thing?.key });
     }
@@ -717,43 +810,101 @@ function VisaDeskNote({
   );
 }
 
+interface OneVisa {
+  seen?: SeenValues;
+  travellerId: string;
+  visaStatus: NonNullable<ReturnType<typeof asVisaStatus>>;
+}
+
+/** The visa of one person: somebody else's newer status is told, as for every other field. */
+function useSetOneVisa({ version }: Person) {
+  const setVisas = useSetVisas();
+  return async ({ seen, travellerId, visaStatus }: OneVisa) => {
+    const [left] = await setVisas([travellerId], visaStatus, {
+      seen: version ? new Map([[travellerId, String(seen?.visaStatus ?? "")]]) : undefined,
+    });
+    if (left) {
+      throw new ChangedMeanwhileError(
+        `“Visa” is now ${visaFullWord(left.status)}. Someone else saved that while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.`,
+        { visaStatus: left.status }
+      );
+    }
+  };
+}
+
+/** The person and their passport as they were when the panel opened, for the presses that delete. */
+interface SeenOfPerson {
+  passport: SeenVersion;
+  person: SeenVersion;
+}
+
 function PersonForm({
   onNewPicture,
   person,
+  seen: versions,
   trip,
 }: {
   onNewPicture: () => void;
   person: Person;
+  seen: SeenOfPerson;
   trip: Departure;
 }) {
+  const version = versions.person;
   const { finish, open } = useOperations();
   const update = useSaveAgain(
     useClashMutation(api.crm.travellers.update),
     ({ travellerId }) => travellerId
   );
-  const updateCall = useMutation(api.crm.travellers.updateCallingStatus);
-  const setVisas = useSetVisas();
-  const save = useSave();
+  const updateCall = useSaveAgain(
+    useClashMutation(api.crm.travellers.updateCallingStatus),
+    ({ travellerId }) => travellerId
+  );
+  const setVisa = useSaveAgain(useSetOneVisa(person), ({ travellerId }) => travellerId);
+  const save = useSave(personName(person.fullName));
   const work = usePassportWork(person, trip, save);
-  const [before] = useState(() => draftFrom(person));
+  const [before, setBefore] = useState(() => draftFrom(person));
   const [draft, setDraft] = useState(before);
+  const [shownVersion, setShownVersion] = useState(version.seen);
+  if (version.seen !== shownVersion) {
+    const shown = showSaved(draft, before, draftFrom(person));
+    setShownVersion(version.seen);
+    setBefore(shown.before);
+    setDraft(shown.draft);
+  }
   const visaNotes = useVisaNotes(person.id);
   useReportUnsavedChanges(visaNotes.isChanged || JSON.stringify(draft) !== JSON.stringify(before));
   const set = (name: keyof Draft) => (value: string) =>
     setDraft((now) => ({ ...now, [name]: value }));
   const send = async () => {
-    const changes = changesOf(person, before, draft);
+    const changes = changesOf({ before, live: person, now: draft });
     const call = CALL_CHOICES.find(({ value }) => value === draft.callingStatus)?.value;
     const visa = asVisaStatus(draft.visaStatus);
     const isSaved = await save.run(async () => {
+      // What is saved is no change any more, when a later part is refused and Save is pressed again.
       if (changes) {
         await update({ ...changes, travellerId: person.id });
+        version.lookAgain();
+        setBefore(({ callingStatus, visaStatus }) => ({ ...draft, callingStatus, visaStatus }));
       }
       if (call && call !== before.callingStatus) {
-        await updateCall({ callingStatus: call, travellerId: person.id });
+        await updateCall({
+          callingStatus: call,
+          ...propertiesWhen(person.version, () => ({
+            seen: { callingStatus: before.callingStatus },
+          })),
+          travellerId: person.id,
+        });
+        version.lookAgain();
+        setBefore((now) => ({ ...now, callingStatus: draft.callingStatus }));
       }
       if (visa && visa !== before.visaStatus) {
-        await setVisas([person.id], visa);
+        await setVisa({
+          seen: { visaStatus: before.visaStatus },
+          travellerId: person.id,
+          visaStatus: visa,
+        });
+        version.lookAgain();
+        setBefore((now) => ({ ...now, visaStatus: draft.visaStatus }));
       }
       await visaNotes.save();
     });
@@ -796,12 +947,24 @@ function PersonForm({
       <TripFields {...fields}>{visaNotes.field}</TripFields>
       <ChildFields {...fields} />
       <FoldedFields {...fields} />
-      <PersonPresses onNewPicture={onNewPicture} person={person} save={save} trip={trip} />
+      <PersonPresses
+        onNewPicture={onNewPicture}
+        person={person}
+        save={save}
+        seen={versions}
+        trip={trip}
+      />
     </PanelForm>
   );
 }
 
-function OpenPerson({ person, trip }: { person: Person; trip: Departure }) {
+function OpenPerson({
+  person,
+  trip,
+}: {
+  person: NonNullable<ReturnType<typeof usePerson>>;
+  trip: Departure;
+}) {
   const { reader } = useOperations();
   const getPicture = useAction(api.crm.tripPassportActions.getPicture);
   const [hadPassport] = useState(!["", "none"].includes(person.passportCheckStatus));
@@ -810,11 +973,20 @@ function OpenPerson({ person, trip }: { person: Person; trip: Departure }) {
     () => getPicture({ of: { kind: "traveller", travellerId: person.id } }),
     hadPassport
   );
+  const seen = {
+    passport: useSeenVersion(person.passportVersion),
+    person: useSeenVersion(person.version),
+  };
+  const pressed = useSayIfGone(`The passport of ${personName(person.fullName)}`);
   const add = async (file: File) => {
+    const sayIfGone = pressed();
     const problem = await sendPassportPicture(file, person.id);
     if (!problem) {
+      seen.passport.lookAgain();
+      seen.person.lookAgain();
       picture.load();
     }
+    sayIfGone(problem);
     return problem;
   };
   return (
@@ -827,7 +999,7 @@ function OpenPerson({ person, trip }: { person: Person; trip: Departure }) {
         scan={picture.scan}
       />
       <div className="ops-side">
-        <PersonForm onNewPicture={picture.askNew} person={person} trip={trip} />
+        <PersonForm onNewPicture={picture.askNew} person={person} seen={seen} trip={trip} />
         <div className="ops-side-more">
           <PhoneMessagesSection fullName={person.fullName} id={person.id} toast={toast} />
         </div>

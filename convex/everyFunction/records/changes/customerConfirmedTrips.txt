@@ -1,0 +1,3 @@
+customerConfirmedTrips:grantConfirmedTripEntitlement by Sales
+  answers {"entitlementId":"<new customerJourneyEntitlements>"}
+  + customerJourneyEntitlements {"accountHolderProfileId":"<userProfiles Customer>","authUserId":"https://auth.citius.test|Customer","capabilities":["view_confirmed_trip"],"confirmedOfferId":"<confirmedOffers #2>","createdAt":"now","grantedByStaffId":"<staffUsers Sales>","queryId":"<queries Journey Textiles>","role":"organizer","source":"crm_operator_grant","updatedAt":"now"}

@@ -1,29 +1,22 @@
 "use client";
 
-import { X } from "lucide-react";
 import { type ChangeEvent, type ReactNode, use, useEffect, useId, useRef } from "react";
 import { useDialogPresence } from "@/components/portal/dialogPresence";
-import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { FileField, FileRow } from "@/components/portal/PortalModalForm";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import { Button } from "@/components/ui/application-button";
-import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { formatCount } from "@/lib/countMessage";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { SheetInPanelContext } from "./sheetInPanel";
 import type { SpreadsheetImportIssueRow } from "./spreadsheetModalRuntime";
 
-const SHEET_WIDTH = {
-  compact: "max-w-xl",
-  table: "max-w-5xl",
-} as const;
-
-const ignoreOpenChange = () => undefined;
+/** `close` has done the closing. */
+const nothingMore = () => undefined;
 
 /**
  * The frame of the staff forms, for dialogs that read or write a spreadsheet: title, scrolling body,
  * then a footer that always shows. `close` asks first when a chosen file would be lost; Escape
- * goes through it too. A click outside does nothing, and nothing closes while a file is on its way.
+ * goes through it too, and so do a click outside and Back. Nothing closes while a file is on its way.
  */
 export function ImportModalShell({
   actions,
@@ -46,10 +39,10 @@ export function ImportModalShell({
   children: ReactNode;
   close: () => void;
   error?: string;
-  /** A dialog that opens over this one. It closes by itself, also when both close at once. */
+  /** A panel that opens over this one. It closes by itself, also when both close at once. */
   inFront?: ReactNode;
   open: boolean;
-  size?: keyof typeof SHEET_WIDTH;
+  size?: "compact" | "table";
   /** One line beside the buttons: what is still needed, or what the filled button will do. */
   status?: ReactNode;
   /** For the filled button's `aria-describedby`, so its reason to be off is read with it. */
@@ -58,12 +51,11 @@ export function ImportModalShell({
   title: string;
 }) {
   const isInPanel = use(SheetInPanelContext);
-  const confirmActive = usePortalConfirmActive();
   const { gone, leaving } = useDialogPresence();
   const open = asked && !leaving;
   const popupRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
-  // The dialog itself never closes: `close` decides, and may ask first.
+  // The panel itself never closes: `close` decides, and may ask first.
   const handOverClose = () => {
     close();
     return false;
@@ -96,42 +88,20 @@ export function ImportModalShell({
     );
   }
   return (
-    <ControlledDialog
+    <PortalPanel
       allowClose={handOverClose}
-      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={open && (busy || confirmActive)}
+      busy={busy}
       initialFocus={resolveInitialFocus}
-      modal={!confirmActive}
-      onOpenChange={ignoreOpenChange}
+      onClose={nothingMore}
       open={open}
-      outsideDisabled
-      popupClassName={`portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full ${SHEET_WIDTH[size]} flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0`}
       popupRef={popupRef}
-      popupRender={<div data-testid="portal-spreadsheet-modal" />}
-      triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.importModal} grid place-items-center p-4 sm:p-6`}
+      popupRender={<div data-import-panel data-testid="portal-spreadsheet-modal" />}
+      wide={size === "table"}
     >
       <PortalDialogContents onGone={gone} open={open}>
-        <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b bg-white py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-          <div className="min-w-0 pt-1">
-            <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-              {title}
-            </ControlledDialogTitle>
-            <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-              {subtitle}
-            </p>
-          </div>
-          <Button
-            aria-label="Close dialog"
-            className="portal-record-icon-btn"
-            disabled={busy}
-            onClick={close}
-            type="button"
-          >
-            <X aria-hidden="true" size={18} />
-          </Button>
-        </div>
+        <PanelHead title={title} />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 [scrollbar-gutter:stable] max-sm:px-4 max-sm:py-5">
+          <p className="mb-5 text-pretty text-brand-muted text-sm">{subtitle}</p>
           {error ? (
             <div className="portal-form-alert mb-5" ref={errorRef} role="alert">
               {error}
@@ -162,7 +132,7 @@ export function ImportModalShell({
         </div>
       </PortalDialogContents>
       {inFront}
-    </ControlledDialog>
+    </PortalPanel>
   );
 }
 

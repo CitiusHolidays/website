@@ -1,3 +1,5 @@
+import { knowLastAnswers } from "../convex/everyFunction/moment.fixture";
+import { realNow } from "../src/flows/browser/clock";
 import { installHappyDom } from "../src/flows/browserGaps";
 import {
   activateFlowRegistry,
@@ -5,11 +7,13 @@ import {
   consumeFlowMetrics,
   getRegisteredFlows,
 } from "../src/flows/flowRuntime";
+import { answerLate, endOfWalk, installPageClock, settle } from "../src/flows/pageClock";
 
 export const FLOW_WORKER_ENTRY = import.meta.filename;
 
 interface WorkerInitMessage {
   files: string[];
+  isSlow: boolean;
   type: "init";
 }
 
@@ -57,36 +61,35 @@ async function executeFlowJob(message: WorkerRunMessage) {
     return;
   }
   consumeFlowMetrics();
-  const t0 = performance.now();
+  const t0 = realNow();
+  let error: string | undefined;
   try {
     await target.run();
-    const metrics = consumeFlowMetrics();
-    sendToCoordinator({
-      frames: metrics.frames,
-      jobId: message.jobId,
-      ms: Math.round(performance.now() - t0),
-      name: target.name,
-      ok: true,
-      steps: metrics.steps,
-      type: "result",
-    });
   } catch (caught) {
-    const metrics = consumeFlowMetrics();
-    sendToCoordinator({
-      error: caught instanceof Error ? caught.message : String(caught),
-      frames: metrics.frames,
-      jobId: message.jobId,
-      ms: Math.round(performance.now() - t0),
-      name: target.name,
-      ok: false,
-      steps: metrics.steps,
-      type: "result",
-    });
+    error = caught instanceof Error ? caught.message : String(caught);
   }
+  // Before the runner hears of it: the next walk would begin while the last page of this one goes on.
+  const faults = await endOfWalk();
+  if (faults.length > 0) {
+    error = [error, ...faults].filter(Boolean).join("\n");
+  }
+  const { frames, steps } = consumeFlowMetrics();
+  const result = {
+    frames,
+    jobId: message.jobId,
+    ms: Math.round(realNow() - t0),
+    name: target.name,
+    ok: error === undefined,
+    steps,
+    type: "result",
+  };
+  sendToCoordinator(error === undefined ? result : { ...result, error });
 }
 
 function startFlowWorker() {
   installHappyDom();
+  installPageClock();
+  knowLastAnswers(() => settle());
   configureFlowRuntime({ mode: "memory", reuseRoot: true });
   activateFlowRegistry();
 
@@ -99,6 +102,9 @@ function startFlowWorker() {
     if (message.type === "init") {
       if (!initialized) {
         initialized = true;
+        if (message.isSlow) {
+          answerLate();
+        }
         const { error } = await initializeFlows(message.files);
         if (error) {
           sendToCoordinator({ error, type: "init-error" });

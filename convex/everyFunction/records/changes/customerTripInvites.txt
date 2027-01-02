@@ -1,0 +1,14 @@
+customerTripInvites:createInvites by Operations
+  answers [{"expiresAt":"2026-12-12T06:00:00.001Z","inviteId":"<new customerTripInvites>","travellerId":"<travellers Asha Rao>"}]
+  + activityLogs {"action":"customer_app_invites_created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: 1 customer app invite created","metadata":null}
+  + customerTripInvites {"channel":"link","createdAt":"now","createdByName":"Operations","createdByStaffId":"<staffUsers Operations>","expiresAt":"2026-12-12T06:00:00.001Z","jobCardId":"<jobCards Journey Textiles>","status":"pending","tokenHash":"<hash>","travellerId":"<travellers Asha Rao>","updatedAt":"now"}
+  ~ <customerTripInvites #1> revokedAt: none -> "now"; revokedByName: none -> "Operations"; status: "pending" -> "revoked"; updatedAt: "now" -> "now"
+customerTripInvites:revokeInvite by Operations
+  answers null
+  + activityLogs {"action":"customer_app_invite_revoked","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a customer app invite was revoked","metadata":null}
+  ~ <customerTripInvites #1> revokedAt: none -> "now"; revokedByName: none -> "Operations"; status: "pending" -> "revoked"; updatedAt: "now" -> "now"
+customerTripInvites:revokeTravellerAccess by Operations
+  answers null
+  then sacredBharatTripStamps:syncPersonStamps {"authUserId":"https://auth.citius.test|Customer"}
+  + activityLogs {"action":"customer_app_access_revoked","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: customer app access ended for one traveller","metadata":null}
+  ~ <customerJourneyEntitlements #2> revokedAt: none -> "now"; updatedAt: "now" -> "now"

@@ -1,0 +1,3 @@
+crm/passport:getPassportMetadata (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

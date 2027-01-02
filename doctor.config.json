@@ -1,5 +1,8 @@
 {
   "$schema": "https://react.doctor/schema/config.json",
+  "surfaces": {
+    "ciFailure": { "includeFileContexts": ["test"] }
+  },
   "ignore": {
     "overrides": [
       {
@@ -84,6 +87,15 @@
           "src/components/portal/operations/inTurn.ts",
           "src/components/portal/workspace/modals/CommercialFileUploadEditor.tsx",
           "src/components/portal/workspace/officeCheckIn/OfficeStaffDialog.tsx",
+          "src/flows/everyList.flow.tsx",
+          "src/flows/everyFormForRole.flow.tsx",
+          "src/flows/everyOpening.flow.tsx",
+          "src/flows/everyPanel.flow.tsx",
+          "src/flows/pageClock.ts",
+          "src/flows/everyRecord.flow.tsx",
+          "src/flows/formChoices.ts",
+          "src/flows/leaveForm.ts",
+          "src/flows/staffForm.ts",
           "src/lib/portal/passengerImportClient.ts",
           "src/lib/cashfree/webhook.ts",
           "config/mutation/run.ts",
@@ -222,6 +234,7 @@
           "convex/crm/tripStepsScale.convex.integration.ts",
           "convex/crm/workflowNudges.ts",
           "convex/customerApp.convex.integration.ts",
+          "convex/everyFunction/mixed.convex.integration.ts",
           "convex/lib/accountErasure.ts",
           "convex/sacredBharatEditionEvents.ts",
           "src/lib/paymentLinks/customerGateway.convex.integration.ts",

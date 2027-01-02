@@ -55,6 +55,7 @@ export function StartPlanDialog({
       open={open}
       submitLabel="Start the plan"
       title={`Start a plan for ${groupCode}?`}
+      unsaved={from !== "copy"}
     >
       <RadioGroup<From>
         aria-label="What the new plan starts from"

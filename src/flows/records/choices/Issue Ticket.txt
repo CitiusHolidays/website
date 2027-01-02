@@ -1,0 +1,72 @@
+Issue Ticket
+  crm/ticketing:createTicket
+    cabinClass = "Economy"
+    jobCardId = "<jobCards Journey Textiles>"
+    mealPreference = "Veg"
+    paymentType = "Company Paid"
+    seatNumber = "Typed Seat Number"
+    seatPreference = "Typed Seat Preference"
+    ticketNumber = "Typed Ticket Number"
+    ticketStatus = "Issued"
+    ticketType = "FIT Ticket"
+    Job Card: JC/SA/002/26-27 - Spare Spices
+      not jobCardId = "<jobCards Journey Textiles>"
+      but jobCardId = "<jobCards Spare Spices>"
+    Traveller: Tara Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Tara Rao>"
+    Traveller: Nila Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Nila Rao>"
+    Traveller: Ravi Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Ravi Rao>"
+    Traveller: Asha Rao - JC/SA/001/26-27
+      but travellerId = "<travellers Asha Rao>"
+    PNR: BACK01 - GYD-BOM
+      but pnrId = "<pnrs BACK01>"
+    PNR: JRNY01 - BOM-GYD
+      but pnrId = "<pnrs JRNY01>"
+    Ticket Type: Group Ticket
+      not ticketType = "FIT Ticket"
+      but ticketType = "Group Ticket"
+    Ticket Status: Pending Issue
+      not ticketStatus = "Issued"
+      but ticketStatus = "Pending Issue"
+    Ticket Status: Name Change Required
+      not ticketStatus = "Issued"
+      but ticketStatus = "Name Change Required"
+    Ticket Status: Reissue Required
+      not ticketStatus = "Issued"
+      but ticketStatus = "Reissue Required"
+    Ticket Status: Cancelled
+      not ticketStatus = "Issued"
+      but ticketStatus = "Cancelled"
+    Ticket Status: Refund Pending
+      not ticketStatus = "Issued"
+      but ticketStatus = "Refund Pending"
+    Ticket Status: Refunded
+      not ticketStatus = "Issued"
+      but ticketStatus = "Refunded"
+    Payment Type: Self Paid
+      not paymentType = "Company Paid"
+      but paymentType = "Self Paid"
+    Payment Type: Upgraded Self Paid
+      not paymentType = "Company Paid"
+      but paymentType = "Upgraded Self Paid"
+    Cabin Class: Premium Economy
+      not cabinClass = "Economy"
+      but cabinClass = "Premium Economy"
+    Cabin Class: Business
+      not cabinClass = "Economy"
+      but cabinClass = "Business"
+    Meal Preference: Non-Veg
+      not mealPreference = "Veg"
+      but mealPreference = "Non-Veg"
+    Meal Preference: Jain
+      not mealPreference = "Veg"
+      but mealPreference = "Jain"
+    every field typed again
+      not seatNumber = "Typed Seat Number"
+      not seatPreference = "Typed Seat Preference"
+      not ticketNumber = "Typed Ticket Number"
+      but seatNumber = "Again Seat Number"
+      but seatPreference = "Again Seat Preference"
+      but ticketNumber = "Again Ticket Number"

@@ -1,0 +1,34 @@
+crm/visa:create (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/visa:getForTraveller (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement, Second Group Guide
+crm/visa:getListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement, Second Group Guide
+crm/visa:list (query)
+  yes 3 rows: Admin, Directors, Operations, Operations Head, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/visa:listTravellersWithoutVisa (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/visa:remove (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/visa:removeMany (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/visa:setMany (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/visa:updateRecord (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/visa:updateStatus (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

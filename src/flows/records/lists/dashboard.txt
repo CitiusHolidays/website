@@ -1,0 +1,13 @@
+dashboard for Admin
+  June 2026 | Month: June 2026
+  June 2026 | Confirmed orders: 0
+  July 2026 | Month: July 2026
+  July 2026 | Confirmed orders: 0
+  August 2026 | Month: August 2026
+  August 2026 | Confirmed orders: 0
+  September 2026 | Month: September 2026
+  September 2026 | Confirmed orders: 0
+  October 2026 | Month: October 2026
+  October 2026 | Confirmed orders: 0
+  November 2026 so far | Month: November 2026 so far
+  November 2026 so far | Confirmed orders: 3

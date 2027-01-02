@@ -1,0 +1,10 @@
+seat 1 for Operations
+  Traveller = Asha Rao
+  Job Card = JC/SA/001/26-27
+  Client = Journey Textiles
+  Status = Assigned
+  Notes = Own notes
+  Seats
+  Seat 12A
+  Seat 12A
+  Allocation

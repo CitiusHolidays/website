@@ -1,0 +1,9 @@
+children 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Who looks after the child?
+  Somebody with the same surname is filled in. Change it if that is wrong.
+  Parent or guardian of Tara Rao
+  [Parent or guardian of Tara Rao: Asha Rao]
+  The parent's consent for Tara's given name is here holds "not ticked"
+  [Save]

@@ -112,8 +112,20 @@ const EFFECTS = {
     }));
     return { changed, travelling };
   },
-  "crm/travellers:removeMany": ({ travellerIds }) => {
-    server.people = server.people.filter(({ id }) => !travellerIds.includes(id));
+  "crm/travellers:removeMany": ({ seenVersions = {}, travellerIds }) => {
+    for (const { id, version } of server.people) {
+      if (seenVersions[id] && seenVersions[id] !== version) {
+        throw new Error("Some of these people were changed meanwhile.");
+      }
+    }
+    server.people = server.people
+      .filter(({ id }) => !travellerIds.includes(id))
+      // A guardian who goes is taken off their children, as on the real server.
+      .map((person) =>
+        person.guardians?.some(({ id }) => travellerIds.includes(id))
+          ? { ...person, guardians: [], version: `${person.version}, later` }
+          : person
+      );
   },
   "crm/travellers:updateMany": ({ press: pressId, travellerIds, ...values }) => {
     const [field] = Object.keys(values);
@@ -249,6 +261,7 @@ const render = (what = "table") =>
             <parts.OperationsContext
               value={{
                 finish: ({ message }) => finished.push(message),
+                isLeft: () => false,
                 open: nothing,
                 reader: { canEdit: true, readsPassports: true, seesVisas: true },
                 today: "2027-01-04",
@@ -792,4 +805,34 @@ test("Several people are changed and counted only where the value is new", async
     { press: expect.any(String), status: "Approved", travellerIds: ["t-1", "t-3"] },
   ]);
   expect(finished).toEqual(["2 people changed. 1 had that already."]);
+});
+
+test("Sixty people go in parts, though a guardian is at the top of the list and their child at the end", async () => {
+  const [{ id: _first, ...one }] = server.people;
+  const guardians = [{ fullName: "Guest 0", id: "t-0" }];
+  server.people = Array.from({ length: 60 }, (_, index) => ({
+    ...one,
+    fullName: `Guest ${index}`,
+    guardians: [],
+    id: `t-${index}`,
+    isMinor: false,
+    version: "1",
+  }));
+  change(["t-59"], () => ({ guardians, isMinor: true }));
+  // Grown up since, with the guardian still on the record.
+  change(["t-58"], () => ({ guardians, isMinor: false }));
+  await openPage();
+  await choose(...server.people.map(({ id }) => id));
+  await press("Delete");
+  await until(question);
+  expect(question().textContent).toContain("Delete 60 people?");
+  // Held for as long as a delete asks for.
+  await act(() => {
+    question()
+      .querySelector('[data-testid="portal-confirm-hold"]')
+      .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+  });
+  await until(() => server.people.length === 0 || text().includes("then it stopped"));
+  expect(server.people.map(({ id }) => id)).toEqual([]);
+  expect(text()).not.toContain("changed meanwhile");
 });

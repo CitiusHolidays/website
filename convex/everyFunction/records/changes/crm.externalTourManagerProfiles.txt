@@ -1,0 +1,17 @@
+crm/externalTourManagerProfiles:create by Operations Head
+  answers {"id":"<new externalTourManagerProfiles>"}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<new externalTourManagerProfiles>","entityType":"externalTourManagerProfile","message":"External tour manager profile added","metadata":null}
+  + externalTourManagerProfiles {"active":true,"createdAt":"now","createdBy":"https://auth.citius.test|Operations Head","destinations":["Baku"],"email":"guide@guides.test","emailNormalized":"guide@guides.test","experienceSummary":"","experienceYears":null,"name":"New Guide","phone":"","phoneNormalized":"","reportedPastTours":null,"reportedPastToursNote":"","reportedPastToursSource":"self_reported","updatedAt":"now","updatedBy":"https://auth.citius.test|Operations Head"}
+crm/externalTourManagerProfiles:setAppAccess by Operations Head
+  answers {"onboarding":"pending","status":"enabled"}
+  sends crm/staffAction:provisionStaffUser {"email":"outside@guides.test","name":"Outside Manager","staffId":"<staffUsers Outside Manager>"}
+  + activityLogs {"action":"app_access_enabled","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<externalTourManagerProfiles Outside Manager>","entityType":"externalTourManagerProfile","message":"External tour manager app and CRM access turned on","metadata":null}
+crm/externalTourManagerProfiles:update by Operations Head
+  answers {"id":"<externalTourManagerProfiles Outside Manager>"}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<externalTourManagerProfiles Outside Manager>","entityType":"externalTourManagerProfile","message":"External tour manager profile updated","metadata":null}
+  ~ <externalTourManagerProfiles Outside Manager> name: "Outside Manager" -> "New Name"; updatedBy: "https://auth.citius.test|Admin" -> "https://auth.citius.test|Operations Head"
+  ~ <staffUsers Outside Manager> name: "Outside Manager" -> "New Name"
+crm/externalTourManagerProfiles:setAppAccess when it takes the login away by Operations Head
+  answers {"onboarding":"pending","status":"disabled"}
+  + activityLogs {"action":"app_access_disabled","actorId":"https://auth.citius.test|Operations Head","actorName":"Operations Head","createdAt":"now","entityId":"<externalTourManagerProfiles Outside Manager>","entityType":"externalTourManagerProfile","message":"External tour manager app and CRM access turned off","metadata":null}
+  ~ <staffUsers Outside Manager> active: true -> false

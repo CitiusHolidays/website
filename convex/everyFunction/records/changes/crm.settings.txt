@@ -1,0 +1,18 @@
+crm/settings:applyOperationalChangeSet by Admin
+  answers {"auditEventId":"<new operationalControlAuditEvents>","changeSetId":"<new operationalControlChangeSets>","replayed":false,"restorationAt":null}
+  + operationalControlAuditEvents {"action":"change_set_applied","actorId":"https://auth.citius.test|Admin","actorName":"Admin","changeSetId":"<new operationalControlChangeSets>","commandId":"00000000-0000-4000-8000-000000000090","createdAt":"now","reason":"Made-up reason","targetDeployment":"development-integration","targetEnvironment":"development","targetRevision":"<hash>"}
+  ~ <operationalControlStates email.crm_workflow> changeSetId: none -> "<new operationalControlChangeSets>"; reason: "Initialized atomically when the operational control plane was activated." -> "Made-up reason"; revision: 1 -> 2; state: "default" -> "disabled"; updatedAt: "now" -> "now"; updatedBy: "release-setup" -> "https://auth.citius.test|Admin"; updatedByName: "Release setup" -> "Admin"
+  + operationalControlChangeSets {"appliedAt":"now","appliedBy":"https://auth.citius.test|Admin","appliedByName":"Admin","auditEventId":"<new operationalControlAuditEvents>","changes":[{"after":{"state":"disabled"},"appliedRevision":2,"before":{"state":"default"},"beforeRevision":1,"key":"email.crm_workflow"}],"commandId":"00000000-0000-4000-8000-000000000090","reason":"Made-up reason","status":"applied","targetDeployment":"development-integration","targetEnvironment":"development","targetRevision":"<hash>"}
+crm/settings:clearPortalPresetData by Admin
+  answers {"deleted":{"dropdownOptions":0,"paymentTerms":0,"roleDefinitions":0}}
+crm/settings:clearPortalPresetDataInternal by the clock
+  answers {"deleted":{"dropdownOptions":0,"paymentTerms":0,"roleDefinitions":0}}
+crm/settings:resolveOperationalControlsForGateway by Sales
+  answers {"controls":[{"blockedBy":[],"enabled":true,"key":"payments.cashfree_payment_links","reason":"explicit_enabled"}]}
+crm/settings:setDropdownOptionActive by Admin
+  answers null
+crm/settings:undoOperationalChangeSet by Admin
+  answers {"auditEventId":"<new operationalControlAuditEvents>","changeSetId":"<operationalControlChangeSets #3>","replayed":false}
+  + operationalControlAuditEvents {"action":"change_set_undone","actorId":"https://auth.citius.test|Admin","actorName":"Admin","changeSetId":"<operationalControlChangeSets #3>","commandId":"00000000-0000-4000-8000-000000000090","createdAt":"now","reason":"Made-up reason","targetDeployment":"development-integration","targetEnvironment":"development","targetRevision":"<hash>"}
+  ~ <operationalControlStates operations.automatic_rooms> changeSetId: "<operationalControlChangeSets #3>" -> none; reason: "Made-up company" -> "Made-up reason"; revision: 2 -> 3; state: "enabled" -> "default"
+  ~ <operationalControlChangeSets #3> resolutionReason: none -> "Made-up reason"; resolvedByName: none -> "Admin"; restorationAuditEventId: none -> "<new operationalControlAuditEvents>"; restoredAt: none -> "now"; status: "applied" -> "undone"; undoCommandId: none -> "00000000-0000-4000-8000-000000000090"

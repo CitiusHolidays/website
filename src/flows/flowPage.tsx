@@ -10,14 +10,13 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import PortalWorkspace from "@/components/portal/PortalWorkspace";
+import { realAfter, realNow } from "./browser/clock";
 import type { connectFlowBackend } from "./flowBackend";
-import { resolvePortalRoute } from "./flowPortalRouting";
+import { resolvePortalRoute, startAt } from "./flowPortalRouting";
 import { type FlowFrame, getFlowRuntime, hashFlowContent } from "./flowRuntime";
+import { comes, openedPage, STANDSTILL, settle, worked } from "./pageClock";
 
 const DEADLINE_MS = 5000;
-/** A process that uses less of a moment than this is waiting. One that is starved uses all it gets. */
-const STANDSTILL = 0.02;
-
 /** The time and the work that `settled` goes by. A test hands in its own, which no slow machine can move. */
 export interface FlowClock {
   /** Milliseconds that have passed. */
@@ -28,17 +27,7 @@ export interface FlowClock {
   worked: () => number;
 }
 
-const MACHINE_CLOCK: FlowClock = {
-  now: () => performance.now(),
-  wait: (ms, done) => {
-    const timer = setTimeout(done, ms);
-    return () => clearTimeout(timer);
-  },
-  worked: () => {
-    const { system, user } = process.cpuUsage();
-    return (system + user) / 1000;
-  },
-};
+const MACHINE_CLOCK: FlowClock = { now: realNow, wait: realAfter, worked };
 const SCREEN_LETTERS = 600;
 const signedIn = {
   fetchAccessToken: async () => "flow",
@@ -138,7 +127,7 @@ export async function openPage({
   deadlineMs = DEADLINE_MS,
   view,
 }: OpenFlowPageOptions): Promise<FlowPage> {
-  window.history.replaceState(null, "", address);
+  startAt(address);
   const canReuseRoot = getFlowRuntime().reuseRoot && !sharedRootInUse;
   let place: HTMLDivElement;
   let root: Root;
@@ -175,19 +164,6 @@ export async function openPage({
 
   const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  /** The page is drawn again, or a moment passes: a field can fill without a new element. */
-  const change = () =>
-    new Promise<void>((resolve) => {
-      const done = () => {
-        watcher.disconnect();
-        clearTimeout(timer);
-        resolve();
-      };
-      const watcher = new MutationObserver(done);
-      watcher.observe(document.body, { attributes: true, childList: true, subtree: true });
-      const timer = setTimeout(done, 20);
-    });
-
   /**
    * Everything the page asked for has been answered and drawn. The limit is for a page that waits for
    * nothing: time in which this process hardly worked counts in full, and otherwise only the work does.
@@ -209,9 +185,9 @@ export async function openPage({
       await Promise.race([backend.whenIdle(), moment]);
       stopWaiting?.();
       await tick();
-      const worked = clock.worked() - before;
+      const work = clock.worked() - before;
       const passed = clock.now() - from;
-      left -= worked < passed * STANDSTILL ? passed : worked;
+      left -= work < passed * STANDSTILL ? passed : work;
     }
     await tick();
     if (!backend.idle()) {
@@ -219,26 +195,12 @@ export async function openPage({
     }
   }
 
-  async function until<Found>(
-    what: string,
-    look: () => Found | undefined,
-    deadline = performance.now() + deadlineMs
-  ): Promise<Found> {
-    const found = look();
-    if (found !== undefined) {
-      return found;
-    }
-    if (performance.now() > deadline) {
+  async function until<Found>(what: string, look: () => Found | undefined): Promise<Found> {
+    const found = await comes(look);
+    if (!found) {
       throw diagnostic(`${what} never came`);
     }
-    const from = performance.now();
-    if (backend.idle()) {
-      await change();
-      return await until(what, look, deadline);
-    }
-    // While answers are still on their way, `settled` keeps the time.
-    await settled();
-    return await until(what, look, deadline + performance.now() - from);
+    return found;
   }
 
   const capturedFrames: FlowFrame[] = [];
@@ -296,13 +258,8 @@ export async function openPage({
   captureStateFrame("open");
 
   let steps = 0;
-  let closed = false;
   return {
-    close: () => {
-      if (closed) {
-        return;
-      }
-      closed = true;
+    close: openedPage(() => {
       if (usingSharedRoot) {
         flushSync(() => root.render(null));
         sharedRootInUse = false;
@@ -310,7 +267,7 @@ export async function openPage({
         root.unmount();
         place.remove();
       }
-    },
+    }),
     fill: async (label: string, value: string) => {
       const field = await until(`The field ${label}`, () =>
         [...inFront().querySelectorAll<HTMLInputElement>("input, textarea, select")].find((each) =>
@@ -338,6 +295,7 @@ export async function openPage({
       target.focus();
       target.click();
       await settled();
+      await settle();
       captureStateFrame(inRow ? `press:${name}:${inRow}` : `press:${name}`);
     },
     steps: () => steps,

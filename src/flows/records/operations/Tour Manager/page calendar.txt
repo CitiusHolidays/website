@@ -1,0 +1,27 @@
+calendar for Tour Manager
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  Trips
+  Thursday 12 November. 1 trip in 2 groups, each up to the day it leaves.
+  [Four weeks earlier]
+  [Today, off]
+  [Four weeks later]
+  5 Nov
+  12 Nov
+  19 Nov
+  26 Nov
+  3 Dec
+  10 Dec
+  17 Dec
+  24 Dec
+  31 Dec
+  7 Jan
+  Today
+  [Journey Textiles, Group 1Baku, 4 people]
+  Leaves 10 Dec
+  [2 visas to apply forby 26 Nov]
+  [Journey Textiles, Group 2Baku, 1 person]
+  Nobody is in this group yet
+  Needs a personWhen there is timeUnder wayDoneLater

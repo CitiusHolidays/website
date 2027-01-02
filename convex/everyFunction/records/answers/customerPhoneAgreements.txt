@@ -1,0 +1,16 @@
+customerPhoneAgreements:getForTraveller for Admin
+  canRecord: true
+  channel: "whatsapp"
+  given: null
+  isMinor: false
+  phone: "+919800000001"
+  phoneEnding: "0001"
+  problem: null
+  state: "none"
+customerPhoneAgreements:getMine for Customer
+  agreed: []
+  channel: "whatsapp"
+  onOtherNumber: false
+  open: [{"destination":"Baku","groupName":"Journey Textiles","startDate":"2026-12-10","travellerId":"<travellers Asha Rao>"}]
+  problem: null
+  remindersStopped: false

@@ -1,0 +1,25 @@
+crm/postTourReports:archive by Admin
+  answers {"id":"<postTourReports #1>"}
+  + activityLogs {"action":"archived","actorId":"https://auth.citius.test|Admin","actorName":"Admin","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","message":"JC/SA/001/26-27 internal tour report archived","metadata":null}
+  ~ <postTourReports #1> archivedAt: none -> "now"; archivedByStaffId: none -> "<staffUsers Admin>"; previousStatus: none -> "draft"; revision: 1 -> 2; status: "draft" -> "archived"; submissionAlertsCancelled: none -> true
+crm/postTourReports:saveDraft by Tour Manager
+  answers {"id":"<postTourReports #1>","revision":2}
+  + activityLogs {"action":"draft_saved","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","message":"JC/SA/001/26-27 internal tour report draft saved","metadata":null}
+  ~ <postTourReports #1> content: {"assessment":{"learnings":"Book early","rating":8,"repeat":"Yes","status":"Good"},"closure":{"additionalCost":"No","billing":"Completed","budgetVariation":"No","pendingDetails":"","refundPending":"No"},"highlights":"Old City","hits":["Food / restaurants"],"issue":"","misses":[],"nextTime":"","performance":{"handling":4,"itinerary":4,"overall":4,"satisfaction":5,"services":4},"resolution":"","suppliers":[{"category":"Hotel","followUp":"","rating":"na"},{"category":"Restaurant / catering","followUp":"","rating":"na"},{"category":"Transport provider","followUp":"","rating":"na"},{"category":"DMC / local operator","followUp":"","rating":"na"},{"category":"Event venue / production","followUp":"","rating":"na"},{"category":"Airline","followUp":"","rating":"na"}],"tour":{"client":"Journey Textiles","destination":"Baku","endDate":"2026-12-15","guests":2,"programme":"MICE / Corporate","startDate":"2026-12-10","tourManager":"Tour Manager"}} -> {"assessment":{"learnings":"Book early","rating":8,"repeat":"Yes","status":"Good"},"closure":{"additionalCost":"No","billing":"Completed","budgetVariation":"No","pendingDetails":"","refundPending":"No"},"highlights":"New Town","hits":["Food / restaurants"],"issue":"","misses":[],"nextTime":"","performance":{"handling":4,"itinerary":4,"overall":4,"satisfaction":5,"services":4},"resolution":"","suppliers":[{"category":"Hotel","followUp":"","rating":"na"},{"category":"Restaurant / catering","followUp":"","rating":"na"},{"category":"Transport provider","followUp":"","rating":"na"},{"category":"DMC / local operator","followUp":"","rating":"na"},{"category":"Event venue / production","followUp":"","rating":"na"},{"category":"Airline","followUp":"","rating":"na"}],"tour":{"client":"Journey Textiles","destination":"Baku","endDate":"2026-12-15","guests":2,"programme":"MICE / Corporate","startDate":"2026-12-10","tourManager":"Tour Manager"}}; revision: 1 -> 2
+crm/postTourReports:submit by Tour Manager
+  answers {"id":"<postTourReports #1>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + activityLogs {"action":"submitted","actorId":"https://auth.citius.test|Tour Manager","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","message":"JC/SA/001/26-27 internal tour report submitted","metadata":null}
+  ~ <postTourReports #1> revision: 1 -> 2; status: "draft" -> "submitted"; submittedAt: none -> "now"; submittedByName: none -> "Tour Manager"; submittedByStaffId: none -> "<staffUsers Tour Manager>"
+  + email to contracting@citius.test: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  + email to directors@citius.test: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  + email to sales@citius.test: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Contracting>: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  + notice to <staffUsers Directors>: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  + notice to <staffUsers Sales>: Post-tour report submitted: The internal report for JC/SA/001/26-27 is ready to read in Citius Connect.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows

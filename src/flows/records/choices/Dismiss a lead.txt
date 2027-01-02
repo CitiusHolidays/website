@@ -1,0 +1,17 @@
+Dismiss a lead
+  crm/inboundQueryIntents:dismiss
+    dismissalReason = "not_qualified"
+    intentId = "<inboundQueryIntents Website Visitor>"
+    Query type: Family Group
+    Query type: MICE
+    Query type: MICE Bidding
+    Query type: B2B
+    Query type: Spiritual
+    Travel type: Domestic Travel
+    Reason: Duplicate enquiry
+      not dismissalReason = "not_qualified"
+      but dismissalReason = "duplicate_enquiry"
+    Reason: Unable to reach
+      not dismissalReason = "not_qualified"
+      but dismissalReason = "unable_to_reach"
+    every field typed again

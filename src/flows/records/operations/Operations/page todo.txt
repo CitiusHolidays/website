@@ -1,0 +1,45 @@
+todo for Operations
+  [To do 1]
+  [Trips]
+  [Calendar]
+  Find a trip holds ""
+  [Whose trips: All trips]
+  1 trip needs you
+  [Journey Textiles, Group 1Leaves in 28 days, 6 to sort out today, 4 more]
+  [Journey Textiles, Group 2Leaves in 28 days, nobody is in this group yet]
+  [Back to the trips]
+  Journey Textiles, Group 1
+  10 to 15 Dec, 4 people
+  [Open the trip]
+  Do these in this order
+  Ravi Rao's passport is ending soon
+  2 days late. It ends less than six months after the trip. Ask the visa desk if they can travel.
+  [See the person]
+  2 passports could not be placed
+  2 days late. The reading was not sure about them. Look and say whose they are.
+  [Look at the 2]
+  1 passport file could not be read
+  2 days late. Open it and try again, or take it off.
+  [See the file]
+  2 people have no passport details
+  2 days late. Ask them for their passport.
+  [See the 2 people]
+  2 visas to apply for
+  By 26 Nov. Apply for them, then mark them as applied.
+  [See the visas]
+  2 people have no room
+  By 30 Nov. Put them in a room.
+  [Give them rooms]
+  This can wait
+  2 passports to compare
+  Compare each one with its picture.
+  [Start comparing]
+  1 child needs a guardian and consent
+  Choose who looks after them on the trip, and note that a parent agreed.
+  [See the child]
+  4 people, but the Job Card says 2
+  If all of them travel, change the number on the Job Card.
+  [See the trip details]
+  3 people have no ticket yet
+  Ticketing books them. You do not have to do anything.
+  [See the 3 people]

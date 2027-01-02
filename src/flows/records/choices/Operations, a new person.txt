@@ -1,0 +1,30 @@
+Operations, a new person
+  crm/travellers:create
+    contactNo = "+919800000077"
+    foodPreference = "Veg"
+    fullName = "Typed Given names Typed Surname"
+    gender = "F"
+    givenName = "Typed Given names"
+    guestType = "Employee"
+    jobCardId = "<jobCards Journey Textiles>"
+    notAsked = ["foodPreference","guestType","paymentType","roomType","visaRequired"]
+    paymentType = "Company Paid"
+    roomType = "Twin"
+    surname = "Typed Surname"
+    travelBatchId = "<travelBatches #1>"
+    visaRequired = true
+    Sex: M (male)
+      not gender = "F"
+      but gender = "M"
+    Group: Group 2, 10 to 15 Dec
+      not travelBatchId = "<travelBatches #1>"
+      but travelBatchId = "<travelBatches #2>"
+    every field typed again
+      not contactNo = "+919800000077"
+      not fullName = "Typed Given names Typed Surname"
+      not givenName = "Typed Given names"
+      not surname = "Typed Surname"
+      but contactNo = "+919800000078"
+      but fullName = "Again Given names Again Surname"
+      but givenName = "Again Given names"
+      but surname = "Again Surname"

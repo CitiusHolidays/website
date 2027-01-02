@@ -94,6 +94,10 @@ export function lateCode<Code>(code: Promise<Code>) {
   return code;
 }
 
+/** The same in a runner that cannot swap whole modules: whoever waits puts `__lateCode` on the globe. */
+export const markLateCode = (source: string) =>
+  source.replace(LATE, "globalThis.__lateCode(import($1))");
+
 const SELF = JSON.stringify(import.meta.filename);
 
 function withLateCode(source: string) {
@@ -116,8 +120,14 @@ __remember({ read: () => ({ ${[...lets, ...holders].join(", ")} }), write: (v) =
 `;
 }
 
+/** Matches these files and no others. */
+export const anyOf = (paths: Iterable<string>) =>
+  new RegExp(
+    `^(?:${[...paths].map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`
+  );
+
 /** The app's modules that remember something or load more code, with what a flow needs to know of it. */
-export function rewrittenModules(root: string) {
+export function rewrittenModules(root: string, { onlyLate = false } = {}) {
   const found = new Map<string, { contents: string; loader: "jsx" | "ts" | "tsx" }>();
   const loaders = { ".js": "jsx", ".jsx": "jsx", ".ts": "ts", ".tsx": "tsx" } as const;
   const visit = (folder: string) => {
@@ -128,7 +138,7 @@ export function rewrittenModules(root: string) {
       } else if (SOURCE.test(entry.name) && !NOT_SHIPPED.test(path)) {
         const source = readFileSync(path, "utf8");
         const late = withLateCode(source);
-        const contents = withPageState(late ?? source) ?? late;
+        const contents = (onlyLate ? null : withPageState(late ?? source)) ?? late;
         if (contents) {
           found.set(path, {
             contents,

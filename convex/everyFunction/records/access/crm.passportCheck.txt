@@ -1,0 +1,12 @@
+crm/passportCheck:getPassportChoices (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Director Cement
+  yes nothing: Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/passportCheck:noteVisaDeskCheck (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/passportCheck:openPassportCheck (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/passportCheck:removeVisaDeskCheck (mutation)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

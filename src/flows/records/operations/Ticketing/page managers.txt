@@ -1,0 +1,13 @@
+managers for Ticketing
+  Tour managers
+  3 people, staff and outside people in one list.
+  Outside ManagerOutside, knows BakuNext with , 10 to 15 Dec
+  [Journey Textiles, Group 1]
+  [Open Outside Manager: Open]
+  Second Group GuideCitius staffNext with , 10 to 15 Dec
+  [Journey Textiles, Group 2]
+  [Open Second Group Guide: Open]
+  Tour ManagerCitius staffNext with , 10 to 15 DecNext with , 10 to 15 Dec
+  [Journey Textiles, Group 1]
+  [Journey Textiles, Group 2]
+  [Open Tour Manager: Open]

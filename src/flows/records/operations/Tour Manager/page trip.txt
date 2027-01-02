@@ -1,0 +1,53 @@
+trip for Tour Manager
+  [Trips]
+  [Calendar]
+  [Calendar]
+  Journey Textiles
+  JC/SA/001/26-27, Baku, 10 to 15 Dec, 4 people. In 28 days.
+  [Trip details]
+  Journey Textiles, Group 1, 10 to 15 Dec
+  [Visas2 visas to apply for]
+  by 26 Nov
+  [TicketsWaiting for Ticketing: 3 people have no ticket yet]
+  by 26 Nov
+  [See who]
+  [Tour managerTour Manager and Outside Manager]
+  Journey Textiles, Group 2, 10 to 15 Dec
+  Nobody is in this group yet.
+  4 people
+  [Everybody, 4]
+  [Group 1, 4]
+  [Group 2, 0]
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Name]
+  [Ticket]
+  [Kind of room]
+  [Welcome call]
+  [Food]
+  [Leaves from]
+  [Asha Rao]
+  Asha Rao | Ticket: Issued
+  Asha Rao | Kind of room: Double
+  Asha Rao | Welcome call: Not called
+  Asha Rao | Food: Veg
+  Asha Rao | Leaves from: Asha's travel hub
+  [Nila Rao]
+  Nila Rao | Ticket: Pending Issue
+  Nila Rao | Kind of room: Double
+  Nila Rao | Welcome call: Not called
+  Nila Rao | Food: Veg
+  [Ravi Rao]
+  Ravi Rao | Ticket: Pending Issue
+  Ravi Rao | Kind of room: Double
+  Ravi Rao | Welcome call: Not called
+  Ravi Rao | Food: Veg
+  Ravi Rao | Leaves from: Ravi's travel hub
+  [Tara Rao]
+  Child
+  Tara Rao Child | Ticket: Pending Issue
+  Tara Rao Child | Kind of room: Double
+  Tara Rao Child | Welcome call: Not called
+  Tara Rao Child | Food: Veg
+  Tara Rao Child | Leaves from: Tara's travel hub

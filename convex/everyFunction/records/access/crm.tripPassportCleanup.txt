@@ -1,0 +1,3 @@
+crm/tripPassportCleanup:clearDeletedByHand (mutation)
+  yes done: Admin
+  no  FORBIDDEN: everyone else

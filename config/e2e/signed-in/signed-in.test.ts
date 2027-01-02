@@ -182,7 +182,13 @@ describe("Signed-in CRM workflow", () => {
     expect(workflow).not.toContain("secrets.");
     expect(workflow).not.toContain("continue-on-error");
     const actions = [...workflow.matchAll(ACTION_REFERENCE)].map(([, reference]) => reference);
-    expect(actions).toHaveLength(8);
+    expect(actions).toHaveLength(10);
     expect(actions.every((reference) => COMMIT.test(reference ?? ""))).toBe(true);
+    // Only a run on main saves a cache, so no pull request can change what another one reads.
+    const saves = workflow.split("      - name: ").filter((step) => step.includes("cache/save@"));
+    expect(saves).toHaveLength(2);
+    for (const step of saves) {
+      expect(step).toContain("if: github.ref == 'refs/heads/main' && ");
+    }
   });
 });

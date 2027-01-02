@@ -175,6 +175,18 @@ describe("Verified passports only", () => {
     ]);
   });
 
+  test("Closed and opened again, it is on again and no Job Card is chosen", async () => {
+    await openWindow();
+    const chosen = () => dialog().querySelector('[role="combobox"]').textContent;
+    const before = chosen();
+    await choose("JC-1");
+    await toggleChoice();
+    expect(checkbox().getAttribute("aria-checked")).toBe("false");
+    await press("Cancel");
+    expect(checkbox().getAttribute("aria-checked")).toBe("true");
+    expect(chosen()).toBe(before);
+  });
+
   test("Off says that unverified details are included, for how many once that is known", async () => {
     await openWindow();
     await toggleChoice();

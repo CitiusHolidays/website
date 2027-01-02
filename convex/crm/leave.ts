@@ -467,6 +467,7 @@ export async function loadVisibleLeaveListRow(
       isHrReviewer
     ),
     createdAt: new Date(leave.createdAt).toISOString(),
+    updatedAt: new Date(leave.updatedAt).toISOString(),
   };
 }
 

@@ -15,10 +15,11 @@ import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } 
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { Select } from "@/components/ui/application-select";
 import { readConnection, withConnection } from "@/lib/officeCheckIn/connection";
 import {
@@ -34,6 +35,7 @@ import {
   formatCoordinates,
   mapLinkFor,
   type NetworkDraft,
+  overNewerRule,
   parseCoordinates,
   type RuleDraft,
   type RuleSubmission,
@@ -458,10 +460,21 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
   const saveRule = useMutation(api.crm.officeCheckInAdmin.saveRule);
-  const [startingDraft] = useState(() => initialDraft(office));
-  const [draft, setDraft] = useState(startingDraft);
-  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(startingDraft));
+  const version = office.rule?.version ?? null;
+  /** What is saved as far as this form knows, and what the person made of it: all that is on screen. */
+  const [opened, setOpened] = useState(() => ({ draft: initialDraft(office), version }));
+  const [draft, setDraft] = useState(opened.draft);
+  const [clash, setClash] = useState("");
   const [serverError, setServerError] = useState("");
+  /** Whether this person has read of the clash, or had a save refused that came after a colleague's. */
+  const [isTold, setTold] = useState(false);
+  if (version !== opened.version) {
+    const newer = overNewerRule(draft, opened.draft, initialDraft(office));
+    setOpened({ draft: newer.opened, version });
+    setDraft(newer.draft);
+    setClash(newer.told || clash);
+  }
+  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(opened.draft));
   const [saving, setSaving] = useState(false);
   const savedMode = office.rule?.enforcementMode ?? null;
 
@@ -493,12 +506,13 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
       await saveRule({
         ...submission,
         confirmEnforcement: enforce,
-        expectedVersion: office.rule?.version ?? null,
+        expectedVersion: version,
         officeId: office.id,
       });
       toast.success(`${office.name} saved.`);
       onDone();
     } catch (error) {
+      setTold(true);
       setServerError(formatConvexError(error, "Couldn't save these settings. Try again."));
     }
     setSaving(false);
@@ -510,6 +524,10 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
       return;
     }
     setServerError("");
+    if (clash && !isTold) {
+      setTold(true);
+      return;
+    }
     await save(submission);
   };
 
@@ -519,7 +537,7 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
     removeAddress,
     savedMode,
     saving,
-    serverError,
+    serverError: (isTold && !saving && clash) || serverError,
     submit,
     update,
     updateAddress,
@@ -554,17 +572,13 @@ function OfficeSettingsForm({
       onSubmit={handleSubmit}
       problems={() => checkRuleDraft(draft, office.rule).problems}
     >
+      <PanelHead title={`Edit ${office.name}`} />
       <DialogBody>
-        <div className="mb-5">
-          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-            Edit {office.name}
-          </ControlledDialogTitle>
-          <p className="mt-1 text-brand-muted text-sm">
-            {office.rule
-              ? `${ENFORCEMENT_LABELS[office.rule.enforcementMode]} · version ${office.rule.version}`
-              : "Not set up yet. Until it is, check-ins here are marked uncertain."}
-          </p>
-        </div>
+        <p className="mb-5 text-brand-muted text-sm">
+          {office.rule
+            ? `${ENFORCEMENT_LABELS[office.rule.enforcementMode]} · version ${office.rule.version}`
+            : "Not set up yet. Until it is, check-ins here are marked uncertain."}
+        </p>
 
         <div className="grid gap-6">
           <RequirementField
@@ -718,7 +732,7 @@ function OfficeSettingsForm({
   );
 }
 
-/** Edits one office's check in a focused dialog. Remounts per office and saved version. */
+/** Edits one office's check in the side panel. What is typed stays when a colleague saves meanwhile. */
 export function OfficeSettingsDialog({
   office,
   onClose,
@@ -728,10 +742,10 @@ export function OfficeSettingsDialog({
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <OfficeDialog busy={busy} onClose={onClose} open={Boolean(office)} size="lg">
+    <OfficeDialog busy={busy} onClose={onClose} open={Boolean(office)}>
       {office ? (
         <OfficeSettingsForm
-          key={`${office.id}:${office.rule?.version ?? 0}`}
+          key={office.id}
           office={office}
           onBusyChange={setBusy}
           onDone={onClose}

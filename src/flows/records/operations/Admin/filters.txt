@@ -1,0 +1,21 @@
+filters 1 for Admin
+  Filter people
+  [Close]
+  Passport
+  [Passport: Any]
+  Passport runs out
+  [Passport runs out: Any]
+  Visa
+  [Visa: Any]
+  Room
+  [Room: Any]
+  Welcome call
+  [Welcome call: Any]
+  Food
+  [Food: Any]
+  Who
+  [Who: Any]
+  Leaves from
+  [Leaves from: Any]
+  [Show 4 people]
+  [Clear all]

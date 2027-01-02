@@ -43,7 +43,9 @@ test("admin: reads whose email failed, and who may send it again", async ({ open
   await expect(theirs).toContainText(
     "Not sent to E2E Ticketing Head: the email service had a problem."
   );
-  await expect(theirs).toContainText("Then ask E2E Ticketing Head to send it again: only they can");
+  await expect(theirs).toContainText(
+    "Then ask E2E Ticketing Head to send it again from their own Recovery page."
+  );
   await screenshot(page, testInfo, "recovery-one-person");
 
   await rowOf(page, TO_OPERATIONS).click();
@@ -96,12 +98,12 @@ test("heads: see only the email that was for them", async ({ openAs }) => {
 test("hr and accounts: read nobody else's email", async ({ openAs }) => {
   const hr = await openAs("hr");
   const main = await openEmail(hr);
-  await expect(main).toContainText("No email about an update that was also for you failed.");
+  await expect(main).toContainText("No email to you, alone or with others, has failed.");
   await expect(main.locator("[data-recovery-name]")).toHaveCount(0);
   // Accounts has Recovery for its own work, and no email in it.
   const accounts = await openAs("accounts");
   await openEmail(accounts);
-  await expect(workspaceMain(accounts)).toContainText("Nothing you can see here is stuck.");
+  await expect(workspaceMain(accounts)).toContainText("Nothing here needs you.");
   await expect(workspaceMain(accounts).locator("[data-recovery-name]")).toHaveCount(0);
 });
 
@@ -126,7 +128,9 @@ test("a failed email is sent again once, by the people it was for", async ({ bro
     await expect(rowOf(admin, TO_TICKETING_HEAD)).toContainText(
       "For E2E Ticketing Head: only they can send it again"
     );
-    await expect(detailOf(admin, TO_TICKETING_HEAD)).toContainText("only they can");
+    await expect(detailOf(admin, TO_TICKETING_HEAD)).toContainText(
+      "Ask E2E Ticketing Head to send it again from their own Recovery page. Nobody else can."
+    );
     await expect(main.getByRole("button", { name: /^Send again/ })).toHaveCount(0);
     await context.close();
 

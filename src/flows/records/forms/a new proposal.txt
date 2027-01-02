@@ -1,0 +1,41 @@
+a new proposal
+  Admin, Directors, Contracting Head, Head of Ticketing, Director Cement
+    search Find in Linked Queries: nothing yet
+    box Q-0004 - Cement Works: empty
+    box Q-0003 - Offered Optics: empty
+    box Q-0002 - Priced Paper: empty
+    box Q-0001 - Asked Mills: empty
+    text Client Name: nothing yet
+    number Land Cost/Pax: nothing yet
+    number Airfare/Pax: nothing yet
+    number Visa Cost/Pax: nothing yet
+    number Selling Price per Person (pre-tax): nothing yet
+    number Tax (%): nothing yet
+    textarea Itinerary Summary: nothing yet
+    buttons: Save
+  Sales, Sales Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Operations Cement, Sales Cement
+    not offered
+  Contracting, Ticketing
+    search Find in Linked Queries: nothing yet
+    box Q-0003 - Offered Optics: empty
+    box Q-0002 - Priced Paper: empty
+    box Q-0001 - Asked Mills: empty
+    text Client Name: nothing yet
+    number Land Cost/Pax: nothing yet
+    number Airfare/Pax: nothing yet
+    number Visa Cost/Pax: nothing yet
+    number Selling Price per Person (pre-tax): nothing yet
+    number Tax (%): nothing yet
+    textarea Itinerary Summary: nothing yet
+    buttons: Save
+  Contracting Cement
+    search Find in Linked Queries: nothing yet
+    box Q-0004 - Cement Works: empty
+    text Client Name: nothing yet
+    number Land Cost/Pax: nothing yet
+    number Airfare/Pax: nothing yet
+    number Visa Cost/Pax: nothing yet
+    number Selling Price per Person (pre-tax): nothing yet
+    number Tax (%): nothing yet
+    textarea Itinerary Summary: nothing yet
+    buttons: Save

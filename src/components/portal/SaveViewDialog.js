@@ -1,27 +1,20 @@
 "use client";
 
-import { X } from "lucide-react";
 import { useRef, useState } from "react";
 import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
-import { usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { Input } from "@/components/portal/PortalModalForm";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
-import {
-  ControlledDialog,
-  ControlledDialogClose,
-  ControlledDialogTitle,
-} from "@/components/ui/application-dialog";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 
 export default function SaveViewDialog({ open, onClose, onSave, saving = false }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const inputRef = useRef(null);
   const popupRef = useRef(null);
-  const confirmActive = usePortalConfirmActive();
 
   const closeAndReset = () => {
     setName("");
@@ -38,11 +31,6 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
   const handleNameChange = (value) => {
     setError("");
     setName(value);
-  };
-  const handleOpenChange = (nextOpen) => {
-    if (!nextOpen) {
-      closeAndReset();
-    }
   };
 
   const submit = async (event) => {
@@ -61,43 +49,22 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
   };
 
   return (
-    <ControlledDialog
+    <PortalPanel
       allowClose={allowClose}
-      backdropClassName="portal-entity-modal-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={confirmActive || saving}
+      busy={saving}
       initialFocus={inputRef}
-      modal={!confirmActive}
-      onOpenChange={handleOpenChange}
+      onClose={closeAndReset}
       open={open}
-      popupClassName="portal-shell portal-dialog motion-reduce-spatial pointer-events-auto relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       popupRef={popupRef}
       popupRender={<PortalForm aria-busy={saving || undefined} onSubmit={submit} />}
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
+      triggerless={false}
     >
       <PortalDialogContents open={open}>
-        <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-          <div className="min-w-0 pt-1">
-            <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-              Save current view
-            </ControlledDialogTitle>
-            <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-              Keeps this page's search and filters under Pinned views.
-            </p>
-          </div>
-          <ControlledDialogClose
-            render={
-              <Button
-                aria-label="Close dialog"
-                className="portal-record-icon-btn"
-                disabled={saving}
-                type="button"
-              />
-            }
-          >
-            <X aria-hidden="true" size={18} />
-          </ControlledDialogClose>
-        </div>
+        <PanelHead title="Save current view" />
         <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:px-4 max-sm:py-5">
+          <p className="mb-5 text-pretty text-brand-muted text-sm">
+            Keeps this page's search and filters under Pinned views.
+          </p>
           <Input
             error={error}
             label="View name"
@@ -126,6 +93,6 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
           </MultiStateButton>
         </div>
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }

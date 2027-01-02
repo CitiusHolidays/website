@@ -4,6 +4,7 @@
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
+import type { Answer } from "@/components/portal/useAnswerInView";
 import { AddItem } from "./AddItem";
 import { ItemRow } from "./ItemRow";
 import { type Item, isReady, itemProblems, moveItem } from "./itemEdits";
@@ -18,14 +19,14 @@ export function useItemsForm({ items, saveDraft }: ItemDesk) {
   const formRef = useRef<HTMLFormElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   /** What the button that sent the form is for. Enter in a field sends it without one. */
-  const next = useRef<(() => void) | null>(null);
-  const send = (then: () => void) => {
+  const next = useRef<(() => Answer) | null>(null);
+  const send = (then: () => Answer) => {
     next.current = then;
     formRef.current?.requestSubmit();
     next.current = null;
   };
   /** Runs `then` once every item is ready; otherwise opens the first that is not and says why. */
-  const whenReady = (then: () => void) => {
+  const whenReady = (then: () => Answer) => {
     const open = items.find(({ id }) => id === openId);
     const bad = open && !isReady(open) ? open : items.find((item) => !isReady(item));
     if (bad && bad.id !== openId) {
@@ -38,11 +39,7 @@ export function useItemsForm({ items, saveDraft }: ItemDesk) {
   };
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (next.current) {
-      next.current();
-    } else {
-      whenReady(saveDraft);
-    }
+    return next.current ? next.current() : whenReady(saveDraft);
   };
   return { formRef, onSubmit, openId, setOpenId, whenReady };
 }
@@ -57,7 +54,7 @@ export function ItemsForm({
 }: {
   desk: ItemDesk;
   formRef: RefObject<HTMLFormElement | null>;
-  onSubmit: (event: FormEvent) => void;
+  onSubmit: (event: FormEvent) => Answer;
   openId: string | null;
   /** Tells the page about a date that is half typed. */
   report: (source: string, unsaved: boolean) => void;

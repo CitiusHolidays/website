@@ -1,0 +1,45 @@
+accounts-job-cards for Admin
+  Q-0005 | Query: Q-0005
+  Q-0005 | Client: Waiting Weavers
+  Q-0005 | Confirmed: 12/11/2026Today since it was confirmed
+  Q-0005 | Destination: Baku
+  Q-0005 | Pax: 2
+  Q-0005 | Payment Terms: 70%-90% advance
+  Q-0005 | Job Card: Not opened
+  Q-0005 | Action: Open JC
+  under Job Card creators
+  Accounts | Name: Accounts
+  Accounts | Email: accounts@citius.test
+  Accounts | Role: Accounts
+  Accounts | Create access: View only
+  Accounts | Action: Enable
+  Accounts Head | Name: Accounts Head
+  Accounts Head | Email: accounts-head@citius.test
+  Accounts Head | Role: Accounts Head
+  Accounts Head | Create access: View only
+  Accounts Head | Action: Enable
+  under Payment terms reference
+  MICE / MICE Bidding | Type: MICE / MICE Bidding
+  MICE / MICE Bidding | Advance: 70-90%
+  MICE / MICE Bidding | Balance: 10-30%
+  MICE / MICE Bidding | Notification: Sales, Contracting, Operations, Finance
+  Cement | Type: Cement
+  Cement | Advance: 70-90%
+  Cement | Balance: 10-30%
+  Cement | Notification: Sales, Contracting, Operations, Finance
+  Cement Bidding | Type: Cement Bidding
+  Cement Bidding | Advance: 70-100%
+  Cement Bidding | Balance: 0-30%
+  Cement Bidding | Notification: Sales, Contracting, Operations, Finance
+  FIT / Family Group | Type: FIT / Family Group
+  FIT / Family Group | Advance: 90-100%
+  FIT / Family Group | Balance: 0-10%
+  FIT / Family Group | Notification: Sales, Contracting, Operations, Finance
+  B2B | Type: B2B
+  B2B | Advance: 80-100%
+  B2B | Balance: 0-20%
+  B2B | Notification: Sales, Contracting, Finance
+  Spiritual | Type: Spiritual
+  Spiritual | Advance: Per plan
+  Spiritual | Balance: -
+  Spiritual | Notification: Sales, Operations, Finance

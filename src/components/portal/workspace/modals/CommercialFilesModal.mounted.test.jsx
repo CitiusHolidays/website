@@ -142,7 +142,7 @@ function Harness({ onClose }) {
 }
 
 describe("CommercialFilesModal", () => {
-  test("Preserves geometry and dismissal around a nested confirmation", async () => {
+  test("Opens in the side panel and stays there around a question", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -157,9 +157,7 @@ describe("CommercialFilesModal", () => {
     await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain("max-w-4xl");
-    expect(dialog?.className).toContain("max-h-[90vh]");
-    expect(dialog?.className).toContain("max-sm:h-[100dvh]");
+    expect(dialog?.className).toContain("portal-drawer-wide");
     expect(dialog?.parentElement.className).toContain("z-[80]");
     expect(dialog?.hasAttribute("data-starting-style")).toBe(false);
     expect(dialog?.textContent).toContain("Commercial Files");

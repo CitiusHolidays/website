@@ -1,0 +1,3 @@
+hotels for Outside Manager
+  Hotels are not open to you
+  Operations keeps the hotels and the rooms.

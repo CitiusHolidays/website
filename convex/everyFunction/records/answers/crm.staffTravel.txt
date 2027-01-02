@@ -1,0 +1,57 @@
+crm/staffTravel:getAccess for Admin
+  canManageOthers: true
+  staffId: "<staffUsers Admin>"
+crm/staffTravel:getListRow for Admin
+  canManage: true
+  createdAt: "now"
+  destination: "Baku"
+  endDate: "2026-11-20"
+  id: "<staffTravelPlans #1>"
+  isCurrent: false
+  jobCardId: null
+  jobCode: ""
+  personName: "Sales"
+  staffId: "<staffUsers Sales>"
+  startDate: "2026-11-18"
+  status: "planned"
+  updatedAt: "now"
+crm/staffTravel:list for Admin
+  - {"canManage":true,"createdAt":"now","destination":"Baku","endDate":"2026-11-20","id":"<staffTravelPlans #1>","isCurrent":false,"jobCardId":null,"jobCode":"","personName":"Sales","staffId":"<staffUsers Sales>","startDate":"2026-11-18","status":"planned","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/staffTravel:listJobOptions for Admin
+  - {"destination":"Baku","jobCardId":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27"}
+  - {"destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/staffTravel:listMine for Sales
+  - {"canManage":true,"createdAt":"now","destination":"Baku","endDate":"2026-11-20","id":"<staffTravelPlans #1>","isCurrent":false,"jobCardId":null,"jobCode":"","personName":"Sales","staffId":"<staffUsers Sales>","startDate":"2026-11-18","status":"planned","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/staffTravel:listPeople for Admin
+  - {"id":"<staffUsers Admin>","name":"Admin"}
+  - {"id":"<staffUsers Directors>","name":"Directors"}
+  - {"id":"<staffUsers Sales>","name":"Sales"}
+  - {"id":"<staffUsers Sales Head>","name":"Sales Head"}
+  - {"id":"<staffUsers Contracting>","name":"Contracting"}
+  - {"id":"<staffUsers Contracting Head>","name":"Contracting Head"}
+  - {"id":"<staffUsers Accounts>","name":"Accounts"}
+  - {"id":"<staffUsers Accounts Head>","name":"Accounts Head"}
+  - {"id":"<staffUsers Operations>","name":"Operations"}
+  - {"id":"<staffUsers Operations Head>","name":"Operations Head"}
+  - {"id":"<staffUsers Ticketing>","name":"Ticketing"}
+  - {"id":"<staffUsers Head of Ticketing>","name":"Head of Ticketing"}
+  - {"id":"<staffUsers Tour Manager>","name":"Tour Manager"}
+  - {"id":"<staffUsers Finance>","name":"Finance"}
+  - {"id":"<staffUsers HR>","name":"HR"}
+  - {"id":"<staffUsers Contracting Cement>","name":"Contracting Cement"}
+  - {"id":"<staffUsers Operations Cement>","name":"Operations Cement"}
+  - {"id":"<staffUsers Sales Cement>","name":"Sales Cement"}
+  - {"id":"<staffUsers Director Cement>","name":"Director Cement"}
+  - {"id":"<staffUsers Second Group Guide>","name":"Second Group Guide"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

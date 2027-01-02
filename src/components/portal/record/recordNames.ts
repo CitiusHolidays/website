@@ -18,3 +18,14 @@ export const RECORD_NAMES = {
 export function isSharedRecordKind(kind: RecordKind): kind is SharedRecordKind {
   return kind in RECORD_NAMES;
 }
+
+const PAGE_RECORD_NOUNS = {
+  inboundIntent: "lead",
+  tourFeedback: "tour",
+  trip: "trip",
+} as const satisfies Record<PageRecordKind, string>;
+
+/** What one record of any kind is called. */
+export function recordNoun(kind: RecordKind): string {
+  return isSharedRecordKind(kind) ? RECORD_NAMES[kind].noun : PAGE_RECORD_NOUNS[kind];
+}

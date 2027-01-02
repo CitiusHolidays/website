@@ -1,7 +1,8 @@
-import { readdirSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../config/commands/cli";
+import { stepAside, waitForTurn, workersFor, writesRecords } from "../config/test/run-share";
+import { turnInput } from "../config/test/turn";
 import { closeBloodBrowserHost } from "../src/flows/flowBloodBrowser";
 import {
   activateFlowRegistry,
@@ -49,6 +50,11 @@ const FLOW_CLI = {
       description: "Directory to save Tier 2 PNG screenshots",
       name: "screenshots-dir",
       type: "string" as const,
+    },
+    {
+      description: "Hold every answer and all late code back, as a busy computer does (Tier 1)",
+      name: "slow",
+      type: "boolean" as const,
     },
     {
       description: "Worker process count for Tier 1 (defaults to min(8, flows, CPUs))",
@@ -107,6 +113,15 @@ function discoverFlowFiles(directory: string): string[] {
   return found.sort((left, right) => left.localeCompare(right));
 }
 
+/**
+ * The walks that can be drawn in another browser: those that open their pages with `openOffice`. The
+ * others read the screen in this process, where that browser leaves no `window`.
+ */
+export const drawnFlowFiles = (directory = FLOWS_DIR) =>
+  discoverFlowFiles(directory).filter((file) =>
+    readFileSync(file, "utf8").includes('from "./flowOffice"')
+  );
+
 function parsePositiveInt(raw: string | undefined, label: string): number | undefined {
   if (raw === undefined) {
     return undefined;
@@ -152,6 +167,9 @@ interface PoolState {
   files: string[];
   filter?: string;
   finish: (err?: Error) => void;
+  /** The walk that each worker is busy with. */
+  inHand: Map<WorkerProc, FlowJob>;
+  isSlow: boolean;
   jobs: FlowJob[] | null;
   nextJob: number;
   passed: number;
@@ -161,40 +179,63 @@ interface PoolState {
   spawnWorker: () => void;
   totalFrames: number;
   totalSteps: number;
+  /** How many walks each worker was given. */
+  walked: Map<WorkerProc, number>;
   workerCount: number;
 }
 
 type WorkerOutbound =
-  | { files: string[]; type: "init" }
+  | { files: string[]; isSlow: boolean; type: "init" }
   | { flowIndex: number; jobId: number; type: "run" }
   | { type: "shutdown" };
 
-function sendToWorker(state: PoolState, proc: WorkerProc, message: WorkerOutbound) {
+function sendToWorker(proc: WorkerProc, message: WorkerOutbound) {
   try {
     proc.send(message);
-  } catch (caught) {
-    if (!state.retired.has(proc)) {
-      state.finish(
-        new Error(
-          `Flow worker could not be reached: ${caught instanceof Error ? caught.message : String(caught)}`
-        )
-      );
-    }
+  } catch {
+    // It hears nothing any more. Once it has ended, `reportLostWorker` says so.
+    proc.kill();
   }
 }
+
+/**
+ * After so many walks a worker makes room for a fresh one. What a process holds grows slowly for as long
+ * as it lives, and `config/test/run-share.ts` counts on a limit, however many walks there will be.
+ */
+const WALKS_PER_PROCESS = 100;
 
 function dispatchNextJob(state: PoolState, proc: WorkerProc) {
   if (!state.jobs || state.nextJob >= state.jobs.length) {
     state.retired.add(proc);
-    sendToWorker(state, proc, { type: "shutdown" });
+    sendToWorker(proc, { type: "shutdown" });
     return;
   }
+  const walks = state.walked.get(proc) ?? 0;
+  if (walks >= WALKS_PER_PROCESS) {
+    state.retired.add(proc);
+    sendToWorker(proc, { type: "shutdown" });
+    // Never both at once: that would be the memory of one worker too many.
+    proc.exited.then(() => state.spawnWorker());
+    return;
+  }
+  state.walked.set(proc, walks + 1);
   const job = state.jobs[state.nextJob];
   state.nextJob += 1;
-  sendToWorker(state, proc, { flowIndex: job.flowIndex, jobId: job.jobId, type: "run" });
+  state.inHand.set(proc, job);
+  sendToWorker(proc, { flowIndex: job.flowIndex, jobId: job.jobId, type: "run" });
+}
+
+/** Whether that was the last walk. */
+function isLastWalk(state: PoolState) {
+  if (state.jobs && state.completed === state.jobs.length) {
+    state.finish();
+    return true;
+  }
+  return false;
 }
 
 function recordWorkerResult(state: PoolState, rawMessage: WorkerInbound, selfProc: WorkerProc) {
+  state.inHand.delete(selfProc);
   state.completed += 1;
   if (rawMessage.ok) {
     state.passed += 1;
@@ -204,16 +245,37 @@ function recordWorkerResult(state: PoolState, rawMessage: WorkerInbound, selfPro
   }
   state.totalSteps += isRuntimeNumber(rawMessage.steps) ? rawMessage.steps : 0;
   state.totalFrames += isRuntimeNumber(rawMessage.frames) ? rawMessage.frames : 0;
-  if (state.jobs && state.completed === state.jobs.length) {
-    state.finish();
-  } else {
+  if (!isLastWalk(state)) {
     dispatchNextJob(state, selfProc);
+  }
+}
+
+/**
+ * A worker ended by itself, or the computer ended it, such as for want of memory. The walk it had in
+ * hand is red and is not run again. Another worker takes the walks that are left.
+ */
+function reportLostWorker(state: PoolState, proc: WorkerProc) {
+  const how = proc.signalCode ? `signal ${proc.signalCode}` : `exit code ${proc.exitCode}`;
+  const job = state.inHand.get(proc);
+  const who = `Worker ${state.procs.indexOf(proc) + 1} (process ${proc.pid}) ended with ${how}`;
+  if (!job) {
+    state.finish(new Error(`${who} while it had no walk in hand, so the run stops.`));
+    return;
+  }
+  state.inHand.delete(proc);
+  state.retired.add(proc);
+  state.completed += 1;
+  state.failed += 1;
+  state.errors.push(`${job.name}: ${who} in the middle of this walk.`);
+  console.error(`${who} in the middle of "${job.name}".`);
+  if (!isLastWalk(state) && state.jobs && state.nextJob < state.jobs.length) {
+    state.spawnWorker();
   }
 }
 
 function handleWorkerMessage(state: PoolState, rawMessage: WorkerInbound, selfProc: WorkerProc) {
   if (rawMessage.type === "booted") {
-    sendToWorker(state, selfProc, { files: state.files, type: "init" });
+    sendToWorker(selfProc, { files: state.files, isSlow: state.isSlow, type: "init" });
     return;
   }
   if (rawMessage.type === "init-error") {
@@ -247,11 +309,11 @@ async function runTier1Pool(
   files: string[],
   filter: string | undefined,
   repeat: number | undefined,
-  requestedWorkers: number | undefined
+  requestedWorkers: number | undefined,
+  isSlow: boolean
 ): Promise<FlowRunSummary> {
   const tStart = performance.now();
-  const defaultWorkers = Math.min(8, Math.max(1, availableParallelism()));
-  const workerCount = Math.min(requestedWorkers ?? defaultWorkers, repeat ?? 64);
+  const workerCount = Math.min(workersFor("flows", { asked: requestedWorkers }), repeat ?? 64);
 
   const workerEnv = {
     ...process.env,
@@ -277,22 +339,21 @@ async function runTier1Pool(
       };
 
       const spawnWorker = () => {
+        if (settled) {
+          return;
+        }
         const proc = globalThis.Bun.spawn(["bun", FLOW_WORKER_ENTRY], {
           cwd: ROOT,
           env: workerEnv,
           ipc(rawMessage: WorkerInbound, selfProc) {
             handleWorkerMessage(poolState, rawMessage, selfProc);
           },
-          stdio: ["ignore", "inherit", "inherit"],
+          stdio: [turnInput(), "inherit", "inherit"],
         });
         poolState.procs.push(proc);
-        proc.exited.then((exitCode) => {
+        proc.exited.then(() => {
           if (!(settled || poolState.retired.has(proc))) {
-            finish(
-              new Error(
-                `Flow worker exited unexpectedly before the run completed (exit code ${exitCode}).`
-              )
-            );
+            reportLostWorker(poolState, proc);
           }
         });
       };
@@ -304,6 +365,8 @@ async function runTier1Pool(
         files,
         filter,
         finish,
+        inHand: new Map(),
+        isSlow,
         jobs: null,
         nextJob: 0,
         passed: 0,
@@ -313,6 +376,7 @@ async function runTier1Pool(
         spawnWorker,
         totalFrames: 0,
         totalSteps: 0,
+        walked: new Map(),
         workerCount,
       };
 
@@ -357,7 +421,7 @@ async function runTier1Pool(
     totalFrames: poolState.totalFrames,
     totalSteps: poolState.totalSteps,
     wallMs,
-    workers: poolState.procs.length,
+    workers: Math.min(workerCount, poolState.procs.length),
   };
 }
 
@@ -482,15 +546,31 @@ if (import.meta.main) {
         : process.env.FLOW_SCREENSHOT_DIR;
       const jsonOutput = isRuntimeBoolean(parsed.values.json) && parsed.values.json;
 
+      if ((filter === undefined && repeat === undefined) || writesRecords()) {
+        await waitForTurn({ write: console.error });
+      } else {
+        await stepAside();
+      }
       const summary = useBrowser
-        ? await runTier2BloodBrowser(files, filter, repeat, bloodBrowserBin, screenshotDir)
-        : await runTier1Pool(files, filter, repeat, workers);
+        ? await runTier2BloodBrowser(
+            drawnFlowFiles(),
+            filter,
+            repeat,
+            bloodBrowserBin,
+            screenshotDir
+          )
+        : await runTier1Pool(files, filter, repeat, workers, parsed.values.slow === true);
 
       console.log(jsonOutput ? JSON.stringify(summary) : formatSummary(summary));
       process.exit(summary.failed > 0 ? 1 : 0);
     }
   } catch (caught) {
-    console.error(caught instanceof Error ? caught.message : String(caught));
+    const error = caught instanceof Error ? caught.message : String(caught);
+    console.error(error);
+    // Whoever reads only the summary hears of it as well.
+    if (process.argv.includes("--json")) {
+      console.log(JSON.stringify({ error }));
+    }
     process.exitCode = 1;
   }
 }

@@ -107,7 +107,7 @@ function stoppedWords({ field, label }: ManyChange, done: number, total: number)
 export function ManyNotice({ isWhole, people }: { isWhole: boolean; people: readonly Person[] }) {
   const { reader } = useOperations();
   const changes = useManyChanges(useStaffId());
-  const save = useSave();
+  const save = useSave("The change for several people");
   const ask = useAskMany();
   const takeBack = useTakeBack();
   const toast = usePortalToast();

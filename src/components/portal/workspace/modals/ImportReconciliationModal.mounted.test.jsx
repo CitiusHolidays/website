@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
-import { aMoment, dialogIsGone, dialogIsIn, until } from "../../portalTestWaits";
+import { dialogIsGone, dialogIsIn, until } from "../../portalTestWaits";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   pretendToBeVisual: true,
@@ -36,7 +36,7 @@ beforeAll(async () => {
 afterEach(() => document.body.replaceChildren());
 afterAll(() => dom.window.close());
 
-function Harness({ onClose }) {
+function Harness({ onBack, onClose }) {
   const [open, setOpen] = useState(false);
   const show = () => setOpen(true);
   const close = () => {
@@ -50,6 +50,7 @@ function Harness({ onClose }) {
       </button>
       <ImportReconciliationModal
         jobCode="JC-0001-NS"
+        onBack={onBack}
         onClose={close}
         open={open}
         roomSummaryText="Twin: 2"
@@ -68,7 +69,127 @@ function Harness({ onClose }) {
 }
 
 describe("ImportReconciliationModal", () => {
-  test("Preserves Escape-no/backdrop-yes behavior, geometry, copy, and focus restoration", async () => {
+  test("The arrow goes back to the import, and does not close it as Done does", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const went = [];
+    await act(async () =>
+      root.render(
+        <Harness onBack={() => went.push("import")} onClose={() => went.push("closed")} />
+      )
+    );
+    const opener = container.querySelector('[data-testid="reconciliation-opener"]');
+    opener.focus();
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    const arrow = document.querySelector('[role="dialog"] button[aria-label="Back to import"]');
+    await act(async () => arrow.click());
+    expect(went).toEqual(["import"]);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("After the arrow the focus is in the import, on its first field", async () => {
+    const { ImportModalShell } = await import("./spreadsheetModalShell");
+    function Import() {
+      const [open, setOpen] = useState(false);
+      const [sent, setSent] = useState(false);
+      const upload = () => {
+        setSent(true);
+        setTimeout(() => setOpen(true), 50);
+      };
+      return (
+        <ImportModalShell
+          actions={
+            // It is off from the press on, so the browser drops the focus and nothing can take it back.
+            <button disabled={sent} id="upload" onClick={upload} type="button">
+              Upload
+            </button>
+          }
+          close={() => undefined}
+          inFront={
+            <ImportReconciliationModal
+              onBack={() => setOpen(false)}
+              onClose={() => setOpen(false)}
+              open={open}
+              rows={[]}
+            />
+          }
+          open
+          title="Import"
+        >
+          <button
+            aria-controls="jobs"
+            aria-expanded="false"
+            id="job-card"
+            role="combobox"
+            type="button"
+          >
+            Job Card
+          </button>
+        </ImportModalShell>
+      );
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(<Import />));
+    const arrow = () => document.querySelector('button[aria-label="Back to import"]');
+    await until(dialogIsIn);
+    const uploadButton = document.querySelector("#upload");
+    uploadButton.focus();
+    await act(async () => uploadButton.click());
+    await until(() => arrow() !== null);
+    await act(async () => arrow().click());
+    await until(() => arrow() === null && document.activeElement?.id === "job-card");
+    expect(document.activeElement?.id).toBe("job-card");
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("A shorter report after a paged one lists all its rows", async () => {
+    const reportRows = (count) =>
+      Array.from({ length: count }, (_, index) => ({
+        disposition: "created",
+        message: "",
+        rowNumber: index + 2,
+        travellerName: `Guest ${index + 1}`,
+      }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const show = (open, count) =>
+      act(async () =>
+        root.render(
+          <ImportReconciliationModal
+            onBack={() => undefined}
+            onClose={() => undefined}
+            open={open}
+            rows={reportRows(count)}
+          />
+        )
+      );
+    const listed = () => document.querySelectorAll('[role="dialog"] tbody tr').length;
+    await show(true, 60);
+    await until(dialogIsIn);
+    expect(listed()).toBe(50);
+    const next = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (button) => button.textContent === "Next"
+    );
+    await act(async () => next.click());
+    expect(listed()).toBe(10);
+    // "Back to import" only closes the report: the import and this window stay mounted.
+    await show(false, 0);
+    await until(() => dialogIsGone());
+    await show(true, 5);
+    await until(dialogIsIn);
+    expect(listed()).toBe(5);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  test("Takes the panel over from the import, and closes on Escape and a click outside", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -83,9 +204,9 @@ describe("ImportReconciliationModal", () => {
     await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain("max-w-3xl");
-    expect(dialog?.className).toContain("max-sm:h-[100dvh]");
-    expect(dialog?.parentElement.className).toContain("z-[100]");
+    expect(dialog?.className).toContain("portal-drawer-wide");
+    expect(dialog?.parentElement.className).toContain("z-[80]");
+    expect(dialog?.querySelector('button[aria-label="Back to import"]')).not.toBeNull();
     expect(dialog?.textContent).toContain("What the upload did");
     expect(dialog?.textContent).toContain("JC-0001-NS");
     expect(dialog?.textContent).toContain("Download CSV");
@@ -95,17 +216,19 @@ describe("ImportReconciliationModal", () => {
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
     });
-    await aMoment();
-    expect(closeCount).toBe(0);
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    await until(() => dialogIsGone(opener));
+    expect(closeCount).toBe(1);
+    expect(document.activeElement).toBe(opener);
 
-    const backdrop = document.querySelector('button[aria-label="Close reconciliation report"]');
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    const backdrop = document.querySelector(".portal-record-scrim");
     act(() => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await until(() => dialogIsGone(opener));
-    expect(closeCount).toBe(1);
+    expect(closeCount).toBe(2);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
 
@@ -117,8 +240,17 @@ describe("ImportReconciliationModal", () => {
     );
     await act(async () => done.click());
     await until(() => dialogIsGone(opener));
-    expect(closeCount).toBe(2);
+    expect(closeCount).toBe(3);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    await act(async () =>
+      document.querySelector('[role="dialog"] button[aria-label="Close dialog"]').click()
+    );
+    await until(() => dialogIsGone(opener));
+    expect(closeCount).toBe(4);
     expect(document.activeElement).toBe(opener);
 
     await act(async () => root.unmount());

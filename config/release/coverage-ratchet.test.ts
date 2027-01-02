@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compareCoverage, parseLcov } from "./coverage-ratchet";
+import { compareCoverage, joinCoverage, parseLcov } from "./coverage-ratchet";
 
 const lcov = `TN:
 SF:src/high-risk.ts
@@ -82,5 +82,24 @@ describe("Risk-based coverage ratchet", () => {
         coverage
       )
     ).toEqual([expect.stringContaining("zero functions coverage denominator")]);
+  });
+
+  test("Joins the parts of a split run, and never counts more than the whole run would", () => {
+    const part = (hits: readonly number[], functionsHit: number) =>
+      [
+        "SF:src/a.ts",
+        "FNF:4",
+        `FNH:${functionsHit}`,
+        ...hits.map((count, index) => `DA:${index + 1},${count}`),
+        `LF:${hits.length}`,
+        `LH:${hits.filter(Boolean).length}`,
+        "end_of_record",
+      ].join("\n");
+    const first = part([1, 0, 0, 3], 1);
+    const second = part([0, 0, 2, 1], 3);
+    const joined = joinCoverage([first, second])["src/a.ts"];
+    expect(joined?.lines).toEqual({ covered: 3, found: 4, percent: 75 });
+    expect(joined?.functions).toEqual({ covered: 3, found: 4, percent: 75 });
+    expect(joinCoverage([first])).toEqual(parseLcov(first));
   });
 });

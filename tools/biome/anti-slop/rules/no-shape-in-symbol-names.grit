@@ -10,6 +10,14 @@ or {
   `interface $name { $body }`,
   `import $name from $source`
 } where {
+  // Biome builds the pattern below anew for every name, which took half the time of all these rules.
+  // Plain text settles nearly every name first; these are all the ways to write the word.
+  $name <: includes or {
+    "shape", "shapE", "shaPe", "shaPE", "shApe", "shApE", "shAPe", "shAPE",
+    "sHape", "sHapE", "sHaPe", "sHaPE", "sHApe", "sHApE", "sHAPe", "sHAPE",
+    "Shape", "ShapE", "ShaPe", "ShaPE", "ShApe", "ShApE", "ShAPe", "ShAPE",
+    "SHape", "SHapE", "SHaPe", "SHaPE", "SHApe", "SHApE", "SHAPe", "SHAPE"
+  },
   $name <: r"(?i).*shape.*",
   register_diagnostic(span=$name, message="Rename this symbol for its domain role; `shape` describes structure rather than ownership.", severity="error")
 }

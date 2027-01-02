@@ -1,0 +1,2 @@
+crm/tableLayouts:listForTable for Admin
+  - {"canDelete":true,"columns":["client","stage"],"hidden":["stage"],"id":"<portalTableLayouts Short list>","name":"Short list","sharedRole":"Sales","sort":null}

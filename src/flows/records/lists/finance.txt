@@ -1,0 +1,50 @@
+finance for Admin
+  Journey Textiles | Client: Journey Textiles
+  Journey Textiles | Due: INR 900
+  Journey Textiles | Job Card: JC/SA/001/26-27
+  Journey Textiles | Due date: -
+  Journey Textiles | Status: Future
+  Journey Textiles | Client: Journey Textiles
+  Journey Textiles | Due: INR 3,500
+  Journey Textiles | Job Card: JC/SA/001/26-27
+  Journey Textiles | Due date: 01/11/2026
+  Journey Textiles | Status: Overdue
+  Advance pipeline = INR 4,130
+  Pending reimbursements = INR 40
+  Expense approvals due = INR 2,100
+  under Invoices
+  INV-0 | Invoice: INV-0
+  INV-0 | Expected: INR 900
+  INV-0 | Balance: INR 900
+  INV-0 | Client: Journey Textiles
+  INV-0 | Job Card: JC/SA/001/26-27
+  INV-0 | Due date: -
+  INV-0 | Status: Generated
+  INV-0 | Action: Edit
+  INV-1 | Invoice: INV-1
+  INV-1 | Expected: INR 5,000
+  INV-1 | Balance: INR 3,500
+  INV-1 | Client: Journey Textiles
+  INV-1 | Job Card: JC/SA/001/26-27
+  INV-1 | Due date: 01/11/2026
+  INV-1 | Status: Part Paid
+  INV-1 | Action: Edit
+  Advance pipeline = INR 4,130
+  Pending reimbursements = INR 40
+  Expense approvals due = INR 2,100
+  under Tour-wise P&L
+  Spare Spices | Group: Spare Spices
+  Spare Spices | Revenue: INR 0
+  Spare Spices | Expense: INR 0
+  Spare Spices | Profit: INR 0
+  Spare Spices | Margin: 0%
+  Spare Spices | Job Card: JC/SA/002/26-27
+  Journey Textiles | Group: Journey Textiles
+  Journey Textiles | Revenue: INR 5,900
+  Journey Textiles | Expense: INR 40
+  Journey Textiles | Profit: INR 5,860
+  Journey Textiles | Margin: 99%
+  Journey Textiles | Job Card: JC/SA/001/26-27
+  Advance pipeline = INR 4,130
+  Pending reimbursements = INR 40
+  Expense approvals due = INR 2,100

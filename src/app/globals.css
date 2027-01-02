@@ -1051,6 +1051,38 @@ body {
   }
 }
 
+/* A phone's keyboard lies over the page: the panel ends above it (src/lib/portal/panelKeyboard.ts).
+   The field in use stops clear of the buttons that stay at the panel's end. */
+@media (width < 1024px) {
+  .portal-record-drawer {
+    bottom: var(--portal-panel-keyboard, 0);
+  }
+
+  .portal-record-drawer :is(input, textarea, [role="combobox"]) {
+    scroll-margin-block: 5rem;
+  }
+}
+
+/* A form in the same place, never narrower than the record under it, and the width for a picture or a
+   table, which a record's own drawer asks for with data-wide. */
+@media (min-width: 640px) {
+  .portal-drawer-wide,
+  .portal-record-drawer[data-wide] {
+    width: calc(100vw - 4rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .portal-drawer-form {
+    width: clamp(36rem, 42vw, 40rem);
+  }
+
+  .portal-drawer-wide,
+  .portal-record-drawer[data-wide] {
+    width: min(66rem, calc(100vw - 6rem));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .portal-record-drawer {
     transition-property: opacity;

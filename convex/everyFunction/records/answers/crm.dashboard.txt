@@ -1,0 +1,75 @@
+crm/dashboard:getHomeDecisions for Admin
+  complete: true
+  rows: [{"amount":900,"createdAt":"now","currency":"INR","id":"<approvalRequests #2>","jobCard":{"code":"Office"},"requestCode":"APR-0002","requestedByName":"Admin","summary":"Hotel expense for INR 900","type":"Expense"}]
+  total: 1
+crm/dashboard:getHomeDepartures for Admin
+  complete: true
+  rows: [{"clientName":"Journey Textiles","destination":"Baku","id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","pax":2,"progress":{"complete":true,"rooming":0,"tickets":1,"travellers":4,"visas":0},"tourManagerName":"Outside Manager","travelStartDate":"2026-12-10"},{"clientName":"Spare Spices","destination":"Baku","id":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","pax":2,"progress":{"complete":true,"rooming":0,"tickets":0,"travellers":0,"visas":0},"tourManagerName":"","travelStartDate":"2026-12-10"}]
+  total: 2
+crm/dashboard:getHomeLeave for Admin
+  away: {"complete":true,"rows":[],"total":0,"weekEnd":"2026-11-15","weekStart":"2026-11-09"}
+  pending: {"complete":true,"decidable":1,"rows":[{"canApproveFinal":false,"canApproveHead":true,"canApproveHr":false,"canDelete":true,"canEdit":true,"canReject":true,"createdAt":"now","days":2,"decisionNote":"","department":"General","endDate":"2026-11-26","finalAuthorityName":"","finalDecisionNote":"","finalReviewStatus":"Approved","finalReviewedByName":"","fiscalYear":"2026-2027","headApproverName":"","headDecisionNote":"","headReviewStatus":"Pending","headReviewedByName":"","headReviewerRole":"Sales Head","hrCopyName":"","hrReviewStatus":"Pending","hrReviewedByName":"","id":"<staffLeaveRecords #1>","leaveType":"Casual","reason":"Family","staffEmail":"sales@citius.test","staffId":"<staffUsers Sales>","staffName":"Sales","startDate":"2026-11-25","status":"Pending","updatedAt":"now"}],"total":1}
+crm/dashboard:getHomeOverdue for Admin
+  amount: 3500
+  complete: true
+  rows: [{"balanceAmount":3500,"clientName":"Journey Textiles","dueDate":"2026-11-01","id":"<invoices INV-1>","invoiceNumber":"INV-1","jobCode":"JC/SA/001/26-27"}]
+  total: 1
+crm/dashboard:getHomeQueries for Admin
+  breakdown: null
+  complete: true
+  needs: [{"query":{"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Priced Paper","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Proposal in progress","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Priced Paper>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":{"costPrice":1600,"handedOffRevision":null,"proposalCode":"P-0001","proposalId":"<proposals Priced Paper>","proposalRevision":1,"status":"Draft","updatedAt":"now"},"queryCode":"Q-0002","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"},"reason":"send","since":"now"},{"query":{"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Asked Mills","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Query Received","contractingVisaCost":0,"createdAt":"now","destination":"Baku","id":"<queries Asked Mills>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":2,"proposalDocument":null,"proposalPreview":null,"queryCode":"Q-0001","queryType":"MICE","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"<staffUsers Ticketing>","ticketingOwnerName":"Ticketing","ticketingScope":"International","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"International Travel"},"reason":"costing","since":"now"},{"query":{"acceptedProposalId":null,"approxMargin":null,"attachmentCount":0,"attachments":[],"batchingNotes":"","budgetAmount":0,"clientName":"Cement Works","commercialProjectionState":"ready","confirmedAt":null,"contractingAirlinesCost":0,"contractingLandCost":0,"contractingOwnerId":"<staffUsers Contracting Cement>","contractingOwnerName":"Contracting Cement","contractingStageChangedAt":"now","contractingStatus":"Query Received","contractingVisaCost":0,"createdAt":"now","destination":"Goa","id":"<queries Cement Works>","jobCardCode":null,"jobCardId":null,"leadStage":"Proposal","lostReason":"","notes":"","paxCount":40,"proposalDocument":null,"proposalPreview":null,"queryCode":"Q-0004","queryType":"Cement","salesOwnerName":"Sales Cement","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","submittedToContractingAt":"now","ticketingOwnerId":"","ticketingOwnerName":"","ticketingScope":"Domestic","travelEndDate":"2026-12-15","travelInBatches":false,"travelStartDate":"2026-12-10","travelType":"Domestic Travel"},"reason":"costing","since":"now"}]
+  needsTotal: 3
+  openTotal: 3
+crm/dashboard:getHomeTrend for Admin
+  complete: true
+  measure: "confirmed"
+  points: [{"confirmed":0,"month":"2026-06"},{"confirmed":0,"month":"2026-07"},{"confirmed":0,"month":"2026-08"},{"confirmed":0,"month":"2026-09"},{"confirmed":0,"month":"2026-10"},{"confirmed":3,"month":"2026-11"}]
+  undated: 0
+crm/dashboard:getPortalDashboardActivity for Admin
+  - {"action":"room_kind_set","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #77>","message":"JC/SA/001/26-27: Room 2 is a Single room"}
+  - {"action":"room_set","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","id":"<activityLogs #76>","message":"Asha Rao: put in Room 2"}
+  - {"action":"rooms_given_each","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #75>","message":"JC/SA/001/26-27: a room each for 1 person"}
+  - {"action":"visa_desk_checked","actorName":"Operations","createdAt":"now","entityId":"<travellers Nila Rao>","entityType":"passport","id":"<activityLogs #74>","message":"Visa desk checked the passport"}
+  - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #73>","message":"Announcement sent to 1 traveller"}
+  - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #72>","message":"Announcement sent to 4 travellers"}
+  - {"action":"draft_saved","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","id":"<activityLogs #71>","message":"JC/SA/001/26-27 internal tour report draft saved"}
+  - {"action":"imported","actorName":"Ticketing","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"flightGroup","id":"<activityLogs #70>","message":"1 flight segments imported for JC/SA/001/26-27"}
+crm/dashboard:getPortalDashboardCapacity for Admin
+  capacity: [{"averageLoad":3,"load":3,"role":"Sales","severity":"normal","staffCount":1},{"averageLoad":3,"load":5,"role":"Contracting","severity":"normal","staffCount":2},{"averageLoad":1,"load":1,"role":"Operations","severity":"normal","staffCount":2},{"averageLoad":1,"load":2,"role":"Ticketing","severity":"normal","staffCount":2},{"averageLoad":1,"load":1,"role":"Contracting Cement","severity":"normal","staffCount":1},{"averageLoad":1,"load":1,"role":"Sales Cement","severity":"normal","staffCount":1},{"averageLoad":0,"load":0,"role":"Admin","severity":"normal","staffCount":1},{"averageLoad":0,"load":0,"role":"Directors","severity":"normal","staffCount":1}]
+  myTeam: [{"department":"Admin","email":"admin@citius.test","function":"Admin","id":"<staffUsers Admin>","location":"","name":"Admin"}]
+crm/dashboard:getPortalMetricCoverage for Admin
+  bucketCount: 1
+  complete: true
+  completedSources: ["approvalRequests","expenseEntries","invoices","jobCards","pnrs","proposals","queries","tickets","travellers","visaRecords"]
+  detailRowLimit: 240
+  dirty: {"hasPending":false,"oldestUpdatedAt":null}
+  errorSummary: null
+  freshnessMinutes: 15
+  generation: 1
+  lastCompletedAt: "now"
+  state: "ready"
+  updatedAt: "now"
+  version: 5
+crm/dashboard:getPortalSummary for Admin
+  activeTours: [{"clientName":"Spare Spices","contractingOwnerName":"Contracting","destination":"Baku","id":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","pax":2,"queryCode":"Q-0007","status":"Open","ticketProgress":0,"ticketingOwnerName":"Ticketing","travelStartDate":"2026-12-10","visaProgress":0},{"clientName":"Journey Textiles","contractingOwnerName":"Contracting","destination":"Baku","id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","pax":2,"queryCode":"Q-0006","status":"Open","ticketProgress":25,"ticketingOwnerName":"Ticketing","travelStartDate":"2026-12-10","visaProgress":0}]
+  aggregateCoverage: {"bucketCount":1,"complete":true,"completedSources":["approvalRequests","expenseEntries","invoices","jobCards","pnrs","proposals","queries","tickets","travellers","visaRecords"],"detailRowLimit":240,"dirty":{"hasPending":false,"oldestUpdatedAt":null},"errorSummary":null,"freshnessMinutes":15,"generation":1,"lastCompletedAt":"now","state":"ready","updatedAt":"now","version":5}
+  capacity: []
+  closedQueriesByType: [{"count":0,"type":"MICE"},{"count":0,"type":"MICE Bidding"},{"count":0,"type":"Cement"},{"count":0,"type":"Cement Bidding"},{"count":0,"type":"FIT"},{"count":0,"type":"Family Group"},{"count":0,"type":"B2B"},{"count":0,"type":"Spiritual"}]
+  confirmedQueriesByType: [{"count":3,"type":"MICE"},{"count":0,"type":"MICE Bidding"},{"count":0,"type":"Cement"},{"count":0,"type":"Cement Bidding"},{"count":0,"type":"FIT"},{"count":0,"type":"Family Group"},{"count":0,"type":"B2B"},{"count":0,"type":"Spiritual"}]
+  departmentWorkflow: [{"label":"Sales open leads","percent":57,"value":4},{"label":"Contracting in progress","percent":43,"value":3},{"label":"Ops active groups","percent":100,"value":2},{"label":"Ticketing issued","percent":25,"value":1},{"label":"Finance pending","percent":25,"value":4400}]
+  generatedAt: "now"
+  metricTrends: {"activeQueries":{"delta":4,"direction":"up"},"confirmedJobs":{"delta":3,"direction":"up"},"departures30d":{"delta":2,"direction":"up"},"jobCardsOpen":{"delta":2,"direction":"up"},"proposalsSent":{"delta":4,"direction":"up"}}
+  metrics: {"activeQueries":4,"confirmedJobs":3,"departures30d":2,"jobCardsOpen":2,"jobCardsPending":1,"outstandingAmount":4400,"paymentPending":2,"pendingApprovals":1,"proposalsSent":4,"revenuePipeline":5900,"ticketsIssued":2,"ticketsPending":0,"visaPending":3}
+  myTeam: []
+  overdueInvoices: [{"balanceAmount":3500,"clientName":"Journey Textiles","dueDate":"2026-11-01","id":"<invoices INV-1>","invoiceNumber":"INV-1"}]
+  ownedWorkSla: {"items":[{"count":1,"href":"/portal/approvals?open=approval&id=<approvalRequests #2>","label":"Approvals pending","oldestDays":0},{"count":1,"href":"/portal/finance?open=invoice&id=<invoices INV-1>","label":"Overdue invoices","oldestDays":0},{"count":1,"href":"/portal/accounts/job-cards?open=jobCard&queryId=<queries Waiting Weavers>","label":"Job cards to open","oldestDays":0}],"oldestDays":0,"totalOpen":3}
+  partialTotals: []
+  pipelineSnapshot: [{"count":0,"stage":"Inquiry","value":0,"weighted":0},{"count":4,"stage":"Proposal","value":0,"weighted":0},{"count":0,"stage":"Negotiation","value":0,"weighted":0},{"count":3,"stage":"Confirmation","value":0,"weighted":0},{"count":0,"stage":"Lost","value":0,"weighted":0}]
+  progress: {"guestData":{"done":0,"percent":0,"total":4},"passport":{"done":1,"percent":25,"total":4},"payment":{"done":1500,"percent":25,"total":5900},"rooming":{"done":0,"percent":0,"total":4},"tickets":{"done":1,"percent":25,"total":4},"tourManager":{"done":4,"percent":100,"total":4},"visas":{"done":0,"percent":0,"total":4}}
+  queriesByType: [{"count":3,"type":"MICE"},{"count":0,"type":"MICE Bidding"},{"count":1,"type":"Cement"},{"count":0,"type":"Cement Bidding"},{"count":0,"type":"FIT"},{"count":0,"type":"Family Group"},{"count":0,"type":"B2B"},{"count":0,"type":"Spiritual"}]
+  recentActivity: []
+  ticketAttentionQueue: []
+  ticketingStats: {"cancelReq":0,"onHold":0,"reissue":0,"upcomingDep":2}
+  totalsFromNewest: null
+  upcomingDepartures: [{"clientName":"Spare Spices","contractingOwnerName":"Contracting","destination":"Baku","id":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","pax":2,"queryCode":"Q-0007","readiness":"Docs pending","ticketingOwnerName":"Ticketing","tourManagerName":"","travelStartDate":"2026-12-10"},{"clientName":"Journey Textiles","contractingOwnerName":"Contracting","destination":"Baku","id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","pax":2,"queryCode":"Q-0006","readiness":"Docs pending","ticketingOwnerName":"Ticketing","tourManagerName":"Outside Manager","travelStartDate":"2026-12-10"}]
+  urgentActions: [{"createdAt":"now","entityId":"<approvalRequests #2>","entityType":"approval","href":"/portal/approvals?open=approval&id=<approvalRequests #2>","id":"<approvalRequests #2>","label":"APR-0002 approval pending: Hotel expense for INR 900","type":"approvals"},{"createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","href":"/portal/finance?open=invoice&id=<invoices INV-1>","id":"<invoices INV-1>","label":"INV-1 has overdue balance","type":"finance"},{"createdAt":"now","entityId":"<queries Waiting Weavers>","entityType":"query","href":"/portal/accounts/job-cards?open=jobCard&queryId=<queries Waiting Weavers>","id":"<queries Waiting Weavers>","label":"Q-0005 needs Job Card creation","type":"accounts"}]

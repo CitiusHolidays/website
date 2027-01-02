@@ -146,7 +146,7 @@ async function person(t: TestDb, name: string) {
       email,
       emailNormalized: email,
       name,
-      roles: ["Admin", "Sales", "Contracting", "Ticketing"],
+      roles: ["Admin", "Sales", "Contracting", "Operations", "Ticketing"],
       updatedAt: NOW,
     });
   });
@@ -215,6 +215,40 @@ const people = ({ asha, bina, chitra }: Office, fields: string[]) => {
   return { mine: all(asha.id), opened: all(chitra.id), theirs: all(bina.id) };
 };
 
+/** A session of chitra's, which bina and asha look at. */
+const session = async ({ add, chitra }: Office) => {
+  const officeId = await add("offices", {
+    active: true,
+    code: "PUNE",
+    createdAt: NOW,
+    name: "Pune",
+    updatedAt: NOW,
+  });
+  return await add("officeCheckIns", {
+    admission: "admitted",
+    clockIn: {
+      enforcementMode: "report_only",
+      evaluatedAt: NOW,
+      outcome: "pass",
+      requirement: "network",
+      wouldBlock: false,
+    },
+    clockInAt: NOW - 5 * 3_600_000,
+    createdAt: NOW,
+    // SAFETY: `add` returns the id of the row it added.
+    officeId: officeId as Id<"offices">,
+    source: "self",
+    staffId: chitra.id,
+    status: "open",
+    updatedAt: NOW,
+    workDate: "2026-12-22",
+  });
+};
+const hoursAgo = (clockInAt: number, clockOutAt: number) => ({
+  clockInAt: NOW - clockInAt * 3_600_000,
+  clockOutAt: NOW - clockOutAt * 3_600_000,
+});
+
 /** One record for every form, as little of it as the form needs. */
 const CASES = {
   "crm/commercialFiles:updateNote": async ({ add, query, t }) => {
@@ -276,6 +310,14 @@ const CASES = {
       }),
     },
   }),
+  "crm/jobCards:assignContractingOwner": async (o) => ({
+    record: { jobCardId: o.jobCardId },
+    values: people(o, ["staffId"]),
+  }),
+  "crm/jobCards:assignOperationsOwner": async (o) => ({
+    record: { jobCardId: o.jobCardId },
+    values: people(o, ["staffId"]),
+  }),
   "crm/jobCards:update": async ({ jobCardId }) => ({ record: { jobCardId } }),
   "crm/jobCards:updateTravelBatch": async (o) => ({
     record: {
@@ -304,6 +346,32 @@ const CASES = {
       }),
     },
   }),
+  "crm/officeCheckInAdmin:assignStaffOffice": async ({ add, chitra }) => {
+    const [mine, opened, theirs] = await Promise.all(
+      PEOPLE.map((name) =>
+        add("offices", {
+          active: true,
+          code: name.toUpperCase(),
+          createdAt: NOW,
+          name: `Zimt${name}`,
+          updatedAt: NOW,
+        })
+      )
+    );
+    return {
+      record: { reason: "Made up", staffId: chitra.id },
+      values: {
+        mine: { officeId: mine },
+        opened: { officeId: opened },
+        theirs: { officeId: theirs },
+      },
+    };
+  },
+  "crm/officeCheckIns:correctTimes": async (o) => ({
+    record: { checkInId: await session(o), reason: "Made up" },
+    values: { mine: hoursAgo(4, 1), opened: hoursAgo(5, 1.5), theirs: hoursAgo(3, 2) },
+  }),
+  "crm/officeCheckIns:review": async (o) => ({ record: { checkInId: await session(o) } }),
   "crm/ops:updateHotel": async ({ add, jobCardId }) => ({
     record: { hotelId: await add("hotels", { ...stamps, jobCardId, name: "Inn" }) },
     skip: ["travelBatchId"],
@@ -380,9 +448,17 @@ const CASES = {
       "proposalRevision",
     ],
   }),
+  "crm/queries:assignContracting": async (o) => ({
+    record: { queryId: await o.query("Q-1") },
+    values: people(o, ["staffId"]),
+  }),
   "crm/queries:assignQueryTeams": async (o) => ({
     record: { queryId: await o.query("Q-1") },
     values: people(o, ["contractingStaffId", "ticketingStaffId"]),
+  }),
+  "crm/queries:assignQueryTicketing": async (o) => ({
+    record: { queryId: await o.query("Q-1") },
+    values: people(o, ["staffId"]),
   }),
   "crm/queries:update": async ({ query }) => ({
     record: { queryId: await query("Q-1") },
@@ -424,6 +500,10 @@ const CASES = {
       }),
     },
     skip: ["jobCardId"],
+  }),
+  "crm/ticketing:assignTicketingOwner": async (o) => ({
+    record: { jobCardId: o.jobCardId },
+    values: people(o, ["staffId"]),
   }),
   "crm/ticketing:updatePnr": async ({ add, jobCardId }) => ({
     record: {
@@ -470,6 +550,9 @@ const CASES = {
       opened: { parentalConsentReceived: true },
       theirs: { parentalConsentReceived: true },
     },
+  }),
+  "crm/travellers:updateCallingStatus": async ({ traveller }) => ({
+    record: { travellerId: await traveller() },
   }),
   "crm/visa:updateRecord": async ({ add, jobCardId, traveller }) => ({
     record: {
@@ -633,7 +716,8 @@ describe.each(forms.filter(isRecordOfFields))("$name", ({ fields, name }) => {
       }
     }
     const again = await save({ ...opened, ...changedMeanwhile.now }, { answersClash: true });
-    expect(again).not.toHaveProperty("changedMeanwhile");
+    // Some commands answer with nothing.
+    expect(again ?? {}).not.toHaveProperty("changedMeanwhile");
     const typed = textsOf(mine).filter((text) => !/^\d{2}\//.test(text));
     expect(foundIn(JSON.stringify(await everything(o.t)), typed)).toEqual(typed);
   });

@@ -6,10 +6,11 @@ import { ChevronRight, Plus } from "lucide-react";
 import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import {
   describeOfficeCheck,
   ENFORCEMENT_LABELS,
@@ -186,11 +187,9 @@ function AddOfficeForm({
         name: name.trim().length < 2 ? "Enter a name of 2 letters or more." : null,
       })}
     >
+      <PanelHead title="Add an office" />
       <DialogBody>
-        <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-          Add an office
-        </ControlledDialogTitle>
-        <div className="mt-5 grid gap-4">
+        <div className="grid gap-4">
           <OfficeField
             fieldKey="name"
             label="Name"

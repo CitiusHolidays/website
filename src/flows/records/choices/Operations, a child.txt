@@ -1,0 +1,125 @@
+Operations, a child
+  crm/travellers:update
+    answersClash = true
+    marketingConsentNote = "Typed How we know"
+    parentalConsentNote = "Typed Note on the consent"
+    parentalConsentReceived = false
+    seen.marketingConsentNote = ""
+    seen.parentalConsentNote = ""
+    seen.parentalConsentReceived = false
+    travellerId = "<travellers Tara Rao>"
+    Visa: No visa needed
+    Visa: Visa on arrival
+    Visa: Not started
+    Visa: Getting ready, list sent
+    Visa: Getting ready, papers to come
+    Visa: Getting ready, papers checked
+    Visa: Getting ready, appointment made
+    Visa: Applied
+    Visa: Applied, waiting for an answer
+    Visa: Applied again
+    Visa: Refused
+    Welcome call: Called
+    Welcome call: No answer
+    Food: Not recorded
+      but seen.foodPreference = "Veg"
+    Food: Non-Veg
+      but foodPreference = "Non-Veg"
+      but seen.foodPreference = "Veg"
+    Food: Jain
+      but foodPreference = "Jain"
+      but seen.foodPreference = "Veg"
+    Group: Group 2, 10 to 15 Dec
+      but seen.travelBatchId = "<travelBatches #1>"
+      but travelBatchId = "<travelBatches #2>"
+    Adult or child: Not recorded
+      not parentalConsentNote = "Typed Note on the consent"
+      not parentalConsentReceived = false
+      but isMinor = null
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+      but seen.isMinor = true
+    Adult or child: Adult
+      not parentalConsentNote = "Typed Note on the consent"
+      not parentalConsentReceived = false
+      but isMinor = false
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+      but seen.isMinor = true
+    Parent or guardian: Nobody yet
+      but guardianTravellerIds = []
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Parent or guardian: Nila Rao
+      but guardianTravellerIds = ["<travellers Nila Rao>"]
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Parent or guardian: Ravi Rao
+      but guardianTravellerIds = ["<travellers Ravi Rao>"]
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Second parent or guardian: Asha Rao
+      but guardianTravellerIds = ["<travellers Asha Rao>"]
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Second parent or guardian: Nila Rao
+      but guardianTravellerIds = ["<travellers Asha Rao>","<travellers Nila Rao>"]
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Second parent or guardian: Ravi Rao
+      but guardianTravellerIds = ["<travellers Asha Rao>","<travellers Ravi Rao>"]
+      but seen.guardianTravellerIds = ["<travellers Asha Rao>"]
+    Parent's consent received: Yes
+      not parentalConsentReceived = false
+      but parentalConsentReceived = true
+    Offers by email: Said yes
+      but marketingConsent = "granted"
+      but seen.marketingConsent = "not_recorded"
+    Offers by email: Took it back
+      but marketingConsent = "withdrawn"
+      but seen.marketingConsent = "not_recorded"
+    Needs a flight inside India: Yes
+      but domesticTravelRequired = true
+      but seen.domesticTravelRequired = false
+    Arrives early: Yes
+      but arrivingEarly = true
+      but seen.arrivingEarly = false
+    Stays longer: Yes
+      but extensionOfTour = true
+      but seen.extensionOfTour = false
+    Guest type: Not recorded
+      but seen.guestType = "Client"
+    Guest type: Employee
+      but guestType = "Employee"
+      but seen.guestType = "Client"
+    Guest type: VIP
+      but guestType = "VIP"
+      but seen.guestType = "Client"
+    Who pays: Not recorded
+      but seen.paymentType = "Company Paid"
+    Who pays: Self Paid
+      but paymentType = "Self Paid"
+      but seen.paymentType = "Company Paid"
+    Who pays: Upgraded Self Paid
+      but paymentType = "Upgraded Self Paid"
+      but seen.paymentType = "Company Paid"
+    every field typed again
+      not marketingConsentNote = "Typed How we know"
+      not parentalConsentNote = "Typed Note on the consent"
+      but biometricAppointmentDate = "2026-12-25"
+      but contactNo = "+919800000078"
+      but email = "again@public.test"
+      but fullName = "Again Given names Again Surname"
+      but gender = "Again Man or woman"
+      but givenName = "Again Given names"
+      but guestCompanions = "Again Travelling with"
+      but marketingConsentNote = "Again How we know"
+      but parentalConsentNote = "Again Note on the consent"
+      but seen.biometricAppointmentDate = "2027-08-14"
+      but seen.contactNo = "+919800000012"
+      but seen.email = "tara@guests.test"
+      but seen.fullName = "Tara Rao"
+      but seen.gender = "Tara's gender"
+      but seen.givenName = "Tara's given name"
+      but seen.guestCompanions = "Tara's guest companions"
+      but seen.specialRequests = "Tara's special requests"
+      but seen.surname = "Tara's surname"
+      but seen.travelDate = "2027-08-12"
+      but seen.travelHub = "Tara's travel hub"
+      but specialRequests = "Again Special requests"
+      but surname = "Again Surname"
+      but travelDate = "2026-12-25"
+      but travelHub = "24/12/2026"

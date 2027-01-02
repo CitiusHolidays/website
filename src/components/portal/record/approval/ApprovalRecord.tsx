@@ -10,6 +10,7 @@ import { openQueryAttachment } from "../../workspace/portalWorkspaceListHelpers"
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { useActiveLocalReferenceDate } from "../../workspace/usePortalReferenceClock";
 import { useRowDecisions } from "../../workspace/useRowDecisions";
+import { editedLine } from "../editedLine";
 import {
   RecordBody,
   RecordHeader,
@@ -70,6 +71,7 @@ function ApprovalDocument({
         actions={menu}
         area={AREA}
         code={approval.requestCode}
+        edited={editedLine(approval.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="approval" status={approval.status} />}

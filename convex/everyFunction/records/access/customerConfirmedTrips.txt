@@ -1,0 +1,10 @@
+customerConfirmedTrips:getMyConfirmedTripPackets (query)
+  yes 0 rows (a): every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  yes 0 rows (b): Signed out
+customerConfirmedTrips:grantConfirmedTripEntitlement (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Confirmed Query not found: Sales Cement
+customerConfirmedTrips:listAccountHolderOptions (query)
+  yes 2 rows: Admin, Directors, Sales, Sales Head, Sales Cement, Director Cement
+  no  FORBIDDEN: everyone else

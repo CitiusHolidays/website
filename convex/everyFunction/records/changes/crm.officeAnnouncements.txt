@@ -1,0 +1,4 @@
+crm/officeAnnouncements:send by Operations
+  answers {"id":"<new fieldAnnouncements>","recipientCount":4}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"Announcement sent to 4 travellers","metadata":null}
+  + fieldAnnouncements {"audience":"trip","authorName":"Operations","authorStaffId":"<staffUsers Operations>","body":"The bus leaves at nine.","clientAnnouncementId":"00000000-0000-4000-8000-000000000072","createdAt":"now","jobCardId":"<jobCards Journey Textiles>","recipientTravellerIds":["<travellers Asha Rao>","<travellers Ravi Rao>","<travellers Nila Rao>","<travellers Tara Rao>"],"seenByTravellerIds":[],"sharedAt":"now","source":"office","updatedAt":"now"}

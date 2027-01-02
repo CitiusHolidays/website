@@ -1,0 +1,154 @@
+activity
+  All
+  Unread
+dashboard
+  30d
+  Add expense
+  All time
+  Custom
+  Journey Textiles
+  Period: All time
+  See all departures
+  This month
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+flights
+  Filters
+  PNRs
+  Schedule
+job-cards
+  Client
+  Columns
+  Destination
+  Filters
+  Job code
+  More actions for JC-0001
+  Open JC-0001
+  Ops owner
+  Pax
+  Status
+  Tour Manager
+  Travel dates
+office-check-in
+seat-allocation
+  Columns
+  Filters
+ticketing
+  All tickets
+  Columns
+  Copy PNR JRNY01
+  FIT tickets–
+  Filters
+  Group tickets–
+  Issued–
+  Job Card
+  Name change
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  PNRs–
+  Pending–
+  Refund pending
+  Reissue
+  Seats issued–
+  Status
+  Ticket number
+  Traveller
+ticketing, the pnr opened
+  Close PNR
+  Copy PNR JRNY01
+  JC-0001
+tickets
+  Columns
+  Copy PNR JRNY01
+  Filters
+  Job Card
+  Needs attention: Pending issue: ticket not issued
+  Open Asha Rao
+  PNR
+  Status
+  Ticket number
+  Travel date
+  Traveller
+tickets, the ticket opened
+  Close ticket
+  Copy PNR JRNY01
+  JC-0001
+  Next ticket
+  Previous ticket
+operations todo
+operations trips
+  Calendar
+  Journey TextilesBaku, 1 of 2 people
+  No tour manager yetDue by 20 Nov
+  Show trips that have ended
+  Trips
+  Whose trips
+operations calendar
+  Calendar
+  Four weeks earlier
+  Four weeks later
+  Journey TextilesBaku, 1 of 2 people
+  No tour manager yetby 20 Nov
+  Today
+  Trips
+  Whose trips
+operations hotels
+operations managers
+operations people
+  Asha Rao
+  Columns
+  Filter
+  Food
+  Kind of room
+  Leaves from
+  Name
+  Ticket
+  Trip
+  Welcome call
+operations trip
+  Asha Rao
+  Calendar
+  Columns
+  Filter
+  Food
+  Kind of room
+  Leaves from
+  Name
+  See who
+  Ticket
+  TicketsWaiting for Ticketing: 1 person has no ticket yet
+  Tour managerNo tour manager yet
+  Trip details
+  Trips
+  VisasAfter the passports are in
+  Welcome call
+beside the trip, details
+  Close
+  JC-0001
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, hotel
+  Close
+beside the trip, person
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, rooms
+  Close
+beside the trip, sheets
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tickets
+  Asha Rao
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, tourManager
+  Close
+  Journey Textiles Baku, 27 Nov to 2 Dec, 1 of 2 people
+beside the trip, visas
+  Close

@@ -57,6 +57,8 @@
         "@biomejs/biome": "2.5.11",
         "@context-dot-dev/blood-browser": "0.1.14",
         "@edge-runtime/vm": "^5.0.0",
+        "@fontsource-variable/inter": "6.0.2",
+        "@fontsource/poppins": "6.0.0",
         "@mediapipe/tasks-vision": "1.2.2",
         "@next/playwright": "16.5.3",
         "@oxlint/plugins": "1.99.0",
@@ -93,6 +95,7 @@
     },
   },
   "patchedDependencies": {
+    "jsdom@30.1.3": "patches/jsdom@30.1.3.patch",
     "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
     "convex-test@0.0.76": "patches/convex-test@0.0.76.patch",
   },
@@ -344,6 +347,10 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.9", "", { "dependencies": { "@floating-ui/dom": "^1.8.0" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-JDjEFGCpImxDCA7JJKviA0M9+RtmJdj0m/NVU5IMgBK+AmZouAQQ7/+2GLH0GXXY0YMw9oXPB8hKdbPYg5QLYg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
+
+    "@fontsource-variable/inter": ["@fontsource-variable/inter@6.0.2", "", {}, "sha512-uAlj+iKhhJb1UCISBoaEvsUrZXHK/ku2MP63EB9jTkODXic6Huob0PSAkXhWLuGEN7Ug5lpjDtGF/T56ku3tNA=="],
+
+    "@fontsource/poppins": ["@fontsource/poppins@6.0.0", "", {}, "sha512-H1aENz9cCd0b5L5S/wFGo7/kyFzX0JpJ4jwjw3xpVstzbIKjnpgZ4oRmVx0ALn57+0OvrHq+0zf4e14ZiCO9TA=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 

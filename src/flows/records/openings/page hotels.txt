@@ -1,0 +1,7 @@
+hotels
+  Open Journey Textiles, Group 1
+    opens /portal/operations/hotels?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  Open Journey Textiles, Group 2
+    opens /portal/operations/hotels?thing=rooms.<jobCards Journey Textiles>~<travelBatches #2>
+  Add a hotel for Spare Spices
+    opens /portal/operations/hotels?thing=hotel.<jobCards Spare Spices>.new

@@ -1,0 +1,13 @@
+add 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Add a person
+  Only for somebody whose passport is not here yet. A passport adds its own person.
+  Given names holds ""
+  Surname holds ""
+  Sex * required
+  [Sex: Choose]
+  Phone, with country code holds ""
+  Group
+  [Group: Group 1, 10 to 15 Dec]
+  [Add]

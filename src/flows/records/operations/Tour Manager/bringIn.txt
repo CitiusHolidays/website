@@ -1,0 +1,4 @@
+bringIn 1 for Tour Manager
+  Sheets
+  [Close]
+  Only Operations can bring in a sheet.

@@ -9,7 +9,12 @@ import {
   requiresNetwork,
   validateBranchRule,
 } from "@convex/crm/officeCheckInVerification";
-import { reasonProblem } from "./presentation";
+import {
+  ENFORCEMENT_LABELS,
+  NETWORK_KIND_LABELS,
+  REQUIREMENT_CHOICES,
+  reasonProblem,
+} from "./presentation";
 
 /**
  * The office settings form as plain text, and the checks that turn it into a
@@ -118,6 +123,126 @@ export function draftFromRule(rule: SavedRule | null, officeName: string): RuleD
     timeZone: rule?.timeZone ?? DEFAULT_OFFICE_TIME_ZONE,
   };
 }
+
+/** What the form calls each part that two people can both change. The reason is each one's own. */
+const PART_LABELS = {
+  accuracy: "Accuracy limit (metres)",
+  location: "Office location",
+  mode: "Mode",
+  networks: "Office internet addresses",
+  radius: "Radius (metres)",
+  requirement: "What should we check?",
+  timeZone: "Time zone",
+} satisfies Partial<Record<keyof RuleDraft, string>>;
+type Part = keyof typeof PART_LABELS;
+// SAFETY: the keys of an object written out above.
+const PARTS = Object.keys(PART_LABELS) as Part[];
+
+const addressText = (networks: readonly NetworkDraft[]) =>
+  networks
+    .flatMap(({ cidr, kind, label }) =>
+      cidr.trim() || label.trim() ? [`${label} ${cidr} (${NETWORK_KIND_LABELS[kind]})`.trim()] : []
+    )
+    .join(", ");
+
+function partInWords(draft: RuleDraft, part: Part) {
+  switch (part) {
+    case "mode":
+      return ENFORCEMENT_LABELS[draft.mode];
+    case "networks":
+      return addressText(draft.networks);
+    case "requirement":
+      return REQUIREMENT_CHOICES.find(({ value }) => value === draft.requirement)?.label ?? "";
+    default:
+      return draft[part];
+  }
+}
+
+const sameAddress = (one: NetworkDraft, other: NetworkDraft) =>
+  one.cidr.trim() === other.cidr.trim() &&
+  one.kind === other.kind &&
+  one.label.trim() === other.label.trim();
+const atAddress = (networks: readonly NetworkDraft[], { cidr }: NetworkDraft) =>
+  networks.find((entry) => entry.cidr.trim() === cidr.trim());
+
+/**
+ * The addresses one by one, so that what a colleague added, changed or removed stays beside what this
+ * person typed. Each line keeps the key it has on the screen. `isClash`: both changed the same line.
+ */
+function overNewerAddresses(
+  typed: readonly NetworkDraft[],
+  opened: readonly NetworkDraft[],
+  saved: readonly NetworkDraft[]
+) {
+  let isClash = false;
+  const now = saved.map((entry) => {
+    const key = atAddress(opened, entry)?.key ?? crypto.randomUUID();
+    return { ...entry, key };
+  });
+  const networks = now.flatMap((entry) => {
+    const before = opened.find(({ key }) => key === entry.key);
+    const mine = typed.find(({ key }) => key === entry.key);
+    if (!before) {
+      // New from the colleague. The same address added here as well is one line.
+      const added = atAddress(typed, entry);
+      isClash ||= added !== undefined && !sameAddress(added, entry);
+      return added ? [] : [entry];
+    }
+    const isTheirs = !sameAddress(before, entry);
+    if (!mine) {
+      isClash ||= isTheirs;
+      return [];
+    }
+    if (sameAddress(mine, before)) {
+      return [entry];
+    }
+    isClash ||= isTheirs && !sameAddress(mine, entry);
+    return [mine];
+  });
+  const kept = new Set(networks.map(({ key }) => key));
+  for (const mine of typed) {
+    const before = opened.find(({ key }) => key === mine.key);
+    // A line that was left alone and is not saved any more went with the colleague's save.
+    if (!(kept.has(mine.key) || (before && sameAddress(mine, before)))) {
+      isClash ||= before !== undefined && before.cidr.trim() !== "";
+      networks.push(mine);
+    }
+  }
+  return { isClash, networks, now };
+}
+
+/**
+ * A colleague saved the settings while this form was open. The form goes on from what is saved now:
+ * `opened` is that, and in `draft` a part this person left alone takes it, while a part they changed
+ * keeps what they typed. `told` says what changed under their hands, or nothing when nobody changed the
+ * same part.
+ */
+export function overNewerRule(draft: RuleDraft, opened: RuleDraft, now: RuleDraft) {
+  const addresses = overNewerAddresses(draft.networks, opened.networks, now.networks);
+  const isSame = (one: RuleDraft, other: RuleDraft, part: Part) =>
+    partInWords(one, part).trim() === partInWords(other, part).trim();
+  const untouched = PARTS.filter((part) => isSame(draft, opened, part));
+  const clashes = PARTS.filter((part) =>
+    part === "networks"
+      ? addresses.isClash
+      : !(isSame(draft, opened, part) || isSame(now, opened, part) || isSame(now, draft, part))
+  ).map((part) => {
+    const words = partInWords(now, part).trim();
+    return words ? `“${PART_LABELS[part]}” is now ${words}` : `“${PART_LABELS[part]}” is now empty`;
+  });
+  return {
+    draft: {
+      ...draft,
+      ...Object.fromEntries(untouched.map((part) => [part, now[part]])),
+      networks: addresses.networks,
+      reason: draft.reason === opened.reason ? now.reason : draft.reason,
+    },
+    opened: { ...now, networks: addresses.now },
+    told: clashes.length > 0 ? `${clashes.join(". ")}. ${SAVED_MEANWHILE}` : "",
+  };
+}
+const SAVED_MEANWHILE =
+  "Someone else saved that while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.";
 
 function wholeNumber(text: string) {
   const trimmed = text.trim();

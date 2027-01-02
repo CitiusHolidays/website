@@ -1,0 +1,15 @@
+crm/expenseAttachmentActions:attachProof (action)
+  yes done: Admin, Directors, Sales, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachmentActions:generateUploadUrl (action)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachmentActions:getDownloadFile (action)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachmentActions:getDownloadUrl (action)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/expenseAttachmentActions:removeProof (action)
+  yes done: Admin, Directors, Finance, Director Cement
+  no  FORBIDDEN: everyone else

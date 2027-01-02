@@ -1,0 +1,23 @@
+group 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Add a group
+  For people who go on different dates. Then you can move people into it.
+  Leaves on holds "10/12/2026"
+  Open calendar picker holds "2026-12-10"
+  Comes back on holds "15/12/2026"
+  Open calendar picker holds "2026-12-15"
+  Number of people holds ""
+  Where to holds "Baku"
+  [Save]
+group 2 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Change Group 1
+  Leaves on holds "10/12/2026"
+  Open calendar picker holds "2026-12-10"
+  Comes back on holds "15/12/2026"
+  Open calendar picker holds "2026-12-15"
+  Number of people holds "2"
+  Where to holds "Baku"
+  [Save]

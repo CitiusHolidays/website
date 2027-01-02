@@ -1,0 +1,84 @@
+crm/finance:getExpenseListRow for Admin
+  amount: 300
+  approvalStatus: "Pending"
+  canApproveFinance: false
+  canApproveManager: false
+  canDelete: true
+  canEdit: true
+  canSetPaidBack: false
+  canSubmit: true
+  cardAmount: 300
+  cashAmount: 0
+  category: "Visa"
+  clientName: ""
+  createdAt: "now"
+  currency: "INR"
+  epayAmount: 0
+  expenseDate: "2026-11-10"
+  financeReviewStatus: "Pending"
+  financeReviewedAt: null
+  financeReviewedByName: ""
+  id: "<expenseEntries Visa>"
+  jobCardId: null
+  jobCode: "Office"
+  managerApproverStaffId: ""
+  managerReviewStatus: "Pending"
+  managerReviewedAt: null
+  managerReviewedByName: ""
+  notes: ""
+  paidBackAt: null
+  paidBackByName: ""
+  paidBy: "Company card"
+  particulars: ""
+  proofAttachment: {"createdAt":"now","fileName":"receipt.pdf","id":"<attachments receipt.pdf>","mimeType":"application/pdf"}
+  reimbursementStatus: "Not Submitted"
+  rejectionReason: ""
+  submitNeeds: null
+  submittedForApprovalAt: null
+  tourManagerName: "Admin"
+  updatedAt: "now"
+crm/finance:getFinanceOverview for Admin
+  aggregateCoverage: {"bucketCount":1,"complete":true,"dirty":{"hasPending":false,"oldestUpdatedAt":null},"updatedAt":"now"}
+  fundProjections: {"advancePipeline":4130,"expectedCollections":4400,"pendingExpenseApprovals":2100,"pendingReimbursements":40}
+  summary: {"approvedExpenses":40,"clientOutstanding":4400,"totalRevenue":5900}
+crm/finance:getInvoiceListRow for Admin
+  balanceAmount: 3500
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  dueDate: "2026-11-01"
+  expectedAmount: 5000
+  generatedAt: "now"
+  id: "<invoices INV-1>"
+  invoiceNumber: "INV-1"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  receivedAmount: 1500
+  status: "Part Paid"
+  updatedAt: "now"
+crm/finance:listExpenses for Admin
+  - {"amount":900,"approvalStatus":"Pending","canApproveFinance":true,"canApproveManager":false,"canDelete":false,"canEdit":true,"canSetPaidBack":false,"canSubmit":false,"cardAmount":900,"cashAmount":0,"category":"Hotel","clientName":"","createdAt":"now","currency":"INR","epayAmount":0,"expenseDate":"2026-11-10","financeReviewStatus":"Pending","financeReviewedAt":null,"financeReviewedByName":"","id":"<expenseEntries Hotel>","jobCardId":null,"jobCode":"Office","managerApproverStaffId":"","managerReviewStatus":"Approved","managerReviewedAt":"now","managerReviewedByName":"Admin","notes":"","paidBackAt":null,"paidBackByName":"","paidBy":"Company card","particulars":"","proofAttachment":null,"reimbursementStatus":"Pending","rejectionReason":"","submitNeeds":null,"submittedForApprovalAt":"now","tourManagerName":"Admin","updatedAt":"now"}
+  - {"amount":1200,"approvalStatus":"Pending","canApproveFinance":false,"canApproveManager":true,"canDelete":false,"canEdit":true,"canSetPaidBack":false,"canSubmit":false,"cardAmount":1200,"cashAmount":0,"category":"F&B","clientName":"","createdAt":"now","currency":"INR","epayAmount":0,"expenseDate":"2026-11-10","financeReviewStatus":"Pending","financeReviewedAt":null,"financeReviewedByName":"","id":"<expenseEntries F&B>","jobCardId":null,"jobCode":"Office","managerApproverStaffId":"<staffUsers Sales Head>","managerReviewStatus":"Pending","managerReviewedAt":null,"managerReviewedByName":"","notes":"","paidBackAt":null,"paidBackByName":"","paidBy":"Company card","particulars":"","proofAttachment":null,"reimbursementStatus":"Pending","rejectionReason":"","submitNeeds":null,"submittedForApprovalAt":"now","tourManagerName":"Sales","updatedAt":"now"}
+  - {"amount":40,"approvalStatus":"Approved","canApproveFinance":false,"canApproveManager":false,"canDelete":false,"canEdit":false,"canSetPaidBack":true,"canSubmit":false,"cardAmount":40,"cashAmount":0,"category":"Tips","clientName":"Journey Textiles","createdAt":"now","currency":"INR","epayAmount":0,"expenseDate":"2026-11-08","financeReviewStatus":"Approved","financeReviewedAt":"now","financeReviewedByName":"Finance","id":"<expenseEntries Tips>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","managerApproverStaffId":"","managerReviewStatus":"Approved","managerReviewedAt":"now","managerReviewedByName":"Admin","notes":"","paidBackAt":null,"paidBackByName":"","paidBy":"Company card","particulars":"","proofAttachment":null,"reimbursementStatus":"Pending","rejectionReason":"","submitNeeds":null,"submittedForApprovalAt":"now","tourManagerName":"Admin","updatedAt":"now"}
+  - {"amount":123,"approvalStatus":"Pending","canApproveFinance":false,"canApproveManager":false,"canDelete":true,"canEdit":true,"canSetPaidBack":false,"canSubmit":true,"cardAmount":100,"cashAmount":20,"category":"Transport","clientName":"Journey Textiles","createdAt":"now","currency":"INR","epayAmount":3,"expenseDate":"2026-11-09","financeReviewStatus":"Pending","financeReviewedAt":null,"financeReviewedByName":"","id":"<expenseEntries Transport>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","managerApproverStaffId":"","managerReviewStatus":"Pending","managerReviewedAt":null,"managerReviewedByName":"","notes":"","paidBackAt":null,"paidBackByName":"","paidBy":"Company card","particulars":"","proofAttachment":null,"reimbursementStatus":"Not Submitted","rejectionReason":"","submitNeeds":null,"submittedForApprovalAt":null,"tourManagerName":"Admin","updatedAt":"now"}
+  - {"amount":300,"approvalStatus":"Pending","canApproveFinance":false,"canApproveManager":false,"canDelete":true,"canEdit":true,"canSetPaidBack":false,"canSubmit":true,"cardAmount":300,"cashAmount":0,"category":"Visa","clientName":"","createdAt":"now","currency":"INR","epayAmount":0,"expenseDate":"2026-11-10","financeReviewStatus":"Pending","financeReviewedAt":null,"financeReviewedByName":"","id":"<expenseEntries Visa>","jobCardId":null,"jobCode":"Office","managerApproverStaffId":"","managerReviewStatus":"Pending","managerReviewedAt":null,"managerReviewedByName":"","notes":"","paidBackAt":null,"paidBackByName":"","paidBy":"Company card","particulars":"","proofAttachment":{"createdAt":"now","fileName":"receipt.pdf","id":"<attachments receipt.pdf>","mimeType":"application/pdf"},"reimbursementStatus":"Not Submitted","rejectionReason":"","submitNeeds":null,"submittedForApprovalAt":null,"tourManagerName":"Admin","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/finance:listFinanceOutstanding for Admin
+  - {"clientName":"Journey Textiles","dueAmount":900,"dueDate":"","id":"<invoices INV-0>","jobCode":"JC/SA/001/26-27","status":"Future"}
+  - {"clientName":"Journey Textiles","dueAmount":3500,"dueDate":"2026-11-01","id":"<invoices INV-1>","jobCode":"JC/SA/001/26-27","status":"Overdue"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/finance:listFinancePnl for Admin
+  - {"clientName":"Spare Spices","expense":0,"id":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","marginPercent":0,"profit":0,"revenue":0}
+  - {"clientName":"Journey Textiles","expense":40,"id":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","marginPercent":99,"profit":5860,"revenue":5900}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/finance:listInvoices for Admin
+  - {"balanceAmount":900,"clientName":"Journey Textiles","createdAt":"now","dueDate":"","expectedAmount":900,"generatedAt":"now","id":"<invoices INV-0>","invoiceNumber":"INV-0","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","receivedAmount":0,"status":"Generated","updatedAt":"now"}
+  - {"balanceAmount":3500,"clientName":"Journey Textiles","createdAt":"now","dueDate":"2026-11-01","expectedAmount":5000,"generatedAt":"now","id":"<invoices INV-1>","invoiceNumber":"INV-1","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","receivedAmount":1500,"status":"Part Paid","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

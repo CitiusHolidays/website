@@ -12,6 +12,7 @@ import type { Infer } from "convex/values";
 import { useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
+import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { MoreRows } from "../travel/TravelWorkspaceUi";
@@ -97,12 +98,14 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
     { jobCardId: job.jobCardId },
     { initialNumItems: 30 }
   );
-  const [label, setLabel] = useState(job.destination || "Your Citius tour");
+  const [opened, setOpened] = useState(job.destination || "Your Citius tour");
+  const [label, setLabel] = useState(opened);
   const [days, setDays] = useState(14);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  useReportUnsavedChanges(label !== opened);
   const changeDays = (value: string) => setDays(Number(value));
   const make = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -116,6 +119,7 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         publicTripLabel: label,
       });
       setLink(`${window.location.origin}/tour-feedback#${result.token}`);
+      setOpened(label);
       setStatus("Link created. Copy it to share with your travellers.");
     } catch (failure) {
       setError(travelError(failure, "The feedback link could not be created. Try again."));
@@ -169,6 +173,11 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
             Create feedback link
           </Button>
         </fieldset>
+        {error ? (
+          <p className="mt-3 text-portal-danger text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
       </PortalForm>
       {link ? (
         <div className="mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -196,11 +205,6 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
       >
         {status}
       </p>
-      {error ? (
-        <p className="mt-3 text-portal-danger text-sm" role="alert">
-          {error}
-        </p>
-      ) : null}
       <details className="mt-4 border-brand-border border-t">
         <summary className="min-h-11 cursor-pointer content-center font-medium text-brand-dark text-sm">
           Feedback links

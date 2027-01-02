@@ -191,6 +191,15 @@ describe("Bounded CRM metric aggregates", () => {
     });
   });
 
+  test("An advance without agreed terms is 70 percent, and a closed trip expects none", () => {
+    const invoice = { balanceAmount: 1000, expectedAmount: 1000, receivedAmount: 0 };
+    const advance = (context: { jobOpen: boolean; minAdvancePercent?: number }) =>
+      buildMetricValues("invoices", invoice, context)["invoices.advancePipeline"];
+    expect(advance({ jobOpen: true })).toBe(700);
+    expect(advance({ jobOpen: true, minAdvancePercent: 90 })).toBe(900);
+    expect(advance({ jobOpen: false })).toBeUndefined();
+  });
+
   test("Projects finance and traveller updates without reading sibling tables", () => {
     expect(
       buildMetricValues(

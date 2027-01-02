@@ -50,10 +50,8 @@ async function confirmOrder({ db }: MutationCtx, ownerId: Id<"staffUsers">, code
 
 let flows = 0;
 let steps = 0;
-const start = performance.now();
 onFlowSuiteFinished(() => {
-  const seconds = ((performance.now() - start) / 1000).toFixed(1);
-  process.stdout.write(`${flows} flows, ${steps} steps on the real screens in ${seconds} s\n`);
+  process.stdout.write(`${flows} flows, ${steps} steps on the real screens\n`);
 });
 
 // Everyone the notices can reach has a role, and one person can be told several things at once.

@@ -5,19 +5,22 @@ import {
   OperationsContext,
   type OperationsState,
 } from "@/components/portal/operations/operationsContext";
+import { PeopleTable } from "@/components/portal/operations/people/PeopleTable";
+import { changePeopleView, tripOfPerson } from "@/components/portal/operations/people/peopleState";
 import { ShownThing } from "@/components/portal/operations/ThingPanel";
 import { tripReaderOf } from "@/components/portal/operations/tripReader";
+import { useTripPeople } from "@/components/portal/operations/useTrip";
 import { PortalAccessProvider } from "@/components/portal/PortalAccessContext";
 import { PortalConfirmProvider } from "@/components/portal/PortalConfirmDialog";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
 import type { openOffice } from "./flowOffice";
+import { comes, lastPageIsOver, openedPage, settle } from "./pageClock";
 
 /**
  * One panel of Operations as one person has it open, on the real functions. Several can be open at the
  * same time, each on its own live connection. Its fields are found on the screen, never named here, so
  * a field that is added to a panel is walked too.
  */
-const DEADLINE_MS = 5000;
 const FIELDS = "[data-field-key], [role=checkbox]";
 const DISPLAY_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const DAY_MS = 86_400_000;
@@ -29,18 +32,11 @@ const signedIn = {
 const useSignedIn = () => signedIn;
 const nothing = () => undefined;
 const words = (part: Element | null | undefined) => (part?.textContent ?? "").trim();
-const pause = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 async function until<Found>(what: string, look: () => Found | null | undefined): Promise<Found> {
-  const deadline = performance.now() + DEADLINE_MS;
-  let found = look();
-  while (!found) {
-    if (performance.now() > deadline) {
-      throw new Error(`${what} never came. On screen: ${words(document.body).slice(0, 1500)}`);
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: Waits for the page's own next step.
-    await pause();
-    found = look();
+  const found = await comes(look);
+  if (!found) {
+    throw new Error(`${what} never came. On screen: ${words(document.body).slice(0, 1500)}`);
   }
   return found;
 }
@@ -94,10 +90,23 @@ const optionsOnScreen = () =>
     (option) => !option.closest("[data-closed]")
   );
 
+/** Everybody of a trip in the table of its page. */
+function TableOfTrip({ jobCardId }: { jobCardId: string }) {
+  const { isComplete, people } = useTripPeople(jobCardId);
+  return (
+    <PeopleTable
+      isWhole={isComplete}
+      lines={people.map((person) => ({ person, trip: tripOfPerson(person) }))}
+      tableKey={jobCardId}
+    />
+  );
+}
+
 type Live = Awaited<ReturnType<ReturnType<typeof openOffice>["signInLive"]>>;
 
 /** `thing` is the panel's address, such as `children.<trip>`. */
 export async function openOperationsPanel({ access, backend }: Live, thing: string) {
+  await lastPageIsOver();
   const place = document.body.appendChild(document.createElement("div"));
   const root = createRoot(place);
   let finished = 0;
@@ -115,6 +124,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     finish: () => {
       finished += 1;
     },
+    isLeft: () => false,
     mine: false,
     more: false,
     open: nothing,
@@ -135,7 +145,10 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
         <PortalToastProvider>
           <PortalConfirmProvider>
             <OperationsContext value={state}>
-              {state.thing ? <ShownThing thing={state.thing} withClose={false} /> : null}
+              {state.thing?.kind === "table" ? <TableOfTrip jobCardId={state.thing.trip} /> : null}
+              {state.thing && state.thing.kind !== "table" ? (
+                <ShownThing thing={state.thing} withClose={false} />
+              ) : null}
             </OperationsContext>
           </PortalConfirmProvider>
         </PortalToastProvider>
@@ -150,20 +163,22 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     }
     return field;
   };
-  const settled = async () => {
-    await pause();
-    await backend.whenIdle();
-    await pause();
-  };
   const openOptions = async (field: Element) => {
     const shown = shownIn(field);
     field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     await until(`The list of ${nameOf(field)}`, () => optionsOnScreen().length > 0);
     return optionsOnScreen().filter((option) => words(option) !== shown);
   };
-  await until("The panel", () => fields().length > 0);
-  await settled();
+  await until(
+    "The panel",
+    () => fields().length > 0 || place.querySelector(".ops-names, .ops-panel-body, tbody")
+  );
+  await settle();
   return {
+    buttons: () =>
+      [...place.querySelectorAll("button")].map(
+        (one) => one.getAttribute("aria-label") ?? words(one)
+      ),
     /** Gives the field its first or second other value, and answers what it then shows. */
     change: async (name: string, which = 0) => {
       const field = fieldNamed(name);
@@ -178,8 +193,14 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       } else if (isSelect(field)) {
         const others = await openOptions(field);
         // From the end: the first choice is often "nobody", which a panel can fill in again by itself.
-        others.at(-1 - which)?.click();
-        await until("The list closing", () => optionsOnScreen().length === 0);
+        const choice = others.at(-1 - which) ?? others.at(-1);
+        // The first list a process opens takes its time before it listens to a press.
+        await until("The list closing", () => {
+          if (optionsOnScreen().length > 0) {
+            choice?.click();
+          }
+          return optionsOnScreen().length === 0;
+        });
       } else {
         typeInto(field, otherText(field, which));
       }
@@ -200,26 +221,57 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       await until("The list closing", () => optionsOnScreen().length === 0);
       return others.length;
     },
-    close: () => {
+    /** Ticks these people in the table. Every page of a process shares the ticks, as tabs do not. */
+    choose: async (ids: readonly string[]) => {
+      changePeopleView(state.thing?.trip ?? "", { chosen: new Set(ids) });
+      await settle();
+    },
+    close: openedPage(() => {
       root.unmount();
       place.remove();
       backend.close();
-    },
+    }),
     /** Cut off from what the others save, as with a lost connection, until `hear`. */
     cutOff: () => backend.pause(),
+    finished: () => finished,
     hear: async () => {
       await backend.resume();
-      await settled();
+      await settle();
     },
+    /** Presses a button by its name and answers the question that comes with the other one, if given. */
+    press: async (name: string, answer?: string) => {
+      const buttonIn = (part: Element | null, called: string) =>
+        [...(part?.querySelectorAll("button") ?? [])].find(
+          (one) => !one.disabled && (one.getAttribute("aria-label") ?? words(one)) === called
+        );
+      const question = () => document.querySelector('[role="alertdialog"]');
+      (await until(`The button ${name}`, () => buttonIn(place, name))).click();
+      if (answer) {
+        const button = await until(
+          `The answer ${answer}`,
+          () =>
+            buttonIn(question(), answer) ??
+            question()?.querySelector("[data-testid=portal-confirm-hold]")
+        );
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        // What deletes has to be held.
+        const held = { bubbles: true, button: 0, isPrimary: true, pointerId: 1 };
+        button.dispatchEvent(new PointerEvent("pointerdown", held));
+        await until("The question closing", () => !question());
+      }
+      await settle();
+    },
+    /** What the panel says went wrong, or an empty text. */
+    problem: () => words(place.querySelector('[role="alert"]')),
     /** Presses Save: an empty text when it was saved, and otherwise what the panel says. */
     save: async () => {
       const before = finished;
       const button = place.querySelector<HTMLButtonElement>('button[type="submit"]');
       button?.click();
       const told = () => words(place.querySelector('[role="alert"]'));
-      await pause();
+      await settle();
       await until("An answer to Save", () => !button?.disabled && (finished > before || told()));
-      await settled();
+      await settle();
       return finished > before ? "" : told();
     },
     /** Types this very text, such as a day written as DD/MM/YYYY. */

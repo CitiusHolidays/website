@@ -1,0 +1,25 @@
+customerApp:claimInvite (mutation)
+  no  TRIP_INVITE_INVALID: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+customerApp:closeParentalConsentChoice (mutation)
+  no  PARENTAL_CONSENT_NOT_GUARDIAN: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+customerApp:getMyTrip (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer
+customerApp:listMyTrips (query)
+  yes 0 rows: every role, Second Group Guide, Outside Manager, Leaver, Stranger, Signed out
+  yes 1 rows (a): Customer
+  yes 1 rows (b): Organizer
+customerApp:previewInvite (query)
+  yes answered: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+customerApp:setMyChecklistItem (mutation)
+  no  CHECKLIST_ITEM_NOT_YOURS: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out
+customerApp:setParentalConsent (mutation)
+  no  PARENTAL_CONSENT_NOT_GUARDIAN: everyone else
+  yes done: Customer
+  no  UNAUTHORIZED: Signed out

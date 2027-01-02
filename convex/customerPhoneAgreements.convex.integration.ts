@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { actor, addTraveller, harness, NOW, seed } from "./crm/appTrip.fixture";
 import { reachablePhone } from "./lib/customerPhoneOutbox";
@@ -376,6 +376,40 @@ test("one contact is kept for a number, however it was typed", async () => {
   await record(meera);
   const contacts = await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect());
   expect(contacts.map(({ phone }) => phone)).toEqual([NUMBER]);
+});
+
+test("what hung off a forgotten number goes on being cleared, and no other number's", async () => {
+  const { choose, t } = await trip();
+  await choose("asha", true);
+  const left = await t.run(async (ctx) => {
+    const [other, consent] = await Promise.all([
+      ctx.db.query("customerPhoneContacts").first(),
+      ctx.db.query("customerPhoneConsents").first(),
+    ]);
+    if (!(other && consent)) {
+      throw new Error("The yes made no contact");
+    }
+    const { _creationTime: _made, _id: _other, ...contact } = other;
+    const { _creationTime: _given, _id: _consent, ...agreed } = consent;
+    const contactId = await ctx.db.insert("customerPhoneContacts", {
+      ...contact,
+      phone: "+919999900009",
+    });
+    // More than one turn takes, as on a number that was used for years.
+    for (let row = 0; row < 501; row += 1) {
+      await ctx.db.insert("customerPhoneConsents", { ...agreed, contactId });
+    }
+    await ctx.db.delete("customerPhoneContacts", contactId);
+    return { contactId, other: other._id };
+  });
+  const of = async () =>
+    (await t.run((ctx) => ctx.db.query("customerPhoneConsents").collect())).map(
+      ({ contactId }) => contactId
+    );
+  await t.mutation(internal.customerPhoneContacts.clearForgotten, { contactId: left.contactId });
+  expect((await of()).filter((id) => id === left.contactId)).toHaveLength(1);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(new Set(await of())).toEqual(new Set([left.other]));
 });
 
 test("independent probe: a customer's tick cannot land on a replacement profile number", async () => {

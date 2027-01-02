@@ -29,13 +29,31 @@ type WindowWithNavigation = Window & {
   };
 };
 
-/** Long enough for the move the person agreed to: a full page load, or a step through history. */
-const AGREED_MS = 2000;
+/** Long enough for a file to start downloading. */
+const DOWNLOAD_MS = 2000;
 /** A traversal that never arrives must not leave the address held. */
 const RETURN_TIMEOUT_MS = 500;
 
 const guards = new Set<LeaveGuard>();
-let agreedUntil = 0;
+
+interface OpenLayer {
+  /** What Back and Forward do while this is in front. Null: they step through history, which closes it. */
+  back: (() => void) | null;
+  /** Closes a side panel, asking first where that would lose something. Only panels have it. */
+  leave?: () => void;
+}
+
+/** Everything open over the page (side panels, quick search, the file preview), the front one last. */
+const layers: OpenLayer[] = [];
+/** The page that each of them was opened on. */
+const openedOn = new WeakMap<OpenLayer, string>();
+/** What to do once a panel has closed, while it asks whether it may. */
+let afterPanel: { layer: OpenLayer; move: () => void } | null = null;
+/**
+ * The address the person agreed to leave for, until they are there. It ends with the next step through
+ * history, wherever that leads, when the address is reached, and when the person works on.
+ */
+let agreed: URL | null = null;
 let downloadUntil = 0;
 let clickingAgain = false;
 /** Set while the browser goes back to the entry that Back or Forward left. */
@@ -51,16 +69,47 @@ function browserNavigation() {
 
 const entryIndex = () => browserNavigation()?.currentEntry?.index ?? null;
 
+/** Null: the page itself goes away, which a browser does not say the address of. */
+const isAgreed = (to: URL | null) => agreed !== null && (!to || to.href === agreed.href);
+const endAgreement = () => {
+  agreed = null;
+};
+
+/** What a person fills in or chooses. A list opens outside its form, so it is known by its role. */
+const CHOICES = '[role="option"], [role="checkbox"], [role="radio"], [role="switch"]';
+
+/** A list takes a choice by the keyboard without a click. Tab only passes by. */
+export const isChoosing = ({ key, target }: { key?: string; target: EventTarget | null }) =>
+  key !== "Tab" && target instanceof window.Element && target.closest(CHOICES) !== null;
+const endOnChoice = (event: Event) => {
+  if (isChoosing(event)) {
+    endAgreement();
+  }
+};
+
 const guardsAgainst = (to: URL | null) =>
   [...guards].reverse().filter((guard) => guard.check(to) !== "go");
 
 /** The guard whose work this move would lose; the one opened last answers. */
 const guardAgainst = (to: URL | null) => guardsAgainst(to).at(0);
 
+/**
+ * Back and Forward belong to what is in front. A panel closes, and may ask first; the page stays. A form
+ * that a link opened goes with its page, so a step within that page would leave it standing: it closes too.
+ */
+function guardAgainstStep(to: URL): LeaveGuard | undefined {
+  const front = layers.at(-1);
+  const staysOnPage = front && openedOn.get(front) === to.pathname;
+  const close = front?.back ?? (staysOnPage ? front.leave : undefined);
+  return close
+    ? { ask: () => close(), check: () => "ask", discard: () => undefined }
+    : guardAgainst(to);
+}
+
 function askFirst(guard: LeaveGuard, to: URL | null, move: () => void) {
   if (guard.check(to) === "ask") {
     guard.ask(() => {
-      agreedUntil = Date.now() + AGREED_MS;
+      agreed = to;
       for (const { discard } of guardsAgainst(to)) {
         discard();
       }
@@ -82,7 +131,7 @@ export function leavePageFor(href: string, move: () => void) {
 
 /** A file is about to download through the address bar: the page stays, so nothing is asked. */
 export function expectDownload() {
-  downloadUntil = Date.now() + AGREED_MS;
+  downloadUntil = Date.now() + DOWNLOAD_MS;
 }
 
 /** True while the address bar briefly shows where Back would have gone. */
@@ -145,7 +194,7 @@ function holdTraversal(event: Event) {
     return;
   }
   const to = new URL(url);
-  const guard = Date.now() < agreedUntil ? undefined : guardAgainst(to);
+  const guard = isAgreed(to) ? undefined : guardAgainstStep(to);
   if (guard) {
     event.preventDefault();
     askFirst(guard, to, () => browserNavigation()?.traverseTo?.(key));
@@ -165,12 +214,9 @@ function holdHistory(event: PopStateEvent) {
     return;
   }
   undoing = false;
-  if (Date.now() < agreedUntil) {
-    agreedUntil = 0;
-    return;
-  }
   const to = new URL(window.location.href);
-  const guard = guardAgainst(to);
+  const guard = isAgreed(to) ? undefined : guardAgainstStep(to);
+  endAgreement();
   if (!guard) {
     return;
   }
@@ -194,35 +240,102 @@ function noteEntry(event: Event) {
   if (navigationType === "traverse" && !returning) {
     leftIndex = from?.index ?? null;
     // The router may render before `popstate` gets here; the record must stay open meanwhile.
-    undoing = Date.now() >= agreedUntil && Boolean(guardAgainst(new URL(window.location.href)));
+    const to = new URL(window.location.href);
+    undoing = !isAgreed(to) && Boolean(guardAgainstStep(to));
+  } else if (navigationType === "push" && isAgreed(new URL(window.location.href))) {
+    endAgreement();
   }
 }
 
 function holdUnload(event: BeforeUnloadEvent) {
-  if (Date.now() > Math.max(agreedUntil, downloadUntil) && guardAgainst(null)) {
+  if (!isAgreed(null) && Date.now() > downloadUntil && guardAgainst(null)) {
     event.preventDefault();
   }
 }
 
-/** Keeps the page until `guard` allows leaving it. Returns the function that stops it. */
-export function guardPageLeave(guard: LeaveGuard) {
-  if (guards.size === 0) {
+const watching = () => guards.size > 0 || layers.length > 0;
+
+function watchAddress() {
+  if (!watching()) {
     window.addEventListener("click", holdLink, true);
     window.addEventListener("popstate", holdHistory, true);
     window.addEventListener("beforeunload", holdUnload);
     browserNavigation()?.addEventListener("navigate", holdTraversal);
     browserNavigation()?.addEventListener("currententrychange", noteEntry);
+    window.document.addEventListener("input", endAgreement, true);
+    window.document.addEventListener("click", endOnChoice, true);
+    window.document.addEventListener("keydown", endOnChoice, true);
   }
+}
+
+function stopWatchingAddress() {
+  if (!watching()) {
+    window.removeEventListener("click", holdLink, true);
+    window.removeEventListener("popstate", holdHistory, true);
+    window.removeEventListener("beforeunload", holdUnload);
+    browserNavigation()?.removeEventListener("navigate", holdTraversal);
+    browserNavigation()?.removeEventListener("currententrychange", noteEntry);
+    window.document.removeEventListener("input", endAgreement, true);
+    window.document.removeEventListener("click", endOnChoice, true);
+    window.document.removeEventListener("keydown", endOnChoice, true);
+    endAgreement();
+    undoing = false;
+  }
+}
+
+/** Keeps the page until `guard` allows leaving it. Returns the function that stops it. */
+export function guardPageLeave(guard: LeaveGuard) {
+  watchAddress();
   guards.add(guard);
   return () => {
     guards.delete(guard);
-    if (guards.size === 0) {
-      window.removeEventListener("click", holdLink, true);
-      window.removeEventListener("popstate", holdHistory, true);
-      window.removeEventListener("beforeunload", holdUnload);
-      browserNavigation()?.removeEventListener("navigate", holdTraversal);
-      browserNavigation()?.removeEventListener("currententrychange", noteEntry);
-      undoing = false;
-    }
+    stopWatchingAddress();
   };
+}
+
+/** Puts something in front of all that is open. `isFront` says whether Escape is for it too. */
+export function openLayer(layer: OpenLayer) {
+  watchAddress();
+  openedOn.set(layer, window.location.pathname);
+  // A panel lies under quick search and the file preview, also when it comes after them.
+  const topPanel = layers.filter(({ leave }) => leave).at(-1);
+  const overPanels = topPanel ? layers.indexOf(topPanel) + 1 : 0;
+  layers.splice(layer.leave ? overPanels : layers.length, 0, layer);
+  return {
+    isFront: () => layers.at(-1) === layer,
+    remove: () => {
+      layers.splice(layers.lastIndexOf(layer), 1);
+      stopWatchingAddress();
+      if (afterPanel?.layer === layer) {
+        const { move } = afterPanel;
+        afterPanel = null;
+        setTimeout(() => leavePanelFor(move), 0);
+      }
+    },
+  };
+}
+
+/** Whether what lies in front is the page or a side panel. A file preview or quick search is neither. */
+export function isPanelInFront() {
+  const front = layers.at(-1);
+  return !front || front.leave !== undefined;
+}
+
+/**
+ * Runs `move` once no side panel is open, for a command that opens a form of its own or changes the page.
+ * Each open panel closes first, and asks where something typed would be lost.
+ */
+export function leavePanelFor(move: () => void) {
+  const layer = layers.filter(({ leave }) => leave).at(-1);
+  if (!layer) {
+    move();
+    return;
+  }
+  afterPanel = { layer, move };
+  layer.leave?.();
+}
+
+/** The panel stays open: what waited for it to close is off. */
+export function stayInPanel() {
+  afterPanel = null;
 }

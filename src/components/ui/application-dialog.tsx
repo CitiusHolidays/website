@@ -156,6 +156,8 @@ export interface ControlledDialogProps {
   /** Return false to keep the dialog open, for example while asking about unsaved work. */
   allowClose?: () => boolean;
   backdropClassName?: string;
+  /** Draws the backdrop also for a dialog inside another one, which has none of its own otherwise. */
+  backdropForced?: boolean;
   backdropRender?: ComponentProps<typeof BaseDialog.Backdrop>["render"];
   backdropStyle?: ComponentProps<typeof BaseDialog.Backdrop>["style"];
   children: ReactNode;
@@ -345,6 +347,7 @@ function useControlledDialogLifecycle<Actions extends ApplicationDialogActions>(
 export function ControlledDialog({
   allowClose,
   backdropClassName,
+  backdropForced = false,
   backdropRender,
   backdropStyle,
   children,
@@ -431,6 +434,7 @@ export function ControlledDialog({
           <BaseDialog.Viewport className={viewportClassName} style={viewportStyle}>
             <BaseDialog.Backdrop
               className={cn("data-ending-style:pointer-events-none", backdropClassName)}
+              forceRender={backdropForced}
               render={backdropRender}
               style={backdropStyle}
             />
@@ -450,6 +454,7 @@ export function ControlledDialog({
 
 export type ControlledAlertDialogProps = Omit<
   ControlledDialogProps,
+  | "backdropForced"
   | "backdropRender"
   | "backdropStyle"
   | "outsideDisabled"

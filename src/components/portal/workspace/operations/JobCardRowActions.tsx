@@ -37,6 +37,7 @@ import {
   nextJobCardStatus,
 } from "@/lib/portal/jobCardActions";
 import type { JobCardOwnerKind } from "@/lib/portal/jobCardListPresentation";
+import { ownersSeen } from "@/lib/portal/ownersSeen";
 import { runMutation } from "@/lib/portal/runMutation";
 import { buildTravelBatchModalInitial, TRAVEL_BATCH_MODAL } from "@/lib/portal/workspaceContract";
 import type {
@@ -127,7 +128,10 @@ export function JobCardRowActions({
   const may = jobCardHolderActions(job, visibility);
   const assignNow = jobCardOwnerToAssign(job, visibility);
 
-  const assign = (kind: JobCardOwnerKind) => openModal(JOB_CARD_ASSIGN[kind].modal, { jobCardId });
+  const assign = (kind: JobCardOwnerKind) => {
+    const { modal } = JOB_CARD_ASSIGN[kind];
+    openModal(modal, { ...ownersSeen(modal, [{ ...job, id: jobCardId }]), jobCardId });
+  };
   const copyCode = () =>
     navigator.clipboard.writeText(job.jobCode).then(
       () => toast.success(`${job.jobCode} copied.`),

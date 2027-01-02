@@ -3,20 +3,25 @@
 import { Loader2 } from "lucide-react";
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type SyntheticEvent,
+  useEffect,
   useId,
   useRef,
   useState,
 } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
+import { usePortalToast } from "@/components/portal/PortalToast";
 import { useOffline } from "@/components/portal/travellerApp/useOffline";
 import { Button } from "@/components/ui/application-button";
+import { isChoosing } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
+import type { Answer } from "../../useAnswerInView";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
-import { goOnWorking, isChoice, leavesInsteadOfSaving } from "../operationsAddress";
-import { problemWords } from "../problemWords";
+import { goOnWorking, leavesInsteadOfSaving, panelIsGone, thingShown } from "../operationsAddress";
+import { problemAfterLeaving, problemWords } from "../problemWords";
 
 export interface TripPanelProps {
   /** What stands after the trip in the address: a person, a file, a hotel. */
@@ -64,11 +69,36 @@ export function PanelBody({
 const FREE = { busy: false, problem: "", progress: "" };
 
 /**
+ * For words that stand in a panel: they come in the corner instead, when the person has left it by the
+ * time there is something to say. `pressed` is called at the press, and answers with what says it.
+ */
+export function useSayIfGone(what: string) {
+  const toast = usePortalToast();
+  const isGoneRef = useRef(false);
+  useEffect(() => {
+    isGoneRef.current = false;
+    return () => {
+      isGoneRef.current = true;
+    };
+  }, []);
+  return () => {
+    const key = thingShown();
+    return (words: string) => {
+      if (words && (isGoneRef.current || panelIsGone(key))) {
+        toast.error(`${what}: ${problemAfterLeaving(words)}`);
+      }
+    };
+  };
+}
+
+/**
  * One save at a time, with what went wrong. `run` answers whether it was saved. A change for many
  * people passes on how far it is, and `progress` says so. A panel that was saved and waits for the
- * browser to take it away saves nothing more.
+ * browser to take it away saves nothing more. `what` names the thing that is saved, for a refusal that
+ * comes when the person has left the panel: it is then told in the corner.
  */
-export function useSave() {
+export function useSave(what: string) {
+  const pressed = useSayIfGone(what);
   const [state, setState] = useState(FREE);
   const busyRef = useRef(false);
   const run = async <Result,>(
@@ -79,6 +109,7 @@ export function useSave() {
       return false;
     }
     busyRef.current = true;
+    const sayIfGone = pressed();
     setState({ ...FREE, busy: true });
     const onStep: OnStep = (done, total) => {
       if (total > 1) {
@@ -97,6 +128,7 @@ export function useSave() {
     }
     busyRef.current = false;
     setState({ ...FREE, problem });
+    sayIfGone(problem);
     return problem === "";
   };
   return { ...state, run };
@@ -105,15 +137,9 @@ export type Save = ReturnType<typeof useSave>;
 
 /** Goes round a panel. What a person does in it counts, also in a list that it draws elsewhere. */
 export function PanelWork({ children }: { children: ReactNode }) {
-  const choose = ({ target }: SyntheticEvent) => {
-    if (isChoice(target)) {
+  const choose = (event: KeyboardEvent | MouseEvent) => {
+    if (isChoosing(event)) {
       goOnWorking();
-    }
-  };
-  // A list takes a choice by the keyboard without a click. Tab only passes by.
-  const chooseByKey = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") {
-      choose(event);
     }
   };
   return (
@@ -121,7 +147,7 @@ export function PanelWork({ children }: { children: ReactNode }) {
       className="contents"
       onClickCapture={choose}
       onInputCapture={goOnWorking}
-      onKeyDownCapture={chooseByKey}
+      onKeyDownCapture={choose}
     >
       {children}
     </div>
@@ -158,7 +184,7 @@ export function PanelForm({
   /** More buttons after the one that saves. */
   extra?: ReactNode;
   label: string;
-  onSave: (form: HTMLFormElement) => void;
+  onSave: (form: HTMLFormElement) => Answer;
   problems?: () => Record<string, string>;
   save: Save;
 }) {
@@ -166,7 +192,7 @@ export function PanelForm({
   const words = save.busy ? save.progress || "Saving…" : label;
   const send = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSave(event.currentTarget);
+    return onSave(event.currentTarget);
   };
   return (
     <PortalForm

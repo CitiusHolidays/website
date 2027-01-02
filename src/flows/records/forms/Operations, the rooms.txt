@@ -1,0 +1,10 @@
+Operations, the rooms
+  Admin, Directors, Operations, Operations Head, Director Cement
+    list Kind of room for Asha Rao: Double [Double, Single, Twin, Triple, Family Room]
+    list Kind of room for Ravi Rao: Double [Double, Single, Twin, Triple, Family Room]
+    list Kind of room for Tara Rao: Double [Double, Single, Twin, Triple, Family Room]
+    buttons: Give 1 person a room | Nila Rao | Asha Rao | Ravi Rao | Tara Rao | Change Journey Hotel | Add a hotel
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

@@ -1,0 +1,4 @@
+customerTripFeedback:send (mutation)
+  no  FEEDBACK_NOT_YOURS: everyone else
+  no  FEEDBACK_CLOSED: Customer
+  no  UNAUTHORIZED: Signed out

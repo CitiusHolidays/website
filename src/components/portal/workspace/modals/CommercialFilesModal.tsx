@@ -4,13 +4,14 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
-import { FileText, Paperclip, Plus, X } from "lucide-react";
+import { FileText, Paperclip, Plus } from "lucide-react";
 import { useId, useReducer, useRef, useState } from "react";
 import { useDialogPresence } from "@/components/portal/dialogPresence";
 import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityModalFieldSection";
-import { usePortalConfirm, usePortalConfirmActive } from "@/components/portal/PortalConfirmDialog";
+import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { FormNote, formatDate, formatFileSize } from "@/components/portal/PortalModalForm";
+import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import {
@@ -22,7 +23,6 @@ import { useClashMutation } from "@/components/portal/useClashMutation";
 import { useFormStillOpen } from "@/components/portal/useFormStillOpen";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
-import { ControlledDialog, ControlledDialogTitle } from "@/components/ui/application-dialog";
 import { Input as StaffInput } from "@/components/ui/application-field";
 import { inputVariants } from "@/components/ui/application-field-variants";
 import { Select as StaffSelect } from "@/components/ui/application-select";
@@ -31,7 +31,6 @@ import { requestDocumentPreview } from "@/lib/portal/documentPreview";
 import { ChangedMeanwhileError } from "@/lib/portal/recordChanges";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { useTrackedQuery as useQuery } from "@/lib/portal/trackedConvexSubscriptions";
-import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { CommercialFileUploadEditor } from "./CommercialFileUploadEditor";
 import {
   type CommercialFileCategory,
@@ -114,7 +113,7 @@ function sourceTypeForForm(form: FormState): CommercialFileSourceType {
 
 function formatLifecycle(row: CommercialFileRow) {
   if (row.lifecycle === "deleted") {
-    return row.deletedAt ? `Deleted ${formatDate(row.deletedAt)}` : "Recoverable deletion";
+    return row.deletedAt ? `Deleted ${formatDate(row.deletedAt)}` : "Deleted";
   }
   if (row.lifecycle === "history") {
     return "Proposal Doc history";
@@ -426,12 +425,12 @@ function CommercialFileFiltersBar({
         value={filters.sourceFilter}
       />
       <Checkbox
-        aria-label="Recoverable deletions"
+        aria-label="Deleted files"
         checked={filters.showDeleted}
         className="portal-form-option"
         onCheckedChange={(value) => onFilterChange("showDeleted", value)}
       >
-        Recoverable deletions
+        Deleted files
       </Checkbox>
     </div>
   );
@@ -596,7 +595,6 @@ function CommercialFilesModalInstance({
   const open = modal === "commercialFiles" && !leaving;
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
-  const confirmActive = usePortalConfirmActive();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   // Nothing closes while files are on their way: a file that fails must have a place to say so.
@@ -653,13 +651,13 @@ function CommercialFilesModalInstance({
     confirm({
       confirmLabel: "Delete",
       danger: true,
-      message: `${row.fileName} will be hidden and recoverable for 14 days.`,
+      message: `${row.fileName} can be restored for 14 days. After that it is deleted for good.`,
       onConfirm: async () => {
         await deleteFile({ fileId: row.id });
         if (!showDeleted) {
           dispatchView({ id: row.id, type: "hideRow" });
         }
-        toast.success("File moved to Recoverable Deletion.");
+        toast.success("File deleted. To restore it, tick Deleted files.");
       },
       title: "Delete commercial file",
     });
@@ -677,50 +675,28 @@ function CommercialFilesModalInstance({
     }
   };
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      close();
-    }
-  };
-
   return (
-    <ControlledDialog
+    <PortalPanel
       allowClose={allowClose}
-      backdropClassName="portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"
-      closeDisabled={open && (uploading || confirmActive)}
+      busy={uploading}
       initialFocus={closeButtonRef}
-      modal={!confirmActive}
-      onOpenChange={handleOpenChange}
+      onClose={close}
       open={open}
-      popupClassName="portal-shell portal-dialog motion-reduce-spatial relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden overscroll-contain rounded-xl border border-brand-border bg-white shadow-portal max-sm:fixed max-sm:inset-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
       popupRef={popupRef}
-      triggerless
-      viewportClassName={`fixed inset-0 ${PORTAL_Z.entityModal} grid place-items-center p-4 sm:p-6`}
+      wide
     >
       <PortalDialogContents onGone={gone} open={open}>
         {open ? (
           <UnsavedChangesProvider report={report}>
-            <div className="flex shrink-0 items-start justify-between gap-4 border-brand-border border-b py-4 pr-3 pl-6 max-sm:pr-2 max-sm:pl-4">
-              <div className="min-w-0 pt-1">
-                <ControlledDialogTitle className="font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight tracking-tight">
-                  Commercial Files
-                </ControlledDialogTitle>
-                <p className="mt-1 text-[length:var(--portal-meta-size)] text-brand-muted">
-                  Shared working files across this Query, Proposal, and Job Card chain.
-                </p>
-              </div>
-              <Button
-                aria-label="Close Commercial Files"
-                className="portal-record-icon-btn"
-                disabled={uploading}
-                onClick={requestClose}
-                ref={closeButtonRef}
-                type="button"
-              >
-                <X aria-hidden="true" size={18} />
-              </Button>
-            </div>
+            <PanelHead
+              closeLabel="Close Commercial Files"
+              closeRef={closeButtonRef}
+              title="Commercial Files"
+            />
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-6 [scrollbar-gutter:stable] max-sm:px-4 max-sm:py-5">
+              <p className="text-pretty text-brand-muted text-sm">
+                Shared working files across this Query, Proposal, and Job Card chain.
+              </p>
               <CommercialFileUploadArea
                 entityId={entityId}
                 entryPoint={entryPoint}
@@ -750,7 +726,7 @@ function CommercialFilesModalInstance({
           </UnsavedChangesProvider>
         ) : null}
       </PortalDialogContents>
-    </ControlledDialog>
+    </PortalPanel>
   );
 }
 

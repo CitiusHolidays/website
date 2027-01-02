@@ -101,7 +101,7 @@ describe("Package and test discovery contract", () => {
     expect(packageJson.devDependencies.typescript).toBe("6.0.3");
     expect(packageJson.scripts.lint).toBe("ultracite check && bun run lint:anti-slop");
     expect(packageJson.scripts["lint:all"]).toBe(
-      "ultracite check --error-on-warnings && bun run lint:anti-slop && bun run lint:ratchet && bun run --cwd citius-blog lint"
+      "bun run lint:ratchet -- --zero-warnings && bun run lint:anti-slop && bun run --cwd citius-blog lint"
     );
     expect(packageJson.scripts["lint:anti-slop"]).toBe(
       "bun node_modules/oxlint/bin/oxlint --config oxlint.config.ts ."

@@ -88,6 +88,7 @@ export function PaymentPanel({
     <SidePanelForm
       onClose={onClose}
       open={open}
+      readFirst
       save={canCheck ? save : undefined}
       saveLabel={checked ? "Put it back on the list" : "Mark as checked"}
       savingLabel="Saving…"

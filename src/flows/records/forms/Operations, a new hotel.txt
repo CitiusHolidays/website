@@ -1,0 +1,19 @@
+Operations, a new hotel
+  Admin, Directors, Operations, Operations Head, Director Cement
+    text Hotel (needed): nothing yet
+    text City: Baku
+    tel Phone: nothing yet
+    list Who stays here: Group 1 [Everybody, Group 1, Group 2]
+    text Check in: 10/12/2026
+    text Check out: 15/12/2026
+    textarea Notes for the hotel: nothing yet
+    text Address: nothing yet
+    text Place on the map: nothing yet
+    list Early check in: No [No, Yes]
+    list Late check out: No [No, Yes]
+    textarea Note travellers see in the app: nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

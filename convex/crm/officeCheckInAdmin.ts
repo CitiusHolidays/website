@@ -12,6 +12,7 @@ import {
   officeCheckInTables,
 } from "./officeCheckInValidators";
 import { DEFAULT_OFFICE_TIME_ZONE, validateBranchRule } from "./officeCheckInVerification";
+import { assertStillAsSeen, seenLink, seenMutation } from "./seenValues";
 
 const OFFICE_LIMIT = 100;
 const STAFF_SCAN_LIMIT = 1000;
@@ -277,7 +278,9 @@ export const saveRule = mutation({
     }
     const existing = await ruleForOffice(ctx, office._id);
     if ((existing?.version ?? null) !== args.expectedVersion) {
-      throw new ConvexError("This rule changed since you opened it. Reload and try again.");
+      throw new ConvexError(
+        "Someone else saved these settings while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it."
+      );
     }
     // Any save that leaves an office blocking (turning it on, or changing an
     // already-enforcing rule) needs explicit confirmation.
@@ -315,7 +318,7 @@ export const saveRule = mutation({
 });
 
 /** Assign a staff member to the office whose rule applies when they clock in. */
-export const assignStaffOffice = mutation({
+export const assignStaffOffice = seenMutation({
   args: {
     officeId: v.union(v.id("offices"), v.null()),
     reason: v.string(),
@@ -333,6 +336,9 @@ export const assignStaffOffice = mutation({
       throw new ConvexError("Office not found.");
     }
     const previous = member.officeId ? await ctx.db.get("offices", member.officeId) : null;
+    assertStillAsSeen(args, {
+      officeId: seenLink("Office", member.officeId, previous?.name),
+    });
     const now = Date.now();
     await ctx.db.patch("staffUsers", member._id, {
       officeId: office?._id,

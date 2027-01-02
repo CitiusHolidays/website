@@ -1,0 +1,5 @@
+customerTripInviteEmails:preview for Admin
+  paused: false
+  phoneWithoutCountryCode: []
+  recipientCount: 2
+  skipped: [{"fullName":"Asha Rao","reason":"already_in_app","travellerId":"<travellers Asha Rao>"},{"fullName":"Tara Rao","reason":"minor","travellerId":"<travellers Tara Rao>"}]

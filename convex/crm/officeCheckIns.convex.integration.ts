@@ -2667,7 +2667,7 @@ describe("Admin rules and office assignment", () => {
     // A second editor still holding "no rule yet" or a stale version is refused.
     for (const expectedVersion of [null, 0, 2]) {
       await expect(saveRule(t, "admin", offices.delhi, { expectedVersion })).rejects.toThrow(
-        "This rule changed since you opened it. Reload and try again."
+        "Someone else saved these settings while this form was open"
       );
     }
     expect(await saveRule(t, "admin", offices.delhi, { expectedVersion: 1 })).toBe(2);

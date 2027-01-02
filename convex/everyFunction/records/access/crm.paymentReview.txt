@@ -1,0 +1,17 @@
+crm/paymentReview:isOpen (query)
+  yes answered (a): Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Operations, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/paymentReview:list (query)
+  yes answered (a): Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations Head
+crm/paymentReview:markChecked (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/paymentReview:undoCheck (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
+crm/paymentReview:waiting (query)
+  yes answered: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else

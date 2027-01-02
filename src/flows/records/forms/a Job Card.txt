@@ -1,0 +1,33 @@
+a Job Card
+  Admin, Directors, Operations Head, Director Cement
+    textarea Confirmed Query: Q-0006 - Journey Textiles
+    textarea Confirmed Proposal: P-0004 - revision 1
+    text Client: Journey Textiles
+    number Confirmed Pax: 2
+    number Room Count: nothing yet
+    text Destination: Baku
+    text Travel Start: 10/12/2026
+    text Travel End: 15/12/2026
+    number Land Cost per Person: nothing yet
+    number Airfare per Person: nothing yet
+    number Visa Cost per Person: nothing yet
+    number Selling Price per Person (pre-tax): nothing yet
+    number Profit per Person (pre-tax): nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered
+  Operations
+    textarea Confirmed Query: Q-0006 - Journey Textiles
+    textarea Confirmed Proposal: P-0004
+    text Client: Journey Textiles
+    number Confirmed Pax: 2
+    number Room Count: nothing yet
+    text Destination: Baku
+    text Travel Start: 10/12/2026
+    text Travel End: 15/12/2026
+    number Land Cost per Person: nothing yet
+    number Airfare per Person: nothing yet
+    number Visa Cost per Person: nothing yet
+    number Selling Price per Person (pre-tax): nothing yet
+    number Profit per Person (pre-tax): nothing yet
+    buttons: Save

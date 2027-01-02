@@ -315,9 +315,6 @@ async function walk(names, pick = () => 0) {
   }
   at = 2;
   history.replaceState(null, "", PAGE);
-  const clock = Date.now;
-  let later = 0;
-  Date.now = () => clock() + later;
   root = parts.createRoot(document.body.appendChild(document.createElement("main")));
   await act(() =>
     root.render(
@@ -329,8 +326,6 @@ async function walk(names, pick = () => 0) {
   const done = [];
   const step = async (name) => {
     done.push(name);
-    // `pageLeave` lets every step through for two seconds after Leave, which is not looked at here.
-    later += 3000;
     await ACTIONS[name]();
     await settle();
     if (asked) {
@@ -354,7 +349,6 @@ async function walk(names, pick = () => 0) {
   }
   mayGo = true;
   await act(() => root.unmount());
-  Date.now = clock;
   document.body.replaceChildren();
   return faults.length > 0 ? [`${done.join(", ")}: ${faults.join("; ")}`] : [];
 }

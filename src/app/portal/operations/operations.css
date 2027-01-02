@@ -1142,6 +1142,12 @@ p.ops-notice {
   .ops-panel-head {
     padding-left: 1rem;
   }
+  /* The trip's name is one line of text, and a thumb needs 44px. The line stays where it is. */
+  .ops-panel-title a {
+    display: block;
+    padding-block: 0.75rem;
+    margin-block: -0.75rem;
+  }
   .ops-panel-body,
   .ops-form-fields,
   .ops-side-more {

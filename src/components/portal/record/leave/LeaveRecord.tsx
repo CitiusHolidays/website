@@ -6,6 +6,7 @@ import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { LeaveListRow } from "../../workspace/admin/leaveViewModel";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { useRowDecisions } from "../../workspace/useRowDecisions";
+import { editedLine } from "../editedLine";
 import {
   RecordBody,
   RecordHeader,
@@ -49,6 +50,7 @@ function LeaveDocument({ leave, workspace }: { leave: LeaveListRow; workspace: R
         actions={menu}
         area={AREA}
         code={name}
+        edited={editedLine(leave.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="leave" status={leave.status} />}

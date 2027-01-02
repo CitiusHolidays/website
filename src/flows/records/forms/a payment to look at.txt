@@ -1,0 +1,6 @@
+a payment to look at
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    textarea Reason (needed): nothing yet
+    buttons: Mark as checked
+  Sales, Sales Head, Contracting, Contracting Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

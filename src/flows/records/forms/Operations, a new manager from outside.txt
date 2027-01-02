@@ -1,0 +1,16 @@
+Operations, a new manager from outside
+  Admin, Directors, Operations Head, Director Cement
+    text Full name (needed): nothing yet
+    email Email: nothing yet
+    tel Phone: nothing yet
+    text Destinations handled: nothing yet
+    number Years of experience, optional: nothing yet
+    textarea Tour experience: nothing yet
+    number Past tours, optional: nothing yet
+    select-one History source: self_reported
+    textarea Source and context: nothing yet
+    buttons: Save profile
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

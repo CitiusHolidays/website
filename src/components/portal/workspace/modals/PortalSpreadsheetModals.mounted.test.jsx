@@ -222,7 +222,7 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     container.remove();
   });
 
-  test("Keeps spreadsheet geometry, ignores a click outside and closes on Escape", async () => {
+  test("Opens in the wide side panel and closes on a click outside and on Escape", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -237,25 +237,25 @@ describe("Mounted spreadsheet modal loading boundary", () => {
     await until(dialogIsIn);
 
     const dialog = document.querySelector('[role="dialog"]');
-    expect(dialog?.className).toContain("max-w-5xl");
-    expect(dialog?.className).toContain("max-h-[90vh]");
-    expect(dialog?.className).toContain("max-sm:h-[100dvh]");
-    expect(dialog?.parentElement.className).toContain("z-[75]");
+    expect(dialog?.className).toContain("portal-drawer-wide");
+    expect(dialog?.parentElement.className).toContain("z-[80]");
     expect(dialog?.hasAttribute("data-starting-style")).toBe(false);
     expect(dialog?.contains(document.activeElement)).toBe(true);
 
-    const backdrop = document.querySelector(".portal-entity-modal-backdrop");
+    const backdrop = document.querySelector(".portal-record-scrim");
     act(() => {
       backdrop.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    await aMoment();
-    expect(closeCount).toBe(0);
-    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
-
-    pressEscape();
     await until(() => dialogIsGone(opener));
     expect(closeCount).toBe(1);
+    expect(document.activeElement).toBe(opener);
+
+    await act(async () => opener.click());
+    await until(dialogIsIn);
+    pressEscape();
+    await until(() => dialogIsGone(opener));
+    expect(closeCount).toBe(2);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
 

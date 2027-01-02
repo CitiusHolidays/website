@@ -1,7 +1,16 @@
 "use client";
 
 import { AnimatePresence, m } from "motion/react";
-import { createContext, use, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { HoldToDeleteButton } from "@/components/motion-ui/hold-to-delete";
 import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import {
@@ -42,6 +51,7 @@ import { PORTAL_Z } from "@/lib/portal/zIndex";
 
 /** @type {import("react").Context<PortalConfirmApi | null>} */
 const PortalConfirmContext = createContext(null);
+const ANY_DIALOG = '[role="dialog"], [role="alertdialog"]';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -49,11 +59,30 @@ function visibleError(error) {
   return mapMutationError(error, "Unable to complete this action. Try again.");
 }
 
+/** The page as a whole holds the focus when nothing does. Given back to it, the search box would get it. */
+const isWholePage = (element) => element === document.body || element === document.documentElement;
+
 function canReceiveRestoredFocus(element) {
-  if (!element?.isConnected || element.getAttribute("aria-disabled") === "true") {
+  if (
+    !element?.isConnected ||
+    isWholePage(element) ||
+    element.getAttribute("aria-disabled") === "true"
+  ) {
     return false;
   }
   return !("disabled" in element && element.disabled === true);
+}
+
+/**
+ * A list or heading that Tab skips can hold the focus. Named to the dialog it would pass the focus on to
+ * the first link inside, so it gets it here and the dialog moves nothing.
+ */
+function giveFocusBack(element) {
+  if (element.tabIndex >= 0 || !element.querySelector(FOCUSABLE_SELECTOR)) {
+    return element;
+  }
+  element.focus({ preventScroll: true });
+  return false;
 }
 
 /** An option leaves with its list, so focus returns to the control that opened the list. */
@@ -67,6 +96,10 @@ function lastingOrigin(element) {
   );
   return opener ?? element;
 }
+
+/** The panel or window the question is about: the one around the focus, or else the one in front. */
+const surroundingDialog = (element) =>
+  element?.closest(ANY_DIALOG) ?? [...document.querySelectorAll('[role="dialog"]')].at(-1) ?? null;
 
 /** @type {PortalConfirmGate} */
 const openGate = (contents) => contents({ blocked: false, details: null });
@@ -131,6 +164,25 @@ export function PortalConfirmProvider({ children }) {
     stateRef.current = state;
   }, [state]);
 
+  // A panel can close under its question, when its save is answered late. Whatever it then gives the
+  // focus to keeps it after the question.
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const follow = ({ target }) => {
+      if (
+        target instanceof HTMLElement &&
+        !target.closest(`${ANY_DIALOG}, [data-base-ui-focus-guard]`) &&
+        canReceiveRestoredFocus(target)
+      ) {
+        originRef.current = target;
+      }
+    };
+    document.addEventListener("focusin", follow);
+    return () => document.removeEventListener("focusin", follow);
+  }, [isOpen]);
+
   const finish = (result) => {
     if (actionInFlightRef.current) {
       return;
@@ -141,40 +193,43 @@ export function PortalConfirmProvider({ children }) {
     resolve?.(result);
   };
 
-  const confirm = ({
-    cancelLabel = "Cancel",
-    confirmLabel = "Confirm",
-    danger = false,
-    focusWithoutOrigin,
-    gate = openGate,
-    losesWork = false,
-    message,
-    onConfirm,
-    title,
-  }) =>
-    new Promise((resolve) => {
-      resolverRef.current?.(false);
-      resolverRef.current = resolve;
-      originRef.current = lastingOrigin(
-        document.activeElement instanceof HTMLElement ? document.activeElement : null
-      );
-      fallbackRootRef.current =
-        originRef.current?.closest?.('[role="dialog"], [role="alertdialog"]') ?? null;
-      focusWithoutOriginRef.current = focusWithoutOrigin;
-      actionInFlightRef.current = false;
-      setState({
-        cancelLabel,
-        confirmLabel,
-        danger,
-        error: "",
-        gate,
-        losesWork,
-        message,
-        onConfirm,
-        pending: false,
-        title,
-      });
-    });
+  const confirm = useCallback(
+    ({
+      cancelLabel = "Cancel",
+      confirmLabel = "Confirm",
+      danger = false,
+      focusWithoutOrigin,
+      gate = openGate,
+      losesWork = false,
+      message,
+      onConfirm,
+      title,
+    }) =>
+      new Promise((resolve) => {
+        resolverRef.current?.(false);
+        resolverRef.current = resolve;
+        originRef.current = lastingOrigin(
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        );
+        fallbackRootRef.current = surroundingDialog(originRef.current);
+        focusWithoutOriginRef.current = focusWithoutOrigin;
+        actionInFlightRef.current = false;
+        setState({
+          cancelLabel,
+          confirmLabel,
+          danger,
+          error: "",
+          gate,
+          losesWork,
+          message,
+          onConfirm,
+          pending: false,
+          title,
+        });
+      }),
+    []
+  );
+  const api = useMemo(() => ({ active: isOpen, confirm }), [confirm, isOpen]);
 
   const runConfirmAction = async () => {
     const { current } = stateRef;
@@ -193,9 +248,8 @@ export function PortalConfirmProvider({ children }) {
       finish(true);
     } catch (error) {
       actionInFlightRef.current = false;
-      setState((previous) =>
-        previous ? { ...previous, error: visibleError(error), pending: false } : previous
-      );
+      const words = visibleError(error);
+      setState((previous) => (previous ? { ...previous, error: words, pending: false } : previous));
       queueMicrotask(() => cancelRef.current?.focus());
     }
   };
@@ -213,11 +267,11 @@ export function PortalConfirmProvider({ children }) {
   };
   const resolveFinalFocus = () => {
     if (canReceiveRestoredFocus(originRef.current)) {
-      return originRef.current;
+      return giveFocusBack(originRef.current);
     }
     const chosen = focusWithoutOriginRef.current?.();
     if (canReceiveRestoredFocus(chosen)) {
-      return chosen;
+      return giveFocusBack(chosen);
     }
     const fallback = Array.from(
       fallbackRootRef.current?.querySelectorAll(FOCUSABLE_SELECTOR) ?? []
@@ -234,7 +288,7 @@ export function PortalConfirmProvider({ children }) {
   );
 
   return (
-    <PortalConfirmContext.Provider value={{ active: isOpen, confirm }}>
+    <PortalConfirmContext.Provider value={api}>
       <div className="contents">{children}</div>
       <ControlledAlertDialog
         backdropClassName="portal-confirm-backdrop portal-dialog-scrim motion-reduce-spatial absolute inset-0 bg-[var(--portal-scrim)]"

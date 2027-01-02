@@ -1,0 +1,3 @@
+crm/proposalRelationSummary:reconcileAll by the clock
+  answers {"generation":"now"}
+  then crm/proposalRelationSummary:reconcileProposalRelationSummaryPage {"cursor":null,"generation":"now"}

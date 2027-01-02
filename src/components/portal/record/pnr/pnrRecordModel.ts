@@ -2,6 +2,7 @@ import { formatDisplayDate, isoDayFromDisplayDate } from "@/lib/formatDate";
 import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import type { PortalFlightItineraryGroup, PortalPnrListRow } from "../../workspace/portalViewTypes";
 import { pnrFormFields } from "../../workspace/ticketing/ticketList/rowForms";
+import type { MissingFact } from "../missingFact";
 import type { RecordAction, RecordChip } from "../RecordDocument";
 import { deleteRecordAction } from "../recordDelete";
 import type { RecordWorkspace } from "../recordTypes";
@@ -59,4 +60,22 @@ export function pnrActions(row: PortalPnrListRow, workspace: RecordWorkspace) {
     remove: removePnr,
   });
   return { main, menu: [remove] };
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalPnrListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Add route",
+      id: "route",
+      message: "The route is not set.",
+      missing: !row.route,
+    },
+    {
+      actionLabel: "Add airline",
+      id: "airline",
+      message: "The airline is not set.",
+      missing: !row.airline,
+    },
+  ];
 }

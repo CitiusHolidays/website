@@ -1,0 +1,18 @@
+crm/queryAttachmentActions:attachFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queryAttachmentActions:generateUploadUrl (action)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/queryAttachmentActions:getDownloadFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  no  Attachment not found: Contracting Cement, Operations Cement, Sales Cement, Outside Manager
+crm/queryAttachmentActions:getDownloadUrl (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  no  Attachment not found: Contracting Cement, Operations Cement, Sales Cement, Outside Manager
+crm/queryAttachmentActions:removeAttachment (action)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+  no  Attachment not found: Sales Cement

@@ -6,6 +6,8 @@ import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { PortalTicketListRow } from "../../workspace/portalViewTypes";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
 import { PnrCode } from "../../workspace/ticketing/ticketList/PnrCode";
+import { editedLine } from "../editedLine";
+import { askedFact } from "../missingFact";
 import {
   RecordBody,
   RecordHeader,
@@ -14,11 +16,17 @@ import {
   RecordTitle,
 } from "../RecordDocument";
 import { RecordJobCard } from "../RecordParts";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps, RecordWorkspace } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
-import { ticketActions, ticketChips, ticketFacts, travelDateFacts } from "./ticketRecordModel";
+import {
+  missingFacts,
+  ticketActions,
+  ticketChips,
+  ticketFacts,
+  travelDateFacts,
+} from "./ticketRecordModel";
 
 const { area: AREA, noun: NOUN } = RECORD_NAMES.ticket;
 
@@ -50,12 +58,14 @@ function TicketDocument({
   workspace: RecordWorkspace;
 }) {
   const { main, menu } = ticketActions(ticket, workspace);
+  const asked = askedFact([main, ...menu], missingFacts(ticket));
   return (
     <>
       <RecordHeader
         actions={menu}
         area={AREA}
         code={ticket.ticketNumber || "No ticket number"}
+        edited={editedLine(ticket.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="ticketing" status={ticket.ticketStatus} />}
@@ -63,6 +73,7 @@ function TicketDocument({
       <RecordBody>
         <RecordTitle chips={ticketChips(ticket)} title={ticket.travellerName || "Unassigned"} />
         <div className="mt-6">
+          <MissingFactPrompt asked={asked} />
           <RecordSection facts={ticketFacts(ticket)} title="Ticket" />
           <RecordSection
             facts={[

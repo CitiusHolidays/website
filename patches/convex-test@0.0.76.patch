@@ -1,113 +1,360 @@
 diff --git a/dist/index.js b/dist/index.js
-index 1dd2b94bc3a32e71627e72145a8f48f8cadba0e0..8ebd7f43fb92a3cf0be1b9d508edc05eb7fd091a 100644
+index 1dd2b94bc3a32e71627e72145a8f48f8cadba0e0..f0e5468aedda8f7a6d8a4079dc4a0f429f8f71ca 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -56,6 +56,10 @@ class DatabaseFake {
+@@ -56,6 +56,13 @@ class DatabaseFake {
      // visit documents in the table they read from. Kept in sync with
      // `_documents` in `commit`.
      _tableIds = new Map();
-+    // Citius: ids of committed documents by the string in one field, per table
-+    // and field, so an equality lookup does not visit the whole table. Built on
-+    // the first lookup, and kept in sync with `_documents` in `commit`.
-+    _idsByString = new Map();
++    // Committed ids by the value of one field: "table field" -> value key -> ids.
++    // Built when an index range first asks for equality on that field, and kept
++    // in sync in `commit`. It only narrows what a query looks at.
++    _idsByValue = new Map();
++    // The `_tableIds` those were read from. A test that puts a whole database back
++    // gives it another one, and what was read before then no longer counts.
++    _indexedTableIds = this._tableIds;
      _storage = {};
      _nextQueryId = 1;
      _nextDocId = 10000;
-@@ -257,6 +261,7 @@ class DatabaseFake {
+@@ -97,6 +104,9 @@ class DatabaseFake {
+     }
+     get(tableName, id) {
+         this._validateId(tableName, id);
++        return this._read(id);
++    }
++    _read(id) {
+         for (let i = this._writes.length - 1; i >= 0; i--) {
+             const write = this._writes[i][id];
+             if (write !== undefined) {
+@@ -143,7 +153,14 @@ class DatabaseFake {
+         if (this._writes.length === 0) {
+             throw new Error(`Write outside of transaction ${id}`);
+         }
+-        this._writes[this._writes.length - 1][id] = newValue;
++        const writes = this._writes[this._writes.length - 1];
++        writes[id] = newValue;
++        let idsByTable = writtenIds.get(writes);
++        if (idsByTable === undefined) {
++            idsByTable = new Map();
++            writtenIds.set(writes, idsByTable);
++        }
++        addToSet(idsByTable, tableNameFromId(id), id);
+     }
+     insert(table, value) {
+         this._validate(table, value);
+@@ -257,6 +274,7 @@ class DatabaseFake {
              const _id = id;
              if (this._writes.length === 0) {
                  const tableName = tableNameFromId(_id);
-+                const before = this._documents[_id];
++                this._moveInValueIndexes(tableName, _id, -1);
                  if (write === null) {
                      delete this._documents[_id];
                      delete this._storage[_id];
-@@ -272,6 +277,7 @@ class DatabaseFake {
+@@ -271,6 +289,7 @@ class DatabaseFake {
+                         this._tableIds.set(tableName, tableIds);
                      }
                      tableIds.add(_id);
++                    this._moveInValueIndexes(tableName, _id, 1);
                  }
-+                this._reindex(tableName, _id, before, this._documents[_id]);
              }
              else {
-                 this._addWrite(_id, write);
-@@ -482,9 +488,69 @@ class DatabaseFake {
+@@ -422,7 +441,7 @@ class DatabaseFake {
+             }
+             onRead(doc);
+             rowsRead += 1;
+-            bytesRead += getDocumentSize(doc);
++            bytesRead += sizeOf(doc);
+             readDocCursors.push(this._encodeCursor(doc, cursorFields));
+             // Like the backend, read the complete interval when an end cursor is
+             // supplied. Transaction limits still apply through onRead above.
+@@ -482,16 +501,70 @@ class DatabaseFake {
              pageStatus,
          };
      }
 -    _iterateDocs(tableName, callback) {
 -        const isInTable = (id) => tableNameFromId(id) === tableName;
 -        const ids = new Set(this._tableIds.get(tableName));
-+    _reindex(tableName, id, before, after) {
-+        for (const [fieldPath, byString] of this._idsByString.get(tableName) ?? []) {
-+            const from = before && evaluateFieldPath(fieldPath, before);
-+            const to = after && evaluateFieldPath(fieldPath, after);
-+            if (from === to) {
-+                continue;
+-        for (let i = 0; i < this._writes.length; i++) {
+-            for (const id of Object.keys(this._writes[i]).filter(isInTable)) {
++    _valueIndexes() {
++        if (this._indexedTableIds !== this._tableIds) {
++            this._indexedTableIds = this._tableIds;
++            this._idsByValue = new Map();
++        }
++        return this._idsByValue;
++    }
++    _moveInValueIndexes(tableName, id, step) {
++        const indexes = this._valueIndexes().get(tableName);
++        if (indexes === undefined || this._documents[id] === undefined) {
++            return;
++        }
++        for (const [fieldPath, idsByValue] of indexes) {
++            const key = valueKey(evaluateFieldPath(fieldPath, this._documents[id]));
++            if (step < 0) {
++                idsByValue.get(key)?.delete(id);
 +            }
-+            if (typeof from === "string") {
-+                byString.get(from)?.delete(id);
-+            }
-+            if (typeof to === "string") {
-+                const ids = byString.get(to);
-+                if (ids) {
-+                    ids.add(id);
-+                }
-+                else {
-+                    byString.set(to, new Set([id]));
-+                }
++            else {
++                addToSet(idsByValue, key, id);
 +            }
 +        }
 +    }
-+    _idsWithString(tableName, fieldPath, value) {
-+        let fields = this._idsByString.get(tableName);
-+        if (fields === undefined) {
-+            fields = new Map();
-+            this._idsByString.set(tableName, fields);
++    // The committed ids whose field may equal the value, or null when that takes a full look.
++    _committedIdsWith(tableName, fieldPath, value) {
++        const key = valueKey(value);
++        if (key === OTHER_VALUE) {
++            return null;
 +        }
-+        let byString = fields.get(fieldPath);
-+        if (byString === undefined) {
-+            byString = new Map();
++        let indexes = this._valueIndexes().get(tableName);
++        if (indexes === undefined) {
++            indexes = new Map();
++            this._idsByValue.set(tableName, indexes);
++        }
++        let idsByValue = indexes.get(fieldPath);
++        if (idsByValue === undefined) {
++            idsByValue = new Map();
++            indexes.set(fieldPath, idsByValue);
 +            for (const id of this._tableIds.get(tableName) ?? []) {
-+                const string = evaluateFieldPath(fieldPath, this._documents[id]);
-+                if (typeof string === "string") {
-+                    const ids = byString.get(string);
-+                    if (ids) {
-+                        ids.add(id);
-+                    }
-+                    else {
-+                        byString.set(string, new Set([id]));
-+                    }
-+                }
++                addToSet(idsByValue, valueKey(evaluateFieldPath(fieldPath, this._documents[id])), id);
 +            }
-+            fields.set(fieldPath, byString);
 +        }
-+        return byString.get(value) ?? new Set();
++        return [idsByValue.get(key) ?? [], idsByValue.get(OTHER_VALUE) ?? []];
 +    }
-+    // The committed documents that can be in the range: the whole table, or
-+    // fewer when a field must equal a string. The caller checks the range.
-+    _committedIdsFor(tableName, range) {
-+        let fewest = this._tableIds.get(tableName);
++    // The shortest such list among the equalities of an index range, or undefined for the whole table.
++    _committedIdsInRange(tableName, range) {
++        const size = (sets) => sets.reduce((sum, ids) => sum + (ids.size ?? 0), 0);
++        let shortest = null;
 +        for (const { fieldPath, type, value } of range) {
-+            if (type === "Eq" && typeof value === "string") {
-+                const ids = this._idsWithString(tableName, fieldPath, value);
-+                if (fewest === undefined || ids.size < fewest.size) {
-+                    fewest = ids;
-+                }
++            const sets = type === "Eq" ? this._committedIdsWith(tableName, fieldPath, value) : null;
++            if (sets !== null && (shortest === null || size(sets) < size(shortest))) {
++                shortest = sets;
 +            }
 +        }
-+        return fewest;
++        return shortest === null ? undefined : shortest.flatMap((ids) => [...ids]);
 +    }
 +    _iterateDocs(tableName, callback, committedIds = this._tableIds.get(tableName)) {
-+        const isInTable = (id) => id.endsWith(tableName) && tableNameFromId(id) === tableName;
 +        const ids = new Set(committedIds);
-         for (let i = 0; i < this._writes.length; i++) {
-             for (const id of Object.keys(this._writes[i]).filter(isInTable)) {
++        for (const writes of this._writes) {
++            for (const id of writtenIds.get(writes)?.get(tableName) ?? []) {
                  ids.add(id);
-@@ -544,7 +610,7 @@ class DatabaseFake {
-                     if (source.range.every((filter) => evaluateRangeFilter(doc, filter))) {
+             }
+         }
+         for (const id of ids) {
+-            const document = this.get(tableName, id);
++            const document = this._read(id);
+             if (document !== null) {
+                 callback(document);
+             }
+@@ -540,11 +613,12 @@ class DatabaseFake {
+                 }
+                 fieldPathsToSortBy = fields;
+                 validateIndexRangeExpression(source, fields);
++                const range = source.range.map((filter) => ({ ...filter, value: evaluateQueryValue(filter.value) }));
+                 this._iterateDocs(tableName, (doc) => {
+-                    if (source.range.every((filter) => evaluateRangeFilter(doc, filter))) {
++                    if (range.every((filter) => evaluateRangeFilter(doc, filter))) {
                          results.push(doc);
                      }
 -                });
-+                }, this._committedIdsFor(tableName, source.range));
++                }, this._committedIdsInRange(tableName, range));
                  break;
              }
              case "Search": {
+@@ -646,11 +720,60 @@ class DatabaseFake {
+     }
+ }
+ function tableNameFromId(id) {
+-    const match = id.match(/^[0-9]+/);
+-    if (!match || match[0].length === id.length) {
+-        return null;
++    let digits = 0;
++    while (digits < id.length && id.charCodeAt(digits) >= 48 && id.charCodeAt(digits) <= 57) {
++        digits += 1;
++    }
++    return digits === 0 || digits === id.length ? null : id.slice(digits);
++}
++// The ids in one level of pending writes, by table.
++const writtenIds = new WeakMap();
++// A stored document is replaced, never changed, so its size and its text can be kept.
++const documentSizes = new WeakMap();
++function sizeOf(document) {
++    let size = documentSizes.get(document);
++    if (size === undefined) {
++        size = getDocumentSize(document);
++        documentSizes.set(document, size);
++    }
++    return size;
++}
++const documentTexts = new WeakMap();
++function textOf(document) {
++    if (document === null) {
++        return "null";
++    }
++    let text = documentTexts.get(document);
++    if (text === undefined) {
++        text = JSON.stringify(convexToJson(document));
++        documentTexts.set(document, text);
++    }
++    return text;
++}
++const OTHER_VALUE = "other";
++// Two values with different keys are never equal, unless one of the keys is OTHER_VALUE.
++function valueKey(value) {
++    switch (typeof value) {
++        case "string":
++            return `s${value}`;
++        case "boolean":
++        case "undefined":
++            return String(value);
++        case "number":
++            // NaN and the two zeros have rules of their own.
++            return value === 0 || Number.isNaN(value) ? OTHER_VALUE : `n${value}`;
++        default:
++            return value === null ? "null" : OTHER_VALUE;
++    }
++}
++function addToSet(sets, key, item) {
++    const set = sets.get(key);
++    if (set === undefined) {
++        sets.set(key, new Set([item]));
++    }
++    else {
++        set.add(item);
+     }
+-    return id.slice(match[0].length);
+ }
+ // Reverses `serializeConvexErrorData` from `convex/server/impl/registration_impl`,
+ // which `invokeFunction` applies to every ConvexError thrown from a Convex
+@@ -676,6 +799,9 @@ function deserializeConvexErrorData(thrown) {
+ function isSimpleObject(value) {
+     const isObject = typeof value === "object";
+     const prototype = Object.getPrototypeOf(value);
++    if (prototype === Object.prototype) {
++        return isObject;
++    }
+     const isSimple = prototype === null ||
+         prototype === Object.prototype ||
+         // Objects generated from other contexts (e.g. across Node.js `vm` modules) will not satisfy the previous
+@@ -721,15 +847,14 @@ function substituteCommitTs(value, commitTs) {
+     ]));
+ }
+ function evaluateFieldPath(fieldPath, document) {
+-    const pathParts = fieldPath.split(".");
+     let result = document;
+-    for (const p of pathParts) {
++    for (const p of fieldPath.includes(".") ? fieldPath.split(".") : [fieldPath]) {
+         result =
+             result !== undefined && result !== null && isSimpleObject(result)
+                 ? result[p]
+                 : undefined;
+     }
+-    return result === undefined ? undefined : resolvePendingValues(result);
++    return typeof result === "object" && result !== null ? resolvePendingValues(result) : result;
+ }
+ function evaluateFilter(document, filter) {
+     if (filter.$eq !== undefined) {
+@@ -793,7 +918,7 @@ function evaluateFilter(document, filter) {
+ }
+ function evaluateRangeFilter(document, expr) {
+     const result = evaluateFieldPath(expr.fieldPath, document);
+-    const value = evaluateQueryValue(expr.value);
++    const value = expr.value;
+     switch (expr.type) {
+         case "Eq":
+             return compareValues(result, value) === 0;
+@@ -984,7 +1109,59 @@ function hasStringLiteral(validator) {
+ function formatLiteral(value) {
+     return Object.is(value, -0) ? "-0" : `${value}`;
+ }
++// True only for a value that `validateValidator` surely accepts. It spares a union the
++// errors of the members that don't fit; every refusal still comes from the full check.
++function surelyFits(validator, value) {
++    switch (validator.type) {
++        case "any":
++            return true;
++        case "null":
++            return value === null;
++        case "number":
++        case "boolean":
++        case "string":
++            return typeof value === validator.type;
++        case "literal":
++            return typeof validator.value === "string" && value === validator.value;
++        case "id":
++            return typeof value === "string" && tableNameFromId(value) === validator.tableName;
++        case "array":
++            if (!Array.isArray(value)) {
++                return false;
++            }
++            for (const v of value) {
++                if (!surelyFits(validator.value, v)) {
++                    return false;
++                }
++            }
++            return true;
++        case "union":
++            return validator.value.some((v) => surelyFits(v, value));
++        case "object": {
++            if (typeof value !== "object" || value === null || !isSimpleObject(value)) {
++                return false;
++            }
++            for (const k in validator.value) {
++                const field = validator.value[k];
++                if (value[k] === undefined ? !field.optional : !surelyFits(field.fieldType, value[k])) {
++                    return false;
++                }
++            }
++            for (const k of Object.keys(value)) {
++                if (validator.value[k] === undefined) {
++                    return false;
++                }
++            }
++            return true;
++        }
++        default:
++            return false;
++    }
++}
+ function validateValidator(validator, value) {
++    if (surelyFits(validator, value)) {
++        return;
++    }
+     switch (validator.type) {
+         case "null": {
+             if (value !== null) {
+@@ -1434,7 +1611,7 @@ function asyncSyscallImpl() {
+         function getAndTrack(table, id) {
+             const doc = db.get(table, id);
+             if (doc !== null) {
+-                tracker?.trackRead(getDocumentSize(doc));
++                tracker?.trackRead(sizeOf(doc));
+             }
+             return doc;
+         }
+@@ -1442,15 +1619,14 @@ function asyncSyscallImpl() {
+             case "1.0/get": {
+                 const { table, id } = args;
+                 tracker?.trackIndexRange();
+-                const doc = getAndTrack(table, id);
+-                return JSON.stringify(convexToJson(doc));
++                return textOf(getAndTrack(table, id));
+             }
+             case "1.0/queryStreamNext": {
+                 const { value, done } = db.queryNext(args.queryId);
+                 if (!done && value !== null) {
+-                    tracker?.trackRead(getDocumentSize(value));
++                    tracker?.trackRead(sizeOf(value));
+                 }
+-                return JSON.stringify(convexToJson({ value, done }));
++                return `{"value":${textOf(value)},"done":${done}}`;
+             }
+             case "1.0/queryPage": {
+                 const { query, cursor, endCursor, pageSize, maximumRowsRead, maximumBytesRead, } = args;
+@@ -1472,7 +1648,7 @@ function asyncSyscallImpl() {
+                     maximumRowsRead,
+                     maximumBytesRead,
+                     // Charge every row entering the pipeline, before post-query filters.
+-                    onRead: (doc) => tracker?.trackRead(getDocumentSize(doc)),
++                    onRead: (doc) => tracker?.trackRead(sizeOf(doc)),
+                 });
+                 return JSON.stringify(convexToJson({
+                     page,

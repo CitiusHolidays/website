@@ -1,0 +1,176 @@
+crm/finance:createExpense by Sales
+  answers {"id":"<new expenseEntries>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new expenseEntries>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new expenseEntries>","entityType":"expense","message":"Visa expense submitted","metadata":null}
+  * crmMetricProjections follows
+  + expenseEntries {"amount":700,"approvalStatus":"Pending","approvalVersion":1,"cardAmount":700,"cashAmount":0,"category":"Visa","createdAt":"now","createdBy":"https://auth.citius.test|Sales","currency":"INR","epayAmount":0,"expenseDate":"2026-11-12","notes":"","paidBy":"Company card","particulars":"","proofDigest":"","reimbursementStatus":"Not Submitted","tourManagerName":"Sales","updatedAt":"now"}
+crm/finance:createInvoice by Accounts
+  answers {"id":"<new invoices>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new invoices>"],"sourceType":"invoices"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<new invoices>","entityType":"invoice","message":"INV-2 invoice generated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + invoices {"balanceAmount":700,"createdAt":"now","createdBy":"https://auth.citius.test|Accounts","dueDate":"","expectedAmount":700,"generatedAt":"now","hasOutstandingBalance":true,"invoiceNumber":"INV-2","jobCardId":"<jobCards Journey Textiles>","receivedAmount":0,"status":"Generated","updatedAt":"now"}
+crm/finance:decideExpenseFinance by Finance
+  answers {"id":"<expenseEntries Hotel>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"finance_approved","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Hotel>","entityType":"expense","message":"Expense finance review approved","metadata":null}
+  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; decisionNote: none -> "Paid"; status: "Pending" -> "Approved"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalStatus: "Pending" -> "Approved"; financeReviewStatus: "Pending" -> "Approved"; financeReviewedAt: none -> "now"; financeReviewedBy: none -> "https://auth.citius.test|Finance"; financeReviewedByName: none -> "Finance"
+  + email to admin@citius.test: Expense approved: Hotel expense was approved by Finance.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Admin>: Expense approved: Hotel expense was approved by Finance.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/finance:decideExpenseManager by Sales Head
+  answers {"id":"<expenseEntries F&B>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries F&B>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new approvalRequests>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"manager_approved","actorId":"https://auth.citius.test|Sales Head","actorName":"Sales Head","createdAt":"now","entityId":"<expenseEntries F&B>","entityType":"expense","message":"Expense manager review approved","metadata":{"decisionNote":""}}
+  + approvalRequests {"amount":1200,"createdAt":"now","entityId":"<expenseEntries F&B>","entityType":"expense","expenseVersion":1,"proofDigest":"","requestCode":"APR-0003","requestedBy":"https://auth.citius.test|Sales","requestedByName":"Sales","status":"Pending","summary":"F&B expense for INR 1,200","type":"Expense","updatedAt":"now"}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries F&B> managerApprovedProofDigest: none -> ""; managerApprovedVersion: none -> 1; managerReviewStatus: "Pending" -> "Approved"; managerReviewedAt: none -> "now"; managerReviewedBy: none -> "https://auth.citius.test|Sales Head"; managerReviewedByName: none -> "Sales Head"
+  + email to directors@citius.test: Expense finance approval requested: APR-0003: F&B expense is manager-approved and needs Finance approval.
+  + email to finance@citius.test: Expense finance approval requested: APR-0003: F&B expense is manager-approved and needs Finance approval.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to Directors: Expense finance approval requested: APR-0003: F&B expense is manager-approved and needs Finance approval.
+  + notice to Finance: Expense finance approval requested: APR-0003: F&B expense is manager-approved and needs Finance approval.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/finance:removeExpense by Finance
+  answers {"id":"<expenseEntries Visa>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Visa>"],"sourceType":"expenseEntries"}
+  then crm/storageReferences:deleteIfUnreferenced {"storageId":"<stored file #5>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Visa>","entityType":"expense","message":"Visa expense deleted","metadata":null}
+  - <attachments receipt.pdf>
+  * crmMetricProjections follows
+  - <expenseEntries Visa>
+  - <stored file #5>
+crm/finance:removeInvoice by Accounts
+  answers {"id":"<invoices INV-0>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<invoices INV-0>"],"sourceType":"invoices"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<invoices INV-0>","entityType":"invoice","message":"INV-0 invoice deleted","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <invoices INV-0>
+crm/finance:setExpensePaidBack by Accounts
+  answers {"id":"<expenseEntries Tips>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Tips>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"paid_back","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<expenseEntries Tips>","entityType":"expense","message":"Tips expense marked as paid back","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Tips> reimbursementStatus: "Pending" -> "Reimbursed"
+crm/finance:submitExpenseForApproval by Director Cement
+  answers {"id":"<expenseEntries Visa>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Visa>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new approvalRequests>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"submitted_for_approval","actorId":"https://auth.citius.test|Director Cement","actorName":"Director Cement","createdAt":"now","entityId":"<expenseEntries Visa>","entityType":"expense","message":"Visa expense submitted for manager approval","metadata":null}
+  + approvalRequests {"amount":300,"createdAt":"now","entityId":"<expenseEntries Visa>","entityType":"expense","expenseVersion":1,"proofDigest":"digest","requestCode":"APR-0003","requestedBy":"https://auth.citius.test|Admin","requestedByName":"Admin","status":"Pending","summary":"Visa expense for INR 300","type":"Expense","updatedAt":"now"}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Visa> financeReviewStatus: none -> "Pending"; managerApprovedProofDigest: none -> "digest"; managerApprovedVersion: none -> 1; managerReviewStatus: none -> "Approved"; managerReviewedAt: none -> "now"; managerReviewedBy: none -> "https://auth.citius.test|Director Cement"; managerReviewedByName: none -> "Director Cement"; reimbursementStatus: "Not Submitted" -> "Pending"; submittedForApprovalAt: none -> "now"
+  + email to directors@citius.test: Expense finance approval requested: APR-0003: Visa expense is manager-approved and needs Finance approval.
+  + email to finance@citius.test: Expense finance approval requested: APR-0003: Visa expense is manager-approved and needs Finance approval.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to Directors: Expense finance approval requested: APR-0003: Visa expense is manager-approved and needs Finance approval.
+  + notice to Finance: Expense finance approval requested: APR-0003: Visa expense is manager-approved and needs Finance approval.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/finance:updateExpense by Finance
+  answers {"id":"<expenseEntries Visa>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Visa>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Visa>","entityType":"expense","message":"Visa expense updated","metadata":null}
+  ~ <expenseEntries Visa> amount: 300 -> 450; cardAmount: 300 -> 450; notes: "" -> "Two visas"
+crm/finance:updateInvoice by Accounts
+  answers {"id":"<invoices INV-1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<invoices INV-1>"],"sourceType":"invoices"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1 invoice updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <invoices INV-1> balanceAmount: 3500 -> 0; hasOutstandingBalance: true -> false; receivedAmount: 1500 -> 5000; status: "Part Paid" -> "Paid"
+crm/finance:decideExpenseFinance when it says no by Finance
+  answers {"id":"<expenseEntries Hotel>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"finance_rejected","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Hotel>","entityType":"expense","message":"Expense finance review rejected","metadata":null}
+  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; decisionNote: none -> "No receipt"; status: "Pending" -> "Rejected"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalStatus: "Pending" -> "Rejected"; financeReviewStatus: "Pending" -> "Rejected"; financeReviewedAt: none -> "now"; financeReviewedBy: none -> "https://auth.citius.test|Finance"; financeReviewedByName: none -> "Finance"; reimbursementStatus: "Pending" -> "Not Submitted"; rejectionReason: none -> "No receipt"
+  + email to admin@citius.test: Expense rejected: Hotel expense was rejected by Finance. Reason: No receipt
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Admin>: Expense rejected: Hotel expense was rejected by Finance. Reason: No receipt
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/finance:decideExpenseManager when it says no by Sales Head
+  answers {"id":"<expenseEntries F&B>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries F&B>"],"sourceType":"expenseEntries"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"manager_rejected","actorId":"https://auth.citius.test|Sales Head","actorName":"Sales Head","createdAt":"now","entityId":"<expenseEntries F&B>","entityType":"expense","message":"Expense manager review rejected","metadata":{"decisionNote":"Not agreed"}}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries F&B> approvalStatus: "Pending" -> "Rejected"; managerReviewStatus: "Pending" -> "Rejected"; managerReviewedAt: none -> "now"; managerReviewedBy: none -> "https://auth.citius.test|Sales Head"; managerReviewedByName: none -> "Sales Head"; reimbursementStatus: "Pending" -> "Not Submitted"; rejectionReason: none -> "Not agreed"
+  + email to sales@citius.test: Expense rejected: F&B expense was rejected by your reporting manager. Reason: Not agreed
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Sales>: Expense rejected: F&B expense was rejected by your reporting manager. Reason: Not agreed
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/finance:updateExpense when an approved one changes currency by Finance
+  answers {"id":"<expenseEntries Hotel>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Hotel>","entityType":"expense","message":"Hotel expense updated","metadata":null}
+  ~ <approvalRequests #2> decisionNote: none -> "This expense or its proof changed, so it has to be submitted again."; status: "Pending" -> "Needs Info"
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Hotel> approvalVersion: 1 -> 2; currency: "INR" -> "USD"; managerApprovedProofDigest: "" -> none; managerApprovedVersion: 1 -> none; managerReviewStatus: "Approved" -> "Pending"; managerReviewedAt: "now" -> none; managerReviewedBy: "https://auth.citius.test|Admin" -> none; managerReviewedByName: "Admin" -> none; reimbursementStatus: "Pending" -> "Not Submitted"; submittedForApprovalAt: "now" -> none
+crm/finance:updateExpense when only the card part of a split one changes by Finance
+  answers {"id":"<expenseEntries Transport>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Transport>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Transport>","entityType":"expense","message":"Transport expense updated","metadata":null}
+  ~ <expenseEntries Transport> amount: 123 -> 223; cardAmount: 100 -> 200
+crm/finance:updateInvoice when nothing came in by Accounts
+  answers {"id":"<invoices INV-1>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<invoices INV-1>"],"sourceType":"invoices"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<invoices INV-1>","entityType":"invoice","message":"INV-1 invoice updated","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <invoices INV-1> balanceAmount: 3500 -> 5000; receivedAmount: 1500 -> 0; status: "Part Paid" -> "Generated"

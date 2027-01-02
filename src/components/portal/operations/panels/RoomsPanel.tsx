@@ -10,9 +10,17 @@ import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { Button } from "@/components/ui/application-button";
 import { Select } from "@/components/ui/application-select";
-import { dayRange, personName, plural, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
+import {
+  dayRange,
+  personName,
+  plural,
+  tripName,
+  tripSteps,
+  tripThing,
+} from "@/lib/portal/tripNeeds";
 import { partsInTurn, StoppedHalfWay } from "../inTurn";
 import { noteManyChange } from "../manyChange";
+import { mayChangeHotel } from "../offered";
 import { useOperations } from "../operationsContext";
 import { useAskMany } from "../useAskMany";
 import { useTripHotels } from "../useHotels";
@@ -68,7 +76,7 @@ interface Moving {
 }
 
 function HotelLines({ trip }: Pick<TripPanelProps, "trip">) {
-  const { open } = useOperations();
+  const { open, reader } = useOperations();
   const hotels = useTripHotels(trip.jobCardId)?.filter(
     ({ travelBatchId }) =>
       !(travelBatchId && trip.travelBatchId) || travelBatchId === trip.travelBatchId
@@ -92,28 +100,32 @@ function HotelLines({ trip }: Pick<TripPanelProps, "trip">) {
                     .join(", ")}
                 </span>
               </span>
-              <Button
-                aria-label={`Change ${hotel.name}`}
-                onClick={() => open(tripThing("hotel", trip, hotel.id))}
-                type="button"
-                variant="small"
-              >
-                Change
-              </Button>
+              {reader.canEdit && mayChangeHotel(trip, hotel) ? (
+                <Button
+                  aria-label={`Change ${hotel.name}`}
+                  onClick={() => open(tripThing("hotel", trip, hotel.id))}
+                  type="button"
+                  variant="small"
+                >
+                  Change
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
       ) : (
         <p className="ops-why">No hotel yet.</p>
       )}
-      <Button
-        className="mt-3"
-        onClick={() => open(tripThing("hotel", trip, "new"))}
-        type="button"
-        variant="outline"
-      >
-        Add a hotel
-      </Button>
+      {reader.canEdit && mayChangeHotel(trip, trip) ? (
+        <Button
+          className="mt-3"
+          onClick={() => open(tripThing("hotel", trip, "new"))}
+          type="button"
+          variant="outline"
+        >
+          Add a hotel
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -135,7 +147,7 @@ function ConfirmKinds({
 }) {
   const { finish, reader, thing } = useOperations();
   const confirmRoomTypes = useMutation(api.crm.rooms.confirmRoomTypes);
-  const save = useSave();
+  const save = useSave("The kinds of room");
   const ask = useAskMany();
   const staffId = useStaffId();
   // The press is for the whole trip, so everybody of it is counted, whatever group is open.
@@ -466,7 +478,7 @@ function RoomEachGiven({ given }: { given: NonNullable<RoomGroup["roomEach"]> })
   const { reader } = useOperations();
   const takeBack = useMutation(api.crm.rooms.takeBackRoomEach);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave("The rooms");
   const people = plural(given.people, "person", "people");
   const press = async () => {
     const agreed = await confirm({
@@ -612,7 +624,7 @@ function GroupRooms({
   const confirmRoom = useMutation(api.crm.rooms.confirmRoom);
   const setRoomKind = useMutation(api.crm.rooms.setRoomKind);
   const undoRoomKind = useMutation(api.crm.rooms.undoRoomKind);
-  const save = useSave();
+  const save = useSave(`The rooms of ${tripName(trip)}`);
   const toast = usePortalToast();
   const [moving, setMoving] = useState<Moving | null>(null);
   const { field, more, part, waiting } = useRoomsOnShow(group, moving);
@@ -761,7 +773,7 @@ function GroupRooms({
 function LastRun({ rooms }: { rooms: Rooms }) {
   const undoRun = useMutation(api.crm.rooms.undoRun);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave("The rooms");
   // The first filling has a line of its own.
   const last = rooms.runs.find(({ id }) => id !== rooms.firstFilling?.id);
   const [stayed, setStayed] = useState<readonly string[]>([]);
@@ -817,7 +829,7 @@ function firstFillWords({ isHalfUndone, people }: NonNullable<Rooms["firstFillin
 function FirstFillGiven({ first }: { first: NonNullable<Rooms["firstFilling"]> }) {
   const undoRun = useMutation(api.crm.rooms.undoRun);
   const { confirm } = usePortalConfirm();
-  const save = useSave();
+  const save = useSave("The rooms");
   const takeBack = async () => {
     const people = plural(first.people, "person", "people");
     const agreed = await confirm({
@@ -847,7 +859,7 @@ const fillWords = ({ isInGroups }: WholeTrip) =>
 function FirstFill({ jobCardId, wholeTrip }: { jobCardId: Id<"jobCards">; wholeTrip: WholeTrip }) {
   const { finish, thing } = useOperations();
   const fillRooms = useFillRooms(jobCardId);
-  const save = useSave();
+  const save = useSave("The rooms");
   const fill = async () => {
     let message = "";
     const isSaved = await save.run(async () => {

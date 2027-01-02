@@ -1,0 +1,8 @@
+crm/savedViews:create by Sales
+  answers {"id":"<new portalSavedViews>"}
+  + portalSavedViews {"createdAt":"now","createdBy":"https://auth.citius.test|Sales","filterState":{"status":"Open"},"isFavorite":false,"isPinnedToDashboard":false,"name":"New Name","ownerAuthUserId":"https://auth.citius.test|Sales","ownerStaffId":"<staffUsers Sales>","pathname":"/portal/finance","updatedAt":"now","view":"finance"}
+crm/savedViews:remove by Sales
+  answers {"id":"<portalSavedViews Mine>"}
+  - <portalSavedViews Mine>
+crm/savedViews:update by Sales
+  answers {"id":"<portalSavedViews Mine>"}

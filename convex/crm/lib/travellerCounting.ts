@@ -1,11 +1,15 @@
 import { v } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 import { literalUnion } from "../../lib/literalValidators";
+import { isTravelling } from "../../lib/travelling";
 import { isVisaSettled } from "../figureLists";
 import { hotelCandidate } from "./hotelText";
 import { travellerPassportCheck } from "./passportCheckRules";
 import { isOnExtraBed, writtenRoom } from "./roomText";
 import { textMark } from "./textMark";
+
+// biome-ignore lint/performance/noBarrelFile: the CRM reads this rule beside its counts, sign-in from its own small file
+export { isTravelling } from "../../lib/travelling";
 
 /** The numbers saved per departing group (`tripCounts`). Each traveller adds 0 or 1 to every one. */
 export const TRIP_COUNT_KEYS = [
@@ -76,11 +80,6 @@ export const noCounts = () =>
 
 /** The application is with the embassy: nobody in the office can do anything but wait. */
 const VISA_ASKED = new Set<string>(["Submitted", "Awaiting", "Re-applied"]);
-
-/** Somebody who cancelled or dropped out at the last minute does not travel. */
-export const isTravelling = (
-  traveller: Pick<Doc<"travellers">, "cancellation" | "lastMinuteDrop">
-) => !(traveller.cancellation || traveller.lastMinuteDrop);
 
 function passportKeys(traveller: Doc<"travellers">): TripCountKey[] {
   switch (travellerPassportCheck(traveller)) {

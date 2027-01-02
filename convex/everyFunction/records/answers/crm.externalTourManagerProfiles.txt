@@ -1,0 +1,28 @@
+crm/externalTourManagerProfiles:get for Admin
+  active: true
+  appAccess: {"onboarding":"pending","status":"enabled"}
+  canManage: true
+  createdAt: "now"
+  destinations: ["Baku"]
+  email: "outside@guides.test"
+  experienceSummary: ""
+  experienceYears: null
+  id: "<externalTourManagerProfiles Outside Manager>"
+  name: "Outside Manager"
+  phone: ""
+  reportedPastTours: null
+  reportedPastToursNote: ""
+  reportedPastToursSource: "self_reported"
+  updatedAt: "now"
+crm/externalTourManagerProfiles:getAccess for Admin
+  canManage: true
+crm/externalTourManagerProfiles:list for Admin
+  - {"active":true,"appAccess":{"onboarding":"pending","status":"enabled"},"canManage":true,"createdAt":"now","destinations":["Baku"],"email":"outside@guides.test","experienceSummary":"","experienceYears":null,"id":"<externalTourManagerProfiles Outside Manager>","name":"Outside Manager","phone":"","reportedPastTours":null,"reportedPastToursNote":"","reportedPastToursSource":"self_reported","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/externalTourManagerProfiles:listAssignments for Admin
+  - {"clientName":"Journey Textiles","destination":"Baku","id":"<tourManagerAssignments Outside Manager>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","status":"Assigned","travelBatchId":"<travelBatches #1>","travelBatchLabel":"JC/SA/001/26-27 / B01","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null

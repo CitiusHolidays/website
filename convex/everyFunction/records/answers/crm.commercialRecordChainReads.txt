@@ -1,0 +1,3 @@
+crm/commercialRecordChainReads:listForEntryPoint for Admin
+  - {"attachmentId":"<queryAttachments file.pdf>","createdAt":"now","fileKind":"attachment","fileName":"file.pdf","fileSize":4,"mimeType":"application/pdf","readOnly":false,"sourceCode":"Q-0006","sourceId":"<queries Journey Textiles>","sourceLabel":"Query Q-0006","sourceType":"query","storageId":"<stored file #7>"}
+  - {"attachmentId":"<proposalAttachments file.pdf>","createdAt":"now","fileKind":"attachment","fileName":"file.pdf","fileSize":4,"mimeType":"application/pdf","readOnly":true,"sourceCode":"P-0004","sourceId":"<proposals Journey Textiles>","sourceLabel":"Proposal P-0004","sourceType":"proposal","storageId":"<stored file #8>"}

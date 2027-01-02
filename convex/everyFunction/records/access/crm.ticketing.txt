@@ -1,0 +1,76 @@
+crm/ticketing:assignTicketingOwner (mutation)
+  yes done: Admin, Directors, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:createPnr (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/ticketing:createTicket (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:dashboard (query)
+  yes answered (a): Admin, Directors, Operations Head, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Ticketing, Tour Manager
+  yes answered (c): Operations Cement
+  yes answered (d): Second Group Guide
+crm/ticketing:getPnrListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement
+crm/ticketing:getSeatListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement, Second Group Guide
+crm/ticketing:getTicketListRow (query)
+  yes answered: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes nothing: Operations Cement, Second Group Guide
+crm/ticketing:listBookingFlights (query)
+  yes answered (a): Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Second Group Guide
+crm/ticketing:listPnrs (query)
+  yes 2 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement
+crm/ticketing:listSeatAllocations (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/ticketing:listTickets (query)
+  yes 2 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Outside Manager
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement, Second Group Guide
+crm/ticketing:removeManyPnrs (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:removeManySeatAllocations (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:removeManyTickets (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:removePnr (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:removeSeatAllocation (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:removeTicket (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:saveSeatAllocation (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:updatePnr (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:updateSeatAllocation (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:updateTicket (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/ticketing:updateTicketStatus (mutation)
+  yes done: Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else

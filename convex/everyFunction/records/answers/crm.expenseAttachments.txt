@@ -1,0 +1,10 @@
+crm/expenseAttachments:getAttachmentRecord for Admin
+  expenseId: "<expenseEntries Visa>"
+  fileName: "receipt.pdf"
+  id: "<attachments receipt.pdf>"
+  mimeType: "application/pdf"
+  storageId: "<stored file #5>"
+crm/expenseAttachments:verifyExpenseAccess for Admin
+  id: "<expenseEntries Visa>"
+crm/expenseAttachments:verifyExpenseProofMutationAccess for Admin
+  id: "<expenseEntries Visa>"

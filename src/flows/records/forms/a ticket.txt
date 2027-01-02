@@ -1,0 +1,16 @@
+a ticket
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    textarea Job Card: JC/SA/001/26-27 - Journey Textiles
+    list Traveller: Asha Rao - JC/SA/001/26-27 [Unassigned, Tara Rao - JC/SA/001/26-27, Nila Rao - JC/SA/001/26-27, Ravi Rao - JC/SA/001/26-27, Asha Rao - JC/SA/001/26-27]
+    list PNR: JRNY01 - BOM-GYD [No PNR, BACK01 - GYD-BOM, JRNY01 - BOM-GYD]
+    text Ticket Number: T-1
+    list Ticket Type:  [FIT Ticket, Group Ticket]
+    list Ticket Status: Issued [Pending Issue, Issued, Name Change Required, Reissue Required, Cancelled, Refund Pending, Refunded]
+    list Payment Type: Company Paid [Company Paid, Self Paid, Upgraded Self Paid]
+    list Cabin Class: Economy [Economy, Premium Economy, Business]
+    list Meal Preference:  [Veg, Non-Veg, Jain, Vegan]
+    text Seat Preference: nothing yet
+    text Seat Number: 12A
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

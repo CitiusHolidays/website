@@ -896,7 +896,7 @@ describe("Event Photo Booth staff editor", () => {
       await answerAvailabilityConfirmation("confirm");
       expect(availability).toEqual(["open", "closed"]);
       expect(view.container.textContent).toContain("Share attempts");
-      expect(view.container.textContent).toContain("not unique visitors");
+      expect(view.container.textContent).toContain("These count presses, not people");
     } finally {
       await view.unmount();
     }

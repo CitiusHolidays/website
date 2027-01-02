@@ -1,0 +1,346 @@
+crm/queries:applySalesDecision by Sales
+  answers {"id":"<queries Offered Optics>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Offered Optics>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Offered Optics>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"confirmed","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Offered Optics>","entityType":"query","message":"Q-0003 status updated","metadata":{"acceptedProposalId":"<proposals Offered Optics>","confirmedAt":"now","confirmedOfferId":"<new confirmedOffers>","contractingStatus":"Order Confirmed","destination":"Baku","leadStage":"Confirmation","paxCount":2,"reassignToTeams":false,"salesStatus":"Order Confirmed","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now"}}
+  + confirmedOffers {"airfarePerPax":500,"confirmedAt":"now","confirmedPax":2,"createdAt":"now","createdBy":"https://auth.citius.test|Sales","destination":"Baku","landCostPerPax":1000,"profitPerPax":900,"proposalId":"<proposals Offered Optics>","proposalQueryHandoffId":"<proposalQueryHandoffs Offered Optics>","proposalRevision":1,"queryId":"<queries Offered Optics>","sellingPricePerPax":2500,"source":"Client","taxRate":0,"travelEndDate":"2026-12-15","travelStartDate":"2026-12-10","updatedAt":"now","visaCostPerPax":100}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + commandReceipts {"actorKey":"https://auth.citius.test|Sales","commandId":"00000000-0000-4000-8000-000000000091","createdAt":"now","operation":"query.order_confirmed.v2","payloadDigest":"<hash>","resultId":"<queries Offered Optics>","targetId":"<queries Offered Optics>"}
+  + email to accounts-head@citius.test: Order confirmed — open Job Card: Q-0003 is confirmed. Create the Job Card in Accounts.
+  + email to accounts@citius.test: Order confirmed — open Job Card: Q-0003 is confirmed. Create the Job Card in Accounts.
+  + email to contracting-head@citius.test: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to contracting@citius.test: Order confirmed on your query: Q-0003 was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.
+  + email to finance@citius.test: Order confirmed: Q-0003 has been confirmed by Sales.
+  + email to head-of-ticketing@citius.test: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to operations-head@citius.test: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  + email to ticketing@citius.test: Order confirmed on your query: Q-0003 was confirmed. Prepare ticketing once the Job Card opens.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Accounts Head>: Order confirmed — open Job Card: Q-0003 is confirmed. Create the Job Card in Accounts.
+  + notice to <staffUsers Accounts>: Order confirmed — open Job Card: Q-0003 is confirmed. Create the Job Card in Accounts.
+  + notice to <staffUsers Contracting>: Order confirmed on your query: Q-0003 was confirmed. Prepare revised costing if needed and coordinate operations once the Job Card opens.
+  + notice to <staffUsers Ticketing>: Order confirmed on your query: Q-0003 was confirmed. Prepare ticketing once the Job Card opens.
+  + notice to Contracting Head: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  + notice to Finance: Order confirmed: Q-0003 has been confirmed by Sales.
+  + notice to Head of Ticketing: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  + notice to Operations Head: Order confirmed — prepare operations: Q-0003 was confirmed by Sales. Accounts will open a Job Card; contracting, operations, and ticketing can begin traveller master, tickets, passport, visa, and tour manager work.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <proposalQueryLinks Offered Optics> contractingStatus: "Proposal sent" -> "Order Confirmed"; salesStatus: "Proposal in discussion" -> "Order Confirmed"
+  ~ <queries Offered Optics> acceptedProposalId: none -> "<proposals Offered Optics>"; confirmedAt: none -> "now"; confirmedOfferId: none -> "<new confirmedOffers>"; contractingStatus: "Proposal sent" -> "Order Confirmed"; leadStage: "Proposal" -> "Confirmation"; reassignToTeams: none -> false; salesStatus: "Proposal in discussion" -> "Order Confirmed"
+crm/queries:assignContracting by Contracting Head
+  answers {"id":"<queries Asked Mills>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_contracting","actorId":"https://auth.citius.test|Contracting Head","actorName":"Contracting Head","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 assigned to Contracting Head","metadata":null}
+  + contractingAssignments {"createdAt":"now","createdBy":"https://auth.citius.test|Contracting Head","ownerId":"<staffUsers Contracting Head>","ownerName":"Contracting Head","queryId":"<queries Asked Mills>","status":"Query Received","updatedAt":"now"}
+  * crmMetricDirty follows
+  + email to admin@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to contracting-head@citius.test: Contracting assignment: You were assigned as contracting SPOC for Q-0001.
+  + email to contracting-head@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to directors@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to head-of-ticketing@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to operations-head@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Contracting Head>: Contracting assignment: You were assigned as contracting SPOC for Q-0001.
+  + notice to <staffUsers Contracting Head>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Directors>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Head of Ticketing>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Operations Head>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <queries Asked Mills> contractingOwnerId: "<staffUsers Contracting>" -> "<staffUsers Contracting Head>"; contractingOwnerName: "Contracting" -> "Contracting Head"
+crm/queries:assignJobCardCreator by Accounts Head
+  answers {"id":"<queries Waiting Weavers>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Waiting Weavers>"],"sourceType":"queries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_job_card_creator","actorId":"https://auth.citius.test|Accounts Head","actorName":"Accounts Head","createdAt":"now","entityId":"<queries Waiting Weavers>","entityType":"query","message":"Q-0005 Job Card creator assigned to Accounts","metadata":null}
+  * crmMetricDirty follows
+  + email to accounts@citius.test: Job Card assigned: Q-0005 is assigned to you for Job Card creation.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Accounts>: Job Card assigned: Q-0005 is assigned to you for Job Card creation.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <queries Waiting Weavers> jobCardCreatorName: none -> "Accounts"; jobCardCreatorStaffId: none -> "<staffUsers Accounts>"
+crm/queries:assignQueryTeams by Contracting Head
+  answers {"id":"<queries Asked Mills>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_contracting","actorId":"https://auth.citius.test|Contracting Head","actorName":"Contracting Head","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 assigned to Contracting Head","metadata":null}
+  + contractingAssignments {"createdAt":"now","createdBy":"https://auth.citius.test|Contracting Head","ownerId":"<staffUsers Contracting Head>","ownerName":"Contracting Head","queryId":"<queries Asked Mills>","status":"Query Received","updatedAt":"now"}
+  * crmMetricDirty follows
+  + email to admin@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to contracting-head@citius.test: Contracting assignment: You were assigned as contracting SPOC for Q-0001.
+  + email to contracting-head@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to directors@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to head-of-ticketing@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + email to operations-head@citius.test: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Contracting Head>: Contracting assignment: You were assigned as contracting SPOC for Q-0001.
+  + notice to <staffUsers Contracting Head>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Directors>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Head of Ticketing>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  + notice to <staffUsers Operations Head>: Query team assignment updated: Q-0001 was assigned to Contracting Head.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <queries Asked Mills> contractingOwnerId: "<staffUsers Contracting>" -> "<staffUsers Contracting Head>"; contractingOwnerName: "Contracting" -> "Contracting Head"
+crm/queries:assignQueryTicketing by Contracting Head
+  answers {"id":"<queries Asked Mills>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_ticketing","actorId":"https://auth.citius.test|Contracting Head","actorName":"Contracting Head","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 ticketing assigned to Head of Ticketing","metadata":null}
+  * crmMetricDirty follows
+  + email to head-of-ticketing@citius.test: Ticketing assignment: You were assigned as ticketing SPOC for Q-0001.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Head of Ticketing>: Ticketing assignment: You were assigned as ticketing SPOC for Q-0001.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <queries Asked Mills> ticketingOwnerId: "<staffUsers Ticketing>" -> "<staffUsers Head of Ticketing>"; ticketingOwnerName: "Ticketing" -> "Head of Ticketing"
+crm/queries:create by Sales
+  answers {"id":"<new queries>","queryCode":"Q-0008"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new queries>"],"sourceType":"queries"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new queries>","entityType":"query","message":"Q-0008 created for Second Textiles","metadata":null}
+  + clients {"contactPerson":"","createdAt":"now","email":"","name":"Second Textiles","phone":"","updatedAt":"now"}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + email to admin@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to contracting-head@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to directors@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + email to operations-head@citius.test: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Contracting Head>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Directors>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to <staffUsers Operations Head>: Query ready for assignment: Q-0008 was raised by Sales. Review and assign contracting and ticketing teams.
+  + notice to Head of Ticketing: Query ready for assignment: Q-0008 was raised by Sales. Ticketing Scope is not set.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + queries {"attachmentCount":0,"attachmentPreview":[],"batchingNotes":"","budgetAmount":0,"clientId":"<new clients>","clientName":"Second Textiles","commercialProjectionGeneration":0,"commercialProjectionState":"ready","commercialProjectionVersion":3,"contactMobile":"","contactPerson":"","contractingStageChangedAt":"now","contractingStatus":"Query Received","createdAt":"now","createdBy":"https://auth.citius.test|Sales","destination":"","leadStage":"Proposal","listSearchText":"Q-0008 Second Textiles MICE Sales","notes":"","paxCount":12,"queryCode":"Q-0008","queryType":"MICE","salesOwnerId":"https://auth.citius.test|Sales","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","source":"Client","submittedToContractingAt":"now","travelEndDate":"","travelInBatches":false,"travelStartDate":"","travelType":"Domestic Travel","updatedAt":"now"}
+crm/queries:moveContractingPipelineStage by Contracting
+  answers {"fromStage":"Proposal in progress","id":"<queries Priced Paper>","proposalId":"<proposals Priced Paper>","toStage":"Proposal sent"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<proposals Priced Paper>"],"sourceType":"proposals"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Priced Paper>"],"sourceType":"queries"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/queryCommercialProjection:reconcileQueryCommercialProjection {"generation":"now","workerId":"<new queryCommercialProjectionWorkers>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"sent_to_sales","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<proposals Priced Paper>","entityType":"proposal","message":"P-0001 revision 1 sent to Sales for Q-0002","metadata":null}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + commandReceipts {"actorKey":"https://auth.citius.test|Contracting","commandId":"00000000-0000-4000-8000-000000000090","createdAt":"now","operation":"proposal.query_handoff.v2","payloadDigest":"<hash>","resultId":"<new proposalQueryHandoffs>","targetId":"<proposals Priced Paper>:<queries Priced Paper>:1"}
+  + email to sales@citius.test: Proposal ready for review: P-0001 for Q-0002 is ready. Review costing and use Sales Decision on the query.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Sales>: Proposal ready for review: P-0001 for Q-0002 is ready. Review costing and use Sales Decision on the query.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <proposalQueryLinks Priced Paper> handedOffAt: none -> "now"; handedOffRevision: none -> 1
+  + proposalQueryHandoffs {"airfarePerPax":500,"clientName":"Priced Paper","commandId":"00000000-0000-4000-8000-000000000090","costPrice":1600,"handedOffAt":"now","handedOffBy":"https://auth.citius.test|Contracting","itinerarySummary":"Four nights in Baku","landCostPerPax":1000,"proposalCode":"P-0001","proposalId":"<proposals Priced Paper>","proposalRevision":1,"queryId":"<queries Priced Paper>","sellingPrice":2500,"visaCostPerPax":100}
+  ~ <proposals Priced Paper> sentToSalesAt: none -> "now"; status: "Draft" -> "Sent"
+  ~ <queries Priced Paper> contractingStatus: "Proposal in progress" -> "Proposal sent"; proposalPreview: {"costPrice":1600,"proposalCode":"P-0001","proposalId":"<proposals Priced Paper>","proposalRevision":1,"status":"Draft","updatedAt":"now"} -> {"costPrice":1600,"handedOffRevision":1,"proposalCode":"P-0001","proposalId":"<proposals Priced Paper>","proposalRevision":1,"status":"Sent","updatedAt":"now"}
+crm/queries:moveSalesPipelineStage by Sales
+  answers {"fromStage":"Proposal","id":"<queries Offered Optics>","toStage":"Negotiation"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Offered Optics>"],"sourceType":"queries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"pipeline_moved","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Offered Optics>","entityType":"query","message":"Q-0003 moved from Proposal to Negotiation on the sales pipeline","metadata":{"fromStage":"Proposal","toStage":"Negotiation"}}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <queries Offered Optics> leadStage: "Proposal" -> "Negotiation"
+crm/queries:remove by Director Cement
+  answers {"id":"<queries Asked Mills>"}
+  then crm/documentPreview:invalidateSourceBatch {"sourceIds":["<queryAttachments file.pdf>"],"sourceType":"queryAttachment"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"commercial_files_source_deleted","actorId":"system","actorName":"System","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"1 Commercial Files moved to Recoverable Deletion with Query Q-0001","metadata":{"fileIds":["<new commercialFiles>"],"fileNames":["file.pdf"],"purgeAfter":"2026-11-26T06:00:00.001Z"}}
+  + activityLogs {"action":"deleted","actorId":"https://auth.citius.test|Director Cement","actorName":"Director Cement","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 deleted","metadata":null}
+  + commercialFiles {"category":"workingFile","createdAt":"now","createdBy":"https://auth.citius.test|Admin","deletedAt":"now","fileName":"file.pdf","fileSize":4,"lifecycle":"deleted","mimeType":"application/pdf","priorLifecycle":"active","purgeAfter":"2026-11-26T06:00:00.001Z","queryId":"<queries Asked Mills>","sourceCode":"Q-0001","sourceId":"<queries Asked Mills>","sourceLabel":"Query Q-0001","sourceType":"query","storageId":"<stored file #6>","teamArea":"sales","updatedAt":"now","uploaderTeam":"Sales"}
+  - <contractingAssignments #1>
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  - <notifications Assign Ticketing SPOC>
+  - <notifications Assign Ticketing SPOC>
+  - <notifications Assign Ticketing SPOC>
+  - <notifications Assign Ticketing SPOC>
+  - <notifications Assign Ticketing SPOC>
+  - <notifications Contracting assignment>
+  - <notifications Query team assignment updated>
+  - <notifications Query team assignment updated>
+  - <notifications Query team assignment updated>
+  - <notifications Query team assignment updated>
+  - <notifications Query team assignment updated>
+  - <notifications Ticketing assignment>
+  * notificationTargetCounts follows
+  - <queries Asked Mills>
+  - <queryAttachments file.pdf>
+  ! <new commercialFiles> queryId still names <queries Asked Mills>
+  ! <new commercialFiles> sourceId still names <queries Asked Mills>
+crm/queries:submitToContracting by Sales
+  answers {"id":"<queries Asked Mills>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"submitted_to_contracting","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 submitted to Contracting","metadata":null}
+  * crmMetricDirty follows
+  + email to admin@citius.test: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + email to contracting-head@citius.test: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + email to contracting@citius.test: Query submitted for proposal work: Q-0001 was submitted by Sales and is ready for contracting proposal work.
+  + email to directors@citius.test: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + email to head-of-ticketing@citius.test: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + email to operations-head@citius.test: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + email to ticketing@citius.test: Query submitted for ticketing inputs: Q-0001 was submitted by Sales and is ready for ticketing inputs.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + notice to <staffUsers Contracting Head>: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + notice to <staffUsers Contracting>: Query submitted for proposal work: Q-0001 was submitted by Sales and is ready for contracting proposal work.
+  + notice to <staffUsers Directors>: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + notice to <staffUsers Head of Ticketing>: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + notice to <staffUsers Operations Head>: Query submitted to Contracting: Q-0001 was submitted by Sales and is ready for assigned proposal work.
+  + notice to <staffUsers Ticketing>: Query submitted for ticketing inputs: Q-0001 was submitted by Sales and is ready for ticketing inputs.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+crm/queries:update by Sales
+  answers {"id":"<queries Asked Mills>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 updated","metadata":null}
+  * crmMetricDirty follows
+  ~ <queries Asked Mills> notes: "" -> "Call on Monday"
+crm/queries:updateContractingProgress by Contracting
+  answers {"id":"<queries Asked Mills>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Asked Mills>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Asked Mills>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"contracting_progress_updated","actorId":"https://auth.citius.test|Contracting","actorName":"Contracting","createdAt":"now","entityId":"<queries Asked Mills>","entityType":"query","message":"Q-0001 contracting progress updated","metadata":{"contractingLandCost":950,"updatedAt":"now"}}
+  * crmMetricDirty follows
+  ~ <queries Asked Mills> contractingLandCost: none -> 950
+crm/queries:applySalesDecision when the order is lost by Sales
+  answers {"id":"<queries Offered Optics>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Offered Optics>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Offered Optics>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"lost","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Offered Optics>","entityType":"query","message":"Q-0003 status updated","metadata":{"contractingStatus":"Order Lost","leadStage":"Lost","lostReason":"Price","lostReasonOther":"","reassignToTeams":false,"salesStatus":"Order Lost","updatedAt":"now"}}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + email to contracting-head@citius.test: Order lost: Q-0003 was marked lost by Sales.
+  + email to contracting@citius.test: Order lost on your query: Q-0003 was marked lost by Sales.
+  + email to ticketing@citius.test: Order lost on your query: Q-0003 was marked lost by Sales.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  + notice to <staffUsers Contracting>: Order lost on your query: Q-0003 was marked lost by Sales.
+  + notice to <staffUsers Ticketing>: Order lost on your query: Q-0003 was marked lost by Sales.
+  + notice to Contracting Head: Order lost: Q-0003 was marked lost by Sales.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <proposalQueryLinks Offered Optics> contractingStatus: "Proposal sent" -> "Order Lost"; salesStatus: "Proposal in discussion" -> "Order Lost"
+  ~ <queries Offered Optics> contractingStatus: "Proposal sent" -> "Order Lost"; leadStage: "Proposal" -> "Lost"; lostReason: none -> "Price"; lostReasonOther: none -> ""; reassignToTeams: none -> false; salesStatus: "Proposal in discussion" -> "Order Lost"
+crm/queries:create when flights are needed by Sales
+  answers {"id":"<new queries>","queryCode":"Q-0008"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new queries>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<new queries>"}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"assigned_contracting","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new queries>","entityType":"query","message":"Q-0008 assigned to Contracting","metadata":null}
+  + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new queries>","entityType":"query","message":"Q-0008 created for Second Textiles","metadata":null}
+  + clients {"contactPerson":"","createdAt":"now","email":"","name":"Second Textiles","phone":"","updatedAt":"now"}
+  + contractingAssignments {"createdAt":"now","createdBy":"https://auth.citius.test|Sales","ownerId":"<staffUsers Contracting>","ownerName":"Contracting","queryId":"<new queries>","status":"Query Received","updatedAt":"now"}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  + email to admin@citius.test: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + email to contracting-head@citius.test: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + email to contracting@citius.test: Contracting assignment: You were assigned as contracting SPOC for Q-0008.
+  + email to directors@citius.test: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + email to head-of-ticketing@citius.test: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + email to operations-head@citius.test: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows
+  * notificationEmailEventOrigins follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Admin>: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + notice to <staffUsers Contracting Head>: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + notice to <staffUsers Contracting>: Contracting assignment: You were assigned as contracting SPOC for Q-0008.
+  + notice to <staffUsers Directors>: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + notice to <staffUsers Head of Ticketing>: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  + notice to <staffUsers Operations Head>: Assign Ticketing SPOC: Q-0008 was assigned to Contracting with Ticketing Scope: International.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  + queries {"attachmentCount":0,"attachmentPreview":[],"batchingNotes":"","budgetAmount":0,"clientId":"<new clients>","clientName":"Second Textiles","commercialProjectionGeneration":0,"commercialProjectionState":"ready","commercialProjectionVersion":3,"contactMobile":"","contactPerson":"","contractingOwnerId":"<staffUsers Contracting>","contractingOwnerName":"Contracting","contractingStageChangedAt":"now","contractingStatus":"Query Received","createdAt":"now","createdBy":"https://auth.citius.test|Sales","destination":"","leadStage":"Proposal","listSearchText":"Q-0008 Second Textiles MICE Sales","notes":"","paxCount":12,"queryCode":"Q-0008","queryType":"MICE","salesOwnerId":"https://auth.citius.test|Sales","salesOwnerName":"Sales","salesStageChangedAt":"now","salesStatus":"Proposal in discussion","source":"Client","submittedToContractingAt":"now","ticketingScope":"International","travelEndDate":"","travelInBatches":false,"travelStartDate":"","travelType":"Domestic Travel","updatedAt":"now"}
+crm/queries:update when the client changes dates and numbers by Sales
+  answers {"id":"<queries Offered Optics>"}
+  then crm/listSearch:reconcileDirtyPage {}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<queries Offered Optics>"],"sourceType":"queries"}
+  then crm/proposalLinkProjection:refreshProposalLinkProjectionPage {"cursor":null,"queryId":"<queries Offered Optics>"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<queries Offered Optics>","entityType":"query","message":"Q-0003 updated","metadata":null}
+  * crmMetricDirty follows
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  * portalNavigationActivity follows
+  + notice to <staffUsers Contracting Head>: Sales revision — contracting oversight: Q-0003 needs a revised proposal. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Contracting>: Number of travellers changed: Q-0003 was changed by Sales. Pax: 2 → 5.
+  + notice to <staffUsers Contracting>: Revise proposal: Q-0003 needs a revised proposal. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Head of Ticketing>: Sales revision — ticketing oversight: Q-0003 needs a revised proposal. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Operations Head>: Sales revision — operations oversight: Q-0003 needs a revised proposal. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  + notice to <staffUsers Ticketing>: Number of travellers changed: Q-0003 was changed by Sales. Pax: 2 → 5.
+  + notice to <staffUsers Ticketing>: Revise proposal costing: Q-0003 needs a revised proposal. Travel dates: 10/12/2026 – 15/12/2026 → 16/12/2026 – 20/12/2026.
+  * operationalEffectReceipts follows
+  * notificationTargetCounts follows
+  ~ <proposalQueryLinks Offered Optics> contractingStatus: "Proposal sent" -> "Proposal in progress"; paxCount: 2 -> 5; salesStatus: "Proposal in discussion" -> "Date/Destination Change Required"
+  ~ <queries Offered Optics> contractingStatus: "Proposal sent" -> "Proposal in progress"; leadStage: "Proposal" -> "Negotiation"; notes: "" -> "Call on Monday"; paxCount: 2 -> 5; reassignToTeams: none -> true; salesStatus: "Proposal in discussion" -> "Date/Destination Change Required"; travelEndDate: "2026-12-15" -> "2026-12-20"; travelStartDate: "2026-12-10" -> "2026-12-16"

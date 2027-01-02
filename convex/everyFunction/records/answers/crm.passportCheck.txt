@@ -1,0 +1,8 @@
+crm/passportCheck:getPassportChoices for Admin
+  canNote: true
+  canReplace: true
+  canTakeOff: false
+  isReadable: true
+  noted: null
+  revision: "now"
+  state: "endingSoon"

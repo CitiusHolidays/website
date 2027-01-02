@@ -1,0 +1,22 @@
+calendar
+  To do 2
+    leads to /portal/operations/todo
+  Trips
+    leads to /portal/operations/trips
+  Calendar
+    leads to /portal/operations/calendar
+  Four weeks earlier
+    changes the page
+  Four weeks later
+    changes the page
+  Journey Textiles, Group 1Baku, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Ravi Rao's passport is ending soon2 days late
+    opens /portal/operations/calendar?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Journey Textiles, Group 2Baku, 1 person
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Spare SpicesBaku, 2 people
+    leads to /portal/operations/trip/<jobCards Spare Spices>
+  Waiting for its passports2 days late
+    opens /portal/operations/calendar?thing=passports.<jobCards Spare Spices>

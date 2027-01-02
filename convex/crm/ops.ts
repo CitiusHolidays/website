@@ -48,6 +48,7 @@ import {
 } from "./paginationPolicy";
 import { requestRoomFill } from "./roomFillRequests";
 import {
+  assertNotChangedSince,
   assertStillAsSeen,
   type SeenValues,
   seenDate,
@@ -55,9 +56,12 @@ import {
   seenLink,
   seenMutation,
   seenText,
+  seenVersionArgs,
+  versionOf,
 } from "./seenValues";
 import { notifyJobCardTourManagerChange } from "./tourManagerChangeNotice";
 import { assertInGroup, loadWritableJob, requireWritableJob } from "./tourManagerGroupScope";
+import { HOTEL_PERMISSION } from "./tripRights";
 
 async function getValidatedTravelBatch(
   ctx: MutationCtx | QueryCtx,
@@ -146,6 +150,7 @@ const publicHotel = (hotel: Doc<"hotels">, job: Doc<"jobCards">) => ({
   specialInstructions: hotel.specialInstructions ?? "",
   travelBatchId: hotel.travelBatchId ?? null,
   travellerNote: hotel.travellerNote ?? "",
+  version: versionOf(hotel),
 });
 
 export const listHotels = query({
@@ -187,12 +192,14 @@ export const createHotel = mutation({
     checkInDate: v.optional(v.string()),
     checkOutDate: v.optional(v.string()),
     city: v.optional(v.string()),
+    earlyCheckIn: v.optional(v.boolean()),
     jobCardId: v.string(),
+    lateCheckout: v.optional(v.boolean()),
     name: v.string(),
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const jobCardId = ctx.db.normalizeId("jobCards", args.jobCardId);
     if (!jobCardId) {
       throw new ConvexError("Invalid Job Card id");
@@ -214,9 +221,9 @@ export const createHotel = mutation({
       city: args.city?.trim() || "",
       createdAt: now,
       createdBy: access.authUserId ?? "unknown",
-      earlyCheckIn: false,
+      earlyCheckIn: args.earlyCheckIn ?? false,
       jobCardId,
-      lateCheckout: false,
+      lateCheckout: args.lateCheckout ?? false,
       name: args.name.trim(),
       specialInstructions: args.specialInstructions?.trim() || "",
       updatedAt: now,
@@ -246,7 +253,7 @@ export const updateHotel = seenMutation({
     specialInstructions: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const hotelId = ctx.db.normalizeId("hotels", args.hotelId);
     if (!hotelId) {
       throw new ConvexError("Invalid hotel id");
@@ -327,7 +334,8 @@ async function deleteHotelRecord(
   ctx: MutationCtx,
   access: PortalAccess,
   hotelId: Id<"hotels">,
-  deferredNotifications?: NotificationEntityIdentity[]
+  deferredNotifications?: NotificationEntityIdentity[],
+  seenVersion?: string
 ) {
   const hotel = await ctx.db.get("hotels", hotelId);
   if (!hotel) {
@@ -335,6 +343,11 @@ async function deleteHotelRecord(
   }
   const { scope } = await requireWritableJob(ctx, access, hotel.jobCardId);
   assertInGroup(scope, hotel);
+  assertNotChangedSince(
+    hotel,
+    seenVersion,
+    "This hotel was changed meanwhile, so it was not deleted. Look again, then delete it if it should still go."
+  );
   await Promise.all([
     createActivity(ctx, access, {
       action: "deleted",
@@ -350,14 +363,15 @@ async function deleteHotelRecord(
 export const removeHotel = mutation({
   args: {
     hotelId: v.string(),
+    ...seenVersionArgs,
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     const hotelId = ctx.db.normalizeId("hotels", args.hotelId);
     if (!hotelId) {
       throw new ConvexError("Invalid hotel id");
     }
-    await deleteHotelRecord(ctx, access, hotelId);
+    await deleteHotelRecord(ctx, access, hotelId, undefined, args.seenVersion);
     return { id: hotelId };
   },
   returns: hotelIdResultValidator,
@@ -368,7 +382,7 @@ export const removeManyHotels = mutation({
     hotelIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireStaff(ctx, PERMISSIONS.MANAGE_OPERATIONS);
+    const access = await requireStaff(ctx, HOTEL_PERMISSION);
     assertBulkDeleteMutationBatch(args.hotelIds.length);
     const ids: Id<"hotels">[] = [];
     for (const raw of args.hotelIds) {
@@ -408,6 +422,7 @@ const publicTourManager = (row: Doc<"tourManagerAssignments">, job: Doc<"jobCard
   staffId: row.staffId ?? ("" as const),
   status: row.status,
   travelBatchId: row.travelBatchId ?? null,
+  version: versionOf(row),
 });
 
 export const listTourManagers = query({
@@ -1082,12 +1097,18 @@ export async function updateTourManagerForTest(
   assertStillAsSeen(args, {
     availabilityDate: seenDate("Available Date", tourManager.availabilityDate),
     email: seenText("Email", tourManager.email),
+    externalProfileId: seenLink("Tour Manager", tourManager.externalProfileId, tourManager.name),
     jobCardId: seenLink("Job Card", tourManager.jobCardId),
     name: seenText("Tour Manager", tourManager.name),
     notes: seenText("Notes", tourManager.notes),
     phone: seenText("Phone", tourManager.phone),
     reportingInstructions: seenText("Reporting Instructions", tourManager.reportingInstructions),
-    staffId: seenLink("Tour Manager", tourManager.staffId, tourManager.name),
+    // A profile brings its own login with it. Somebody who links one is told of the profile.
+    staffId: seenLink(
+      "Tour Manager",
+      args.externalProfileId && tourManager.externalProfileId ? "" : tourManager.staffId,
+      tourManager.name
+    ),
     travelBatchId: seenLink("Travel in Series", tourManager.travelBatchId),
   });
 
@@ -1193,7 +1214,8 @@ async function deleteTourManagerRecord(
   deferred?: {
     jobCardIds: Set<Id<"jobCards">>;
     notifications: NotificationEntityIdentity[];
-  }
+  },
+  seenVersion?: string
 ) {
   const tourManager = await ctx.db.get("tourManagerAssignments", id);
   if (!tourManager) {
@@ -1202,6 +1224,11 @@ async function deleteTourManagerRecord(
   if (tourManager.jobCardId && !(await mayAssignOn(ctx, access, tourManager.jobCardId))) {
     throw new ConvexError("FORBIDDEN");
   }
+  assertNotChangedSince(
+    tourManager,
+    seenVersion,
+    "What is saved about this tour manager on the trip was changed meanwhile, so they still lead it. Look again, then take them off if that is still right."
+  );
   if (tourManager.jobCardId) {
     const before = await ctx.db.get("jobCards", tourManager.jobCardId);
     await releaseJobTourManagerLink(ctx, tourManager.jobCardId, id, Date.now(), {
@@ -1234,6 +1261,7 @@ async function deleteTourManagerRecord(
 
 export const removeTourManager = mutation({
   args: {
+    ...seenVersionArgs,
     tourManagerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -1242,7 +1270,7 @@ export const removeTourManager = mutation({
     if (!id) {
       throw new ConvexError("Invalid Tour Manager id");
     }
-    await deleteTourManagerRecord(ctx, access, id);
+    await deleteTourManagerRecord(ctx, access, id, undefined, args.seenVersion);
     return { id };
   },
   returns: tourManagerIdResultValidator,

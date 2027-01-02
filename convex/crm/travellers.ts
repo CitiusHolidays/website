@@ -75,7 +75,11 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
-import { endPassportCheckOnRename, forgetVisaDeskNote } from "./passportDetailsWrite";
+import {
+  endPassportCheckOnRename,
+  forgetVisaDeskNote,
+  passportDetailsOf,
+} from "./passportDetailsWrite";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
   canReadPassportExpiryInStaffWorkspace,
@@ -87,6 +91,7 @@ import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
 import { leaveRoomOfGroup } from "./roomPlaces";
 import {
+  assertNotChangedSince,
   assertStillAsSeen,
   type SeenValues,
   seenDate,
@@ -94,6 +99,8 @@ import {
   seenLink,
   seenMutation,
   seenText,
+  seenVersionArgs,
+  versionOf,
 } from "./seenValues";
 import { staffValuesAfter, typedValues } from "./staffValues";
 import { releaseIssuedSeats } from "./ticketStatusPolicy";
@@ -268,6 +275,7 @@ const publicTraveller = (
   travelHub: travellerText(traveller.travelHub),
   travelStartDate: travellerText(job?.travelStartDate),
   updatedAt: new Date(traveller.updatedAt).toISOString(),
+  version: versionOf(traveller),
   visaRequired: traveller.visaRequired,
   visaStatus: traveller.visaStatus,
 });
@@ -383,6 +391,8 @@ function seenTravellerFields(
 ) {
   const consent = publicParentalConsent(traveller);
   const marketingConsent = traveller.marketingConsent ?? "not_recorded";
+  const isGuess = (field: NonNullable<typeof traveller.notRecordedFields>[number]) =>
+    traveller.notRecordedFields?.includes(field) ?? false;
   return {
     arrivingEarly: seenFlag("Arriving Early", traveller.arrivingEarly),
     biometricAppointmentDate: seenDate("Biometric Date", traveller.biometricAppointmentDate),
@@ -390,7 +400,10 @@ function seenTravellerFields(
     domesticTravelRequired: seenFlag("Domestic Travel Required", traveller.domesticTravelRequired),
     email: seenText("Guest email", traveller.email),
     extensionOfTour: seenFlag("Extension of Tour", traveller.extensionOfTour),
-    foodPreference: seenText("Food Preference", traveller.foodPreference),
+    foodPreference: {
+      ...seenText("Food Preference", traveller.foodPreference),
+      isGuess: isGuess("foodPreference"),
+    },
     fullName: seenText("Full Name", traveller.fullName),
     gender: seenText("Gender", traveller.gender),
     givenName: seenText("Given Name", traveller.givenName),
@@ -399,7 +412,10 @@ function seenTravellerFields(
       value: shownGuardianIds.map(String),
     },
     guestCompanions: seenText("Guests travelling with", traveller.guestCompanions),
-    guestType: seenText("Guest Type", traveller.guestType),
+    guestType: {
+      ...seenText("Guest Type", traveller.guestType),
+      isGuess: isGuess("guestType"),
+    },
     hotelAllocation: seenText("Hotel Allocation", traveller.hotelAllocation),
     isMinor: {
       label: "Age group",
@@ -418,7 +434,10 @@ function seenTravellerFields(
     parentalConsentNote: seenText("Consent note", consent?.note),
     parentalConsentReceived: seenFlag("Parental consent", consent !== null),
     passportStatus: seenText("Passport Status", traveller.passportStatus),
-    paymentType: seenText("Payment Type", traveller.paymentType),
+    paymentType: {
+      ...seenText("Payment Type", traveller.paymentType),
+      isGuess: isGuess("paymentType"),
+    },
     roomType: seenText("Room Type", resolveRoomCategory(traveller.roomType) ?? "Twin"),
     specialRequests: seenText("Special Requests", traveller.specialRequests),
     surname: seenText("Surname", traveller.surname),
@@ -1093,6 +1112,11 @@ export const getRoomCountSummary = query({
   returns: roomCountSummaryResultValidator,
 });
 
+async function passportVersionOf(ctx: QueryCtx, travellerId: Id<"travellers">) {
+  const passport = await passportDetailsOf(ctx, travellerId);
+  return passport ? versionOf(passport) : "";
+}
+
 export const getListRow = query({
   args: {
     travellerId: v.string(),
@@ -1125,6 +1149,9 @@ export const getListRow = query({
     return {
       ...scopedPublicTraveller(access, jobAccess.grant, traveller, job, travelBatch),
       ...(await travellerGuardianFacts(ctx, traveller, jobAccess.scope)),
+      passportVersion: canReadPassportInStaffWorkspace(access, jobAccess.grant)
+        ? await passportVersionOf(ctx, traveller._id)
+        : "",
       room: (await roomsOfPeople(ctx, [traveller])).get(traveller._id) ?? "",
     };
   },
@@ -1596,6 +1623,17 @@ function isNewFor(
   );
 }
 
+/** What a traveller has of what is being changed. Empty for a value that nobody recorded. */
+function recordedValue(
+  traveller: Doc<"travellers">,
+  values: Partial<Record<(typeof MANY_FIELDS)[number]["arg"] | "callingStatus", string>>
+) {
+  const stored = new Map(Object.entries(traveller));
+  const field = Object.entries(values).find(([, value]) => value !== undefined)?.[0] ?? "";
+  const isGuess = traveller.notRecordedFields?.some((name) => name === field);
+  return isGuess ? "" : String(stored.get(field) ?? "");
+}
+
 /** The same value for several travellers, each checked and recorded like an edit of that one alone. */
 export const updateMany = mutation({
   args: {
@@ -1606,11 +1644,16 @@ export const updateMany = mutation({
     /** The press this part belongs to, for its way back (`putBack`). */
     press: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
+    /**
+     * What the screen showed of the field for each of them, empty for a value nobody had recorded. Who has
+     * another one by now keeps it and is in `left`. A page that sends none writes over it, as before.
+     */
+    seenValues: v.optional(v.record(v.string(), v.string())),
     travelBatchId: v.optional(v.string()),
     travelHub: v.optional(v.string()),
     travellerIds: v.array(v.string()),
   },
-  handler: async (ctx, { callingStatus, press, travellerIds, ...typed }) => {
+  handler: async (ctx, { callingStatus, press, seenValues, travellerIds, ...typed }) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const ids = [...new Set(travellerIds)];
     if (ids.length === 0 || ids.length > TRAVELLERS_AT_ONCE) {
@@ -1623,15 +1666,25 @@ export const updateMany = mutation({
     const chose = MANY_FIELDS.filter(({ arg }) => fields[arg] !== undefined).map(
       ({ field }) => field
     );
+    const left: { travellerId: Id<"travellers">; value: string }[] = [];
+    const wanted = Object.values({ ...fields, callingStatus }).find(isDefined);
     // In turn: the people of one trip share its rooms and its saved counts.
     const changed = await mapInBoundedBatches(
       ids,
       async (travellerId) => {
         const id = ctx.db.normalizeId("travellers", travellerId);
-        const isNew = isNewFor(id && (await ctx.db.get("travellers", id)), {
-          ...fields,
-          callingStatus,
-        });
+        const traveller = id && (await ctx.db.get("travellers", id));
+        const seen = seenValues?.[travellerId];
+        if (traveller && seen !== undefined) {
+          const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+          assertInGroup(scope, traveller);
+          const now = recordedValue(traveller, { ...fields, callingStatus });
+          if (now !== seen && now !== wanted) {
+            left.push({ travellerId: traveller._id, value: now });
+            return [];
+          }
+        }
+        const isNew = isNewFor(traveller, { ...fields, callingStatus });
         // Who has it already got it from somebody else: it is chosen again, and no part of this press.
         startPress(ctx, isNew ? press : undefined);
         if (hasFields) {
@@ -1644,19 +1697,25 @@ export const updateMany = mutation({
       },
       1
     );
-    return { changed: ids.length, changedIds: changed.flat() };
+    return { changed: ids.length - left.length, changedIds: changed.flat(), left };
   },
   returns: v.object({
     changed: v.number(),
     /** Those who had something else, or a value nobody had recorded. The others got it from somebody else. */
     changedIds: v.array(v.id("travellers")),
+    /** Whom somebody else gave another value since the screen showed them. Nothing changed for them. */
+    left: v.array(v.object({ travellerId: v.id("travellers"), value: v.string() })),
   }),
 });
 
 export async function setCallingStatus(
   ctx: MutationCtx,
   access: PortalAccess,
-  args: { callingStatus: Infer<typeof callingStatusValidator>; travellerId: string }
+  args: {
+    callingStatus: Infer<typeof callingStatusValidator>;
+    seen?: SeenValues;
+    travellerId: string;
+  }
 ) {
   const travellerId = ctx.db.normalizeId("travellers", args.travellerId);
   if (!travellerId) {
@@ -1668,6 +1727,7 @@ export async function setCallingStatus(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  assertStillAsSeen(args, { callingStatus: seenText("Welcome call", traveller.callingStatus) });
   choose(ctx, travellerId, "callingStatus");
   await patchWithE2eOwnership(ctx, "travellers", travellerId, {
     callingStatus: args.callingStatus,
@@ -1682,7 +1742,7 @@ export async function setCallingStatus(
   return { id: travellerId };
 }
 
-export const updateCallingStatus = mutation({
+export const updateCallingStatus = seenMutation({
   args: { callingStatus: callingStatusValidator, travellerId: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, [
@@ -1697,7 +1757,8 @@ export const updateCallingStatus = mutation({
 export async function deleteTravellerRecord(
   ctx: MutationCtx,
   access: PortalAccess,
-  travellerId: Id<"travellers">
+  travellerId: Id<"travellers">,
+  seenVersion?: string
 ) {
   const traveller = await ctx.db.get("travellers", travellerId);
   if (!traveller) {
@@ -1705,6 +1766,11 @@ export async function deleteTravellerRecord(
   }
   const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
   assertInGroup(scope, traveller);
+  assertNotChangedSince(
+    traveller,
+    seenVersion,
+    "This person was changed meanwhile, so they were not deleted. Look again, then delete them if they should still go."
+  );
   if (scope.kind === "batches") {
     // Deleting a guardian also edits their minors, who can travel in another group.
     const minors = await minorsCoveredBy(ctx, travellerId);
@@ -1890,6 +1956,7 @@ export const continueTravellerCleanup = internalMutation({
 
 export const remove = mutation({
   args: {
+    ...seenVersionArgs,
     travellerId: v.string(),
   },
   handler: async (ctx, args) => {
@@ -1898,14 +1965,38 @@ export const remove = mutation({
       throw new ConvexError("Invalid traveller id");
     }
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
-    await deleteTravellerRecord(ctx, access, travellerId);
+    await deleteTravellerRecord(ctx, access, travellerId, args.seenVersion);
     return { id: travellerId };
   },
   returns: travellerIdResultValidator,
 });
 
+/** Nobody of them goes when one was changed since the screen showed them, so this comes before the first. */
+async function assertNobodyChangedSince(
+  ctx: MutationCtx,
+  access: PortalAccess,
+  ids: readonly Id<"travellers">[],
+  seenVersions: Readonly<Record<string, string>>
+) {
+  await mapInBoundedBatches(ids, async (id) => {
+    const traveller = await ctx.db.get("travellers", id);
+    if (!traveller) {
+      return;
+    }
+    const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+    assertInGroup(scope, traveller);
+    assertNotChangedSince(
+      traveller,
+      seenVersions[id],
+      "Some of these people were changed meanwhile, so they were not deleted. Look again, then delete them if they should still go."
+    );
+  });
+}
+
 export const removeMany = mutation({
   args: {
+    /** As `seenVersion`, for each of them. */
+    seenVersions: v.optional(v.record(v.string(), v.string())),
     travellerIds: v.array(v.string()),
   },
   handler: async (ctx, args) => {
@@ -1918,6 +2009,9 @@ export const removeMany = mutation({
         throw new ConvexError("Invalid traveller id");
       }
       ids.push(travellerId);
+    }
+    if (args.seenVersions) {
+      await assertNobodyChangedSince(ctx, access, ids, args.seenVersions);
     }
     // One at a time: deleting a guardian also edits their minors, who can be in the same batch.
     await mapInBoundedBatches(

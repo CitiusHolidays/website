@@ -1,0 +1,23 @@
+customerPayments:getMyPayment for Organizer
+  amountMinor: 100000
+  currency: "INR"
+  expiresAt: "2026-11-19T06:00:00.000Z"
+  invoiceId: "<invoices INV-1>"
+  journeyId: "<customerJourneyEntitlements #1>"
+  madeBy: "citius"
+  openUrl: "https://payments.example.test/open"
+  paidMinor: 0
+  paymentId: "<paymentLinks #2>"
+  refundedMinor: 0
+  state: "waiting"
+customerPayments:getMyPaymentForCheck for Organizer
+  linkId: "link-open"
+  mustClose: false
+  orderIds: []
+  otherCurrency: null
+  payment: {"amountMinor":100000,"currency":"INR","expiresAt":"2026-11-19T06:00:00.000Z","invoiceId":"<invoices INV-1>","journeyId":"<customerJourneyEntitlements #1>","madeBy":"citius","openUrl":"https://payments.example.test/open","paidMinor":0,"paymentId":"<paymentLinks #2>","refundedMinor":0,"state":"waiting"}
+customerPayments:listMyInvoices for Organizer
+  - {"currency":"INR","dueDate":"2026-11-01","dueMinor":350000,"id":"<invoices INV-1>","invoiceNumber":"INV-1","openPayments":[{"amountMinor":100000,"expiresAt":"2026-11-19T06:00:00.000Z","madeBy":"citius","paymentId":"<paymentLinks #2>","url":"https://payments.example.test/open"}],"receivedMinor":150000,"totalMinor":500000}
+  - {"currency":"INR","dueDate":null,"dueMinor":90000,"id":"<invoices INV-0>","invoiceNumber":"INV-0","openPayments":[],"receivedMinor":0,"totalMinor":90000}
+customerPayments:listMyJourneys for Organizer
+  - {"destination":"Baku","journeyId":"<customerJourneyEntitlements #1>","travelEndDate":"2026-12-15","travelStartDate":"2026-12-10"}

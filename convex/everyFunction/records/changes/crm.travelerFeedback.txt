@@ -1,0 +1,6 @@
+crm/travelerFeedback:revokeRequest by Accounts
+  answers {"success":true}
+  + activityLogs {"action":"revoked","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<travelerFeedbackRequests #1>","entityType":"travelerFeedbackRequest","message":"Traveller feedback link revoked for JC/SA/001/26-27","metadata":null}
+  ~ <travelerFeedbackRequests #1> revokedAt: none -> "now"; revokedBy: none -> "https://auth.citius.test|Accounts"
+crm/travelerFeedback:setAppFeedbackOpen by Operations
+  answers {"closedAt":null,"inApp":true}

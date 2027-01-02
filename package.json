@@ -18,7 +18,7 @@
     "config:check": "bun run test -- config/release/release-contract.test.ts",
     "convex:codegen": "bunx convex codegen",
     "convex:dev": "bunx convex dev",
-    "convex:typecheck": "cd convex && bun ../node_modules/@typescript/native/bin/tsc --noEmit",
+    "convex:typecheck": "bun config/release/typecheck.ts --project convex/tsconfig.json",
     "coverage:check": "bun config/release/coverage-ratchet.ts",
     "cycles": "bunx madge@8.0.0 --circular --extensions ts,tsx,js,jsx --ts-config tsconfig.json src convex",
     "deadcode": "knip --config knip.jsonc --reporter compact",
@@ -39,7 +39,7 @@
     "guards:quick": "bun config/guards/quick.ts",
     "help": "bun config/commands/manifest.ts",
     "lint": "ultracite check && bun run lint:anti-slop",
-    "lint:all": "ultracite check --error-on-warnings && bun run lint:anti-slop && bun run lint:ratchet && bun run --cwd citius-blog lint",
+    "lint:all": "bun run lint:ratchet -- --zero-warnings && bun run lint:anti-slop && bun run --cwd citius-blog lint",
     "lint:anti-slop": "bun node_modules/oxlint/bin/oxlint --config oxlint.config.ts .",
     "lint:doctor": "ultracite doctor",
     "lint:fix": "ultracite fix",
@@ -68,8 +68,9 @@
     "spec:check": "bun config/spec/spec-check.ts",
     "start": "next start",
     "test": "bun config/test/run-target-neutral-tests.ts",
-    "test:bun": "bun test --parallel --isolate --max-concurrency=1 --path-ignore-patterns='e2e/specs/**' --path-ignore-patterns='e2e/public/**'",
-    "test:convex": "vitest run --config vitest.convex.config.mts",
+    "test:backend-records": "ACCEPT_BACKEND_RECORDS=1 bun config/test/test-convex.ts convex/everyFunction",
+    "test:bun": "bun config/test/in-turn.ts bun test --parallel=WORKERS --isolate --max-concurrency=1 --path-ignore-patterns='e2e/specs/**' --path-ignore-patterns='e2e/public/**' --",
+    "test:convex": "bun config/test/test-convex.ts",
     "test:crm-flows": "bun scripts/run-crm-flows.ts",
     "test:e2e": "E2E_STRICT=1 playwright test",
     "test:e2e:cleanup": "bun config/e2e/cleanup-run.ts",
@@ -81,9 +82,13 @@
     "test:e2e:workflow": "E2E_STRICT=1 playwright test --grep @workflow",
     "test:faults": "bun config/mutation/run.ts",
     "test:flows": "bun scripts/run-flows.ts",
+    "test:layout": "bun config/layout/run.ts",
     "test:local": "bun run test && bun run test:e2e",
+    "test:map": "bun config/test-map/test-map.ts",
+    "test:screen-records": "ACCEPT_BACKEND_RECORDS=1 bun scripts/run-flows.ts --filter \"Every \"",
+    "test:timings": "bun config/test/record-timings.ts",
     "test:west": "bun scripts/run-date-tests-west.ts",
-    "typecheck": "next typegen && bun node_modules/@typescript/native/bin/tsc --noEmit --project tsconfig.json",
+    "typecheck": "next typegen && bun config/release/typecheck.ts --project tsconfig.json",
     "verify:local": "bun config/release/verify-local.ts"
   },
   "overrides": {
@@ -151,6 +156,8 @@
     "@biomejs/biome": "2.5.11",
     "@context-dot-dev/blood-browser": "0.1.14",
     "@edge-runtime/vm": "^5.0.0",
+    "@fontsource-variable/inter": "6.0.2",
+    "@fontsource/poppins": "6.0.0",
     "@mediapipe/tasks-vision": "1.2.2",
     "@next/playwright": "16.5.3",
     "@oxlint/plugins": "1.99.0",
@@ -191,6 +198,7 @@
   },
   "patchedDependencies": {
     "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
+    "jsdom@30.1.3": "patches/jsdom@30.1.3.patch",
     "convex-test@0.0.76": "patches/convex-test@0.0.76.patch"
   }
 }

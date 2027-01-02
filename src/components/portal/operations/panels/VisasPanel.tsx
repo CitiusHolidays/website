@@ -1,13 +1,18 @@
 "use client";
 
-import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
+import { useState } from "react";
 import { Button } from "@/components/ui/application-button";
-import { personName, plural, type TripMark, tripSteps, tripThing } from "@/lib/portal/tripNeeds";
+import {
+  personName,
+  plural,
+  type TripMark,
+  tripName,
+  tripSteps,
+  tripThing,
+} from "@/lib/portal/tripNeeds";
 import { GhostRows } from "../GhostRows";
-import { type OnStep, partsInTurn } from "../inTurn";
 import { ManyNotice } from "../ManyNotice";
-import { noteManyChange, type OnReached } from "../manyChange";
+import { noteManyChange } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { visaFullWord, visaWord } from "../people/peopleWords";
 import { useAskMany } from "../useAskMany";
@@ -19,31 +24,10 @@ import {
   Progress,
   type TripPanelProps,
   useSave,
+  useSayIfGone,
   useShownPart,
 } from "./panelParts";
-
-const AT_ONCE = 50;
-
-/** One status for many people, a part at a time, since the server takes fifty. */
-export function useSetVisas() {
-  const setMany = useMutation(api.crm.visa.setMany);
-  return (
-    travellerIds: readonly string[],
-    status: Parameters<typeof setMany>[0]["status"],
-    press?: string,
-    onStep?: OnStep,
-    onReached?: OnReached
-  ) =>
-    partsInTurn(
-      travellerIds,
-      AT_ONCE,
-      async (part) => {
-        const { changedIds } = await setMany({ press, status, travellerIds: part });
-        onReached?.(changedIds);
-      },
-      onStep
-    );
-}
+import { useSetVisas, visasSeen } from "./useSetVisas";
 
 function PeopleLines({
   onGranted,
@@ -99,6 +83,17 @@ function PeopleLines({
   );
 }
 
+const NAMED = 5;
+/** Says who kept the status that somebody else gave them. Empty for nobody. */
+function stayedWords(people: readonly string[]) {
+  if (people.length === 0) {
+    return "";
+  }
+  const names = people.slice(0, NAMED).join(", ");
+  const more = people.length > NAMED ? ` and ${people.length - NAMED} more` : "";
+  return `Someone else changed ${plural(people.length, "visa", "visas")} meanwhile, so ${people.length === 1 ? "it stays" : "they stay"} as ${people.length === 1 ? "it is" : "they are"}: ${names}${more}.`;
+}
+
 function whyWords(mark: TripMark | undefined, waiting: number, toApply: number) {
   if (toApply > 0 && mark === "act") {
     return "The visa sheet is filled in from the passports. Send it to the agent, then say so here.";
@@ -110,7 +105,10 @@ export function VisasPanel({ trip }: TripPanelProps) {
   const { finish, open, reader } = useOperations();
   const { isComplete, people } = useTripPeople(trip.jobCardId, trip.travelBatchId);
   const setVisas = useSetVisas();
-  const save = useSave();
+  const name = `The visas of ${tripName(trip)}`;
+  const save = useSave(name);
+  const pressed = useSayIfGone(name);
+  const [stayed, setStayed] = useState("");
   const ask = useAskMany();
   const staffId = useStaffId();
   const step = tripSteps(trip, reader).find(({ kind }) => kind === "visas");
@@ -123,6 +121,29 @@ export function VisasPanel({ trip }: TripPanelProps) {
   };
   const toApply = having("Not started", "Getting ready");
   const waiting = having("Applied");
+  /** Whoever got another status since this screen showed them keeps it, and is named. */
+  const give = async (
+    list: readonly Person[],
+    status: "Approved" | "Submitted",
+    how: Parameters<typeof setVisas>[2] = {}
+  ) => {
+    const sayIfGone = pressed();
+    const left = await setVisas(
+      list.map(({ id }) => id),
+      status,
+      { ...how, seen: visasSeen(list) }
+    );
+    const statusOf = new Map(left.map((one) => [one.travellerId, one.status]));
+    const words = stayedWords(
+      list.flatMap(({ fullName, id }) => {
+        const now = statusOf.get(id);
+        return now ? [`${personName(fullName)} (${visaFullWord(now)})`] : [];
+      })
+    );
+    setStayed(words);
+    sayIfGone(words);
+    return words;
+  };
   const all = async (
     list: readonly Person[],
     status: "Approved" | "Submitted",
@@ -138,21 +159,26 @@ export function VisasPanel({ trip }: TripPanelProps) {
         : `The CRM then says that ${visas} are granted. You can take it back here.`,
       title: isAsking ? `${visas} applied for?` : `${visas} granted?`,
     });
-    if (
-      agreed &&
-      (await save.run((onStep) =>
-        noteManyChange(
-          {
-            by: staffId,
-            field: "visaStatus",
-            label: `Visa: ${visaFullWord(status)}`,
-            people: ids,
-            value: status,
-          },
-          (press, onReached) => setVisas(ids, status, press, onStep, onReached)
-        )
-      ))
-    ) {
+    if (!agreed) {
+      return;
+    }
+    let words = "";
+    const isSaved = await save.run((onStep) =>
+      noteManyChange(
+        {
+          by: staffId,
+          field: "visaStatus",
+          label: `Visa: ${visaFullWord(status)}`,
+          people: ids,
+          value: status,
+        },
+        async (press, onReached) => {
+          words = await give(list, status, { onReached, onStep, press });
+        }
+      )
+    );
+    // With somebody left as they are, the panel stays and says who.
+    if (isSaved && !words) {
       finish({ message });
     }
   };
@@ -165,7 +191,7 @@ export function VisasPanel({ trip }: TripPanelProps) {
       why={whyWords(step?.mark, waiting.length, toApply.length)}
     >
       <ManyNotice isWhole={isComplete} people={people} />
-      <Problem>{save.problem}</Problem>
+      <Problem>{save.problem || stayed}</Problem>
       <Progress save={save} />
       <div className="ops-do">
         {toApply.length > 0 ? (
@@ -198,7 +224,7 @@ export function VisasPanel({ trip }: TripPanelProps) {
       {isComplete ? null : <GhostRows />}
       <PeopleLines people={having("Refused")} title="Refused" trip={trip} />
       <PeopleLines
-        onGranted={(person) => save.run(() => setVisas([person.id], "Approved"))}
+        onGranted={(person) => save.run(() => give([person], "Approved"))}
         people={waiting}
         title="Not back yet"
         trip={trip}

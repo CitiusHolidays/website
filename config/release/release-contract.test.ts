@@ -143,7 +143,7 @@ describe("Release command contract", () => {
       scripts?: Record<string, string>;
     }>(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")));
     expect(packageJson.scripts?.["lint:ratchet"]).toBe("bun config/release/lint-ratchet.ts");
-    expect(packageJson.scripts?.["lint:all"]).toContain("ultracite check --error-on-warnings");
+    expect(packageJson.scripts?.["lint:all"]).toContain("bun run lint:ratchet -- --zero-warnings");
     expect(packageJson.scripts?.["lint:all"]).toContain("bun run lint:anti-slop");
     expect(packageJson.scripts?.["lint:all"]).toContain("bun run lint:ratchet");
     expect(packageJson.scripts?.["lint:all"]).toContain("bun run --cwd citius-blog lint");
@@ -155,9 +155,7 @@ describe("Release command contract", () => {
     expect(packageJson.scripts?.["test:bun"]).toContain("--max-concurrency=1");
     expect(packageJson.scripts?.["test:bun"]).toContain("--path-ignore-patterns='e2e/specs/**'");
     expect(packageJson.scripts?.["test:bun"]).toContain("--path-ignore-patterns='e2e/public/**'");
-    expect(packageJson.scripts?.["test:convex"]).toBe(
-      "vitest run --config vitest.convex.config.mts"
-    );
+    expect(packageJson.scripts?.["test:convex"]).toBe("bun config/test/test-convex.ts");
     expect(packageJson.scripts?.["diff:check"]).toBe("bun config/release/check-diff-hygiene.ts");
     expect(packageJson.scripts?.["performance:check"]).toBe(
       "bun config/release/check-performance-budgets.ts"

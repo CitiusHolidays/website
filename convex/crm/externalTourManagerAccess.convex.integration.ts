@@ -921,6 +921,8 @@ describe("visa, ticket and seat rows for an external tour manager", () => {
       ["passportExpiryDate", ""],
       ["passportPictureMissing", false],
       ["passportStatus", "Received"],
+      // Not even whether the passport was changed.
+      ["passportVersion", ""],
     ]);
     await expect(
       ext.query(api.crm.passport.getPassportMetadata, { travellerId: rows.a1 })

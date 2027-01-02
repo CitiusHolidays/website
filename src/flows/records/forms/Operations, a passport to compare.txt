@@ -1,0 +1,15 @@
+Operations, a passport to compare
+  Admin, Directors, Operations, Operations Head, Director Cement
+    text Passport number (needed): Z0000000
+    text Nationality (needed): Indian
+    text Date of birth (needed): 05/04/1988
+    list Sex (needed): Not set [Not set, F (female), M (male), X (not stated)]
+    text Place of birth: nothing yet
+    text Place of issue (needed): nothing yet
+    text Issue date (needed): nothing yet
+    text Expiry date (needed): 31/01/2027
+    buttons: Load the scan again | Needs a correction | It matches
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

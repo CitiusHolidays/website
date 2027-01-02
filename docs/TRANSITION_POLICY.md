@@ -81,8 +81,8 @@ only where CSS cannot do the job, with full `transform` strings and a `useReduce
 | --- | --- | --- | --- |
 | Menu, popover | `.portal-pop` | 150ms | 100ms |
 | Tooltip, the reason behind an attention mark | `.portal-tip` | 125ms, fade only | at once |
-| Dialog and its scrim | `.portal-dialog`, `.portal-dialog-scrim` | 200ms | 150ms |
-| Record drawer, phone menu and their scrims | `.portal-record-*`, `.portal-menu-*` | 200ms | 150ms |
+| The yes or no box, the file preview and their scrims | `.portal-dialog`, `.portal-dialog-scrim` | 200ms | 150ms |
+| Side panel (records and forms), phone menu and their scrims | `.portal-record-*`, `.portal-menu-*` | 200ms | 150ms |
 
 `PortalDialogContents` and `PortalDialogOpenings` keep a closing dialog's contents. Toasts enter and
 leave by the bottom edge in 180ms, and have no transition while they are dragged. Select lists and the

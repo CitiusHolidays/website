@@ -30,7 +30,14 @@ import { assertJobCardHasNoLinkMoney } from "./paymentLinkGuards";
 import { enqueueQueryCommercialProjections } from "./queryCommercialProjection";
 import { notifyJobCardTripChange } from "./queryNotifications";
 import { tripDetailsChange } from "./queryStatusPolicy";
-import { assertStillAsSeen, type SeenValues, seenDate, seenNumber, seenText } from "./seenValues";
+import {
+  assertStillAsSeen,
+  type SeenValues,
+  seenDate,
+  seenLink,
+  seenNumber,
+  seenText,
+} from "./seenValues";
 import { assertWholeJobCard } from "./tourManagerGroupScope";
 import { wantTripFolder } from "./tripPassportFolders";
 
@@ -279,6 +286,7 @@ export async function handleAssignOperationsOwner(
   ctx: MutationCtx,
   args: {
     jobCardId: string;
+    seen?: SeenValues;
     staffId: string;
   }
 ) {
@@ -305,6 +313,9 @@ export async function handleAssignOperationsOwner(
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  assertStillAsSeen(args, {
+    staffId: seenLink("Operations SPOC", job.operationsOwnerId, job.operationsOwnerName),
+  });
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {
@@ -338,6 +349,7 @@ export async function handleAssignContractingOwner(
   ctx: MutationCtx,
   args: {
     jobCardId: string;
+    seen?: SeenValues;
     staffId: string;
   }
 ) {
@@ -366,6 +378,9 @@ export async function handleAssignContractingOwner(
   }
   const linkedQuery = job.queryId ? await ctx.db.get("queries", job.queryId) : null;
   await assertWholeJobCard(ctx, access, job, linkedQuery);
+  assertStillAsSeen(args, {
+    staffId: seenLink("Contracting SPOC", job.contractingOwnerId, job.contractingOwnerName),
+  });
   const ownerName = staff.name.trim();
   await Promise.all([
     patchWithE2eOwnership(ctx, "jobCards", jobCardId, {

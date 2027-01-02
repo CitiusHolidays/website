@@ -36,6 +36,15 @@ import {
   workDateFor,
 } from "./officeCheckInVerification";
 import { assertReferenceDate, assertReferenceNow } from "./referenceTimePolicy";
+import {
+  assertNotChangedSince,
+  assertStillAsSeen,
+  seenMutation,
+  seenNumber,
+  seenText,
+  seenVersionArgs,
+  withStoredValues,
+} from "./seenValues";
 
 const STAFF_SCAN_LIMIT = 1000;
 const DAY_RECORD_LIMIT = 2000;
@@ -880,8 +889,10 @@ async function requireOverseenCheckIn(
   return checkIn;
 }
 
+const DECISION_WORDS = { accepted: "Yes, accept it", rejected: "No, reject it" };
+
 /** Accept or reject a check-in after manager review. */
-export const review = mutation({
+export const review = seenMutation({
   args: {
     checkInId: v.id("officeCheckIns"),
     decision: v.union(v.literal("accepted"), v.literal("rejected")),
@@ -894,6 +905,14 @@ export const review = mutation({
       throw new ConvexError("NO_STAFF_PROFILE");
     }
     const checkIn = await requireOverseenCheckIn(ctx, access, args.checkInId);
+    const { review: before } = checkIn;
+    assertStillAsSeen(args, {
+      decision: {
+        ...seenText("Does this check-in count?", before?.decision),
+        words: before ? DECISION_WORDS[before.decision] : "",
+      },
+      reason: seenText("Reason", before?.reason),
+    });
     const now = Date.now();
     await ctx.db.patch("officeCheckIns", checkIn._id, {
       admission: args.decision === "accepted" ? "admitted" : "rejected",
@@ -983,20 +1002,34 @@ function formatTime(timestamp: number | undefined, timeZone: string) {
 }
 
 /** Correct clock-in or clock-out times, for example after a missed checkout. */
-export const correctTimes = mutation({
+export const correctTimes = seenMutation({
   args: {
     checkInId: v.id("officeCheckIns"),
     clockInAt: v.number(),
     clockOutAt: v.union(v.number(), v.null()),
     reason: v.string(),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, sent) => {
     const access = await requireStaff(ctx);
-    const reason = requireReason(args.reason);
+    const reason = requireReason(sent.reason);
     if (!access.staffId) {
       throw new ConvexError("NO_STAFF_PROFILE");
     }
-    const checkIn = await requireOverseenCheckIn(ctx, access, args.checkInId);
+    const checkIn = await requireOverseenCheckIn(ctx, access, sent.checkInId);
+    const timeZone = await timeZoneForOffice(ctx, checkIn.officeId);
+    const inWords = (label: string, time: number | undefined) => ({
+      ...seenNumber(label, time),
+      words: time === undefined ? "" : formatTime(time, timeZone),
+    });
+    assertStillAsSeen(sent, {
+      clockInAt: inWords("Clock-in time", checkIn.clockInAt),
+      clockOutAt: inWords("Clock-out time", checkIn.clockOutAt),
+    });
+    // The other time stays as it is stored, also when somebody else changed it meanwhile.
+    const args = withStoredValues(sent, {
+      clockInAt: checkIn.clockInAt,
+      clockOutAt: checkIn.clockOutAt ?? null,
+    });
     if (args.clockOutAt === null && checkIn.status === "closed") {
       const otherOpen = await ctx.db
         .query("officeCheckIns")
@@ -1008,7 +1041,6 @@ export const correctTimes = mutation({
       }
     }
     const now = Date.now();
-    const timeZone = await timeZoneForOffice(ctx, checkIn.officeId);
     assertTimesOnWorkDate({
       clockInAt: args.clockInAt,
       clockOutAt: args.clockOutAt,
@@ -1157,7 +1189,11 @@ async function eraseSessionHistory(ctx: MutationCtx, checkInId: Id<"officeCheckI
  * audit row and the session's earlier history stay. Everyone else is refused.
  */
 export const deleteCheckIn = mutation({
-  args: { checkInId: v.id("officeCheckIns"), reason: v.optional(v.string()) },
+  args: {
+    checkInId: v.id("officeCheckIns"),
+    reason: v.optional(v.string()),
+    ...seenVersionArgs,
+  },
   handler: async (ctx, args) => {
     const access = await requireStaff(ctx);
     const mode = deletionModeFor(access);
@@ -1172,14 +1208,23 @@ export const deleteCheckIn = mutation({
     if (!checkIn) {
       throw new ConvexError("CHECK_IN_NOT_FOUND");
     }
-    if (mode === "erase") {
+    // canOversee refuses the caller's own record, so Directors never delete their own.
+    const overseen =
+      mode === "trail"
+        ? await requireOverseenStaff(ctx, access, checkIn.staffId, checkIn.officeId)
+        : null;
+    assertNotChangedSince(
+      checkIn,
+      args.seenVersion,
+      "Someone else changed this session meanwhile, so it was not deleted. Look at it again, then delete it if it should still go."
+    );
+    if (!overseen) {
       await eraseSessionHistory(ctx, checkIn._id);
       await erasePressReceiptsForCheckIn(ctx, checkIn._id);
       await ctx.db.delete("officeCheckIns", checkIn._id);
       return { mode };
     }
-    // canOversee refuses the caller's own record, so Directors never delete their own.
-    const { subject } = await requireOverseenStaff(ctx, access, checkIn.staffId, checkIn.officeId);
+    const { subject } = overseen;
     const timeZone = await timeZoneForOffice(ctx, checkIn.officeId);
     await erasePressReceiptsForCheckIn(ctx, checkIn._id);
     await ctx.db.delete("officeCheckIns", checkIn._id);

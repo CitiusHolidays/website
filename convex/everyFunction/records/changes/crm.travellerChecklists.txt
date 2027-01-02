@@ -1,0 +1,11 @@
+crm/travellerChecklists:publish by Operations
+  answers {"revision":3}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 traveller checklist published","metadata":null}
+  ~ <travellerChecklists #1> revision: 2 -> 3
+crm/travellerChecklists:saveDraft by Operations
+  answers {"revision":3}
+  ~ <travellerChecklists #1> draft: [{"dueDate":"2026-12-01","id":"item-1","kind":"traveller","note":null,"title":"Pack"}] -> [{"dueDate":null,"id":"item-2","kind":"citius","note":null,"title":"Visa"}]; revision: 2 -> 3
+crm/travellerChecklists:setState by Operations
+  answers {"changed":1}
+  + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27 checklist: Pack set to done for 1 traveller","metadata":null}
+  + travellerChecklistStates {"itemId":"item-1","jobCardId":"<jobCards Journey Textiles>","setBy":"staff","state":"done","travellerId":"<travellers Asha Rao>","updatedAt":"now"}

@@ -18,6 +18,7 @@ import {
   tripKey,
   tripThing,
 } from "@/lib/portal/tripNeeds";
+import { mayChangeGroups } from "../offered";
 import { useOperations } from "../operationsContext";
 import { FOOD_CHOICES } from "../people/peopleWords";
 import { isGoing, type Person, useTripGroups, useTripPeople } from "../useTrip";
@@ -99,7 +100,7 @@ function Groups({ groups, trip }: { groups: readonly Departure[]; trip: Departur
               {group.tourManagerName ? `led by ${group.tourManagerName}` : "no tour manager yet"}
             </span>
           </span>
-          {reader.canEdit && group.travelBatchId ? (
+          {reader.canEdit && group.travelBatchId && mayChangeGroups(group) ? (
             <Button
               aria-label={`Change ${groupName(group)}`}
               onClick={() => open(tripThing("group", trip, group.travelBatchId ?? ""))}
@@ -199,7 +200,7 @@ export function DetailsPanel({ trip }: TripPanelProps) {
       </dl>
       <h4 className="ops-sub">Groups</h4>
       <Groups groups={groups} trip={trip} />
-      {reader.canEdit ? (
+      {reader.canEdit && mayChangeGroups(trip) ? (
         <Button
           className="mt-3"
           onClick={() => open(tripThing("group", trip, "new"))}

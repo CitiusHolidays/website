@@ -1,0 +1,3 @@
+bookingInvoices:getMyBookingInvoice (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer

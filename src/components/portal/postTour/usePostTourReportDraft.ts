@@ -5,6 +5,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { type PostTourReportContent, postTourReportError } from "@convex/lib/postTourReportContent";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";
+import { guardPageLeave } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 
 export type ReportWorkspace = NonNullable<
@@ -24,6 +25,14 @@ const draftCache = new Map<string, { content: PostTourReportContent; revision: n
 export function forgetPostTourReportDraft(viewerKey: string, jobCardId: string) {
   draftCache.delete(`${viewerKey}:${jobCardId}`);
 }
+
+const nothing = () => undefined;
+/** The draft stays for the next visit in this tab, so only closing or reloading the tab asks. */
+const ASKS_FOR_THE_TAB = {
+  ask: nothing,
+  check: (to: URL | null) => (to ? "go" : "wait"),
+  discard: nothing,
+} as const;
 
 function saveFailureMessage<Cause>(cause: Cause) {
   return mapMutationError(cause, "Report could not be saved. Your draft is still here.");
@@ -53,6 +62,9 @@ export function usePostTourReportDraft({
   const busy = useRef(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  /** Typed, and not stored on the server yet. */
+  const [unsaved, setUnsaved] = useState(() => draftCache.has(cacheKey));
+  useEffect(() => (unsaved ? guardPageLeave(ASKS_FOR_THE_TAB) : undefined), [unsaved]);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -64,6 +76,7 @@ export function usePostTourReportDraft({
   const change = (next: PostTourReportContent) => {
     setDraft(next);
     draftCache.set(cacheKey, { content: next, revision: revision.current });
+    setUnsaved(true);
     setMessage("");
   };
   const validationError = (submitting: boolean) => {
@@ -103,6 +116,7 @@ export function usePostTourReportDraft({
         draftCache.delete(cacheKey);
         setMessage("Draft saved. No submission alert has been sent.");
       }
+      setUnsaved(false);
     } catch (cause) {
       setError(saveFailureMessage(cause));
     }

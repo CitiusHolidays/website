@@ -1,0 +1,11 @@
+Operations, the sheets
+  Admin, Directors, Operations, Operations Head, Director Cement
+    file Choose a sheet: nothing yet
+    box Leave out the 3 passports nobody has compared yet. Their rows stay, with the passport blank.: ticked
+    buttons: Choose a sheet | Download Traveller list | Download Passenger list | Download Passport sheet | Download Visa sheet | Download Rooming list | Download Insurance sheet | Download Passports to put right
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing
+    buttons: Download Passenger list
+  Tour Manager, Operations Cement
+    buttons: none

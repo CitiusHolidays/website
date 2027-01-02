@@ -5,6 +5,8 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { PortalSeatListRow } from "../../workspace/portalViewTypes";
 import { StatusBadge } from "../../workspace/portalWorkspaceListUi";
+import { editedLine } from "../editedLine";
+import { askedFact } from "../missingFact";
 import {
   RecordBody,
   RecordHeader,
@@ -13,11 +15,11 @@ import {
   RecordTitle,
 } from "../RecordDocument";
 import { RecordJobCard } from "../RecordParts";
-import { RecordSection } from "../RecordSection";
+import { MissingFactPrompt, RecordSection } from "../RecordSection";
 import { RECORD_NAMES } from "../recordNames";
 import type { RecordDocumentProps, RecordWorkspace } from "../recordTypes";
 import { listedRow, useSteadyRow } from "../useRecordRow";
-import { seatActions } from "./seatRecordModel";
+import { missingFacts, seatActions } from "./seatRecordModel";
 
 const { area: AREA, noun: NOUN } = RECORD_NAMES.seat;
 
@@ -48,6 +50,7 @@ function SeatDocument({
   workspace: RecordWorkspace;
 }) {
   const { main, menu } = seatActions(seat, workspace);
+  const asked = askedFact([main, ...menu], missingFacts(seat));
   const traveller = seat.travellerName || "Unassigned";
   return (
     <>
@@ -55,6 +58,7 @@ function SeatDocument({
         actions={menu}
         area={AREA}
         code={`Seat ${seat.seatNumber}`}
+        edited={editedLine(seat.updatedAt)}
         main={main}
         noun={NOUN}
         state={<StatusBadge domain="seat" status={seat.status} />}
@@ -62,6 +66,7 @@ function SeatDocument({
       <RecordBody>
         <RecordTitle title={`Seat ${seat.seatNumber}`} />
         <div className="mt-6">
+          <MissingFactPrompt asked={asked} />
           <RecordSection
             facts={[
               { id: "traveller", label: "Traveller", value: traveller },

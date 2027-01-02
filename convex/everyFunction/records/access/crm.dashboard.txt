@@ -1,0 +1,71 @@
+crm/dashboard:getHomeDecisions (query)
+  yes answered (a): Admin, Directors, Finance, Director Cement
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (c): HR
+  no  FORBIDDEN: everyone else
+crm/dashboard:getHomeDepartures (query)
+  yes answered (a): Admin, Directors, Operations Head, Ticketing, Head of Ticketing, Director Cement
+  yes answered (b): Sales, Sales Head, HR, Contracting Cement, Operations Cement, Sales Cement
+  yes answered (c): Contracting, Contracting Head, Accounts, Accounts Head, Finance
+  yes answered (d): Operations, Tour Manager
+  yes answered (e): Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/dashboard:getHomeLeave (query)
+  yes answered (a): Admin, Directors, Director Cement
+  yes answered (b): Sales
+  yes answered (c): Sales Head
+  yes answered (d): Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (e): HR
+  no  FORBIDDEN: everyone else
+crm/dashboard:getHomeOverdue (query)
+  yes answered (a): Admin, Directors, Accounts, Accounts Head, Operations Head, Finance, Director Cement
+  yes answered (b): Sales, Sales Head, Contracting, Contracting Head, Operations, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/dashboard:getHomeQueries (query)
+  yes answered (a): Admin, Directors, Contracting Head, Operations Head, Director Cement
+  yes answered (b): Sales, Sales Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (c): Contracting
+  yes answered (d): Contracting Cement
+  no  FORBIDDEN: everyone else
+crm/dashboard:getHomeTrend (query)
+  yes answered (a): Admin, Directors, Sales, Sales Head, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+  yes answered (b): Contracting, Accounts Head, Ticketing, Contracting Cement, Sales Cement, Second Group Guide
+  yes nothing: Accounts, Operations, Tour Manager, Finance, HR, Operations Cement
+  no  FORBIDDEN: everyone else
+crm/dashboard:getPortalDashboardActivity (query)
+  yes 8 rows: Admin, Directors
+  yes 0 rows: Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/dashboard:getPortalDashboardCapacity (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales, Contracting, Accounts, Operations, Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (d): Sales Head
+  yes answered (e): Contracting Head
+  yes answered (f): Accounts Head
+  yes answered (g): Operations Head
+  yes answered (h): Head of Ticketing
+  yes answered (i): HR
+  yes answered (j): Director Cement
+  no  FORBIDDEN: everyone else
+crm/dashboard:getPortalMetricCoverage (query)
+  yes answered: every role, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/dashboard:getPortalSummary (query)
+  yes answered (a): Admin, Directors, Director Cement
+  yes answered (b): Sales
+  yes answered (c): Sales Head
+  yes answered (d): Contracting
+  yes answered (e): Contracting Head
+  yes answered (f): Accounts
+  yes answered (g): Accounts Head
+  yes answered (h): Operations, Tour Manager
+  yes answered (i): Operations Head
+  yes answered (j): Ticketing
+  yes answered (k): Head of Ticketing
+  yes answered (l): Finance
+  yes answered (m): HR
+  yes answered (n): Contracting Cement, Sales Cement
+  yes answered (o): Operations Cement
+  yes answered (p): Second Group Guide
+  no  FORBIDDEN: everyone else

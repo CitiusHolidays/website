@@ -3,17 +3,20 @@
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { type FormEvent, useState } from "react";
+import { useSeenVersion, versionSent } from "@/components/portal/operations/panels/useSeenVersion";
 import { PortalForm } from "@/components/portal/PortalForm";
+import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
-import { ControlledDialogClose, ControlledDialogTitle } from "@/components/ui/application-dialog";
+import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import {
   DELETE_SESSION_COPY,
   deleteReasonProblem,
   formatSessionSpan,
   type SessionDeletion,
 } from "@/lib/officeCheckIn/presentation";
+import { propertiesWhen } from "@/lib/runtimeValues";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { DialogBody, DialogFooter, ReasonField, ServerError } from "./OfficeCheckInParts";
 import type { CheckInRecord } from "./officeCheckInTypes";
@@ -53,6 +56,7 @@ export function DeleteSessionForm({
   const [serverError, setServerError] = useState("");
   const [busy, setBusy] = useState(false);
   const span = formatSessionSpan(session, timeZone);
+  const version = useSeenVersion(String(session.updatedAt));
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -65,15 +69,18 @@ export function DeleteSessionForm({
     const trimmed = reason.trim();
     // Settle the request first so every path unlocks; no try/finally, which React Compiler
     // cannot compile.
-    const failure = await deleteCheckIn(
-      trimmed ? { checkInId: session._id, reason: trimmed } : { checkInId: session._id }
-    ).then(
+    const failure = await deleteCheckIn({
+      checkInId: session._id,
+      ...propertiesWhen(trimmed !== "", () => ({ reason: trimmed })),
+      ...versionSent(version),
+    }).then(
       () => "",
       (error) => formatConvexError(error, "Couldn't delete the session. Try again.")
     );
     setBusy(false);
     onBusyChange(false);
     if (failure) {
+      version.lookAgain();
       setServerError(failure);
       return;
     }
@@ -88,13 +95,9 @@ export function DeleteSessionForm({
       onSubmit={submit}
       problems={() => ({ reason: deleteReasonProblem(reason, deletion) })}
     >
+      <PanelHead title="Delete session?" />
       <DialogBody>
-        <div className="mb-4">
-          <ControlledDialogTitle className="text-pretty font-heading font-semibold text-[length:var(--portal-page-title-size)] text-brand-dark leading-tight">
-            Delete session?
-          </ControlledDialogTitle>
-          <p className="mt-1 text-brand-muted text-sm">{subtitle}</p>
-        </div>
+        <p className="mb-4 text-brand-muted text-sm">{subtitle}</p>
         <p className="font-heading font-semibold text-brand-dark text-lg tabular-nums">{span}</p>
         <p className="mt-2 text-brand-dark text-sm">{DELETE_SESSION_COPY[deletion]}</p>
         <div className="mt-4">

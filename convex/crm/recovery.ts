@@ -352,7 +352,7 @@ export const counts = query({
 });
 
 /**
- * Lets the daily Google Drive clean-up try a temporary passport file once more, after it gave up. It
+ * Lets the next Google Drive clean-up try a temporary passport file once more, after it gave up. It
  * deletes nothing here: the job does, with the account that made the file.
  */
 export const retryPassportFile = mutation({

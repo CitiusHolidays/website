@@ -993,6 +993,8 @@ describe("review fixes: passport data and exports", () => {
       passportExpiryDate: "2031-01-01",
       passportPictureMissing: false,
       passportStatus: "Received",
+      // Empty: it would tell that the passport was changed, which is not theirs to read.
+      passportVersion: "",
     });
     // Nothing else about the passport is in the answer, whatever it is called.
     expect(Object.keys(row ?? {}).filter((key) => /passport/i.test(key))).toEqual([
@@ -1001,6 +1003,7 @@ describe("review fixes: passport data and exports", () => {
       "passportExpiryDate",
       "passportPictureMissing",
       "passportStatus",
+      "passportVersion",
     ]);
     const page = await f.actor("ticketing").query(api.crm.travellers.listPage, {
       jobCardId: f.ids.jobCardId,

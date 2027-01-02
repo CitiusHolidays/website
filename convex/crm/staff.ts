@@ -22,6 +22,7 @@ import {
   requireAnyPermission,
   requireHeadOrAdmin,
   requireStaff,
+  requireStaffSession,
   TEAM_PICKER_PERMISSIONS,
 } from "./lib";
 import { createActivity } from "./lib/activity";
@@ -336,6 +337,19 @@ export const getMyPortalAccess = query({
   args: {},
   handler: async (ctx) => await getPortalAccess(ctx),
   returns: portalAccessResultValidator,
+});
+
+/**
+ * Says that this server takes the arguments that `src/lib/portal/addedArguments.ts` names. An older one
+ * has no such function. It stands apart from `getMyPortalAccess`, whose answer server actions pass on.
+ */
+export const comparesSaves = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireStaffSession(ctx);
+    return true as const;
+  },
+  returns: v.literal(true),
 });
 
 export const listStaff = query({

@@ -23,7 +23,7 @@ import {
 } from "../../workspace/operations/passportCheckPresentation";
 import { useOperations } from "../operationsContext";
 import { useTripPeople } from "../useTrip";
-import { PanelMessage, Problem, type TripPanelProps, useSave } from "./panelParts";
+import { PanelMessage, Problem, type TripPanelProps, useSave, useSayIfGone } from "./panelParts";
 import { usePicture } from "./usePicture";
 
 type Opened = FunctionReturnType<typeof api.crm.tripPassports.openWaiting>;
@@ -84,7 +84,6 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
   const { confirm } = usePortalConfirm();
   const toast = usePortalToast();
   const waiting = useQuery(api.crm.tripPassports.listWaiting, { jobCardId: trip.jobCardId });
-  const save = useSave();
   const [first] = useState(() => ({
     draft: draftOf(opened.fields),
     givenNames: opened.givenNames,
@@ -93,6 +92,10 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
     whose: opened.candidates.length > 0 ? "" : `new:${trip.travelBatchId ?? ""}`,
   }));
   const [typed, setTyped] = useState(first);
+  const guest = personName(`${typed.givenNames} ${typed.surname}`);
+  const passport = guest ? `The passport of ${guest}` : "The passport";
+  const save = useSave(passport);
+  const pressed = useSayIfGone(passport);
   // What could not be read is marked, so nobody has to look for it.
   const blank = PASSPORT_FIELDS.filter(
     ({ name, required }) => required && !first.draft[name] && !typed.draft[name]
@@ -118,6 +121,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
     });
   };
   const send = async (replaceDiffering: boolean) => {
+    const sayIfGone = pressed();
     let question: readonly string[] = [];
     let message = "";
     let revision: number | undefined;
@@ -146,6 +150,9 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
     });
     if (isSaved && question.length > 0) {
       setDiffers(question);
+      sayIfGone(
+        `It was not saved. This person has another ${question.map(fieldLabel).join(", ")} already. Open the passport again to say which is right.`
+      );
     } else if (isSaved) {
       goOn(message, revision);
     }
@@ -196,7 +203,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
       className="ops-form"
       onSubmit={(event) => {
         event.preventDefault();
-        send(false);
+        return send(false);
       }}
       problems={problems}
     >

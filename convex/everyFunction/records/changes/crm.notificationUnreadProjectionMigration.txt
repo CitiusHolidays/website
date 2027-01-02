@@ -1,0 +1,2 @@
+crm/notificationUnreadProjectionMigration:startReconciliation by the clock
+  answers {"generation":1,"scheduled":false}

@@ -1,0 +1,25 @@
+details 1 for Admin
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Trip details
+  Job Card
+  [JC/SA/001/26-27]
+  Job Card = 2 people agreed, 10 to 15 Dec. Dates and the number of people are changed on the Job Card.
+  Operations owner
+  Operations owner = Operations
+  People
+  People = 4 people, 1 of them a child
+  Food
+  Food = Veg 4
+  Rooms
+  Rooms = 3 double
+  Folder in Google Drive
+  Folder in Google Drive = JC/SA/001/26-27 Journey TextilesMade with the Job Card. Files put there are picked up too.
+  Passports are deleted on
+  Passports are deleted on = 15 March 202790 days after the trip ends, with the folder.
+  Groups
+  Group 110 to 15 Dec, 4 people, led by Tour Manager and Outside Manager
+  [Change Group 1: Change]
+  Group 210 to 15 Dec, 0 people, led by Tour Manager and Second Group Guide
+  [Change Group 2: Change]
+  [Add a group]

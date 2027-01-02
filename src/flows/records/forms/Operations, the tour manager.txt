@@ -1,0 +1,11 @@
+Operations, the tour manager
+  Admin, Directors, Operations Head, Director Cement
+    textarea Note for Outside Manager: nothing yet
+    textarea Notes: nothing yet
+    textarea Note for Tour Manager: Own reporting instructions
+    textarea Notes: Own notes
+    buttons: Choose Second Group Guide | Save the note for Outside Manager | Take Outside Manager off | Save the note for Tour Manager | Take Tour Manager off
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

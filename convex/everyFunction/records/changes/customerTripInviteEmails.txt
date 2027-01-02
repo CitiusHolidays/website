@@ -1,0 +1,11 @@
+customerTripInviteEmails:send by Operations
+  answers {"channel":"email","recipientCount":2}
+  sends crm/notificationEmails:dispatchNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  in 1 min crm/notificationEmailOutbox:recoverNotificationEmail {"jobId":"<new notificationEmailOutbox>"}
+  + activityLogs {"action":"customer_app_invites_emailed","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"Customer app invite emailed to 2 travellers","metadata":null}
+  + customerTripInvites {"channel":"email","clientSendId":"00000000-0000-4000-8000-000000000075","createdAt":"now","createdByName":"Operations","createdByStaffId":"<staffUsers Operations>","expiresAt":"2026-12-12T06:00:00.001Z","jobCardId":"<jobCards Journey Textiles>","status":"pending","tokenHash":"<hash>","travellerId":"<travellers Nila Rao>","updatedAt":"now"}
+  + customerTripInvites {"channel":"email","clientSendId":"00000000-0000-4000-8000-000000000075","createdAt":"now","createdByName":"Operations","createdByStaffId":"<staffUsers Operations>","expiresAt":"2026-12-12T06:00:00.001Z","jobCardId":"<jobCards Journey Textiles>","status":"pending","tokenHash":"<hash>","travellerId":"<travellers Ravi Rao>","updatedAt":"now"}
+  + email to nila@guests.test: trip_invite
+  + email to ravi@guests.test: trip_invite
+  * notificationEmailDeliveries follows
+  * notificationEmailEventSummaries follows

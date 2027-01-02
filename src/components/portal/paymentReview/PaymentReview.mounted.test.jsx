@@ -264,14 +264,14 @@ test("somebody who marks second hears who was first", async () => {
   });
   await act(async () =>
     document
-      .querySelector('[role="dialog"] form')
+      .querySelector('form[role="dialog"]')
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
   );
   await until(() => text().includes("Asha had already marked it"));
   expect(text()).not.toContain("Marked as checked");
 });
 
-test("a payment opens beside the list with its words, and is marked with a reason", async () => {
+test("a payment opens in the side panel with its words, and is marked with a reason", async () => {
   await open({
     first: page([
       payment(),
@@ -295,9 +295,7 @@ test("a payment opens beside the list with its words, and is marked with a reaso
   });
   expect(button("Mark as checked").type).toBe("submit");
   await act(async () =>
-    panel
-      .querySelector("form")
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    panel.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
   );
   await until(() => calls.length > 0);
   expect(calls).toEqual([

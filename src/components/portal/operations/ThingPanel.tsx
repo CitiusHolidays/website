@@ -2,9 +2,20 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
-import { type ComponentType, type RefObject, useEffect, useId, useRef } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { RecordDrawer } from "@/components/portal/record/RecordDrawer";
 import { Button } from "@/components/ui/application-button";
+import { panelIsOpen, subscribePanelLayers } from "@/lib/portal/panelLayers";
 import {
   type Departure,
   dayRange,
@@ -15,8 +26,9 @@ import {
 import { hasOwnKey } from "@/lib/runtimeValues";
 import { lookUp } from "./lookUp";
 import { OfflineNotice } from "./OfflineNotice";
-import { canGoBack, openerOfPanel, type Thing, tripHref } from "./operationsAddress";
-import { useOperations } from "./operationsContext";
+import { canGoBack, type Thing, tripHref } from "./operationsAddress";
+import { OperationsContext, type OperationsState, useOperations } from "./operationsContext";
+import { focusAfterPanel, rememberOpener } from "./panelOpener";
 import { AddPersonPanel } from "./panels/AddPersonPanel";
 import { BringInPanel } from "./panels/BringInPanel";
 import { ChildrenPanel } from "./panels/ChildrenPanel";
@@ -184,6 +196,28 @@ function TripThing({ thing, titleId, withClose }: ShownThingProps) {
 
 const ABOUT_MANAGERS = new Set(["manager", "tourManager"]);
 
+/**
+ * One opening of a panel. Somebody can leave it while it saves, open the same one again and type: the
+ * late answer to the first save then leaves the new words alone.
+ */
+function OneOpening({ children }: { children: ReactNode }) {
+  const operations = useOperations();
+  const { finish } = operations;
+  const isHere = useRef(false);
+  // Before the effects of the panel itself: an old link finishes as soon as it opens.
+  useLayoutEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
+  const value = useMemo<OperationsState>(() => {
+    const isLeft = () => !isHere.current;
+    return { ...operations, finish: (options) => finish(options, isLeft()), isLeft };
+  }, [finish, operations]);
+  return <OperationsContext value={value}>{children}</OperationsContext>;
+}
+
 /** One thing with its head, as the side panel holds it. */
 export function ShownThing(props: ShownThingProps) {
   const { reader } = useOperations();
@@ -191,9 +225,11 @@ export function ShownThing(props: ShownThingProps) {
     return <PanelMessage>This is not here any more, or you may not open it.</PanelMessage>;
   }
   return (
-    <PanelWork>
-      {props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />}
-    </PanelWork>
+    <OneOpening key={props.thing.key}>
+      <PanelWork>
+        {props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />}
+      </PanelWork>
+    </OneOpening>
   );
 }
 
@@ -206,22 +242,7 @@ function useFocusOnNext(box: RefObject<HTMLElement | null>, key: string) {
   }, [box, key]);
 }
 
-/**
- * Where the focus goes when the button that opened the panel is gone: on To do to the first step that is
- * left of the trip, and elsewhere to the page.
- */
-function pageItself() {
-  // A phone hides the steps while it shows the trips, and a hidden button takes no focus.
-  const step = [...document.querySelectorAll<HTMLElement>(".ops-todo-steps button")].find(
-    (button) => button.checkVisibility?.() ?? true
-  );
-  if (step) {
-    return step;
-  }
-  const page = document.querySelector<HTMLElement>("main");
-  page?.setAttribute("tabindex", "-1");
-  return page;
-}
+const noPanelOnServer = () => false;
 
 /** The thing in the side panel, or as a sheet on a phone. */
 export function ThingPanel() {
@@ -229,10 +250,17 @@ export function ThingPanel() {
   const popupRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const open = thing !== null;
+  const underPanel = useSyncExternalStore(subscribePanelLayers, panelIsOpen, noPanelOnServer);
   useFocusOnNext(popupRef, open ? thing.key : "");
+  useEffect(() => {
+    if (open) {
+      rememberOpener();
+    }
+  }, [open]);
   return (
     <RecordDrawer
-      finalFocus={() => openerOfPanel() ?? pageItself()}
+      covered={underPanel}
+      finalFocus={focusAfterPanel}
       onRequestClose={(byKey) => (byKey && canGoBack() ? back() : close())}
       open={open}
       popupRef={popupRef}

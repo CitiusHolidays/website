@@ -1,0 +1,27 @@
+manager 1
+  Close
+    opens /portal/operations/people
+  Save profile
+    opens /portal/operations/people
+  Cancel
+    opens /portal/operations/people
+  App and CRM access
+    changes the page
+  Resend setup email
+    sends crm/externalTourManagerProfiles:setAppAccess enabled = true, profileId = "<externalTourManagerProfiles Outside Manager>"
+  JC/SA/001/26-27 · Baku
+    leads to /portal/job-cards/<jobCards Journey Textiles>
+  Add assignment
+    changes the page
+  Link assignment
+    changes the page
+manager 2
+  Close
+    opens /portal/operations/people
+  Save profile
+    changes the page
+  Cancel
+    opens /portal/operations/people
+manager 3
+  Close
+    opens /portal/operations/people

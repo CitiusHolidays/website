@@ -1,0 +1,60 @@
+trip for Ticketing
+  [Trips]
+  [Calendar]
+  [Calendar]
+  Journey Textiles
+  JC/SA/001/26-27, Baku, 10 to 15 Dec, 4 people. In 28 days.
+  [Trip details]
+  [Sheets]
+  Journey Textiles, Group 1, 10 to 15 Dec
+  [Tickets3 people have no ticket yet]
+  by 26 Nov
+  [Tour managerTour Manager and Outside Manager]
+  Journey Textiles, Group 2, 10 to 15 Dec
+  Nobody is in this group yet.
+  4 people
+  [Everybody, 4]
+  [Group 1, 4]
+  [Group 2, 0]
+  Find a person holds ""
+  [Filter]
+  [Columns]
+  [Name]
+  [Passport]
+  [Ticket]
+  [Kind of room]
+  [Welcome call]
+  [Food]
+  [Leaves from]
+  [Passport runs out]
+  [Asha Rao]
+  Asha Rao | Passport: Not received
+  Asha Rao | Ticket: Issued
+  Asha Rao | Kind of room: Double
+  Asha Rao | Welcome call: Not called
+  Asha Rao | Food: Veg
+  Asha Rao | Leaves from: Asha's travel hub
+  Asha Rao | Passport runs out: 11 August 2027
+  [Nila Rao]
+  Nila Rao | Passport: Not received
+  Nila Rao | Ticket: Pending Issue
+  Nila Rao | Kind of room: Double
+  Nila Rao | Welcome call: Not called
+  Nila Rao | Food: Veg
+  [Ravi Rao]
+  Ravi Rao | Passport: Received
+  Ravi Rao | Ticket: Pending Issue
+  Ravi Rao | Kind of room: Double
+  Ravi Rao | Welcome call: Not called
+  Ravi Rao | Food: Veg
+  Ravi Rao | Leaves from: Ravi's travel hub
+  Ravi Rao | Passport runs out: 31 January 2027
+  [Tara Rao]
+  Child
+  Tara Rao Child | Passport: Not received
+  Tara Rao Child | Ticket: Pending Issue
+  Tara Rao Child | Kind of room: Double
+  Tara Rao Child | Welcome call: Not called
+  Tara Rao Child | Food: Veg
+  Tara Rao Child | Leaves from: Tara's travel hub
+  Tara Rao Child | Passport runs out: 10 August 2027

@@ -1,5 +1,6 @@
 import { formatMoney } from "@convex/lib/money";
 import type { Key } from "react";
+import { formSubject } from "@/lib/portal/formSubject";
 import type { PortalApprovalListRow } from "../../portalViewTypes";
 
 const AMOUNT_ENDING = / for (?:(?<currency>[A-Z]{3}) )?(?<amount>\d[\d,]*(?:\.\d+)?)$/;
@@ -49,9 +50,7 @@ export function decisionFormFields(
   amountText: string
 ) {
   return {
-    _decidedRequest: [row.requestCode, purposeOf(row), row.requestedByName, amountText]
-      .filter(Boolean)
-      .join(" · "),
+    _subject: formSubject(row.requestCode, purposeOf(row), row.requestedByName, amountText),
     approvalId: String(row.id),
     approvalStatus,
     decisionNote: "",

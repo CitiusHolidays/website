@@ -1,0 +1,48 @@
+crm/officeCheckIns:chooseAwayReason (mutation)
+  no  CHECK_IN_NOT_FOUND: everyone else
+  yes done: Operations
+  no  FORBIDDEN: Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/officeCheckIns:clockInViaGateway (mutation)
+  no  NO_OFFICE_ASSIGNED: everyone else
+  yes done: Sales, Operations
+  no  FORBIDDEN: Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/officeCheckIns:clockOutViaGateway (mutation)
+  no  NOT_CLOCKED_IN: everyone else
+  yes done: Sales, Operations
+  no  FORBIDDEN: Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+crm/officeCheckIns:correctTimes (mutation)
+  yes done: Admin, Directors, Sales Head, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:deleteCheckIn (mutation)
+  yes done: Admin
+  no  A reason between 3 and 500 characters is required.: Directors
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:history (query)
+  yes 1 rows: Admin, Directors, Sales, Sales Head, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:myStatus (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head, Contracting Head, Accounts Head, Operations Head, Head of Ticketing, HR, Director Cement
+  yes answered (e): Contracting, Accounts, Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (f): Operations
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:recordManualEntry (mutation)
+  yes done: Admin, Directors, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:review (mutation)
+  yes done: Admin, Directors, Sales Head, HR, Director Cement
+  no  FORBIDDEN: everyone else
+crm/officeCheckIns:teamDay (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales, Contracting, Accounts, Operations, Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide
+  yes answered (d): Sales Head
+  yes answered (e): Contracting Head
+  yes answered (f): Accounts Head
+  yes answered (g): Operations Head
+  yes answered (h): Head of Ticketing
+  yes answered (i): HR
+  yes answered (j): Director Cement
+  no  FORBIDDEN: everyone else

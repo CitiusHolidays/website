@@ -1,0 +1,11 @@
+tickets 1 for Operations
+  [Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people]
+  [Close]
+  Waiting for Ticketing: 3 people have no ticket yet
+  Ticketing issues the tickets. Ask them about the people below. Each name goes once the ticket is issued.
+  [Tara Rao]
+  Pending Issue
+  [Nila Rao]
+  Pending Issue
+  [Ravi Rao]
+  Pending Issue

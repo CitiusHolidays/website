@@ -113,7 +113,7 @@ function NotesField({
           />
           <p className={`mt-1.5 text-brand-muted ${LINE_CLASS}`} id={helpId}>
             {countWords(lead.notes) > MAX_NOTES_WORDS
-              ? `Source notes exceed the ${MAX_NOTES_WORDS}-word Query Notes limit and remain available on this lead. Add a concise query note here.`
+              ? `The notes of this lead are too long for a Query, so they stay on the lead. Write up to ${MAX_NOTES_WORDS} words here.`
               : `${words}/${MAX_NOTES_WORDS} words`}
           </p>
           {overLimit ? (
@@ -342,13 +342,18 @@ export function InboundLeadTriage({
     run(
       "convert",
       async () => {
-        const { queryCode } = await convert({
+        const { queryCode, replayed } = await convert({
           ...form,
           intentId: lead._id,
           paxCount: Number(paxCount),
           queryType: QUERY_TYPES.find((type) => type === queryType) ?? "FIT",
           travelType: TRAVEL_TYPES.find((type) => type === travelType) ?? "International Travel",
         });
+        if (replayed) {
+          throw new Error(
+            `Somebody else made ${queryCode} from this lead already, so what you typed here is not in it. It is still here. Open ${queryCode} to add it there.`
+          );
+        }
         return `${queryCode} created and linked to this inbound lead.`;
       },
       "Unable to convert this lead."
@@ -358,7 +363,7 @@ export function InboundLeadTriage({
       "dismiss",
       async () => {
         await dismiss({ dismissalReason: reason, intentId: lead._id });
-        return "Lead dismissed. Its consent and source record remain available.";
+        return "Lead dismissed. You can still open it and read what the person sent.";
       },
       "Unable to dismiss this lead."
     );

@@ -1,0 +1,48 @@
+bookings:confirmBookingByOrderId (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+bookings:createPendingBooking (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger
+  no  UNAUTHORIZED: Signed out
+bookings:getMyBookings (query)
+  yes 0 rows: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes 4 rows: Customer
+bookings:getMyJourneyDetail (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer
+bookings:getMyJourneySummaries (query)
+  yes answered (a): every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered (b): Customer
+bookings:getMyPaymentOrder (query)
+  yes nothing: every role, Second Group Guide, Outside Manager, Leaver, Organizer, Stranger, Signed out
+  yes answered: Customer
+bookings:markPaymentFailedByOrderId (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+bookings:markRefundedByPaymentId (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out
+bookings:prepareCheckout (query)
+  yes answered (a): Admin
+  yes answered (b): Directors
+  yes answered (c): Sales
+  yes answered (d): Sales Head
+  yes answered (e): Contracting
+  yes answered (f): Contracting Head
+  yes answered (g): Accounts
+  yes answered (h): Accounts Head
+  yes answered (i): Operations
+  yes answered (j): Operations Head
+  yes answered (k): Ticketing
+  yes answered (l): Head of Ticketing
+  yes answered (m): Tour Manager
+  yes answered (n): Finance
+  yes answered (o): HR
+  yes answered (p): Contracting Cement
+  yes answered (q): Operations Cement
+  yes answered (r): Sales Cement
+  yes answered (s): Director Cement
+  yes answered (t): Second Group Guide
+  yes answered (u): Outside Manager
+  yes answered (v): Leaver
+  yes answered (w): Customer
+  yes answered (x): Organizer
+  yes answered (y): Stranger
+  no  UNAUTHORIZED: Signed out

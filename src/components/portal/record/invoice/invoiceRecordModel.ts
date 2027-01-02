@@ -3,6 +3,7 @@ import { PORTAL_PERMISSIONS as P } from "@/lib/portal/constants";
 import { invoiceDueDatePresentation, overpaidAmount } from "@/lib/portal/invoiceListPresentation";
 import { invoiceFormFields } from "../../workspace/admin/finance/invoiceFormFields";
 import type { PortalInvoiceListRow } from "../../workspace/portalViewTypes";
+import type { MissingFact } from "../missingFact";
 import type { RecordChip } from "../RecordDocument";
 import type { RecordFact } from "../RecordSection";
 import { editAndDelete } from "../recordDelete";
@@ -50,4 +51,16 @@ export function invoiceActions(
     noun: "invoice",
     remove: removeInvoice,
   });
+}
+
+/** What staff ask for next, the first one first. */
+export function missingFacts(row: PortalInvoiceListRow): MissingFact[] {
+  return [
+    {
+      actionLabel: "Add due date",
+      id: "due",
+      message: "The due date is not set.",
+      missing: !row.dueDate && row.status !== "Paid",
+    },
+  ];
 }

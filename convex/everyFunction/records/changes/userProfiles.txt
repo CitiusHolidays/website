@@ -1,0 +1,11 @@
+userProfiles:ensureMyProfile by Sales
+  answers {"createdAt":"now","email":"sales@citius.test","hasPassportDetails":false,"id":"<new userProfiles>","image":"","name":"Sales","phoneNumber":"","updatedAt":"now"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + userProfiles {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","email":"sales@citius.test","emailNormalized":"sales@citius.test","image":"","name":"Sales","passportDetailsEncrypted":"","phoneNumber":"","updatedAt":"now"}
+userProfiles:establishMyIdentity by Sales
+  answers {"authUserId":"https://auth.citius.test|Sales","status":"linked"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+userProfiles:updateMyProfile by Sales
+  answers {"createdAt":"now","email":"sales@citius.test","hasPassportDetails":false,"id":"<new userProfiles>","image":null,"name":"New Name","phoneMessagesEnded":false,"phoneNumber":"+919800000007","updatedAt":"now"}
+  + authIdentityLinks {"canonicalAuthUserId":"https://auth.citius.test|Sales","createdAt":"now","legacyAuthUserId":"Sales","status":"linked","updatedAt":"now"}
+  + userProfiles {"authUserId":"https://auth.citius.test|Sales","createdAt":"now","email":"sales@citius.test","emailNormalized":"sales@citius.test","image":"","name":"New Name","nameTypedAt":"now","passportDetailsEncrypted":"","phoneNumber":"+919800000007","updatedAt":"now"}

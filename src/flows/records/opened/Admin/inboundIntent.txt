@@ -1,0 +1,14 @@
+inboundIntent 1 for Admin
+  Destination = Leh
+  Source = Website
+  Received = 12/11/2026
+  Mobile = Own contact mobile
+  Email = visitor@public.test
+  Notes = Own notes
+  Inbound Leads
+  Website Visitor
+  Website Visitor
+  Enquiry
+  Convert to Sales Query
+  2/30 words
+  Dismiss from Pending Sales

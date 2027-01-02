@@ -1,0 +1,5 @@
+crm/health:lastWeek for Admin
+  answers: [{"failed":0,"feature":"concierge","finished":0,"lastAt":null,"slowMs":null,"stopped":0,"typicalMs":null,"withFacts":0,"withoutFacts":0},{"failed":0,"feature":"journeyPlanner","finished":0,"lastAt":null,"slowMs":null,"stopped":0,"typicalMs":null,"withFacts":0,"withoutFacts":0}]
+  answersComplete: true
+  emails: {"failures":[],"notSent":0,"sent":0,"waiting":0}
+  emailsComplete: true

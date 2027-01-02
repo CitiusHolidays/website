@@ -192,11 +192,15 @@ export async function click(element) {
 
 const menuItems = () => [...document.querySelectorAll("[role='menuitem']")];
 
+/**
+ * Opens a menu and waits until it holds the focus. Before that a key still goes to what lies under it, and Escape
+ * closes the drawer instead: a fast machine gets there in time to press it.
+ */
 async function openMenu(trigger) {
   await acted(() => {
     trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
   });
-  await until(() => menuItems().length > 0);
+  await until(() => menuItems().length > 0 && document.activeElement?.closest("[role='menu']"));
 }
 
 /** Opens a More menu, reads what can be pressed in it, and closes it again. */

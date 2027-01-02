@@ -127,6 +127,20 @@ describe("createPendingBooking", () => {
   });
 });
 
+test.each([
+  ["one paisa less", 12_499_999],
+  ["one paisa more", 12_500_001],
+  ["twice as much", 25_000_000],
+])("an order for %s than the trip costs gets no booking", async (_what, amount) => {
+  const t = harness();
+  const owner = t.withIdentity({ subject: OWNER, tokenIdentifier: OWNER });
+  const args = pendingArgs(await seedTrip(t), { amount });
+  await expect(owner.mutation(api.bookings.createPendingBooking, args)).rejects.toThrow(
+    "Checkout amount changed"
+  );
+  expect(await bookings(t)).toEqual([]);
+});
+
 describe("getMyPaymentOrder", () => {
   test("shows the purchaser their own booking without provider ids, and nothing to anyone else", async () => {
     const t = harness();

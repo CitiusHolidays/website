@@ -1,8 +1,11 @@
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
-import { availableParallelism, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../config/commands/cli";
 import { problemsWithSpecs, runsInMemory } from "../config/e2e/signed-in/realBrowserSpecs";
+import { coreShare, stepAside, waitForTurn, workersFor } from "../config/test/run-share";
+import { turnInput } from "../config/test/turn";
+import known from "../e2e/layout/known-crm-faults.json";
 import { type LayoutCheck, startLayoutCheck } from "../src/flows/browser/layoutCheck";
 import type { KeptScreen } from "../src/flows/browser/screens";
 import { type AppStyles, prepareStyles } from "../src/flows/browser/styles";
@@ -11,6 +14,8 @@ import { isRuntimeString } from "../src/lib/runtimeValues";
 
 const SHARD = /^(\d+)\/(\d+)$/;
 const EVERY_NAME = /./;
+/** More do not end sooner: the last ones wait for the longest flow. */
+const MOST_WORKERS = 8;
 
 /**
  * Runs the signed-in specs (e2e/specs) on the real screens and the real Convex functions in memory,
@@ -32,7 +37,11 @@ const CLI = {
     },
     { description: "Run everything this many times", name: "repeat", type: "string" },
     { description: "One part of the flows, as 1/2", name: "shard", type: "string" },
-    { description: "Processes side by side (one for each core)", name: "workers", type: "string" },
+    {
+      description: "Processes side by side (one for each core this run may take)",
+      name: "workers",
+      type: "string",
+    },
   ],
 } as const;
 
@@ -56,6 +65,8 @@ const seconds = () => ((performance.now() - startedAt) / 1000).toFixed(1);
 const say = (line: string) => console.log(`[${seconds().padStart(5)}s] ${line}`);
 
 interface Result {
+  /** The names of the flows that passed. */
+  done: Set<string>;
   failed: string[];
   passed: number;
   steps: number;
@@ -150,6 +161,7 @@ function noteResult(
     return;
   }
   result.passed += 1;
+  result.done.add(names[index] ?? "");
   if (isListed) {
     say(`passed ${names[index]} (${Math.round(ms)} ms)`);
   }
@@ -173,7 +185,7 @@ function startWorker(run: Run) {
           child.kill();
         }
       },
-      stdio: ["ignore", "inherit", "inherit"],
+      stdio: [turnInput(), "inherit", "inherit"],
     });
     const next = () => {
       clearTimeout(limit);
@@ -239,7 +251,7 @@ async function runFlows(
     files: specFiles(),
     line: null,
     names: [],
-    result: { failed: [], passed: 0, steps: 0 },
+    result: { done: new Set(), failed: [], passed: 0, steps: 0 },
     seen: new Set(),
   };
   await Promise.all(Array.from({ length: workers }, () => startWorker(run)));
@@ -263,12 +275,16 @@ async function main() {
   const filter = isRuntimeString(values.filter) ? new RegExp(values.filter, "i") : EVERY_NAME;
   const repeat = wholeNumber(values.repeat, "repeat", 1);
   const isMine = chooseShard(values.shard);
+  const asked = wholeNumber(values.workers, "workers", Math.min(MOST_WORKERS, coreShare()));
+  // A chosen few go on beside another check, as chosen tests do. All of them wait for their turn.
+  await (values.filter === undefined ? waitForTurn() : stepAside());
+  const workers = workersFor("crm", { asked });
   const styles = await prepareStyles(ROOT);
   const { css }: AppStyles = await globalThis.Bun.file(styles).json();
   const pictures = isRuntimeString(values.pictures) ? resolve(values.pictures) : undefined;
   const layout = values["no-layout"] ? null : startLayoutCheck({ css, pictures, root: ROOT });
 
-  const { failed, passed, steps } = await runFlows(
+  const { done, failed, passed, steps } = await runFlows(
     {
       choose: (names) => {
         const chosen = names
@@ -288,12 +304,20 @@ async function main() {
       layout,
       styles,
     },
-    wholeNumber(values.workers, "workers", Math.min(8, availableParallelism()))
+    workers
   );
   say(`${passed} of ${passed + failed.length} flows passed, ${steps} steps`);
   let isLaidOut = true;
   if (layout) {
-    const { checked, faults, pictures: saved, screens } = await layout.finish();
+    const { checked, faults, met, pictures: saved, screens } = await layout.finish();
+    // A fault that is mended may not stay on the list, where it would hide the next one of its name.
+    const mended = known.filter(({ fault, flow }) => done.has(flow) && !met.has(fault));
+    if (mended.length > 0) {
+      faults.push({
+        faults: mended.map(({ fault }) => fault),
+        screen: "today: mended, so take it out of e2e/layout/known-crm-faults.json",
+      });
+    }
     isLaidOut = faults.length === 0;
     say(
       `${screens} screens drawn, ${checked} buttons, links and fields within reach` +

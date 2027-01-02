@@ -1,0 +1,10 @@
+crm/fieldPassports:canListFieldPassportAccess for Admin
+  true
+crm/fieldPassports:listFieldPassportAccess for Admin
+  no rows
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/fieldPassports:listFieldPassports for Tour Manager
+  timeZone: "Asia/Kolkata"
+  travellers: [{"available":false,"closesAt":"2026-12-16T18:30:00.000Z","hasPassportScan":false,"mimeType":null,"opensAt":"2026-12-08T18:30:00.000Z","travellerId":"<travellers Asha Rao>"},{"available":false,"closesAt":"2026-12-16T18:30:00.000Z","hasPassportScan":true,"mimeType":"application/pdf","opensAt":"2026-12-08T18:30:00.000Z","travellerId":"<travellers Ravi Rao>"},{"available":false,"closesAt":"2026-12-16T18:30:00.000Z","hasPassportScan":true,"mimeType":"application/pdf","opensAt":"2026-12-08T18:30:00.000Z","travellerId":"<travellers Nila Rao>"},{"available":false,"closesAt":"2026-12-16T18:30:00.000Z","hasPassportScan":false,"mimeType":null,"opensAt":"2026-12-08T18:30:00.000Z","travellerId":"<travellers Tara Rao>"}]

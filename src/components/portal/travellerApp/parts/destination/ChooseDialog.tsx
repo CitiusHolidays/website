@@ -161,6 +161,7 @@ export function ChooseDialog({
       submitDisabled={value === "" || value === chosenId}
       submitLabel={value === NONE ? "Use no page" : "Use this page"}
       title="Choose a destination page"
+      unsaved={picked !== null && picked !== chosenId}
     >
       {guides ? (
         <>

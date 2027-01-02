@@ -1,0 +1,30 @@
+crm/proposalAttachmentActions:attachFile (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:attachFinalizedPdf (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:generateFinalizedPdfUploadUrl (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:generateUploadUrl (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:getDownloadFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:getDownloadUrl (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:getFinalizedPdfFile (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:getFinalizedPdfUrl (action)
+  yes done: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:removeAttachment (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/proposalAttachmentActions:removeFinalizedPdf (action)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else

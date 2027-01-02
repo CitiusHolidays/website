@@ -1,0 +1,7 @@
+children 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Save
+    opens /portal/operations/trip/<jobCards Journey Textiles>

@@ -1,0 +1,3 @@
+crm/tripSacredPlaces:forTrip for Admin
+  hasEndDate: true
+  siteIds: []

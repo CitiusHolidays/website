@@ -1,0 +1,57 @@
+Operations, a passport to compare
+  crm/passportCheckActions:decidePassportCheck
+    answersDuplicate = true
+    decision = "verified"
+    fields.dateOfBirth = "1988-04-05"
+    fields.expiryDate = "2027-01-31"
+    fields.issueDate = "2021-11-22"
+    fields.nationality = "Indian"
+    fields.number = "Z0000000"
+    fields.placeOfBirth = "Typed Place of birth"
+    fields.placeOfIssue = "Typed Place of issue"
+    fields.sex = "M"
+    revision = "now"
+    shownName.fullName = "Ravi Rao"
+    shownName.givenNames = "Ravi's given name"
+    shownName.surname = "Ravi's surname"
+    travellerId = "<travellers Ravi Rao>"
+    Sex: Not set
+      not crm/passportCheckActions:decidePassportCheck
+      not answersDuplicate = true
+      not decision = "verified"
+      not fields.dateOfBirth = "1988-04-05"
+      not fields.expiryDate = "2027-01-31"
+      not fields.issueDate = "2021-11-22"
+      not fields.nationality = "Indian"
+      not fields.number = "Z0000000"
+      not fields.placeOfBirth = "Typed Place of birth"
+      not fields.placeOfIssue = "Typed Place of issue"
+      not fields.sex = "M"
+      not revision = "now"
+      not shownName.fullName = "Ravi Rao"
+      not shownName.givenNames = "Ravi's given name"
+      not shownName.surname = "Ravi's surname"
+      not travellerId = "<travellers Ravi Rao>"
+      but is not sent
+      but asks for Sex
+    Sex: F (female)
+      not fields.sex = "M"
+      but fields.sex = "F"
+    Sex: X (not stated)
+      not fields.sex = "M"
+      but fields.sex = "X"
+    every field typed again
+      not fields.dateOfBirth = "1988-04-05"
+      not fields.expiryDate = "2027-01-31"
+      not fields.issueDate = "2021-11-22"
+      not fields.nationality = "Indian"
+      not fields.number = "Z0000000"
+      not fields.placeOfBirth = "Typed Place of birth"
+      not fields.placeOfIssue = "Typed Place of issue"
+      but fields.dateOfBirth = "1988-04-07"
+      but fields.expiryDate = "2031-11-22"
+      but fields.issueDate = "2021-11-23"
+      but fields.nationality = "Again Nationality"
+      but fields.number = "Again Passport number"
+      but fields.placeOfBirth = "Again Place of birth"
+      but fields.placeOfIssue = "Again Place of issue"

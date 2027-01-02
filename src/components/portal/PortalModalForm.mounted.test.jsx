@@ -9,6 +9,7 @@ let QueryFilePicker;
 let Select;
 let Textarea;
 let createRoot;
+const parts = {};
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://citiusholidays.com/portal/queries",
@@ -21,6 +22,8 @@ beforeAll(async () => {
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Element = dom.window.Element;
   globalThis.Node = dom.window.Node;
+  globalThis.CustomEvent = dom.window.CustomEvent;
+  globalThis.MutationObserver = dom.window.MutationObserver;
   globalThis.KeyboardEvent = dom.window.KeyboardEvent;
   globalThis.getComputedStyle = dom.window.getComputedStyle;
   globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 0);
@@ -30,6 +33,14 @@ beforeAll(async () => {
   // React checks what the page can do as it loads, so it comes after the DOM.
   ({ createRoot } = await import("react-dom/client"));
   ({ Input, MultiSelect, QueryFilePicker, Select, Textarea } = await import("./PortalModalForm"));
+  Object.assign(
+    parts,
+    ...(await Promise.all([
+      import("./PortalConfirmDialog"),
+      import("./PortalModalForm"),
+      import("./PortalToast"),
+    ]))
+  );
 });
 
 afterAll(() => dom.window.close());
@@ -384,5 +395,73 @@ describe("Mounted portal modal form contracts", () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+});
+
+describe("Files already saved with a form", () => {
+  const FILE = {
+    createdAt: "2026-12-01T00:00:00.000Z",
+    fileName: "itinerary.pdf",
+    fileSize: 193,
+    id: "file-1",
+    uploadedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const panels = {
+    "a proposal document": () => (
+      <parts.FinalizedProposalPdfPanel
+        attachFinalizedPdf={noop}
+        finalizedPdf={FILE}
+        generateFinalizedPdfUploadUrl={noop}
+        getFinalizedPdfUrl={noop}
+        proposalId="proposal-1"
+        removeFinalizedPdf={noop}
+      />
+    ),
+    "an attached file": () => (
+      <parts.QueryAttachmentsPanel
+        attachments={[FILE]}
+        attachQueryFile={noop}
+        generateQueryUploadUrl={noop}
+        getQueryAttachmentUrl={noop}
+        queryId="query-1"
+        removeQueryAttachment={noop}
+      />
+    ),
+  };
+
+  async function pressView(panel, onRequest) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const errors = [];
+    const noteError = (event) => {
+      event.preventDefault();
+      errors.push(event.message);
+    };
+    window.addEventListener("error", noteError);
+    window.addEventListener("citius:document-preview", onRequest);
+    await act(async () =>
+      root.render(
+        <parts.PortalToastProvider>
+          <parts.PortalConfirmProvider>{panel()}</parts.PortalConfirmProvider>
+        </parts.PortalToastProvider>
+      )
+    );
+    const view = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "View"
+    );
+    await act(async () => view.click());
+    window.removeEventListener("error", noteError);
+    window.removeEventListener("citius:document-preview", onRequest);
+    await act(async () => root.unmount());
+    container.remove();
+    return errors;
+  }
+
+  test.each(Object.entries(panels))("View of %s opens it, with no error", async (_name, panel) => {
+    const asked = [];
+    const errors = await pressView(panel, ({ detail }) => asked.push(detail.sourceUrl));
+    expect(errors).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 });

@@ -1,0 +1,20 @@
+crm/inboundQueryIntents:convertToQuery (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:dismiss (mutation)
+  yes done: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:getForSales (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:getPendingIntent (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:handoffSummary (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:list (query)
+  yes 1 rows: Admin, Directors, Sales, Sales Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/inboundQueryIntents:submitIntentGateway (mutation)
+  yes done: every role, Second Group Guide, Outside Manager, Leaver, Customer, Organizer, Stranger, Signed out

@@ -1,0 +1,15 @@
+crm/importActions:commitPassengerImport (action)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/importActions:countPassengerExportPassports (action)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Director Cement
+  no  FORBIDDEN: everyone else
+crm/importActions:getPassengerExportDownload (action)
+  yes done: Admin
+  no  FORBIDDEN: everyone else
+crm/importActions:previewPassengerImport (action)
+  yes done: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+crm/importActions:startPassengerExport (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

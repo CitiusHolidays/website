@@ -1,0 +1,71 @@
+Add Expense
+  crm/finance:createExpense
+    amount = 209
+    cardAmount = 77
+    cashAmount = 65
+    category = "F&B"
+    currency = "INR"
+    epayAmount = 67
+    expenseDate = "2026-12-22"
+    jobCardId = "<jobCards Spare Spices>"
+    notes = ""
+    paidBy = "Typed Paid By"
+    particulars = "Typed Particulars"
+    tourManagerName = "Typed Tour Manager"
+    Expense Type: Office / General
+      not jobCardId = "<jobCards Spare Spices>"
+    Job Card: JC/SA/001/26-27 - Journey Textiles
+      not jobCardId = "<jobCards Spare Spices>"
+      not tourManagerName = "Typed Tour Manager"
+      but jobCardId = "<jobCards Journey Textiles>"
+      but tourManagerName = "Outside Manager"
+    Category: Transport
+      not category = "F&B"
+      but category = "Transport"
+    Category: Hotel
+      not category = "F&B"
+      but category = "Hotel"
+    Category: Activity
+      not category = "F&B"
+      but category = "Activity"
+    Category: Visa
+      not category = "F&B"
+      but category = "Visa"
+    Category: Tips
+      not category = "F&B"
+      but category = "Tips"
+    Category: Miscellaneous
+      not category = "F&B"
+      but category = "Miscellaneous"
+    Currency: USD
+      not currency = "INR"
+      but currency = "USD"
+    Currency: AED
+      not currency = "INR"
+      but currency = "AED"
+    Currency: EUR
+      not currency = "INR"
+      but currency = "EUR"
+    Currency: THB
+      not currency = "INR"
+      but currency = "THB"
+    Currency: SGD
+      not currency = "INR"
+      but currency = "SGD"
+    every field typed again
+      not amount = 209
+      not cardAmount = 77
+      not cashAmount = 65
+      not epayAmount = 67
+      not expenseDate = "2026-12-22"
+      not paidBy = "Typed Paid By"
+      not particulars = "Typed Particulars"
+      not tourManagerName = "Typed Tour Manager"
+      but amount = 479
+      but cardAmount = 167
+      but cashAmount = 155
+      but epayAmount = 157
+      but expenseDate = "2026-12-25"
+      but paidBy = "Again Paid By"
+      but particulars = "Again Particulars"
+      but tourManagerName = "Again Tour Manager"

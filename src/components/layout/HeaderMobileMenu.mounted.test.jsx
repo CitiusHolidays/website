@@ -183,6 +183,26 @@ describe("HeaderMobileMenu", () => {
     await view.unmount();
   });
 
+  test("Every link to another page closes the menu", async () => {
+    // The page it leads to is the browser's business, and this one has none.
+    const stay = (event) => event.preventDefault();
+    document.addEventListener("click", stay);
+    const names = [];
+    for (let index = 0; index === 0 || index < names.length; index += 1) {
+      // biome-ignore lint/performance/noAwaitInLoops: one menu after another
+      const view = await mountMenu();
+      const links = [...view.container.querySelectorAll('[role="dialog"] a[href^="/"]')];
+      names.splice(0, names.length, ...links.map((link) => link.textContent));
+      await act(async () => links[index].click());
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      const isOpen = view.container.querySelector('[role="dialog"]') !== null;
+      expect(isOpen ? `${names[index]} leaves the menu open` : "").toBe("");
+      await view.unmount();
+    }
+    document.removeEventListener("click", stay);
+    expect(names).toContain("Plan your trip");
+  });
+
   test("Closes from the home logo even when it points at the current route", async () => {
     dom.window.history.replaceState({}, "", "/");
     const view = await mountMenu();

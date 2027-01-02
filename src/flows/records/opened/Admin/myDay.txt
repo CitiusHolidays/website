@@ -1,0 +1,117 @@
+myDay for Admin
+  Accounts | Name: Accounts
+  Accounts | Status: Not in
+  Accounts | In → out: —
+  Accounts | Action: Open
+  Accounts Head | Name: Accounts Head
+  Accounts Head | Status: Not in
+  Accounts Head | In → out: —
+  Accounts Head | Action: Open
+  Admin | Name: Admin
+  Admin | Status: Not in
+  Admin | In → out: —
+  Admin | Action: —
+  Contracting | Name: Contracting
+  Contracting | Status: Not in
+  Contracting | In → out: —
+  Contracting | Action: Open
+  Contracting Cement | Name: Contracting Cement
+  Contracting Cement | Status: Not in
+  Contracting Cement | In → out: —
+  Contracting Cement | Action: Open
+  Contracting Head | Name: Contracting Head
+  Contracting Head | Status: Not in
+  Contracting Head | In → out: —
+  Contracting Head | Action: Open
+  Director Cement | Name: Director Cement
+  Director Cement | Status: Not in
+  Director Cement | In → out: —
+  Director Cement | Action: Open
+  Directors | Name: Directors
+  Directors | Status: Not in
+  Directors | In → out: —
+  Directors | Action: Open
+  Finance | Name: Finance
+  Finance | Status: Not in
+  Finance | In → out: —
+  Finance | Action: Open
+  Head of Ticketing | Name: Head of Ticketing
+  Head of Ticketing | Status: Not in
+  Head of Ticketing | In → out: —
+  Head of Ticketing | Action: Open
+  HR | Name: HR
+  HR | Status: Not in
+  HR | In → out: —
+  HR | Action: Open
+  OperationsPune | Name: OperationsPune
+  OperationsPune | Status: In · Fail
+  OperationsPune | In → out: 11:30 → —
+  OperationsPune | Action: Open
+  Operations Cement | Name: Operations Cement
+  Operations Cement | Status: Not in
+  Operations Cement | In → out: —
+  Operations Cement | Action: Open
+  Operations Head | Name: Operations Head
+  Operations Head | Status: Not in
+  Operations Head | In → out: —
+  Operations Head | Action: Open
+  Outside Manager | Name: Outside Manager
+  Outside Manager | Status: Not in
+  Outside Manager | In → out: —
+  Outside Manager | Action: Open
+  SalesPune | Name: SalesPune
+  SalesPune | Status: In · Fail
+  SalesPune | In → out: 11:30 → —
+  SalesPune | Action: Open
+  Sales Cement | Name: Sales Cement
+  Sales Cement | Status: Not in
+  Sales Cement | In → out: —
+  Sales Cement | Action: Open
+  Sales Head | Name: Sales Head
+  Sales Head | Status: Not in
+  Sales Head | In → out: —
+  Sales Head | Action: Open
+  Second Group Guide | Name: Second Group Guide
+  Second Group Guide | Status: Not in
+  Second Group Guide | In → out: —
+  Second Group Guide | Action: Open
+  Ticketing | Name: Ticketing
+  Ticketing | Status: Not in
+  Ticketing | In → out: —
+  Ticketing | Action: Open
+  Tour Manager | Name: Tour Manager
+  Tour Manager | Status: Not in
+  Tour Manager | In → out: —
+  Tour Manager | Action: Open
+  Office check-in
+  Office check-in
+  My day
+  No office assigned · 12/11/2026
+  Not clocked in yet
+  You aren't assigned to an office yet. Ask an admin to assign you, then come back to clock in.
+  Your times and the result show here after you clock in.
+  Times in Asia/Kolkata.
+  Team today
+  2 in · 19 not in
+  AccountsNot in—Open
+  Accounts HeadNot in—Open
+  AdminNot in——
+  ContractingNot in—Open
+  Contracting CementNot in—Open
+  Contracting HeadNot in—Open
+  Director CementNot in—Open
+  DirectorsNot in—Open
+  FinanceNot in—Open
+  Head of TicketingNot in—Open
+  HRNot in—Open
+  OperationsPuneIn · Fail11:30 → —Open
+  Operations CementNot in—Open
+  Operations HeadNot in—Open
+  Outside ManagerNot in—Open
+  SalesPuneIn · Fail11:30 → —Open
+  Sales CementNot in—Open
+  Sales HeadNot in—Open
+  Second Group GuideNot in—Open
+  TicketingNot in—Open
+  Tour ManagerNot in—Open
+  A check result is evidence for review, not proof of where someone was.

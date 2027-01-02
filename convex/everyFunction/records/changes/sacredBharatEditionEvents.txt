@@ -1,0 +1,7 @@
+sacredBharatEditionEvents:cleanupExpiredRateLimitKeys by the clock
+  answers {"deleted":0,"scheduled":false}
+sacredBharatEditionEvents:recordEdition001EventGateway by Sales
+  answers {"attributed":false,"eventRecordId":"<new sacredBharatEditionEvents>","replayed":false}
+  in 43200 min sacredBharatEditionEvents:purgeEdition001Event {"eventRecordId":"<new sacredBharatEditionEvents>"}
+  + sacredBharatEditionEvents {"createdAt":"now","edition":"001","event":"edition_restarted","eventId":"<hash>","playerTokenHash":"<hash>"}
+  + sacredBharatRateLimitKeys {"cleanupAfter":"2026-12-12T06:00:00.001Z","keyHash":"<hash>","lastSeenAt":"now"}

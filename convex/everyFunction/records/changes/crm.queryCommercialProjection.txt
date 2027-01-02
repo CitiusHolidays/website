@@ -1,0 +1,4 @@
+crm/queryCommercialProjection:reconcileAll by the clock
+  answers {"scheduled":true}
+  then crm/queryCommercialProjection:scheduleQueryCommercialProjectionPage {"cursor":null,"generation":2}
+  * queryCommercialProjectionReadiness follows

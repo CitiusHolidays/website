@@ -1,0 +1,27 @@
+manager 1 for Ticketing
+  Tour manager
+  [Close]
+  Outside Manager
+  Knows
+  Knows = Baku
+  Phone
+  Phone = Own phone
+  Email
+  Email = outside@guides.test
+  Trips
+  JC-linked assignments
+  These are linked assignment records. A recorded assignment does not confirm a completed tour.
+  [JC/SA/001/26-27 · Baku]
+  Journey Textiles · Assigned · JC/SA/001/26-27 / B01
+  10/12/2026 to 15/12/2026
+manager 2 for Ticketing
+  Tour manager
+  [Close]
+  Only the Operations Head can add a tour manager.
+manager 3 for Ticketing
+  Tour manager
+  [Close]
+  Tour Manager
+  Citius staff. Their details are changed in Team.
+  Based in
+  Based in = Not recorded

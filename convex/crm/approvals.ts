@@ -57,6 +57,7 @@ async function publicApproval(
     status: approval.status,
     summary: approval.summary,
     type: approval.type,
+    updatedAt: new Date(approval.updatedAt).toISOString(),
   };
 }
 
@@ -169,7 +170,6 @@ export const decide = mutation({
         throw new ConvexError("Expense not found");
       }
       await decideForFinance(ctx, access, expense, {
-        from: "approval",
         note,
         requests: [approval],
         status: args.status,

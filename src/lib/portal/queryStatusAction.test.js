@@ -5,6 +5,7 @@ import { buildQueryStatusAction } from "./queryStatusAction.js";
 const sampleRow = {
   approxMargin: 18_000,
   budgetAmount: 250_000,
+  clientName: "Asked Mills",
   contractingAirlinesCost: 8000,
   contractingLandCost: 12_000,
   contractingStatus: "Proposal in progress",
@@ -12,6 +13,7 @@ const sampleRow = {
   id: "query_1",
   leadStage: "Qualified",
   lostReason: "Budget",
+  queryCode: "Q-0001",
   salesStatus: "Proposal in discussion",
 };
 
@@ -27,6 +29,7 @@ describe("BuildQueryStatusAction", () => {
     expect(action.modal).toBe("salesDecision");
     expect(action.label).toBe("Sales Decision");
     expect(action.initial).toEqual({
+      _subject: "Q-0001 · Asked Mills",
       airfarePerPax: "",
       approxMargin: "18000",
       budgetAmount: "250000",
@@ -55,6 +58,7 @@ describe("BuildQueryStatusAction", () => {
 
     expect(action.modal).toBe("queryStatus");
     expect(action.label).toBe("Status");
+    expect(action.initial._subject).toBe("Q-0001 · Asked Mills");
     expect(action.initial.contractingLandCost).toBe("12000");
     expect(action.initial.contractingAirlinesCost).toBe("8000");
     expect(action.initial.contractingVisaCost).toBe("1500");

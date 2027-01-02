@@ -124,7 +124,7 @@ describe("the lead in the drawer", () => {
     const notes = page.drawer().querySelector("textarea");
     expect(drawerText(page)).toContain(words("source"));
     expect(notes.value).toBe("");
-    expect(drawerText(page)).toContain("Source notes exceed the 30-word Query Notes limit");
+    expect(drawerText(page)).toContain("The notes of this lead are too long for a Query");
 
     await type(notes, words("query"));
     await click(page.button("Convert to Query"));
@@ -183,7 +183,7 @@ describe("the lead in the drawer", () => {
       },
     ]);
     expect(drawerText(page)).toContain(
-      "Lead dismissed. Its consent and source record remain available."
+      "Lead dismissed. You can still open it and read what the person sent."
     );
     expect(drawerText(page)).toContain("Reason: Not qualified.");
     expect(drawerText(page)).toContain("Outcome recorded: 12/08/2026.");

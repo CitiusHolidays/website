@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { turnInput } from "../../test/turn";
 
 const READY_TIMEOUT_MS = 60_000;
 const READY_POLL_MS = 100;
@@ -38,7 +39,7 @@ export async function startProcess(
   { env, log }: ProcessOptions
 ): Promise<StartedProcess> {
   const output = log ? openSync(log, "w", 0o600) : "inherit";
-  const child = spawn(command, args, { detached: true, env, stdio: ["ignore", output, output] });
+  const child = spawn(command, args, { detached: true, env, stdio: [turnInput(), output, output] });
   if (output !== "inherit") {
     closeSync(output);
   }

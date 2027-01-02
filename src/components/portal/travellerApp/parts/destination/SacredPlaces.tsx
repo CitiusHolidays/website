@@ -86,6 +86,7 @@ function PlacesDialog({
       submitDisabled={isUnchanged}
       submitLabel="Save the places"
       title="Sacred places on this trip"
+      unsaved={!isUnchanged}
     >
       <PortalSearchField
         label="Search by place or state"

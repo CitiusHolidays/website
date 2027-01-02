@@ -1,0 +1,3 @@
+several 1
+  Close
+    opens /portal/operations/people

@@ -45,6 +45,7 @@ afterEach(async () => {
 });
 afterAll(() => dom.window.close());
 
+const NAMED = "Meals expense · Group lunch en route · JC/IG/035/26-27 · USD 1,200";
 const waiting = {
   amount: 1200,
   approvalStatus: "Pending",
@@ -199,7 +200,7 @@ describe("Expenses list", () => {
     const reject = (await openMore(table)).find((item) => item.textContent === label);
     act(() => reject.click());
     expect(openModal.mock.calls).toEqual([
-      ["expenseReject", { decisionNote: "", expenseId: String(row.id), rejectAs }],
+      ["expenseReject", { _subject: NAMED, decisionNote: "", expenseId: String(row.id), rejectAs }],
     ]);
   });
 

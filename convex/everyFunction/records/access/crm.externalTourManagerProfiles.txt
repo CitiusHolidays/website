@@ -1,0 +1,25 @@
+crm/externalTourManagerProfiles:create (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/externalTourManagerProfiles:get (query)
+  yes answered (a): Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement, Second Group Guide
+crm/externalTourManagerProfiles:getAccess (query)
+  yes answered (a): Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes answered (b): Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement, Second Group Guide
+crm/externalTourManagerProfiles:list (query)
+  yes 1 rows (a): Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+  yes 1 rows (b): Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement, Second Group Guide
+crm/externalTourManagerProfiles:listAssignments (query)
+  yes 1 rows: Admin, Directors, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes 0 rows: Operations Cement
+crm/externalTourManagerProfiles:setAppAccess (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/externalTourManagerProfiles:update (mutation)
+  yes done: Admin, Directors, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else

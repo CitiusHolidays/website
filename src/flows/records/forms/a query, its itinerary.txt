@@ -1,0 +1,9 @@
+a query, its itinerary
+  Admin, Directors, Sales, Sales Head, Director Cement
+    file Upload Reference Itinerary: nothing yet
+    buttons: View | Remove
+  Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement
+    not offered
+  Sales Cement
+    file Upload Reference Itinerary: nothing yet
+    buttons: none

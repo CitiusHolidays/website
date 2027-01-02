@@ -1,0 +1,42 @@
+Record Leave
+  crm/leave:create
+    endDate = "2026-12-22"
+    leaveType = "Casual"
+    reason = "Typed Reason for Leave"
+    staffId = "<staffUsers Accounts>"
+    startDate = "2026-12-21"
+    status = "Pending"
+    Employee: Accounts Head (Accounts Head)
+      not staffId = "<staffUsers Accounts>"
+      but staffId = "<staffUsers Accounts Head>"
+    Employee: Admin (Admin)
+      not staffId = "<staffUsers Accounts>"
+      but staffId = "<staffUsers Admin>"
+    Leave Type: Privilege
+      not leaveType = "Casual"
+      but leaveType = "Privilege"
+    Leave Type: Sick
+      not leaveType = "Casual"
+      but leaveType = "Sick"
+    Leave Type: Maternity
+      not leaveType = "Casual"
+      but leaveType = "Maternity"
+    Leave Type: Paternity
+      not leaveType = "Casual"
+      but leaveType = "Paternity"
+    Leave Type: Bereavement
+      not leaveType = "Casual"
+      but leaveType = "Bereavement"
+    Leave Type: Marriage
+      not leaveType = "Casual"
+      but leaveType = "Marriage"
+    Leave Type: Leave Without Pay
+      not leaveType = "Casual"
+      but leaveType = "Leave Without Pay"
+    every field typed again
+      not endDate = "2026-12-22"
+      not reason = "Typed Reason for Leave"
+      not startDate = "2026-12-21"
+      but endDate = "2026-12-25"
+      but reason = "Again Reason for Leave"
+      but startDate = "2026-12-24"

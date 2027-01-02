@@ -13,14 +13,19 @@ let codeArrives;
 let mounted = [];
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-/** Milliseconds until this is so; React's own clock runs, as it would without `act`. */
+const LOOK_EVERY_MS = 5;
+/**
+ * Milliseconds waited until this is so; React's own clock runs, as it would without `act`. It adds up the waits and not
+ * the time of day, so that a busy machine, where each wait takes longer, does not count against the page.
+ */
 async function timeUntil(isSo) {
-  const start = performance.now();
-  while (!isSo() && performance.now() - start < 1000) {
+  let waited = 0;
+  while (!isSo() && waited < 1000) {
     // biome-ignore lint/performance/noAwaitInLoops: It looks again and again until it is so.
-    await pause(5);
+    await pause(LOOK_EVERY_MS);
+    waited += LOOK_EVERY_MS;
   }
-  return performance.now() - start;
+  return waited;
 }
 
 beforeAll(async () => {

@@ -22,14 +22,17 @@ describe("Portal z-index stack", () => {
     expect(PORTAL_Z_INDEX.recordDrawer).toBeLessThan(PORTAL_Z_INDEX.entityModal);
   });
 
-  test("Command palette sits above dropdowns but below mobile drawer", () => {
-    expect(PORTAL_Z_INDEX.commandPalette).toBeGreaterThan(PORTAL_Z_INDEX.dropdown);
-    expect(PORTAL_Z_INDEX.mobileDrawer).toBeGreaterThan(PORTAL_Z_INDEX.commandPalette);
+  test("Command palette opens over every panel and record, and under a question and a preview", () => {
+    for (const under of ["dropdown", "mobileDrawer", "recordDrawer", "entityModal"]) {
+      expect(PORTAL_Z_INDEX.commandPalette).toBeGreaterThan(PORTAL_Z_INDEX[under]);
+    }
+    for (const over of ["nestedModal", "confirm"]) {
+      expect(PORTAL_Z_INDEX.commandPalette).toBeLessThan(PORTAL_Z_INDEX[over]);
+    }
   });
 
   test("Toasts sit above modals so validation feedback is visible", () => {
-    expect(PORTAL_Z_INDEX.importModal).toBeGreaterThan(PORTAL_Z_INDEX.mobileDrawer);
-    expect(PORTAL_Z_INDEX.entityModal).toBeGreaterThan(PORTAL_Z_INDEX.importModal);
+    expect(PORTAL_Z_INDEX.entityModal).toBeGreaterThan(PORTAL_Z_INDEX.mobileDrawer);
     expect(PORTAL_Z_INDEX.nestedModal).toBeGreaterThan(PORTAL_Z_INDEX.entityModal);
     expect(PORTAL_Z_INDEX.toast).toBeGreaterThan(PORTAL_Z_INDEX.nestedModal);
   });

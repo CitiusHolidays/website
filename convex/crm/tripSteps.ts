@@ -52,6 +52,7 @@ import {
 import { isBeingCounted, loadCompleteCounts } from "./tripCounts";
 import { passportFileFacts } from "./tripPassportFacts";
 import { mayAddPassports } from "./tripPassportState";
+import { mayChangeGroups, mayChangeHotelOf } from "./tripRights";
 
 /** Open trips one answer covers. Above it the answer says `more`. */
 export const OPEN_TRIPS_LIMIT = 500;
@@ -87,6 +88,12 @@ const departureFields = {
   bookedPax: v.number(),
   /** The server takes passports for this trip from the reader: the same rule as the save, `mayAddPassports`. */
   canAddPassports: v.boolean(),
+  /** The server takes a new group, and a change of one, from the reader: the commands' own rule (`tripRights`). */
+  canChangeGroups: v.boolean(),
+  /** The same for a hotel of this group. */
+  canChangeHotels: v.boolean(),
+  /** The same for a hotel where everybody on the trip stays. */
+  canChangeTripHotels: v.boolean(),
   /** The server shows this reader the passports of this trip, and how far their reading is. */
   canReadPassports: v.boolean(),
   /** The reader may set the trip's dates here: the Operations Head, an Admin, or the trip's own Operations person. */
@@ -610,6 +617,9 @@ async function departuresOf(
     return {
       ...labelsOf(access, job, batch),
       canAddPassports,
+      canChangeGroups: mayChangeGroups(access, job, reader.scope),
+      canChangeHotels: mayChangeHotelOf(access, reader.scope, { travelBatchId: batch?._id }),
+      canChangeTripHotels: mayChangeHotelOf(access, reader.scope, {}),
       canReadPassports: steps.has("passports"),
       canSetDates: maySetDates(reader, job),
       childrenToSettle: steps.has("passports") ? saved.childrenToSettle : 0,

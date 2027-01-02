@@ -32,6 +32,7 @@ import {
   portalFilePreviewUrl,
   requestDocumentPreview,
 } from "@/lib/portal/documentPreview";
+import { openLayer } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import { PORTAL_Z } from "@/lib/portal/zIndex";
 import { PRIVATE_FORM } from "@/lib/privateForm";
@@ -333,6 +334,9 @@ function useDocumentPreviewController(firstRequest: DocumentPreviewRequest | nul
   const { loadState, request, retryNonce } = state;
 
   const close = () => closeDocumentPreview(pollTimerRef, dispatch);
+  // Its own step in history closes it, before anything under it.
+  const showing = request !== null;
+  useEffect(() => (showing ? openLayer({ back: null }).remove : undefined), [showing]);
   const handleRendererError = (message: string) => {
     dispatch({ patch: { loadState: "unavailable", message }, type: "patch" });
   };

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "../../../test-helpers/accountPage";
 import { AccountJourneysPanel } from "./AccountJourneysPanel";
+import { formatAccountDateRange } from "./accountPresentation";
 
 /** What the office calls things. A customer reads none of it. */
 const OFFICE_WORDS = /packet|job card|offer received|organizer access|visa records/i;
@@ -120,6 +121,12 @@ describe("Customer Account journey composition", () => {
     );
 
     expect(view.container.textContent).toContain("Kailash Journey");
+    // Said on the large card, and once more beside the itinerary.
+    const upcoming = formatAccountDateRange("2099-06-10", "2099-06-17");
+    expect(view.container.textContent.split(upcoming)).toHaveLength(3);
+    expect(view.container.textContent).toContain(
+      formatAccountDateRange("2025-03-12", "2025-03-18")
+    );
     const status = [...view.container.querySelectorAll('[data-surface="account"]')].find(
       (element) => element.textContent === "Confirmed"
     );

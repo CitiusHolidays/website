@@ -1,0 +1,92 @@
+person 1
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Change
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  New picture
+    changes the page
+  Not travelling
+    sends crm/rooms:setTravelling press = "<made-up id>", travellerId = "<travellers Asha Rao>", travelling = false
+  Delete from the trip
+    asks Delete from the trip?Asha Rao and their passport leave this trip for good. A passport that still waits for somebody to look at it stays under Passports. Take it off there.CancelHold to deleteHold to delete
+  Write a thank-you email
+    leads to mailto:asha@guests.test?subject=Thank you for travelling with Citius Holidays | JC/SA/001/26-27&body=Dear Asha Rao, Thank you for travelling with Citius Holidays. We hope you enjoyed your trip and would welcome your feedback. Warm regards, Citius Holidays
+  Save
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Compare
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Asha Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Asha Rao>"
+  Record a yes: phone messages
+    changes the page
+person 2
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Load the scan again
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Download
+    leads to /api/portal/files/passport/<travellers Ravi Rao>
+  Visa desk checked
+    sends crm/passportCheck:noteVisaDeskCheck revision = "2026-11-12T06:00:00.001Z", travellerId = "<travellers Ravi Rao>"
+  Type the new passport
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=expiry.<jobCards Journey Textiles>~<travelBatches #1>.new.<travellers Ravi Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Ravi Rao>"
+  Change
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  New picture
+    changes the page
+  Delete the passport
+    asks Delete the passport of Ravi Rao?The picture, the details read from it and the copy in Google Drive are deleted. Ravi Rao stays on the trip, without a passport. It cannot be brought back. A passport that still waits for somebody to look at it stays under Passports. Take it off there.CancelHold to delete the passportHold to delete the passport
+  Not travelling
+    sends crm/rooms:setTravelling press = "<made-up id>", travellerId = "<travellers Ravi Rao>", travelling = false
+  Delete from the trip
+    asks Delete from the trip?Ravi Rao and their passport leave this trip for good. A passport that still waits for somebody to look at it stays under Passports. Take it off there.CancelHold to deleteHold to delete
+  Write a thank-you email
+    leads to mailto:ravi@guests.test?subject=Thank you for travelling with Citius Holidays | JC/SA/001/26-27&body=Dear Ravi Rao, Thank you for travelling with Citius Holidays. We hope you enjoyed your trip and would welcome your feedback. Warm regards, Citius Holidays
+  Save
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Compare
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Ravi Rao>"
+  Record a yes: phone messages
+    changes the page
+person 3
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Change
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  New picture
+    changes the page
+  Not travelling
+    sends crm/rooms:setTravelling press = "<made-up id>", travellerId = "<travellers Tara Rao>", travelling = false
+  Delete from the trip
+    asks Delete from the trip?Tara Rao and their passport leave this trip for good. A passport that still waits for somebody to look at it stays under Passports. Take it off there.CancelHold to deleteHold to delete
+  Write a thank-you email
+    leads to mailto:tara@guests.test?subject=Thank you for travelling with Citius Holidays | JC/SA/001/26-27&body=Dear Tara Rao, Thank you for travelling with Citius Holidays. We hope you enjoyed your trip and would welcome your feedback. Warm regards, Citius Holidays
+  Save
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Compare
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
+    sends crm/passportCheck:openPassportCheck travellerId = "<travellers Tara Rao>"
+person 4
+  Journey Textiles, Group 1 Baku, 10 to 15 Dec, 4 people
+    leads to /portal/operations/trip/<jobCards Journey Textiles>
+  Close
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Change
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=rooms.<jobCards Journey Textiles>~<travelBatches #1>
+  Not travelling
+    sends crm/rooms:setTravelling press = "<made-up id>", travellerId = "<travellers Nila Rao>", travelling = false
+  Delete from the trip
+    asks Delete from the trip?Nila Rao and their passport leave this trip for good. A passport that still waits for somebody to look at it stays under Passports. Take it off there.CancelHold to deleteHold to delete
+  Write a thank-you email
+    leads to mailto:nila@guests.test?subject=Thank you for travelling with Citius Holidays | JC/SA/001/26-27&body=Dear Nila Rao, Thank you for travelling with Citius Holidays. We hope you enjoyed your trip and would welcome your feedback. Warm regards, Citius Holidays
+  Save
+    opens /portal/operations/trip/<jobCards Journey Textiles>
+  Record a yes: phone messages
+    changes the page

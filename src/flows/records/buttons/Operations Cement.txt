@@ -1,0 +1,69 @@
+activity
+  All
+  Unread
+dashboard
+  30d
+  Add expense
+  All time
+  Custom
+  Departures in 30 days0
+  Open job cards0No changeSame as the 30 days before
+  Period: All time
+  This month
+  Tickets pending0
+  Visa pending0
+employees-on-leave
+  Columns
+  Filters
+  Request Leave
+expenses
+  Add Expense
+  Columns
+  Filters
+flights
+  Filters
+  PNRs
+  Schedule
+job-cards
+  Columns
+  Filters
+office-check-in
+seat-allocation
+  Columns
+  Filters
+ticketing
+  All tickets
+  Columns
+  FIT tickets–
+  Filters
+  Group tickets–
+  Issued–
+  Name change
+  PNRs–
+  Pending–
+  Refund pending
+  Reissue
+  Seats issued–
+tickets
+  Columns
+  Filters
+operations todo
+  Calendar
+  To do
+  Trips
+operations trips
+  Calendar
+  To do
+  Trips
+operations calendar
+  Calendar
+  To do
+  Trips
+operations hotels
+operations managers
+operations people
+operations trip
+  Calendar
+  Show all trips
+  To do
+  Trips

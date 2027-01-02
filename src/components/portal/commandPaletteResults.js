@@ -7,7 +7,7 @@ import {
   buildTableLayoutCommands,
   filterCommands,
 } from "@/lib/portal/commandPalette";
-import { leavePageFor } from "@/lib/portal/pageLeave";
+import { leavePageFor, leavePanelFor } from "@/lib/portal/pageLeave";
 import { isSafePortalHref } from "@/lib/portal/savedViews";
 import { isRuntimeFunction } from "../../lib/runtimeValues";
 
@@ -73,7 +73,7 @@ function runCommand({ href, run }, { navigate, newTab = false }) {
     return;
   }
   if (run && !(opens && !isThisPage(href))) {
-    run();
+    leavePanelFor(run);
   } else if (opens) {
     leavePageFor(href, () => navigate(href));
   }

@@ -1,0 +1,9 @@
+a query, its progress
+  Admin, Directors, Director Cement
+    list Contracting Status: Query Received [Query Received, Proposal in progress, Proposal sent, Change in destination, Date/Destination Change Required]
+    number Land Cost (INR): 0
+    number Airlines Cost (INR): 0
+    number Visa Cost (INR): 0
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

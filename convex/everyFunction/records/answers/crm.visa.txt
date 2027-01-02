@@ -1,0 +1,49 @@
+crm/visa:getForTraveller for Admin
+  appointmentDate: ""
+  approvedAt: null
+  checklistSharedAt: null
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  id: "<visaRecords #1>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  notes: ""
+  rejectedAt: null
+  status: "Not Started"
+  submittedAt: null
+  travelBatchCode: "B01"
+  travelBatchId: "<travelBatches #1>"
+  travelBatchReference: "JC/SA/001/26-27 / B01"
+  travelHub: ""
+  travellerId: "<travellers Asha Rao>"
+  travellerName: "Asha Rao"
+  updatedAt: "now"
+crm/visa:getListRow for Admin
+  appointmentDate: ""
+  approvedAt: null
+  checklistSharedAt: null
+  clientName: "Journey Textiles"
+  createdAt: "now"
+  id: "<visaRecords #1>"
+  jobCardId: "<jobCards Journey Textiles>"
+  jobCode: "JC/SA/001/26-27"
+  notes: ""
+  rejectedAt: null
+  status: "Not Started"
+  submittedAt: null
+  travelBatchCode: "B01"
+  travelBatchId: "<travelBatches #1>"
+  travelBatchReference: "JC/SA/001/26-27 / B01"
+  travelHub: ""
+  travellerId: "<travellers Asha Rao>"
+  travellerName: "Asha Rao"
+  updatedAt: "now"
+crm/visa:list for Admin
+  - {"appointmentDate":"","approvedAt":null,"checklistSharedAt":null,"clientName":"Journey Textiles","createdAt":"now","id":"<visaRecords #3>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","notes":"","rejectedAt":null,"status":"Not Started","submittedAt":null,"travelBatchCode":"B01","travelBatchId":"<travelBatches #1>","travelBatchReference":"JC/SA/001/26-27 / B01","travelHub":"","travellerId":"<travellers Tara Rao>","travellerName":"Tara Rao","updatedAt":"now"}
+  - {"appointmentDate":"","approvedAt":null,"checklistSharedAt":null,"clientName":"Journey Textiles","createdAt":"now","id":"<visaRecords #2>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","notes":"","rejectedAt":null,"status":"Not Started","submittedAt":null,"travelBatchCode":"B01","travelBatchId":"<travelBatches #1>","travelBatchReference":"JC/SA/001/26-27 / B01","travelHub":"","travellerId":"<travellers Ravi Rao>","travellerName":"Ravi Rao","updatedAt":"now"}
+  - {"appointmentDate":"","approvedAt":null,"checklistSharedAt":null,"clientName":"Journey Textiles","createdAt":"now","id":"<visaRecords #1>","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","notes":"","rejectedAt":null,"status":"Not Started","submittedAt":null,"travelBatchCode":"B01","travelBatchId":"<travelBatches #1>","travelBatchReference":"JC/SA/001/26-27 / B01","travelHub":"","travellerId":"<travellers Asha Rao>","travellerName":"Asha Rao","updatedAt":"now"}
+  isDone: true
+  pageStatus: null
+  splitCursor: null
+crm/visa:listTravellersWithoutVisa for Admin
+  - {"clientName":"Journey Textiles","fullName":"Nila Rao","id":"<travellers Nila Rao>","jobCode":"JC/SA/001/26-27"}

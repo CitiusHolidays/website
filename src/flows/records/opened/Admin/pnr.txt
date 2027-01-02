@@ -1,0 +1,17 @@
+pnr 1 for Admin
+  PNR = JRNY01Copy
+  Status = Active
+  Airline = Journey Air
+  Route = BOM-GYD
+  Fare = Own fare type
+  Seats issued = 1/4
+  Job Card = JC/SA/001/26-27
+  Client = Journey Textiles
+  PNRs
+  JRNY01
+  JRNY01
+  Journey Air
+  BOM-GYD
+  Own fare type
+  Booking
+  Job

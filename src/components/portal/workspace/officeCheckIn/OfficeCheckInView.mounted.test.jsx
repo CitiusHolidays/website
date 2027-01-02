@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { getFunctionName } from "convex/server";
 import { act } from "react";
+import { until } from "../../portalTestWaits";
 import { findButton, installPortalDom, typeInto } from "./officeCheckInTestHarness";
 
 const dom = installPortalDom("https://citiusholidays.com/portal/office-check-in");
@@ -1343,9 +1344,11 @@ describe("Office check-in: team today", () => {
     await press(findButton(dialog, "Save review"));
 
     expect(review).toHaveBeenCalledWith({
+      answersClash: true,
       checkInId: "officeCheckIns_staff_vikram",
       decision: "accepted",
       reason: "Confirmed with the branch manager",
+      seen: { decision: "", reason: "" },
     });
     expect(toastSuccess).toHaveBeenCalledWith("Review saved for Vikram Shah.");
     await view.unmount();
@@ -1368,13 +1371,49 @@ describe("Office check-in: team today", () => {
     await act(async () => typeInto(dom, dialog.querySelector("textarea"), "Badge time was late"));
     await press(findButton(dialog, "Save times"));
     expect(correctTimes).toHaveBeenCalledWith({
+      answersClash: true,
       checkInId: "officeCheckIns_staff_asha",
       clockInAt: Date.UTC(2026, 10, 5, 3, 35),
       clockOutAt: null,
       reason: "Badge time was late",
+      // Only the time that was typed is compared.
+      seen: { clockInAt: 1_793_850_300_000 },
     });
     await view.unmount();
   });
+
+  test.each(["Review", "Correct times", "Delete session"])(
+    "%s asks before its Back button or the browser's Back drops typed words",
+    async (mode) => {
+      state.status = myStatus({ canOversee: true, deletion: "trail" });
+      state.team = team();
+      const address = dom.window.location.href;
+      dom.window.history.pushState(null, "", "/portal/dashboard");
+      dom.window.history.pushState(null, "", address);
+      const view = await mount();
+      await press(findButton(view.container, "Open Asha Rao"));
+      await press(findButton(dialogEl(), mode));
+      await act(async () => typeInto(dom, dialogEl().querySelector("textarea"), "Typed words"));
+      const question = () => document.querySelector('[role="alertdialog"]');
+      const ways = [() => findButton(dialogEl(), "Back").click(), () => dom.window.history.back()];
+      for (const leave of ways) {
+        // biome-ignore lint/performance/noAwaitInLoops: one page, one way at a time.
+        await act(async () => leave());
+        await until(question);
+        expect(question()?.textContent).toContain("Discard changes?");
+        await press(findButton(question(), "Keep editing"));
+        await until(() => !question());
+        expect(dialogEl().querySelector("textarea").value).toBe("Typed words");
+        expect(dom.window.location.href).toBe(address);
+      }
+      await press(findButton(dialogEl(), "Back"));
+      await until(question);
+      await press(findButton(question(), "Discard changes"));
+      await until(() => findButton(dialogEl(), "Correct times"));
+      expect(dialogEl().querySelector("textarea")).toBeNull();
+      await view.unmount();
+    }
+  );
 
   test("Adds an entry for someone with no check-in, with a reason", async () => {
     state.status = myStatus({ canOversee: true });
@@ -1385,6 +1424,7 @@ describe("Office check-in: team today", () => {
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog.textContent).toContain("Add an entry for Dev Patel");
     const [clockIn] = dialog.querySelectorAll('input[type="time"]');
+    expect(document.activeElement).toBe(clockIn);
     await act(async () => typeInto(dom, clockIn, "09:30"));
     await press(findButton(dialog, "Add entry"));
     expect(recordManualEntry).not.toHaveBeenCalled();
@@ -1473,7 +1513,10 @@ describe("Office check-in: several sessions a day", () => {
     expect(remove.querySelector("[data-label]").dataset.label).toBe("Deleting…");
     // The reason is optional for Admin.
     await press(remove);
-    expect(deleteCheckIn).toHaveBeenCalledWith({ checkInId: "officeCheckIns_morning" });
+    expect(deleteCheckIn).toHaveBeenCalledWith({
+      checkInId: "officeCheckIns_morning",
+      seenVersion: "1",
+    });
     expect(toastSuccess).toHaveBeenCalledWith("Session deleted.");
     await view.unmount();
   });
@@ -1542,6 +1585,7 @@ describe("Office check-in: several sessions a day", () => {
     expect(deleteCheckIn).toHaveBeenCalledWith({
       checkInId: "officeCheckIns_morning",
       reason: "Duplicate from a test",
+      seenVersion: "1",
     });
     expect(toastSuccess).toHaveBeenCalledWith("Session deleted for Asha Rao.");
     await view.unmount();
@@ -1555,7 +1599,10 @@ describe("Office check-in: several sessions a day", () => {
     await press(findButton(view.container, "Delete session 09:15 → 13:00"));
     const dialog = dialogEl();
     await press(findButton(dialog, "Delete session"));
-    expect(deleteCheckIn).toHaveBeenCalledWith({ checkInId: "officeCheckIns_morning" });
+    expect(deleteCheckIn).toHaveBeenCalledWith({
+      checkInId: "officeCheckIns_morning",
+      seenVersion: "1",
+    });
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(dialogEl()).toBe(dialog);
     expect(dialog.textContent).toContain("Network down");

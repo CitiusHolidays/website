@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { panelIsOpen, shownRecordNoun, subscribePanelLayers } from "@/lib/portal/panelLayers";
 import { PORTAL_COMMAND_PALETTE_PANEL_TOP } from "@/lib/portal/portalOverlayLayout";
 import { PORTAL_Z_INDEX } from "@/lib/portal/zIndex";
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
 const SERVER_MEDIA_SNAPSHOT = "false";
+/** A form or a record covers a phone's header too. */
+const panelCoversHeader = () => panelIsOpen() || shownRecordNoun() !== "";
+const noPanelOnServer = () => false;
 const EMPTY_BOUNDS = { left: 0, top: 0, width: 0 };
 
 function getDesktopSidebarSnapshot() {
@@ -70,11 +74,17 @@ export function usePortalOverlayFrame({
       getDesktopSidebarSnapshot,
       () => SERVER_MEDIA_SNAPSHOT
     ) === "true";
+  const isOverPanel = useSyncExternalStore(
+    subscribePanelLayers,
+    panelCoversHeader,
+    noPanelOnServer
+  );
   const measuredBounds = usePortalMainBounds(open);
   const fallbackLeft = hasDesktopSidebar ? 256 : 0;
   const left = measuredBounds.width > 0 ? measuredBounds.left : fallbackLeft;
   const width = measuredBounds.width > 0 ? measuredBounds.width : `calc(100vw - ${fallbackLeft}px)`;
-  const frameTop = measuredBounds.width > 0 ? measuredBounds.top : 68;
+  const pageTop = measuredBounds.width > 0 ? measuredBounds.top : 68;
+  const frameTop = isOverPanel ? 0 : pageTop;
 
   return {
     backdropStyle: {

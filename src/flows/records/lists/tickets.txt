@@ -1,0 +1,15 @@
+tickets for Admin
+  Asha Rao | Traveller: Asha Rao
+  Asha Rao | Job Card: JC/SA/001/26-27
+  Asha Rao | Ticket number: T-9
+  Asha Rao | PNR: BACK01CopyJourney Air, GYD-BOM
+  Asha Rao | Travel date: Set by series
+  Asha Rao | Status: Issued
+  Asha Rao | Action: Edit
+  Asha Rao | Traveller: Asha Rao
+  Asha Rao | Job Card: JC/SA/001/26-27
+  Asha Rao | Ticket number: T-1
+  Asha Rao | PNR: JRNY01CopyJourney Air, BOM-GYD
+  Asha Rao | Travel date: Set by series
+  Asha Rao | Status: Issued
+  Asha Rao | Action: Edit

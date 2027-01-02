@@ -1,0 +1,30 @@
+crm/commercialFiles:deleteCurrentProposalDoc (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/commercialFiles:deleteFile (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/commercialFiles:getDownloadRecord (query)
+  yes answered: Admin, Directors, Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Director Cement, Second Group Guide
+  no  FORBIDDEN: everyone else
+  yes nothing: Contracting Cement, Operations Cement, Sales Cement, Outside Manager
+crm/commercialFiles:listForEntryPoint (query)
+  yes answered (a): Admin, Directors, Director Cement
+  yes answered (b): Sales, Sales Head
+  yes answered (c): Contracting, Contracting Head
+  yes answered (d): Accounts, Accounts Head
+  yes answered (e): Operations, Tour Manager, Contracting Cement, Operations Cement, Sales Cement, Second Group Guide, Outside Manager
+  yes answered (f): Operations Head
+  yes answered (g): Ticketing
+  yes answered (h): Head of Ticketing
+  yes answered (i): Finance
+  no  FORBIDDEN: everyone else
+crm/commercialFiles:restoreFile (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/commercialFiles:restoreProposalHistory (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/commercialFiles:updateNote (mutation)
+  yes done: Admin, Directors, Contracting, Contracting Head, Director Cement
+  no  FORBIDDEN: everyone else

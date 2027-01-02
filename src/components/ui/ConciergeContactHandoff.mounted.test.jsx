@@ -194,6 +194,17 @@ describe("Concierge contact handoff", () => {
     await act(async () => view.root.unmount());
   });
 
+  test.each([
+    ["the Concierge", ConciergeContactHandoff, "Send contact request"],
+    ["Sacred Bharat", SacredBharatContactHandoff, "Send planning request"],
+  ])("The button of %s says what it sends", async (_place, Handoff, words) => {
+    const context = { entryPoint: "journey_planner", templeId: "varanasi" };
+    const view = await mount(<Handoff context={context} />);
+    await act(async () => view.container.querySelector('button[aria-expanded="false"]').click());
+    expect(view.container.querySelector('button[type="submit"]').textContent).toBe(words);
+    await act(async () => view.root.unmount());
+  });
+
   test("Retargets rapid disclosure changes while preserving form state and focus order", async () => {
     const view = await mount(<ConciergeContactHandoff />);
     let toggle = view.container.querySelector('button[aria-expanded="false"]');

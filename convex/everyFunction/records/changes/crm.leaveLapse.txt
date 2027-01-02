@@ -1,0 +1,7 @@
+crm/leaveLapse:checkAndRunClSlLapse by the clock
+  answers {"reason":"not_lapse_day","skipped":true}
+crm/leaveLapse:runClSlLapse by HR
+  answers {"continuation":0,"fiscalYear":"2025-2026","generation":1,"lapsedRows":0,"processedStaff":0,"runId":"<new staffLeaveLapseRuns>","scheduled":true,"status":"queued"}
+  sends crm/leaveLapse:processClSlLapsePage {"continuation":0,"generation":1,"runId":"<new staffLeaveLapseRuns>"}
+  + staffLeaveLapseRuns {"continuation":0,"createdAt":"now","cutoffAt":"now","fiscalYear":"2025-2026","generation":1,"initiatedBy":"https://auth.citius.test|HR","lapsedRows":0,"processedStaff":0,"status":"queued","trigger":"manual","updatedAt":"now"}
+  + staffLeaveLapseState {"activeRunId":"<new staffLeaveLapseRuns>","fiscalYear":"2025-2026","generation":1,"updatedAt":"now"}

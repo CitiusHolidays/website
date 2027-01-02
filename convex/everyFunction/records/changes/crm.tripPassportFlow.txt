@@ -1,0 +1,14 @@
+crm/tripPassportFlow:wake by the clock
+  answers null
+  sends crm/tripPassportActions:runLane {"lane":0,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":1,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":2,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":3,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":4,"turn":1}
+  sends crm/tripPassportActions:runLane {"lane":5,"turn":1}
+  + tripPassportLanes {"lane":0,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":1,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":2,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":3,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":4,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}
+  + tripPassportLanes {"lane":5,"leaseUntil":"2026-11-12T06:10:00.001Z","turn":1}

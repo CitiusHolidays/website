@@ -1,0 +1,25 @@
+crm/destinationGuides:forTrip for Admin
+  choices: [{"id":"<destinationGuides #1>","published":false,"title":"Baku"}]
+  chosenId: null
+  note: ""
+  page: null
+  suggestedId: "<destinationGuides #1>"
+crm/destinationGuides:get for Admin
+  draft: {"intro":"Windy city.","matches":["baku"],"sections":[],"title":"Baku"}
+  hasUnpublishedChanges: true
+  id: "<destinationGuides #1>"
+  photo: null
+  published: null
+  publishedAt: null
+  revision: 1
+  tripCount: 0
+  trips: []
+  updatedAt: "now"
+  updatedByName: "Admin"
+crm/destinationGuides:list for Admin
+  - {"draft":{"intro":"Windy city.","matches":["baku"],"sections":[],"title":"Baku"},"hasUnpublishedChanges":true,"id":"<destinationGuides #1>","photo":null,"publishedAt":null,"revision":1,"tripCount":0,"updatedAt":"now","updatedByName":"Admin"}
+crm/destinationGuides:tripsWithoutPage for Admin
+  more: false
+  trips: [{"clientName":"Journey Textiles","destination":"Baku","jobCardId":"<jobCards Journey Textiles>","jobCode":"JC/SA/001/26-27","travelStartDate":"2026-12-10"},{"clientName":"Spare Spices","destination":"Baku","jobCardId":"<jobCards Spare Spices>","jobCode":"JC/SA/002/26-27","travelStartDate":"2026-12-10"}]
+crm/destinationGuides:visaForTrip for Admin
+  null

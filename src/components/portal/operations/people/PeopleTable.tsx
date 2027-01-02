@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
 import { ArrowDown, ArrowUp, Columns3, FileSpreadsheet, ListFilter, Plus } from "lucide-react";
-import { type ChangeEvent, useEffect, useRef } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -42,6 +42,36 @@ import {
 
 const ROWS = 50;
 const DELETE_AT_ONCE = 32;
+const NAMED = 5;
+
+/**
+ * What each person was like when they were ticked, since a live table changes under the ticks. After a
+ * refused delete `lookAgain` takes them as they are now, and the next change that arrives.
+ */
+function useSeenSinceChosen(chosen: readonly PersonLine[]) {
+  const live = new Map(chosen.map(({ person }) => [String(person.id), person.version ?? ""]));
+  const [seen, setSeen] = useState<ReadonlyMap<string, string>>(live);
+  const [isLooking, setIsLooking] = useState(false);
+  const isChanged = (id: string) => seen.has(id) && seen.get(id) !== live.get(id);
+  if (isLooking && [...live.keys()].some(isChanged)) {
+    setSeen(live);
+    setIsLooking(false);
+  } else if (seen.size !== live.size || [...live.keys()].some((id) => !seen.has(id))) {
+    setSeen(new Map([...live].map(([id, version]) => [id, seen.get(id) ?? version])));
+  }
+  return {
+    changed: chosen.filter(({ person }) => isChanged(person.id)),
+    lookAgain: () => setIsLooking(true),
+    /** What a delete sends of it. An older server has no versions, and gets none. */
+    sent: (ids: readonly string[]) => {
+      const versions = ids.flatMap((id) => {
+        const version = seen.get(id);
+        return version ? [[id, version]] : [];
+      });
+      return versions.length > 0 ? { seenVersions: Object.fromEntries(versions) } : {};
+    },
+  };
+}
 
 function ChosenTools({
   chosen,
@@ -58,7 +88,7 @@ function ChosenTools({
   const toast = usePortalToast();
   const setTravelling = useMutation(api.crm.rooms.setTravelling);
   const removeMany = useMutation(api.crm.travellers.removeMany);
-  const save = useSave();
+  const save = useSave(plural(chosen.length, "person", "people"));
   const ask = useAskMany();
   const staffId = useStaffId();
   const clear = () => changePeopleView(tableKey, { chosen: new Set() });
@@ -109,7 +139,22 @@ function ChosenTools({
       toast.success(`${travelling ? "Travelling again" : "Not travelling"}: ${some}.`);
     }
   };
+  const seen = useSeenSinceChosen(chosen);
   const askDelete = async () => {
+    const { changed } = seen;
+    if (changed.length > 0) {
+      const names = changed.slice(0, NAMED).map(({ person }) => personName(person.fullName));
+      const more = changed.length > NAMED ? ` and ${changed.length - NAMED} more` : "";
+      await save.run(() =>
+        Promise.reject(
+          new Error(
+            `${names.join(", ")}${more} ${changed.length === 1 ? "was" : "were"} changed since you chose them, so nobody was deleted. Look again, then delete them if they should still go.`
+          )
+        )
+      );
+      seen.lookAgain();
+      return;
+    }
     const agreed = await confirm({
       confirmLabel: "Delete",
       danger: true,
@@ -123,7 +168,12 @@ function ChosenTools({
     if (!agreed) {
       return;
     }
-    const ids = chosen.map(({ person }) => person.id);
+    // Children first: a guardian who goes is taken off their children, which changes those.
+    const hasGuardian = ({ person }: PersonLine) =>
+      Number(person.isMinor === true || person.guardians.length > 0);
+    const ids = [...chosen]
+      .sort((one, other) => hasGuardian(other) - hasGuardian(one))
+      .map(({ person }) => person.id);
     const isSaved = await save.run((onStep) =>
       noteManyChange(
         {
@@ -138,7 +188,7 @@ function ChosenTools({
             ids,
             DELETE_AT_ONCE,
             async (travellerIds) => {
-              await removeMany({ travellerIds });
+              await removeMany({ ...seen.sent(travellerIds), travellerIds });
               onReached(travellerIds);
             },
             onStep
@@ -148,6 +198,8 @@ function ChosenTools({
     if (isSaved) {
       clear();
       toast.success(`${people} deleted.`);
+    } else {
+      seen.lookAgain();
     }
   };
   const trips = new Set(chosen.map(({ trip }) => trip.jobCardId));

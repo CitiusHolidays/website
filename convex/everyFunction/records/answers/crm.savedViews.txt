@@ -1,0 +1,2 @@
+crm/savedViews:listForPortal for Sales
+  - {"canMutate":true,"createdAt":"now","filterState":{"status":"Open"},"id":"<portalSavedViews Mine>","isFavorite":false,"isPinnedToDashboard":false,"name":"Mine","pathname":"/portal/sales/queries","sharedRole":null,"updatedAt":"now","view":"queries"}

@@ -35,6 +35,7 @@ export const invoiceOutputValidator = v.object({
     v.literal("Paid"),
     v.literal("Overdue")
   ),
+  updatedAt: isoDateTimeValidator,
 });
 export const invoiceListResultValidator = v.array(invoiceOutputValidator);
 export const invoiceListPageResultValidator = paginationResultValidator(invoiceOutputValidator);
@@ -93,6 +94,7 @@ export const expenseOutputValidator = v.object({
   submitNeeds: v.union(v.string(), v.null()),
   submittedForApprovalAt: v.union(isoDateTimeValidator, v.null()),
   tourManagerName: v.string(),
+  updatedAt: isoDateTimeValidator,
 });
 export const expenseListResultValidator = v.array(expenseOutputValidator);
 export const expenseListPageResultValidator = paginationResultValidator(expenseOutputValidator);
@@ -214,6 +216,7 @@ export const seatAllocationOutputValidator = v.object({
   status: seatStatusValidator,
   travellerId: v.union(v.id("travellers"), v.null()),
   travellerName: v.string(),
+  updatedAt: isoDateTimeValidator,
 });
 export const seatAllocationListResultValidator = v.array(seatAllocationOutputValidator);
 export const seatAllocationListPageResultValidator = paginationResultValidator(

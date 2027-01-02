@@ -1,0 +1,7 @@
+seat-allocation for Admin
+  12A | Seat: 12A
+  12A | Traveller: Asha Rao
+  12A | Job Card: JC/SA/001/26-27
+  12A | Status: Assigned
+  12A | Notes: -
+  12A | Action: Edit

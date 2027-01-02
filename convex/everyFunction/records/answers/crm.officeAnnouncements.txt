@@ -1,0 +1,14 @@
+crm/officeAnnouncements:choices for Admin
+  - {"fullName":"Asha Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Asha Rao>"}
+  - {"fullName":"Nila Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Nila Rao>"}
+  - {"fullName":"Ravi Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Ravi Rao>"}
+  - {"fullName":"Tara Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Tara Rao>"}
+crm/officeAnnouncements:preview for Admin
+  recipientCount: 4
+  withAppCount: 2
+crm/officeAnnouncements:sentTo for Admin
+  gone: 0
+  people: [{"fullName":"Asha Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Asha Rao>"},{"fullName":"Nila Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Nila Rao>"},{"fullName":"Ravi Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Ravi Rao>"},{"fullName":"Tara Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Tara Rao>"}]
+crm/officeAnnouncements:sentTo when it went to chosen travellers for Admin
+  gone: 0
+  people: [{"fullName":"Asha Rao","travelBatchId":"<travelBatches #1>","travellerId":"<travellers Asha Rao>"}]

@@ -1,0 +1,3 @@
+crm/retention/financialRecords:purgeExpired by the clock
+  answers {"counts":{"kept_booking_recent":4},"scheduledContinuation":true}
+  then crm/retention/financialRecords:continuePurge {"asOf":"now","cursor":"<place>"}

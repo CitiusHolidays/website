@@ -1,0 +1,14 @@
+crm/paymentLinks:getForStaffAction for Admin
+  amountMinor: 100000
+  expiresAt: "2026-11-19T06:00:00.000Z"
+  id: "<paymentLinks #2>"
+  linkId: "link-open"
+  paidInOtherCurrency: null
+  paidMinor: 0
+  status: "active"
+crm/paymentLinks:listForInvoice for Admin
+  canManage: true
+  enabled: true
+  links: [{"amountMinor":100000,"canCancel":true,"checkedAfterEnd":false,"createdAt":"now","createdByName":"Admin","customerName":"Journey Payer","expiresAt":"2026-11-19T06:00:00.000Z","id":"<paymentLinks #2>","paidInOtherCurrency":null,"purpose":"Advance","receivedMinor":0,"refundedMinor":0,"sentTo":{"email":false,"emailHint":null,"phoneEnding":"0000","sms":false},"status":"active","url":"https://payments.example.test/open"},{"amountMinor":100000,"canCancel":false,"checkedAfterEnd":false,"createdAt":"now","createdByName":"Admin","customerName":"Journey Payer","expiresAt":"2026-11-19T06:00:00.000Z","id":"<paymentLinks #1>","paidInOtherCurrency":null,"purpose":"Advance","receivedMinor":0,"refundedMinor":0,"sentTo":{"email":false,"emailHint":null,"phoneEnding":"0000","sms":false},"status":"creating","url":null}]
+crm/paymentLinks:listOutdated for Admin
+  no rows

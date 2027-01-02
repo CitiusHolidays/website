@@ -2,6 +2,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
+import { isTravelling } from "../lib/travelling";
 import { requireAppPilotOn } from "./appPilot";
 import {
   jobCardRecordGrant,
@@ -11,13 +12,15 @@ import {
   requireStaffSession,
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
-import { isTravelling } from "./lib/travellerCounting";
 import { boundedPaginationOptions, loadRowsByIdInBatches } from "./paginationPolicy";
 import {
   resolveTravellerGroupScope,
   type TravellerGroupScope,
   travellerInGroupScope,
 } from "./tourManagerGroupScope";
+
+// biome-ignore lint/performance/noBarrelFile: the CRM keeps reading this rule from here
+export { isTravelling } from "../lib/travelling";
 
 /**
  * Citius Connect field sync. The tour manager's phone keeps working offline and pushes each

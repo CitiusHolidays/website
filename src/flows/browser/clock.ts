@@ -13,6 +13,8 @@ interface Timer {
   every: number | null;
   id: number;
   run: () => void;
+  /** How long it was set for. */
+  wait: number;
   /** Its own code, for the message about one that never stops. */
   what: string;
 }
@@ -22,6 +24,7 @@ const MOST_TIMERS = 5000;
 
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const realClearInterval = globalThis.clearInterval.bind(globalThis);
+const realClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const realSetInterval = globalThis.setInterval.bind(globalThis);
 const realPerformanceNow = globalThis.performance.now.bind(globalThis.performance);
 const RealDate = globalThis.Date;
@@ -48,6 +51,11 @@ export const realWait = (ms: number) =>
   new Promise<void>((resolve) => {
     realSetTimeout(resolve, ms);
   });
+/** Calls `done` after so long of the computer's own time, unless the function it returns is called first. */
+export function realAfter(ms: number, done: () => void) {
+  const timer = realSetTimeout(done, ms);
+  return () => realClearTimeout(timer);
+}
 /** Runs again and again in the computer's own time, until the function it returns is called. */
 export function realEvery(ms: number, run: () => void) {
   const timer = realSetInterval(run, ms);
@@ -96,6 +104,7 @@ function add(
     every: repeat ? ms : null,
     id,
     run,
+    wait: ms,
     what: String(handler).slice(0, 400),
   });
   return new TimerHandle(id);
@@ -173,6 +182,28 @@ function nextTimer(until: number) {
     }
   }
   return next;
+}
+
+/** How long until the next timer, or null when none is set. */
+export function timeToNextTimer() {
+  const next = nextTimer(Number.POSITIVE_INFINITY);
+  return next && Math.max(0, next.due - elapsed);
+}
+
+/** Whether something is still to come that was set for this long or less, and does not come again and again. */
+export const isSetWithin = (ms: number) =>
+  [...timers.values()].some((timer) => timer.every === null && timer.wait <= ms && !isHeld(timer));
+
+/** How many timers there are, and how many there ever were: whether anything was set or ran. */
+export const countTimers = () => `${nextId} ${timers.size}`;
+
+/** What the last pages still had in mind is for nobody. A library's loop stays, as in `resetClock`. */
+export function forgetTimers() {
+  for (const timer of Array.from(timers.values())) {
+    if (timer.by !== null) {
+      timers.delete(timer.id);
+    }
+  }
 }
 
 /**

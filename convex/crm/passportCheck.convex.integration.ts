@@ -2233,6 +2233,38 @@ describe("only the two dates", () => {
     }
   );
 
+  // The action checks first. Whoever it lets in can have lost the right, or the passport, by the save.
+  test("the steps inside ask again who it is and which passport", async () => {
+    const h = await seed();
+    const { before, revision } = await storedWrong(h);
+    const travellerId = h.ids.asha;
+    const encryptedPayload = encryptPassportFields({ ...WRONG, ...RIGHT });
+    const steps = (who: StaffKey, seen: number) => [
+      h.as(who).query(internal.crm.passportCheck.detailsForDates, { revision: seen, travellerId }),
+      h.as(who).mutation(internal.crm.passportCheck.recordPassportDates, {
+        encryptedPayload,
+        revision: seen,
+        travellerId,
+      }),
+      h.as(who).mutation(internal.crm.passportCheck.recordNewPassport, {
+        encryptedPayload,
+        revision: seen,
+        travellerId,
+      }),
+    ];
+    for (const [who, seen, refusal] of [
+      ["accounts", revision, "FORBIDDEN"],
+      ["ops-head", revision - 1, "This passport changed while you were"],
+    ] as const) {
+      const answers = await Promise.allSettled(steps(who, seen));
+      expect(answers.map((answer) => String("reason" in answer && answer.reason))).toEqual(
+        answers.map(() => expect.stringContaining(refusal))
+      );
+    }
+    expect(await passportOf(h, travellerId)).toEqual(before);
+    expect(await history(h)).toEqual([]);
+  });
+
   test("no date, number or name reaches a log or a scheduled call", async () => {
     const logs = (["log", "error", "warn"] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation(() => undefined)

@@ -1,0 +1,3 @@
+crm/listSearch:getReadiness (query)
+  yes answered: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else

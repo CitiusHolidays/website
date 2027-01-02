@@ -1,0 +1,20 @@
+approval 1 for Admin
+  Amount = INR 900
+  Requested by = Admin
+  Type = Expense
+  Waiting since = 12/11/2026 · Today
+  Job Card = Office
+  Proof = Not set
+  Particulars = Not set
+  Decided by = Own decided by name
+  Decided on = Not set
+  Note = Own decision note
+  Approvals
+  APR-0002
+  Hotel expense
+  INR 900
+  Admin
+  Office
+  Request
+  Expense
+  Decision

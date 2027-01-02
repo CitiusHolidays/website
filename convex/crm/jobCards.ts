@@ -327,7 +327,7 @@ export const removeCollaborator = mutation({
   returns: jobCardIdResultValidator,
 });
 
-export const assignOperationsOwner = mutation({
+export const assignOperationsOwner = seenMutation({
   args: {
     jobCardId: v.string(),
     staffId: v.string(),
@@ -336,7 +336,7 @@ export const assignOperationsOwner = mutation({
   returns: jobCardIdResultValidator,
 });
 
-export const assignContractingOwner = mutation({
+export const assignContractingOwner = seenMutation({
   args: {
     jobCardId: v.string(),
     staffId: v.string(),

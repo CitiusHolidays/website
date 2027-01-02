@@ -348,7 +348,7 @@ function DatesForm({
       onKeyDown={saveOnEnter}
       onSubmit={(event) => {
         event.preventDefault();
-        send();
+        return send();
       }}
       problems={problems}
     >

@@ -1,0 +1,4 @@
+customerTripReminders:getMine for Admin
+  available: true
+  phone: null
+  tripsOn: []
