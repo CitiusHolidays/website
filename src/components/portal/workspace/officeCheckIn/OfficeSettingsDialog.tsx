@@ -461,16 +461,20 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
   const { confirm } = usePortalConfirm();
   const saveRule = useMutation(api.crm.officeCheckInAdmin.saveRule);
   const version = office.rule?.version ?? null;
-  /** What the form started from. */
-  const [opened] = useState(() => ({ draft: initialDraft(office), version }));
-  const [typed, setDraft] = useState(opened.draft);
-  useReportUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(opened.draft));
+  /** What is saved as far as this form knows, and what the person made of it: all that is on screen. */
+  const [opened, setOpened] = useState(() => ({ draft: initialDraft(office), version }));
+  const [draft, setDraft] = useState(opened.draft);
+  const [clash, setClash] = useState("");
   const [serverError, setServerError] = useState("");
-  /** A save that came after a colleague's was refused once, so this person has read of it. */
+  /** Whether this person has read of the clash, or had a save refused that came after a colleague's. */
   const [isTold, setTold] = useState(false);
-  const newer =
-    version === opened.version ? null : overNewerRule(typed, opened.draft, initialDraft(office));
-  const draft = newer?.draft ?? typed;
+  if (version !== opened.version) {
+    const newer = overNewerRule(draft, opened.draft, initialDraft(office));
+    setOpened({ draft: newer.opened, version });
+    setDraft(newer.draft);
+    setClash(newer.told || clash);
+  }
+  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(opened.draft));
   const [saving, setSaving] = useState(false);
   const savedMode = office.rule?.enforcementMode ?? null;
 
@@ -520,7 +524,7 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
       return;
     }
     setServerError("");
-    if (newer?.told && !isTold) {
+    if (clash && !isTold) {
       setTold(true);
       return;
     }
@@ -533,7 +537,7 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
     removeAddress,
     savedMode,
     saving,
-    serverError: (isTold && !saving && newer?.told) || serverError,
+    serverError: (isTold && !saving && clash) || serverError,
     submit,
     update,
     updateAddress,

@@ -1,3 +1,5 @@
+crm/staff:comparesSaves for Admin
+  true
 crm/staff:getMyPortalAccess for Admin
   allowed: true
   authUserId: "https://auth.citius.test|Admin"

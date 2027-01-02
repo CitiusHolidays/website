@@ -35,6 +35,8 @@ export const NO_CLASH = {
   removeProposalCollaborator: SAME_FOR_BOTH,
   "SaveViewDialog.js": ONLY_NEW,
   "travel/externalTourManagers/ProfileAssignments.tsx": ONLY_NEW,
+  "travel/externalTourManagers/ProfileAssignments.tsx, an old one":
+    "has two flows of its own, from the pages of two managers",
   "travel/externalTourManagers/ProfileForm.tsx": ONLY_NEW,
   "travel/schedule/TripForm.tsx": `${ONLY_NEW}; a saved one is walked as "a trip on the travel schedule"`,
   travelBatch: `${ONLY_NEW}; a saved one is in EntityModalEditSaves.mounted.test.jsx`,
@@ -67,3 +69,6 @@ export const DECIDED_ONCE = new Set([
   // The whole report is compared, and its words say how to go on.
   "postTour/StructuredPostTourReport.tsx",
 ]);
+
+/** What the first one decided leaves nothing to fill in for somebody who only looked until then. */
+export const NOTHING_LEFT = new Set(["workspace/operations/PassportCheckForm.tsx"]);

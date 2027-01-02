@@ -4,8 +4,9 @@ import { ConvexBetterAuthProvider } from "@convex-dev/better-auth/react";
 import { ConvexReactClient } from "convex/react";
 import { authClient } from "@/lib/auth-client";
 import { patientToken } from "@/lib/patientToken";
+import { speaksToOlderServers } from "@/lib/portal/olderServer";
 
-const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL);
+const convex = speaksToOlderServers(new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL));
 
 /** What the provider uses of the auth client, with a token that waits out a lost network. */
 const convexAuthClient = {

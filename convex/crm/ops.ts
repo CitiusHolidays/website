@@ -1097,12 +1097,18 @@ export async function updateTourManagerForTest(
   assertStillAsSeen(args, {
     availabilityDate: seenDate("Available Date", tourManager.availabilityDate),
     email: seenText("Email", tourManager.email),
+    externalProfileId: seenLink("Tour Manager", tourManager.externalProfileId, tourManager.name),
     jobCardId: seenLink("Job Card", tourManager.jobCardId),
     name: seenText("Tour Manager", tourManager.name),
     notes: seenText("Notes", tourManager.notes),
     phone: seenText("Phone", tourManager.phone),
     reportingInstructions: seenText("Reporting Instructions", tourManager.reportingInstructions),
-    staffId: seenLink("Tour Manager", tourManager.staffId, tourManager.name),
+    // A profile brings its own login with it. Somebody who links one is told of the profile.
+    staffId: seenLink(
+      "Tour Manager",
+      args.externalProfileId && tourManager.externalProfileId ? "" : tourManager.staffId,
+      tourManager.name
+    ),
     travelBatchId: seenLink("Travel in Series", tourManager.travelBatchId),
   });
 

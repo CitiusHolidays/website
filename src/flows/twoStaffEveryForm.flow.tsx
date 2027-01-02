@@ -3,7 +3,7 @@ import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
 import { defineFlow } from "./flowRuntime";
 import type { LeftForm } from "./leaveForm";
-import { DECIDED_ONCE, NO_CLASH } from "./noClash";
+import { DECIDED_ONCE, NO_CLASH, NOTHING_LEFT } from "./noClash";
 import { openOperationsCompany } from "./operationsCompany";
 import {
   FORMS,
@@ -13,7 +13,7 @@ import {
   OPERATIONS_FORMS,
   SAVED_RECORDS,
 } from "./staffForms";
-import { twoStaffSave } from "./twoStaffForm";
+import { twoStaffSave, workAfterBina } from "./twoStaffForm";
 
 const LINES = [
   { isCutOff: false, line: "on a live connection" },
@@ -33,6 +33,16 @@ function twoStaff(name: string, open: () => Promise<[Company, LeftForm]>) {
           isCutOff,
           isFinal: DECIDED_ONCE.has(name),
         });
+        if (faults.length > 0) {
+          throw new Error(faults.join("\n"));
+        }
+      })
+    );
+  }
+  if (!(DECIDED_ONCE.has(name) || NOTHING_LEFT.has(name))) {
+    defineFlow(`Two staff in ${name}, Bina first: the form goes on working for Asha`, () =>
+      onTheMadeUpDate(async () => {
+        const faults = await workAfterBina(...(await open()));
         if (faults.length > 0) {
           throw new Error(faults.join("\n"));
         }
@@ -76,7 +86,9 @@ defineFlow("Two staff in every panel: each reason is about a form that is there"
       MORE_OPERATIONS_PANELS,
     ].flatMap(Object.keys)
   );
-  const gone = [...cannotClash, ...DECIDED_ONCE].filter((name) => !lines.has(name));
+  const gone = [...cannotClash, ...DECIDED_ONCE, ...NOTHING_LEFT].filter(
+    (name) => !lines.has(name)
+  );
   expect(`No such form: ${gone.join(", ")}`).toBe("No such form: ");
   return Promise.resolve();
 });

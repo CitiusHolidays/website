@@ -116,6 +116,7 @@ export const FORMS = {
     typed: {
       "Accuracy limit (metres)": "77",
       "Address 1": "203.0.113.77",
+      "Address 2": "203.0.113.78",
       "Time zone": "Asia/Kolkata",
     },
     who: "Admin",
@@ -639,6 +640,17 @@ export const MORE_OPERATIONS_PANELS = {
     press: ["Change"],
     save: "Change 1 person",
     tickFirst: company.ids.travellerId,
+  }),
+  "travel/externalTourManagers/ProfileAssignments.tsx, an old one": (company) => ({
+    ...operationsPage("managers", "Admin", `manager.profile.${company.ids.externalProfileId}`),
+    choose: { "Unlinked assignment": "Old Guide" },
+    first: ({ as, ids }) =>
+      as("Admin").mutation(api.crm.ops.createTourManager, {
+        jobCardId: String(ids.spareJobCardId),
+        name: "Old Guide",
+      }),
+    press: [],
+    save: "Link assignment",
   }),
   "travel/externalTourManagers/ProfileForm.tsx, a saved one": ({ ids }) => ({
     ...operationsPage("managers", "Admin", `manager.profile.${ids.externalProfileId}`),

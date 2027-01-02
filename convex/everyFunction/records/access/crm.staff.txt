@@ -1,3 +1,6 @@
+crm/staff:comparesSaves (query)
+  yes answered: every role, Second Group Guide, Outside Manager
+  no  FORBIDDEN: everyone else
 crm/staff:getMyPortalAccess (query)
   yes answered (a): Admin
   yes answered (b): Directors

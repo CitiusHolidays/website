@@ -5,6 +5,7 @@ import { usePaginatedQuery } from "convex/react";
 import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
 import { useFieldMessage } from "@/components/portal/formChecksContext";
+import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain";
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { RecordSection } from "@/components/portal/record/RecordSection";
@@ -12,6 +13,7 @@ import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
 import { inputVariants } from "@/components/ui/application-field-variants";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { propertiesWhen } from "@/lib/runtimeValues";
 import { MoreRows } from "../TravelWorkspaceUi";
 import { travelError } from "../travelPresentation";
 import type { Profile } from "./profileTypes";
@@ -185,21 +187,36 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   const rows = usePaginatedQuery(api.crm.ops.listTourManagers, {}, { initialNumItems: 30 });
   // The form offers only these, so only these are counted.
   const unlinked = rows.results.filter((row) => !(row.staffId || row.externalProfileId));
-  const link = useDueSoonMutation(api.crm.ops.updateTourManager);
-  const [selected, setSelected] = useState("");
+  const link = useSaveAgain(
+    useDueSoonMutation(api.crm.ops.updateTourManager),
+    ({ tourManagerId }) => tourManagerId
+  );
+  const [chosen, setChosen] = useState<(typeof unlinked)[number] | null>(null);
+  const selected = chosen?.id ?? "";
+  // A colleague can link the chosen one meanwhile. It stays chosen, and Save tells who has it now.
+  const offered =
+    chosen && !unlinked.some((row) => row.id === chosen.id) ? [chosen, ...unlinked] : unlinked;
   useReportUnsavedChanges(selected !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const choose = (event: React.ChangeEvent<HTMLSelectElement>) => setSelected(event.target.value);
+  const choose = (event: React.ChangeEvent<HTMLSelectElement>) =>
+    setChosen(offered.find((row) => row.id === event.target.value) ?? null);
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     setStatus("");
     try {
-      await link({ externalProfileId: profile.id, tourManagerId: selected });
-      setSelected("");
+      await link({
+        externalProfileId: profile.id,
+        tourManagerId: selected,
+        // A row without a version is from a server that cannot compare these.
+        ...propertiesWhen(chosen?.version !== undefined, () => ({
+          seen: { externalProfileId: "", staffId: "" },
+        })),
+      });
+      setChosen(null);
       setStatus("Existing assignment linked.");
     } catch (cause) {
       setError(travelError(cause, "The assignment could not be linked. Try again."));
@@ -218,7 +235,7 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
         </p>
         <RequiredSelect busy={busy} label="Unlinked assignment" onChange={choose} value={selected}>
           <option value="">Choose an assignment</option>
-          {unlinked.map((row) => (
+          {offered.map((row) => (
             <option key={row.id} value={row.id}>
               {row.name} · {row.jobCode || "No Job Card"}
             </option>

@@ -1,19 +1,20 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { currentMoment, onTheMadeUpDate, setMoment } from "@convex/everyFunction/moment.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
 import { expect } from "vitest";
-import { front, nameOf, tickBox } from "./flowAppPage";
+import { chooseFrom, front, nameOf, tickBox } from "./flowAppPage";
 import { connectFlowBackend, FlowConnections } from "./flowBackend";
 import { defineFlow } from "./flowRuntime";
 import { type LeftForm, openForm } from "./leaveForm";
-import { FORMS, MORE_PANELS } from "./staffForms";
+import { type OperationsCompany, openOperationsCompany } from "./operationsCompany";
+import { FORMS, MORE_OPERATIONS_PANELS, MORE_PANELS } from "./staffForms";
 import { onceStill } from "./stillness";
 
 /** Asha has a panel of office check-in open, and Bina changes the same people meanwhile. */
 async function withAsha(
-  formIn: (company: Company) => LeftForm,
+  formIn: (company: OperationsCompany) => LeftForm,
   work: (desk: {
     /** Bina saves something, and Asha's page hears of it. */
     byBina: ReturnType<typeof connectFlowBackend>["client"];
@@ -22,8 +23,7 @@ async function withAsha(
     still: () => Promise<string>;
   }) => Promise<void>
 ) {
-  const company = await openCompany();
-  company.goOn();
+  const company = await openOperationsCompany();
   const connections = new FlowConnections();
   const { page } = await openForm(company, formIn(company), connections);
   const bina = connectFlowBackend(company.as("Admin"), { connections });
@@ -138,3 +138,106 @@ defineFlow("Two staff on one session: it is not deleted over times that Bina cor
     })
   )
 );
+
+/** The boxes of the form that start with this label. */
+const fields = (label: string) =>
+  [...front().querySelectorAll("input")].filter((field) =>
+    nameOf(field.labels?.[0] ?? field).startsWith(label)
+  );
+const write = (field: HTMLInputElement | undefined, words: string) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, words);
+  field?.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const addresses = () => fields("Address ").map(({ value }) => value);
+
+defineFlow(
+  "Two staff on office settings: the addresses of both are there, and can be changed",
+  () =>
+    onTheMadeUpDate(() =>
+      withAsha(FORMS["workspace/officeCheckIn/OfficeSettingsDialog.tsx"], async (desk) => {
+        const { byBina, company, page, still } = desk;
+        const officeId = fromAny<Id<"offices">, unknown>(company.ids.officeId);
+        const rule = async () =>
+          (await company.as("Admin").query(api.crm.officeCheckInAdmin.overview, {})).offices.find(
+            (one) => one.id === officeId
+          )?.rule;
+        const saved = await rule();
+        // An empty line counts as Asha's: it stays when a colleague saves.
+        await page.click("Add address");
+        await byBina.mutation(api.crm.officeCheckInAdmin.saveRule, {
+          confirmEnforcement: false,
+          enforcementMode: "report_only",
+          expectedVersion: saved?.version ?? null,
+          geofence: null,
+          networks: [
+            { cidr: "203.0.113.0/24", kind: "office", label: "Pune" },
+            { cidr: "198.51.100.0/24", kind: "office", label: "New line" },
+            { cidr: "192.0.2.0/24", kind: "office", label: "Old line" },
+          ],
+          officeId,
+          reason: "Two more lines",
+          requirement: "network",
+          timeZone: "Asia/Kolkata",
+        });
+        await still();
+        expect(addresses()).toEqual(["203.0.113.0/24", "198.51.100.0/24", "192.0.2.0/24", ""]);
+        write(fields("Address ")[1], "198.51.100.7/32");
+        write(fields("Address ")[3], "203.0.113.200/32");
+        write(fields("Name")[3], "Mine");
+        await page.click("Remove address 3");
+        await page.click("Add address");
+        await still();
+        expect(addresses()).toEqual(["203.0.113.0/24", "198.51.100.7/32", "203.0.113.200/32", ""]);
+        await page.click("Save");
+        await still();
+        expect((await rule())?.networks.map(({ cidr, label }) => `${label} ${cidr}`)).toEqual([
+          "Pune 203.0.113.0/24",
+          "New line 198.51.100.7/32",
+          "Mine 203.0.113.200/32",
+        ]);
+      })
+    )
+);
+
+for (const line of ["live", "cut off"]) {
+  defineFlow(`Two staff link one old assignment, ${line}: the second is told who has it`, () =>
+    onTheMadeUpDate(() =>
+      withAsha(
+        MORE_OPERATIONS_PANELS["travel/externalTourManagers/ProfileAssignments.tsx, an old one"],
+        async (desk) => {
+          const { byBina, company, page, still } = desk;
+          const row = async () =>
+            await company.t.run(async ({ db }) =>
+              (await db.query("tourManagerAssignments").collect()).find(
+                ({ jobCardId }) => jobCardId === company.ids.spareJobCardId
+              )
+            );
+          const old = await row();
+          await chooseFrom("Unlinked assignment", "Old Guide");
+          if (line === "cut off") {
+            page.backend.pause();
+          }
+          const { id: farah } = await byBina.mutation(api.crm.externalTourManagerProfiles.create, {
+            destinations: [],
+            email: "farah@guides.test",
+            name: "Farah Khan",
+            phone: "+919800000055",
+          });
+          await byBina.mutation(api.crm.ops.updateTourManager, {
+            externalProfileId: farah,
+            tourManagerId: String(old?._id),
+          });
+          await still();
+          await page.click("Link assignment");
+          await still();
+          expect(nameOf(front())).toContain("“Tour Manager” is now Farah Khan");
+          expect((await row())?.externalProfileId).toBe(farah);
+          await page.backend.resume();
+          await page.click("Link assignment");
+          await still();
+          expect((await row())?.externalProfileId).toBe(company.ids.externalProfileId);
+        }
+      )
+    )
+  );
+}

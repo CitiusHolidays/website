@@ -268,6 +268,7 @@ export const __convexExportSurface = [
   crm_settings.clearPortalPresetDataInternal,
   crm_settings.setDropdownOptionActive,
   crm_staff.getMyPortalAccess,
+  crm_staff.comparesSaves,
   crm_staff.listStaff,
   crm_staff.listDirectory,
   crm_staff.listTeamOptions,

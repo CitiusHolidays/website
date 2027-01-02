@@ -1,4 +1,5 @@
 import type { Company } from "@convex/everyFunction/company.fixture";
+import type { ConvexReactClient } from "convex/react";
 import { pushThing } from "@/components/portal/operations/operationsAddress";
 import { changePeopleView } from "@/components/portal/operations/people/peopleState";
 import {
@@ -37,6 +38,8 @@ export interface LeftForm extends Omit<StaffForm, "readBack" | "save" | "stored"
   otherwise?: Record<string, string>;
   /** The button that saves, when the walk can also leave while that runs. */
   save?: string;
+  /** Makes the server another one before the page opens. */
+  server?: (client: ConvexReactClient) => void;
   /** The lines of a workbook that is chosen and not uploaded yet: as good as typed. */
   sheet?: readonly (readonly string[])[];
   /** What stands for typed words in a form without a field to type in: pressed by name. */
@@ -55,7 +58,7 @@ export const answerButton = (which: "cancel" | "submit") =>
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 
 /** What is searched for is no work, and can hide what is there to choose. */
-const TYPED = 'input:not([type="search"], [aria-label^="Find"]), textarea';
+export const TYPED = 'input:not([type="search"], [aria-label^="Find"]), textarea';
 const HELD = "input, textarea, select, [role='combobox'], [role='checkbox'], [role='radio']";
 /** What every field of the panel holds. The browser's own copy of a list is left out: it has no name. */
 const SHEET = "made-up.xlsx";

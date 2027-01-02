@@ -1,7 +1,7 @@
 import { api } from "@convex/_generated/api";
 import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
-import { ConvexProviderWithAuth } from "convex/react";
+import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
 import type { FunctionReference } from "convex/server";
 import type { Value } from "convex/values";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -13,6 +13,7 @@ import {
 import { type ComponentType, type ReactNode, useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
+import { speaksToOlderServers } from "@/lib/portal/olderServer";
 import { isReturningToPage } from "@/lib/portal/pageLeave";
 import { connectFlowBackend, type FlowConnections } from "./flowBackend";
 import { startAt } from "./flowPortalRouting";
@@ -246,6 +247,8 @@ export interface AppPage {
   /** Loads the page, as Next.js would. */
   page: () => Promise<{ default: ComponentType }>;
   params?: Record<string, string>;
+  /** Makes the server another one, such as that of an older release, before the page opens. */
+  server?: (client: ConvexReactClient) => void;
   who: string;
 }
 
@@ -330,11 +333,14 @@ async function lastPageIsDone(deadline = performance.now() + PATIENCE_MS): Promi
 
 export async function openAppPage(
   opened: Pick<Company, "as">,
-  { address, behind, page, params = {}, who }: AppPage,
+  { address, behind, page, params = {}, server, who }: AppPage,
   connections?: FlowConnections
 ) {
   const person = opened.as(who);
   const backend = connectFlowBackend(asTheClientSends(person), { connections });
+  server?.(backend.client);
+  // As ConvexClientProvider.js makes the client of the site.
+  speaksToOlderServers(backend.client);
   const access = await person.query(api.crm.staff.getMyPortalAccess, {});
   const { default: Shown } = await page();
   await lastPageIsDone();

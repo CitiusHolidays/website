@@ -12,6 +12,7 @@ import {
   openForm,
   placeOfForm,
   question,
+  TYPED,
   workIn,
 } from "./leaveForm";
 import { onceStill, pause } from "./stillness";
@@ -53,7 +54,7 @@ const differing = (one: readonly string[], other: readonly string[]) => {
 type Opened = Awaited<ReturnType<typeof openForm>>["page"];
 
 /** Presses Save, and says yes when it asks whether to go on. */
-async function pressSave(page: Opened, save: string) {
+export async function pressSave(page: Opened, save: string) {
   const button = await page.button(save);
   button.focus();
   button.click();
@@ -164,6 +165,77 @@ export async function twoStaffSave(
     ).catch(() => undefined);
     if (differing(await recordsOf(company), theirs).length === 0) {
       faults.push(`Asha's second Save saves nothing: ${told() || "nothing is said"}`);
+    }
+    return faults;
+  } finally {
+    page.close();
+  }
+}
+
+/** The fields that take words, as they stand on the screen now. */
+const fieldsOf = (form: LeftForm) =>
+  [...placeOfForm().querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TYPED)].filter(
+    (field) =>
+      nameOf(field.labels?.[0] ?? field) &&
+      !(field.disabled || field.readOnly || NOT_WORDS.has(field.type)) &&
+      // Both take the same day, so a date that stays says nothing.
+      field.placeholder !== "DD/MM/YYYY" &&
+      !Object.keys(form.typed ?? {}).some((own) =>
+        nameOf(field.labels?.[0] ?? field).startsWith(own)
+      )
+  );
+const NOT_WORDS = new Set(["checkbox", "date", "file", "hidden", "radio"]);
+const ADDS_A_LINE = /^(?:Add (?:address|another|line)|Another )/;
+
+/**
+ * Asha only looks, and Bina saves. What Asha does in the form from then on has to show: what she types,
+ * and a line that she adds. Her Save then stores it, at the first press or once she was told.
+ */
+export async function workAfterBina(company: Company, form: LeftForm) {
+  const faults: string[] = [];
+  const { save = "Save" } = form;
+  const { args, kind, reference } = await savedByBina(company, form, save);
+  const connections = new FlowConnections();
+  const { page } = await openForm(company, form, connections);
+  const still = () => onceStill(page.backend.idle, () => [nameOf(document.body)]);
+  try {
+    const bina = connectFlowBackend(company.as(form.who), { connections });
+    await fromAny<Record<typeof kind, Send>, typeof bina.client>(bina.client)[kind](
+      reference,
+      args
+    );
+    bina.close();
+    await still();
+    const theirs = await recordsOf(company);
+    const addLine = [...placeOfForm().querySelectorAll<HTMLElement>("button")].find((button) =>
+      ADDS_A_LINE.test(nameOf(button))
+    );
+    const lines = fieldsOf(form).length;
+    addLine?.click();
+    await still();
+    if (addLine && fieldsOf(form).length <= lines) {
+      faults.push(`${nameOf(addLine)} adds no line`);
+    }
+    const before = fieldsOf(form).map((field) => field.value);
+    await workIn(form);
+    await still();
+    for (const [index, field] of fieldsOf(form).entries()) {
+      if (field.value === before[index]) {
+        faults.push(`${nameOf(field.labels?.[0] ?? field)}: what Asha types does not show`);
+      }
+    }
+    await pressSave(page, save);
+    await still();
+    if (told()) {
+      if (form.goOn) {
+        await page.click(form.goOn);
+        await still();
+      }
+      await pressSave(page, save);
+      await still();
+    }
+    if (differing(await recordsOf(company), theirs).length === 0) {
+      faults.push(`Asha's Save saves nothing: ${told() || "nothing is said"}`);
     }
     return faults;
   } finally {

@@ -158,24 +158,86 @@ function partInWords(draft: RuleDraft, part: Part) {
   }
 }
 
+const sameAddress = (one: NetworkDraft, other: NetworkDraft) =>
+  one.cidr.trim() === other.cidr.trim() &&
+  one.kind === other.kind &&
+  one.label.trim() === other.label.trim();
+const atAddress = (networks: readonly NetworkDraft[], { cidr }: NetworkDraft) =>
+  networks.find((entry) => entry.cidr.trim() === cidr.trim());
+
 /**
- * A colleague saved the settings while this form was open. A part this person left alone takes what is
- * saved now, and a part they changed keeps what they typed. `told` says what changed under their hands,
- * or nothing when nobody changed the same part.
+ * The addresses one by one, so that what a colleague added, changed or removed stays beside what this
+ * person typed. Each line keeps the key it has on the screen. `isClash`: both changed the same line.
+ */
+function overNewerAddresses(
+  typed: readonly NetworkDraft[],
+  opened: readonly NetworkDraft[],
+  saved: readonly NetworkDraft[]
+) {
+  let isClash = false;
+  const now = saved.map((entry) => {
+    const key = atAddress(opened, entry)?.key ?? crypto.randomUUID();
+    return { ...entry, key };
+  });
+  const networks = now.flatMap((entry) => {
+    const before = opened.find(({ key }) => key === entry.key);
+    const mine = typed.find(({ key }) => key === entry.key);
+    if (!before) {
+      // New from the colleague. The same address added here as well is one line.
+      const added = atAddress(typed, entry);
+      isClash ||= added !== undefined && !sameAddress(added, entry);
+      return added ? [] : [entry];
+    }
+    const isTheirs = !sameAddress(before, entry);
+    if (!mine) {
+      isClash ||= isTheirs;
+      return [];
+    }
+    if (sameAddress(mine, before)) {
+      return [entry];
+    }
+    isClash ||= isTheirs && !sameAddress(mine, entry);
+    return [mine];
+  });
+  const kept = new Set(networks.map(({ key }) => key));
+  for (const mine of typed) {
+    const before = opened.find(({ key }) => key === mine.key);
+    // A line that was left alone and is not saved any more went with the colleague's save.
+    if (!(kept.has(mine.key) || (before && sameAddress(mine, before)))) {
+      isClash ||= before !== undefined && before.cidr.trim() !== "";
+      networks.push(mine);
+    }
+  }
+  return { isClash, networks, now };
+}
+
+/**
+ * A colleague saved the settings while this form was open. The form goes on from what is saved now:
+ * `opened` is that, and in `draft` a part this person left alone takes it, while a part they changed
+ * keeps what they typed. `told` says what changed under their hands, or nothing when nobody changed the
+ * same part.
  */
 export function overNewerRule(draft: RuleDraft, opened: RuleDraft, now: RuleDraft) {
+  const addresses = overNewerAddresses(draft.networks, opened.networks, now.networks);
   const isSame = (one: RuleDraft, other: RuleDraft, part: Part) =>
     partInWords(one, part).trim() === partInWords(other, part).trim();
   const untouched = PARTS.filter((part) => isSame(draft, opened, part));
-  const clashes = PARTS.filter(
-    (part) =>
-      !(isSame(draft, opened, part) || isSame(now, opened, part) || isSame(now, draft, part))
+  const clashes = PARTS.filter((part) =>
+    part === "networks"
+      ? addresses.isClash
+      : !(isSame(draft, opened, part) || isSame(now, opened, part) || isSame(now, draft, part))
   ).map((part) => {
     const words = partInWords(now, part).trim();
     return words ? `“${PART_LABELS[part]}” is now ${words}` : `“${PART_LABELS[part]}” is now empty`;
   });
   return {
-    draft: { ...draft, ...Object.fromEntries(untouched.map((part) => [part, now[part]])) },
+    draft: {
+      ...draft,
+      ...Object.fromEntries(untouched.map((part) => [part, now[part]])),
+      networks: addresses.networks,
+      reason: draft.reason === opened.reason ? now.reason : draft.reason,
+    },
+    opened: { ...now, networks: addresses.now },
     told: clashes.length > 0 ? `${clashes.join(". ")}. ${SAVED_MEANWHILE}` : "",
   };
 }
