@@ -1,5 +1,33 @@
 import { expect, test } from "bun:test";
-import { plainAnswer } from "./plainAnswer";
+import { plainAnswer, withSignsAsText } from "./plainAnswer";
+
+const ONE_LETTER_TAGS = ["a", "b", "i", "p", "s", "u"];
+
+test.each(
+  ONE_LETTER_TAGS.flatMap((name) => [
+    [`Up to <${name} 500`],
+    [`Below 1 <${name} 2`],
+    [`Keep x<${name} and c>d, then Leh`],
+    [`Under <${name} hundred kg. Day 2: Leh`],
+  ])
+)("Shows a sign before a letter that is also a tag: %s", (answer) => {
+  expect(plainAnswer(answer)).toBe(answer);
+  expect(withSignsAsText(answer)).toBe(answer.replace("<", "&lt;"));
+});
+
+test.each(
+  ONE_LETTER_TAGS.flatMap((name) => [
+    [`<${name}>Leh</${name}>`, "Leh"],
+    [`<${name} >Leh</${name} >`, "Leh"],
+    [`Leh<${name}/>`, "Leh"],
+    [`<${name} title="5 > 3" hidden>Leh</${name}>`, "Leh"],
+    [`<${name} onclick=x()>Leh</${name}>`, "Leh"],
+    [`Leh <${name} title="5 > 3 an`, "Leh"],
+  ])
+)("Reads %s as a tag", (answer, words) => {
+  expect(plainAnswer(answer)).toBe(words);
+  expect(withSignsAsText(answer)).toBe(answer);
+});
 
 test.each([
   ["a heading and a list", "## Season\n\n- May\n* June", "Season\n\n• May\n• June"],

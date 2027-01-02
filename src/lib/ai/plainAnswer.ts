@@ -3,12 +3,12 @@ const TAGS =
   "a b blockquote br code del details div em font h1 h2 h3 h4 h5 h6 hr i iframe img ins li mark ol p pre s script small span strike strong style sub summary sup svg table tbody td tfoot th thead tr u ul".split(
     " "
   );
-const TAG = new RegExp(`</?(?:${TAGS.join("|")})(?:\\s[^<>]*)?/?>`, "gi");
+const NAMES = TAGS.join("|");
+/** What follows a tag's name has to read like an attribute: in "a<b and c>d" and "<b 500" it does not. */
+const ATTRIBUTES = `\\s+[\\w:-]+\\s*=(?:"[^"]*"|'[^']*'|[^"'<>])*`;
+const TAG = new RegExp(`<(?:/(?:${NAMES})\\s*|(?:${NAMES})(?:${ATTRIBUTES}|\\s*/?))>`, "gi");
 /** A known tag at the end whose attributes are still being written. */
-const TAG_WITH_MORE = new RegExp(
-  `<(?:${TAGS.join("|")})(?:\\s+[\\w-]+=(?:"[^"]*"?|'[^']*'?|[^\\s"'<>]*))*(?:\\s+[\\w-]*)?/?$`,
-  "i"
-);
+const TAG_WITH_MORE = new RegExp(`<(?:${NAMES})${ATTRIBUTES}(?:"[^"]*|'[^']*)?$`, "i");
 const NAME_AT_END = /<\/?([a-z][a-z0-9]*)?$/i;
 
 /** A tag whose name is still being written, as "<str" of "<strong>". */
