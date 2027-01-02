@@ -1,5 +1,6 @@
 import {
   type Departure,
+  dueWords,
   endingWhy,
   listedNeeds,
   passportDatePeople,
@@ -13,7 +14,7 @@ import {
 } from "./tripNeeds";
 
 /**
- * To do: for each trip what to do today, in order, and what can wait. The order is `TRIP_CASES`; the
+ * To do: for each trip what needs this person, in order and by when, and what can wait. The order is `TRIP_CASES`; the
  * sentence and the button of every case are here and nowhere else.
  */
 
@@ -28,16 +29,25 @@ interface Say {
 }
 export interface ToDoLine extends Say {
   count: number;
+  /** "Today", "2 days late" or "By 23 Jan", where the steps of a trip have different days. Or blank. */
+  day: string;
   key: string;
   thing: string;
 }
 export interface TripToDo {
-  /** At least one thing of today is past its day. */
+  /** When all of it is due: "by 23 Jan", "today" for today or late, "" without a day, or "mixed". */
+  due: string;
+  /** How many of `toSortOut` are due today or late. */
+  dueToday: number;
+  /** "by 23 Jan": the first day something is due, when that is still to come. */
+  firstDay: string;
+  /** At least one thing is past its day. */
   late: boolean;
   /** What has time, goes on by itself, or is with somebody else. */
   later: ToDoLine[];
+  /** What needs this person, whatever its day. */
   today: ToDoLine[];
-  /** How many people and things there are to sort out today. */
+  /** How many people and things there are to sort out. */
   toSortOut: number;
   trip: Departure;
 }
@@ -212,11 +222,12 @@ const SAY = {
   }),
 } satisfies Record<TripCase, (about: About) => Say>;
 
-const lineOf = (need: TripNeed, trip: Departure): ToDoLine[] =>
+const lineOf = (need: TripNeed, trip: Departure, day = ""): ToDoLine[] =>
   need.case
     ? [
         {
           count: need.count,
+          day,
           key: need.case,
           thing: need.thing,
           ...SAY[need.case]({ need, trip }),
@@ -228,10 +239,21 @@ const lineOf = (need: TripNeed, trip: Departure): ToDoLine[] =>
 export function tripToDo(trip: Departure, reader: TripReader, today: string): TripToDo {
   const needs = listedNeeds(trip, reader, today);
   const acts = needs.filter(({ mark }) => mark === "act");
+  const dayOf = (need: TripNeed) => dueWords(need, today);
+  const isLater = (need: TripNeed) => dayOf(need).startsWith("by ");
+  const isNow = (need: TripNeed) => dayOf(need) !== "" && !isLater(need);
+  const days = new Set(acts.map((need) => (isNow(need) ? "today" : dayOf(need))));
+  const [onlyDay = ""] = days;
+  const [first] = acts
+    .filter(({ due }) => due)
+    .sort((left, right) => (left.due ?? "").localeCompare(right.due ?? ""));
   return {
+    due: days.size > 1 ? "mixed" : onlyDay,
+    dueToday: acts.filter(isNow).reduce((sum, { count }) => sum + count, 0),
+    firstDay: first && isLater(first) ? dayOf(first) : "",
     late: acts.some(({ late }) => late),
     later: needs.filter(({ mark }) => mark !== "act").flatMap((need) => lineOf(need, trip)),
-    today: acts.flatMap((need) => lineOf(need, trip)),
+    today: acts.flatMap((need) => lineOf(need, trip, days.size > 1 ? capital(dayOf(need)) : "")),
     toSortOut: acts.reduce((sum, { count }) => sum + count, 0),
     trip,
   };
@@ -292,19 +314,39 @@ function leaves({ daysToGo }: Departure) {
   }
   return daysToGo === 1 ? "Leaves tomorrow" : `Leaves in ${daysToGo} days`;
 }
-function stateWords({ later, today, toSortOut, trip }: TripToDo) {
+
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+const number = (count: number) => count.toLocaleString("en-IN");
+
+/** "6 to sort out by 23 Jan"; with different days it names today's or the first, and says so. */
+function sortOutWords({ due, dueToday, firstDay, toSortOut }: TripToDo) {
+  const all = `${number(toSortOut)} to sort out`;
+  if (due !== "mixed") {
+    return due ? `${all} ${due}` : all;
+  }
+  return dueToday > 0
+    ? `${number(dueToday)} to sort out today, ${number(toSortOut - dueToday)} more`
+    : `${all}, the first ${firstDay}`;
+}
+
+/** The heading over the steps. It says "today" only when every one of them is due. */
+export const stepsHeading = ({ due }: TripToDo) =>
+  due === "" || due === "mixed" ? "Do these in this order" : `Do these ${due}, in this order`;
+
+function stateWords(toDo: TripToDo) {
+  const { later, today, trip } = toDo;
   if (trip.counting) {
     return "still counting the people";
   }
   if (today.length > 0) {
-    return `${toSortOut.toLocaleString("en-IN")} to sort out today`;
+    return sortOutWords(toDo);
   }
   if (trip.emptyGroup && later.length === 0) {
     return "nobody is in this group yet";
   }
   return later.length > 0 ? "nothing today" : "nothing to do";
 }
-/** The small line under a trip: when it leaves, and how much there is to sort out today. */
+/** The small line under a trip: when it leaves, and how much there is to sort out by when. */
 export const tripLine = (toDo: TripToDo) => ({
   leaves: leaves(toDo.trip),
   state: stateWords(toDo),

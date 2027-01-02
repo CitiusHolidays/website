@@ -67,6 +67,18 @@ async function told(f: Harness) {
   };
 }
 
+/** What Recovery lists for somebody: the rows it says are left of each import. */
+async function stuck(who: Harness["ops"]) {
+  const referenceNow = Date.now();
+  const paginationOpts = { cursor: null, numItems: 25 };
+  const [{ page }, counts] = await Promise.all([
+    who.query(api.crm.recovery.list, { kind: "imports", paginationOpts, referenceNow }),
+    who.query(api.crm.recovery.counts, { referenceNow }),
+  ]);
+  expect(counts.find(({ kind }) => kind === "imports")?.count).toBe(page.length);
+  return page.map(({ count, total }) => `${count} of ${total} left`);
+}
+
 /** Time goes by, and what was scheduled for it runs. */
 async function wait(f: Harness, ms: number) {
   vi.advanceTimersByTime(ms);
@@ -158,8 +170,28 @@ describe("a sheet whose page was closed", () => {
     const requests = await wholeSheet(f);
     await send(f, requests.slice(0, 2));
     await wait(f, 3 * MINUTE);
-    await send(f, requests, await colleague(f, ["Operations Head"]));
+    expect(await stuck(f.ops)).toEqual(["508 of 608 left"]);
+    const other = await colleague(f, ["Operations Head"]);
+    await send(f, requests.slice(0, 3), other);
+    await wait(f, 3 * MINUTE);
+    // Neither has the whole sheet in yet, so both are still told.
+    expect(await stuck(f.ops)).toEqual(["508 of 608 left"]);
+    expect(await stuck(other)).toHaveLength(1);
+    await send(f, requests, other);
     expect(await open(f)).toEqual([]);
+    expect(await stuck(f.ops)).toEqual([]);
+    expect(await stuck(other)).toEqual([]);
+  }, 60_000);
+
+  test("leaves Recovery when the same person brings the sheet in whole", async () => {
+    const f = await setup();
+    const requests = await wholeSheet(f);
+    await send(f, requests.slice(0, 2));
+    await wait(f, 3 * MINUTE);
+    expect(await stuck(f.ops)).toEqual(["508 of 608 left"]);
+    await send(f, requests);
+    await wait(f, 3 * MINUTE);
+    expect(await stuck(f.ops)).toEqual([]);
   }, 60_000);
 });
 

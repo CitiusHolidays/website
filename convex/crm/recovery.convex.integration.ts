@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { type Actor, actor, harness, NOW, seed } from "./appTrip.fixture";
 import { ALL_ROLES, ROLE_PERMISSIONS } from "./lib/rolePolicy";
 import { recoveryKindsFor } from "./recoveryKinds";
@@ -103,6 +103,67 @@ describe("what is stuck", () => {
     ]);
     // They started one, on a trip that is not theirs any more.
     expect(await list(t, "ops-other", "imports")).toEqual([]);
+  });
+
+  test("an import shows exactly while rows of its sheet are missing, whatever became of the same sheet", async () => {
+    const t = harness();
+    const { jobCardId } = await seed(t);
+    const [mine, other] = await Promise.all([
+      stuckImport(t, jobCardId, "ops-head", "partial"),
+      stuckImport(t, jobCardId, "ops-other", "partial"),
+    ]);
+    const set = (id: typeof mine, fields: Partial<Doc<"passengerImportOperations">>) =>
+      t.run((ctx) => ctx.db.patch("passengerImportOperations", id, fields));
+    const whole = { processed: 52, remaining: 0 };
+    const part = { processed: 40, remaining: 12 };
+    const own = {
+      everyRowIn: [whole, { status: "partial" }],
+      partly: [part, { status: "partial" }],
+      stalled: [part, { status: "running" }],
+      stalledAtTheEnd: [whole, { status: "running" }],
+    } as const;
+    const others = {
+      anotherSheetWhole: [whole, { sourceDigest: "another", status: "completed" }],
+      sameSheetPartly: [part, { sourceDigest: "digest", status: "partial" }],
+      sameSheetWhole: [whole, { sourceDigest: "digest", status: "completed" }],
+    } as const;
+    const shown: string[] = [];
+    for (const [mineIs, [rows, fields]] of Object.entries(own)) {
+      for (const [otherIs, [otherRows, otherFields]] of Object.entries(others)) {
+        await set(mine, { ...rows, ...fields });
+        await set(other, { ...otherRows, ...otherFields });
+        if ((await list(t, "ops-head", "imports")).length > 0) {
+          shown.push(`${mineIs}, ${otherIs}`);
+        }
+      }
+    }
+    expect(shown).toEqual([
+      "partly, anotherSheetWhole",
+      "partly, sameSheetPartly",
+      "stalled, anotherSheetWhole",
+      "stalled, sameSheetPartly",
+    ]);
+  });
+
+  // Rows that were refused are not in either, though none is left to do.
+  const ROWS = [
+    { failed: 0, remaining: 0 },
+    { failed: 3, remaining: 0 },
+    { failed: 0, remaining: 12 },
+    { failed: 3, remaining: 12 },
+  ];
+  test.each(
+    ROWS.flatMap((first) => ROWS.flatMap((second) => ROWS.map((third) => [first, second, third])))
+  )("a sheet with rows that are not in is named by a line: %j, %j and %j", async (...tries) => {
+    const t = harness();
+    const { jobCardId } = await seed(t);
+    for (const rows of tries) {
+      const id = await stuckImport(t, jobCardId, "ops-head", "partial");
+      await t.run((ctx) => ctx.db.patch("passengerImportOperations", id, rows));
+    }
+    const isIn = tries.some(({ failed, remaining }) => failed + remaining === 0);
+    const lines = (await list(t, "ops-head", "imports")).length;
+    expect(lines > 0).toBe(!isIn);
   });
 
   test("work without progress counts as stopped; work under way and finished work do not show", async () => {

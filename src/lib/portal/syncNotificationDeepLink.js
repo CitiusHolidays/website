@@ -4,8 +4,9 @@ import {
   isDeepLinkDataReady,
   resolveDeepLink,
 } from "@/lib/portal/notificationTargets";
-import { isRecordKind } from "@/lib/portal/recordLink";
+import { isRecordKind, replaceWithRecordLink } from "@/lib/portal/recordLink";
 import { serializeUrlFilterState } from "@/lib/portal/urlFilterState";
+import { isQueryDecided } from "@/lib/portal/workflow";
 
 function focusedQueryRows(targetId, detail) {
   if (
@@ -16,6 +17,21 @@ function focusedQueryRows(targetId, detail) {
     return;
   }
   return detail.row ? [detail.row] : [];
+}
+
+/**
+ * A notice or an email keeps asking for what has been done since. Then there is nothing left to fill
+ * in, and the query or its Job Card opens in place of the form: Back does not come here again.
+ */
+function whatIsDone({ entityId, modal, queryId }, queryRows) {
+  if (modal === "salesDecision") {
+    return isQueryDecided(queryRows.find((row) => row.id === entityId))
+      ? { record: { id: entityId, kind: "query" } }
+      : null;
+  }
+  const jobCardId =
+    modal === "jobCard" && !entityId && queryRows.find((row) => row.id === queryId)?.jobCardId;
+  return jobCardId ? { page: `/portal/job-cards/${encodeURIComponent(jobCardId)}` } : null;
 }
 
 /** Applies `?open=` / `?id=` notification deep links once required record data is ready. */
@@ -33,6 +49,7 @@ export function syncNotificationDeepLink({
   approvals,
   deepLinkHandledRef,
   openModal,
+  openPage,
   toast,
   pathname,
   search,
@@ -97,6 +114,17 @@ export function syncNotificationDeepLink({
   }
 
   if (!isDeepLinkDataReady(resolved.modal, deepLinkCollections)) {
+    return;
+  }
+
+  const done = whatIsDone(resolved, queryRows);
+  if (done?.page) {
+    deepLinkHandledRef.current = signature;
+    openPage(done.page);
+    return;
+  }
+  if (done) {
+    replaceWithRecordLink(done.record);
     return;
   }
 

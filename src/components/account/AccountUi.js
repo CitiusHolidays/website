@@ -148,12 +148,12 @@ export function normalizeItinerary(itinerary) {
   return normalized;
 }
 
-function getJourneyAccessLabel(entitlement) {
+export function getJourneyAccessLabel(entitlement) {
   if (entitlement?.role === "organizer") {
-    return "Organizer access";
+    return "You organise this trip";
   }
   if (entitlement?.role === "traveller") {
-    return "Traveller access";
+    return "You travel on this trip";
   }
   return "Booked by you";
 }

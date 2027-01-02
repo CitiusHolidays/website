@@ -1,9 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type { PortalWorkspaceHeaderSlice } from "../workspace/PortalWorkspaceHeader";
+import { firstFilledStage, type StageTotals } from "../workspace/stageBar/stageTotals";
 import { usePipelineStageTotals } from "../workspace/stageBar/useStageTotals";
 import { PipelineBoardContext } from "./pipelineBoardContext";
+import { type PipelineMode, pipelineStages } from "./pipelineModel";
 import { PipelineTotalsContext } from "./pipelineTotalsContext";
 import { usePipelineFeeds } from "./usePipelineFeeds";
 
@@ -12,10 +14,27 @@ interface PipelineBoardProviderProps {
   workspace: PortalWorkspaceHeaderSlice;
 }
 
+/**
+ * Where a phone opens: the first stage with queries. Once found it stays, so the numbers can change
+ * without another stage taking its place. Null until the numbers are there.
+ */
+function useStartStage(mode: PipelineMode, totals: StageTotals | undefined) {
+  const [found, setFound] = useState({ mode, stage: "" });
+  const isFound = found.mode === mode && found.stage !== "";
+  const first = isFound ? "" : firstFilledStage(totals, pipelineStages(mode));
+  if (first) {
+    setFound({ mode, stage: first });
+  }
+  if (isFound) {
+    return found.stage;
+  }
+  return totals ? first : null;
+}
+
 function PipelineBoardSource({ children, workspace }: PipelineBoardProviderProps) {
   const { allowed, canFetch, pipelineMode = "sales" } = workspace;
   const totals = usePipelineStageTotals(pipelineMode, Boolean(allowed && canFetch));
-  const board = usePipelineFeeds(workspace);
+  const board = usePipelineFeeds(workspace, useStartStage(pipelineMode, totals));
   return (
     <PipelineTotalsContext value={totals}>
       <PipelineBoardContext value={board}>{children}</PipelineBoardContext>

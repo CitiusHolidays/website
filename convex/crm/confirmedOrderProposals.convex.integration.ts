@@ -456,3 +456,46 @@ test("Sales Decision still finds a sent proposal behind more than 100 newer link
   });
   expect(await f.sentFor(queryId)).toEqual([id]);
 });
+
+test("A proposal says how many of its orders are confirmed or lost, in the list and by itself", async () => {
+  const f = await setup();
+  const [first, second, other] = [
+    await f.newQuery("One"),
+    await f.newQuery("Two"),
+    await f.newQuery("Three"),
+  ];
+  const [{ id: shared }, { id: single }] = [
+    await f.newProposal(first, second),
+    await f.newProposal(other),
+  ];
+  const decisions = async (proposalId: string) => {
+    const reader = f.as("admin");
+    const [{ page }, read] = await Promise.all([
+      reader.query(api.crm.proposals.listPage, { paginationOpts: { cursor: null, numItems: 25 } }),
+      reader.query(api.crm.proposals.getDetail, { proposalId }),
+    ]);
+    const listed = page.find(({ id }) => id === proposalId)?.decisions;
+    expect(read?.decisions).toEqual(listed);
+    return listed;
+  };
+  await f.send(shared, first);
+  await f.send(shared, second);
+  await f.send(single, other);
+  expect(await decisions(shared)).toEqual({ confirmed: 0, elsewhere: 0, lost: 0, total: 2 });
+  expect(await decisions(single)).toEqual({ confirmed: 0, elsewhere: 0, lost: 0, total: 1 });
+  await f.confirm(shared, first);
+  await f.lose(other);
+  expect(await decisions(shared)).toEqual({ confirmed: 1, elsewhere: 0, lost: 0, total: 2 });
+  expect(await decisions(single)).toEqual({ confirmed: 0, elsewhere: 0, lost: 1, total: 1 });
+  // Two proposals for one query, confirmed on the second.
+  const contested = await f.newQuery("Four");
+  const [{ id: left }, { id: chosen }] = [
+    await f.newProposal(contested),
+    await f.newProposal(contested),
+  ];
+  await f.send(left, contested);
+  await f.send(chosen, contested);
+  await f.confirm(chosen, contested);
+  expect(await decisions(chosen)).toEqual({ confirmed: 1, elsewhere: 0, lost: 0, total: 1 });
+  expect(await decisions(left)).toEqual({ confirmed: 0, elsewhere: 1, lost: 0, total: 1 });
+});

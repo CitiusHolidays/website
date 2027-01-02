@@ -11,15 +11,15 @@ import { insertWithE2eOwnership } from "./lib/e2eOwnership";
 import { passportMetadataResultValidator } from "./operationsReturnContracts";
 import {
   passportDetailsOf,
-  patchPassportTraveller,
   planPassportWrite,
   savePassportDetails,
+  saveReadExpiryDate,
+  travellerWithoutPassport,
 } from "./passportDetailsWrite";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
-import { syncTravellerCounts } from "./tripCounts";
 import { copyUploadToTrip, forgetTripPassports } from "./tripPassportErase";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
@@ -158,15 +158,7 @@ export const deletePassportMetadata = internalMutation({
       await forgetScannedDetails(ctx, { guestLeaves: false, passports: [existing], traveller });
       await forgetTripPassports(ctx, traveller._id);
     }
-    await patchPassportTraveller(ctx, traveller._id, {
-      hasPassportScan: false,
-      passportCheckStatus: undefined,
-      passportDetailsOnly: undefined,
-      passportExpiryDate: undefined,
-      passportPictureMissing: undefined,
-      passportStatus: "Pending",
-      updatedAt: Date.now(),
-    });
+    await travellerWithoutPassport(ctx, traveller._id);
     return existing?.storageId ?? null;
   },
   returns: v.union(v.id("_storage"), v.null()),
@@ -215,13 +207,8 @@ export const backfillPassportExpiryDate = internalMutation({
   handler: async (ctx, args) => {
     const passport = await ctx.db.get("passportDetails", args.passportId);
     const expiryDate = normalizePassportExpiryDate(args.expiryDate);
-    await ctx.db.patch("passportDetails", args.passportId, {
-      expiryDate,
-      updatedAt: Date.now(),
-    });
     if (passport) {
-      await ctx.db.patch("travellers", passport.travellerId, { passportExpiryDate: expiryDate });
-      await syncTravellerCounts(ctx, passport.travellerId);
+      await saveReadExpiryDate(ctx, passport, expiryDate);
       await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
     }
     return null;

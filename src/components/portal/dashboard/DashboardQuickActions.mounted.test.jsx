@@ -89,4 +89,34 @@ describe("DashboardQuickActions", () => {
     expect(await leads("operations", both)).toEqual(["Create proposal", "proposal"]);
     expect(await leads("ticketing", [P.MANAGE_PROPOSALS])).toEqual(["Create proposal", "proposal"]);
   });
+
+  test("Add expense is a quiet button where the day has other work, and still works", async () => {
+    const look = async (personaId, allowed = [P.CREATE_EXPENSES]) => {
+      const openModal = mock(() => undefined);
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      const has = (permission) => allowed.includes(permission);
+      await act(async () =>
+        root.render(<DashboardQuickActions has={has} openModal={openModal} personaId={personaId} />)
+      );
+      const first = container.querySelector("button");
+      await act(async () => first.click());
+      const isLoud = first.className.includes("portal-primary-btn");
+      await act(async () => root.unmount());
+      container.remove();
+      return [first.textContent.trim(), openModal.mock.lastCall[0], isLoud];
+    };
+    const quiet = ["Add expense", "expense", false];
+    const loud = ["Add expense", "expense", true];
+    expect(await look("operations")).toEqual(quiet);
+    expect(await look("finance")).toEqual(quiet);
+    expect(await look("hr")).toEqual(quiet);
+    expect(await look("sales")).toEqual(loud);
+    expect(await look("contracting")).toEqual(loud);
+    expect(await look("ticketing")).toEqual(loud);
+    expect(await look("director")).toEqual(loud);
+    const both = [P.MANAGE_JOB_CARDS, P.CREATE_EXPENSES];
+    expect(await look("finance", both)).toEqual(["Create job card", "jobCard", true]);
+  });
 });

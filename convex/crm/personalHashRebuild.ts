@@ -182,7 +182,8 @@ async function planPassports(ctx: QueryCtx, options: PageOptions) {
       page,
       numbers.map(({ _id, before, patch }) => async (write) => {
         await keepOldValue(write, "passports", _id, { after: { ...before, ...patch }, before });
-        await write.db.patch("passportDetails", _id, patch);
+        const { lastFour, passportNumberHash } = { ...before, ...patch };
+        await write.db.patch("passportDetails", _id, { lastFour, passportNumberHash });
       })
     ),
     notes: {

@@ -43,9 +43,7 @@ import { createActivity, jobCardRecordGrant, PERMISSIONS, type PortalAccess } fr
 import { chooseWhatIsSaidAgain } from "./lib/changeMarks";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 import { stillNotRecorded } from "./lib/notRecordedFields";
-import { pendingPassportCheck } from "./lib/passportCheckRules";
 import { passportFieldNames, passportFieldWords } from "./lib/passportFields";
-import { passportCopies } from "./lib/passportThere";
 import { writtenRoom } from "./lib/roomText";
 import { normalizeEmail } from "./lib/staffAccess";
 import {
@@ -60,11 +58,12 @@ import { withoutIdleTime } from "./lib/unchangedRow";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import {
   endPassportCheckOnRename,
-  keepNumberBefore,
+  type ImportedPassport,
   type PassportWritePlan,
   passportDetailsOf,
   planPassportWrite,
   readPassportPayload,
+  saveImportedPassport,
 } from "./passportDetailsWrite";
 import { keepOldValue, oldValue } from "./personalHashKept";
 import { insertImportedPnr, syncPnrSeatsAfterImport } from "./pnrCommands";
@@ -1486,11 +1485,6 @@ export function importedPassportMessage(
   return [plan?.message, endsCheck && RENAME_ENDS_CHECK_MESSAGE].filter(Boolean).join(" ");
 }
 
-interface ImportedPassport {
-  existing: Doc<"passportDetails"> | null;
-  plan: PassportWritePlan;
-}
-
 /** Plans the passport of one row before the import writes anything about its guest. */
 async function importedPassportOf(
   ctx: MutationCtx,
@@ -1504,97 +1498,6 @@ async function importedPassportOf(
     message: importedPassportMessage(row, guest, existing, plan),
     passport: plan && { existing, plan },
   };
-}
-
-async function saveImportedPassport(
-  ctx: MutationCtx,
-  {
-    access,
-    now,
-    passport: { existing, plan },
-    travellerId,
-  }: {
-    access: PortalAccess;
-    now: number;
-    passport: ImportedPassport;
-    travellerId: Id<"travellers">;
-  }
-) {
-  const actor = { authUserId: access.authUserId };
-  const saved = plan.kind === "save" ? plan.details : null;
-  // Details the sheet says again are the last upload's own, unless a person settled them.
-  const importedAt =
-    existing && !existing.checkStatus && plan.kind === "keep" && !plan.differs
-      ? existing.updatedAt
-      : existing?.importedAt;
-  if (plan.kind === "save") {
-    const { driveFileId, encryptedPayload, expiryDate, lastFour, passportNumberHash } =
-      plan.details;
-    const record = {
-      driveFileId,
-      encryptedPayload,
-      expiryDate,
-      importedAt: now,
-      lastFour,
-      passportNumberHash,
-      ...pendingPassportCheck(existing, now),
-      checkWarnings: plan.warnings,
-      status: "Received",
-      updatedAt: now,
-    };
-    if (existing) {
-      await patchWithE2eOwnership(ctx, "passportDetails", existing._id, record, actor);
-    }
-    const passportId =
-      existing?._id ??
-      (await insertWithE2eOwnership(
-        ctx,
-        "passportDetails",
-        { ...record, createdAt: now, createdBy: access.authUserId ?? "unknown", travellerId },
-        actor
-      ));
-    await keepNumberBefore(ctx, passportId, existing, plan.details);
-  } else if (
-    existing &&
-    plan.kind === "keep" &&
-    (plan.details.passportNumberHash !== existing.passportNumberHash ||
-      plan.details.lastFour !== existing.lastFour ||
-      importedAt !== existing.importedAt)
-  ) {
-    const { lastFour, passportNumberHash } = plan.details;
-    await patchWithE2eOwnership(
-      ctx,
-      "passportDetails",
-      existing._id,
-      { importedAt, lastFour, passportNumberHash },
-      actor
-    );
-    await keepNumberBefore(ctx, existing._id, existing, plan.details);
-  }
-  // What the saved details say. Details that stay as they are keep their picture and its scan.
-  const copies =
-    "details" in plan
-      ? await passportCopies({ ...plan.details, storageId: existing?.storageId })
-      : null;
-  const guest = await ctx.db.get("travellers", travellerId);
-  await patchWithE2eOwnership(
-    ctx,
-    "travellers",
-    travellerId,
-    withoutIdleTime(guest ?? {}, {
-      ...propertiesWhen(saved, () => ({
-        passportCheckStatus: "pending",
-        ...copies?.marks,
-        passportExpiryDate: saved?.expiryDate,
-      })),
-      // Details without a number are no passport yet, so the status stays.
-      ...propertiesWhen(copies?.isThere ?? true, () => ({
-        passportStatus: "Received",
-      })),
-      updatedAt: now,
-    }),
-    actor
-  );
 }
 
 /** The guest a row means, the Travel Batch it gives them, and what of the row the saved values leave. */

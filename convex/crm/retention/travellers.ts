@@ -23,6 +23,7 @@ import {
 import { RETENTION_PERIODS, retentionCutoff, tripRetentionVerdict } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
 import { buildTravellerListSearchText, markListSearchDirty } from "../listSearch";
+import { forgetPassportCopies } from "../passportDetailsWrite";
 import { forgetScannedDetails } from "../passportScanRowDetails";
 import { forgetKeptOf } from "../personalHashKept";
 import { NO_MINOR_STATUS } from "../travellerGuardianConsent";
@@ -146,16 +147,11 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     gender: undefined,
     givenName: undefined,
     guestCompanions: undefined,
-    hasPassportScan: false,
     hotelAllocation: undefined,
     importedValues: undefined,
     importKey: undefined,
     lastChanges: undefined,
     marketingConsentNote: undefined,
-    passportCheckStatus: undefined,
-    passportDetailsOnly: undefined,
-    passportExpiryDate: undefined,
-    passportPictureMissing: undefined,
     retentionAnonymisedAt: complete ? now : undefined,
     sourceDealerName: undefined,
     sourceDescription: undefined,
@@ -165,6 +161,7 @@ async function anonymiseTraveller(ctx: MutationCtx, traveller: Doc<"travellers">
     surname: undefined,
     updatedAt: now,
   };
+  await forgetPassportCopies(ctx, traveller._id);
   await ctx.db.patch("travellers", traveller._id, {
     ...patch,
     listSearchText: buildTravellerListSearchText(

@@ -171,3 +171,15 @@ test("The day a passport runs out is written out, and sorted by the day", () => 
   expect(sorted(false)).toEqual(["", "2031-12-01", "2032-02-05", "2032-06-23"]);
   expect(sorted(true)).toEqual(["2032-06-23", "2032-02-05", "2031-12-01", ""]);
 });
+
+test("Who travels on a passport the visa desk checked is not under Cannot travel, and still to renew", () => {
+  const day = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const ends = { passportExpiryDate: day(100), travelStartDate: day(30) };
+  const fits = allowedFilters(OFFICE).find(({ id }) => id === "expiry")?.fits;
+  const one = line("one", { ...ends, id: fromPartial<Person["id"]>("one") });
+  const passportsVisaDeskChecked = [one.person.id];
+  const checked = { ...one, trip: { ...one.trip, passportsVisaDeskChecked } };
+  const words = ["Cannot travel", "Renew soon"];
+  expect(words.map((word) => fits?.(one, word))).toEqual([true, false]);
+  expect(words.map((word) => fits?.(checked, word))).toEqual([false, true]);
+});

@@ -75,6 +75,33 @@ async function requireKind(ctx: QueryCtx, kind: RecoveryKind) {
 const jobHref = (jobCardId: string) => `/portal/job-cards/${encodeURIComponent(jobCardId)}`;
 const startedBy = (access: PortalAccess) => access.authUserId ?? access.email;
 
+const IMPORTS_LOOKED_AT = 200;
+
+/** Nothing is left and nothing was refused. A refused row is not in, though nobody works on it any more. */
+const isWholeIn = ({
+  failed,
+  remaining,
+}: Pick<Doc<"passengerImportOperations">, "failed" | "remaining">) =>
+  remaining === 0 && failed === 0;
+
+/** Every row is in, by this import or by another of the same sheet on the same trip. */
+async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperations">) {
+  if (isWholeIn(operation)) {
+    return true;
+  }
+  const ofTrip = await ctx.db
+    .query("passengerImportOperations")
+    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", operation.jobCardId))
+    .order("desc")
+    .take(IMPORTS_LOOKED_AT);
+  return ofTrip.some(
+    (other) =>
+      other._id !== operation._id &&
+      other.sourceDigest === operation.sourceDigest &&
+      isWholeIn(other)
+  );
+}
+
 async function stuckImport(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -91,7 +118,7 @@ async function stuckImport(
     return null;
   }
   const job = await getVisibleJob(ctx, access, operation.jobCardId);
-  return job
+  return job && !(await isSheetIn(ctx, operation))
     ? {
         count: operation.remaining,
         href: jobHref(operation.jobCardId),

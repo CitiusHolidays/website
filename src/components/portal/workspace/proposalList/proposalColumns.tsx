@@ -1,7 +1,11 @@
 import { formatMoney } from "@convex/lib/money";
 import { formatDisplayDate } from "@/lib/formatDate";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
-import { getProposalAttention, proposalWorkflowLabel } from "@/lib/portal/proposalListPresentation";
+import {
+  getProposalAttention,
+  proposalBadgeStatus,
+  proposalWorkflowLabel,
+} from "@/lib/portal/proposalListPresentation";
 import { FirstFileCell } from "../FirstFileCell";
 import type { PortalProposalListRow, ProposalsViewProps } from "../portalViewTypes";
 import { openFinalizedProposalPdf, openQueryAttachment } from "../portalWorkspaceListHelpers";
@@ -125,7 +129,11 @@ export function proposalColumns({
       kind: "status",
       label: "Status",
       render: (row) => (
-        <StatusBadge domain="proposal" label={proposalWorkflowLabel(row)} status={row.status} />
+        <StatusBadge
+          domain="proposal"
+          label={proposalWorkflowLabel(row)}
+          status={proposalBadgeStatus(row)}
+        />
       ),
       sortValue: (row) => proposalWorkflowLabel(row),
     },

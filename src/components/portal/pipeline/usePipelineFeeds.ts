@@ -106,7 +106,11 @@ function useColumnFeed(request: ColumnRequest | undefined): PipelineFeed {
 }
 
 /** The first pages of every open column, each read by its own stage. A folded column reads nothing. */
-export function usePipelineFeeds(workspace: BoardWorkspace): PipelineBoardData {
+export function usePipelineFeeds(
+  workspace: BoardWorkspace,
+  /** Null while it is not known yet: a phone then waits, and shows no empty stage. */
+  startStage: string | null
+): PipelineBoardData {
   const { allowed, dateRange, jobCardFilter, listFilterConfig, pipelineFilters, search } =
     workspace;
   const mode = workspace.pipelineMode ?? "sales";
@@ -116,7 +120,16 @@ export function usePipelineFeeds(workspace: BoardWorkspace): PipelineBoardData {
   const scope = boardScope(workspace, mode);
   const cards = { beside, dateRange, jobCardFilter, search };
   const shown =
-    allowed && !boardFolded ? boardStages({ isFolded, phone, pickedStage: picked, stages }) : [];
+    allowed && !boardFolded
+      ? boardStages({
+          isFolded,
+          phone,
+          pickedStage: picked,
+          stages,
+          startStage: startStage ?? "",
+        })
+      : [];
+  const waits = phone && !picked && startStage === null;
   const open = new Set(shown.filter(({ state }) => isOpenColumn(state)).map(({ stage }) => stage));
 
   const shownRows = (rows: PipelineRow[], loaded: CardsRequest): PipelineRow[] =>
@@ -134,7 +147,7 @@ export function usePipelineFeeds(workspace: BoardWorkspace): PipelineBoardData {
     const stage = stages[index];
     return stage && open.has(stage)
       ? {
-          args: pipelineFilters ? columnArgs(pipelineFilters, beside, mode, stage) : null,
+          args: pipelineFilters && !waits ? columnArgs(pipelineFilters, beside, mode, stage) : null,
           cards,
           pageSize: PAGE_SIZE[mode],
           scope: scope && `${stage} ${scope}`,
@@ -162,5 +175,6 @@ export function usePipelineFeeds(workspace: BoardWorkspace): PipelineBoardData {
     feeds,
     rows: placeRows(mode, feeds).map(({ row }) => row),
     scope: movesScope(cards, scope),
+    startStage: startStage ?? "",
   };
 }

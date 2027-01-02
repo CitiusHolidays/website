@@ -89,6 +89,25 @@ export function passportDateState({
   return ends < lastDay ? "endsBeforeTripOver" : "endingSoon";
 }
 
+/**
+ * The expiry dates somebody still has to look at: all but those of `checked`, which the visa desk
+ * checked, as long as such a passport outlasts the trip. Both lists hold one date for each person.
+ */
+export function withoutVisaDeskChecked(
+  dates: readonly string[],
+  checked: readonly string[],
+  trip: { lastDay: string; today: string }
+) {
+  const left = [...dates];
+  for (const expiryDate of checked) {
+    const at = left.indexOf(expiryDate);
+    if (at >= 0 && passportDateState({ expiryDate, ...trip }) === "endingSoon") {
+      left.splice(at, 1);
+    }
+  }
+  return left;
+}
+
 /** Strip encrypted passport sentinel values for display/export. */
 export function cleanPassportField(value?: string | null) {
   const text = String(value ?? "").trim();

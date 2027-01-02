@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useMemo } from "react";
-import { proposalWorkflowLabel } from "@/lib/portal/proposalListPresentation";
+import { proposalBadgeStatus, proposalWorkflowLabel } from "@/lib/portal/proposalListPresentation";
 import { useTrackedPaginatedQuery, useTrackedQuery } from "@/lib/portal/trackedConvexSubscriptions";
 import type { PortalProposalListRow } from "../../workspace/portalViewTypes";
 import {
@@ -114,7 +114,7 @@ function ProposalDocument({
           <StatusBadge
             domain="proposal"
             label={proposalWorkflowLabel(proposal)}
-            status={proposal.status}
+            status={proposalBadgeStatus(proposal)}
           />
         }
       />

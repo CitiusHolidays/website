@@ -27,8 +27,8 @@ export function PipelineListHead({
   const totals = use(PipelineTotalsContext);
   const { label, pick, picked, stages, totalsHidden } = boardStage(workspace);
   // A phone always shows one stage. Pressing it again keeps it, and loads it alone.
-  const shown = picked || (phone ? (stages[0] ?? "") : "");
   const board = use(PipelineBoardContext);
+  const shown = picked || (phone ? board?.startStage || (stages[0] ?? "") : "");
   const feeds = Object.values(board?.feeds ?? {});
   const rows = board?.rows ?? [];
   // A folded board loads nothing, and no cards yet is not "0 records" while they are on their way.

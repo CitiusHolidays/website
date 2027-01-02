@@ -31,7 +31,6 @@ export function buildJobCardCommandCenter(payload = {}) {
   const travellers = payload.travellers ?? [];
   const tickets = payload.tickets ?? [];
   const visas = payload.visaRecords ?? [];
-  const hotels = payload.hotels ?? [];
   const rooming = payload.rooming ?? [];
   const invoices = payload.invoices ?? [];
   const tasks = payload.checklistTasks ?? [];
@@ -57,7 +56,7 @@ export function buildJobCardCommandCenter(payload = {}) {
       tickets.filter((row) => row.ticketStatus === "Issued").length,
       Math.max(tickets.length, travellerTotal)
     ),
-    section("hotels", "Hotels/rooming", rooming.length || hotels.length, travellerTotal),
+    section("hotels", "Hotels/rooming", payload.withRoom ?? rooming.length, travellerTotal),
     section("tourManager", "Tour manager", job.tourManagerName ? 1 : 0, 1),
     section(
       "finance",

@@ -56,6 +56,11 @@ export function stageCount(totals: StageTotals | undefined, stage: string): Show
   }
 }
 
+/** The first stage known to hold queries; blank when all are empty or not counted. */
+export function firstFilledStage(totals: StageTotals | undefined, stages: readonly string[]) {
+  return stages.find((stage) => (stageCount(totals, stage).weight ?? 0) > 0) ?? "";
+}
+
 /** Says in words which stages show a dash. */
 export function unavailableTotalsNote(totals: StageTotals | undefined) {
   const stages = (totals?.stages ?? [])

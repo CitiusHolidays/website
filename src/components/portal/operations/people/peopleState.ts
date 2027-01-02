@@ -89,7 +89,8 @@ export function saveColumns(next: readonly string[] | null) {
 type LineTrip = Pick<
   Departure,
   "clientName" | "jobCardId" | "jobCode" | "passportsRunningOut" | "steps" | "travelBatchId"
->;
+> &
+  Partial<Pick<Departure, "passportsVisaDeskChecked">>;
 export interface PersonLine {
   person: Person;
   trip: LineTrip;
@@ -295,14 +296,15 @@ const EXPIRY_WORDS = {
   unknown: "Not known",
   warning: "Renew soon",
 } satisfies Record<string, string>;
-const expiryText = ({ person }: PersonLine) =>
-  lookUp(
-    EXPIRY_WORDS,
-    getPassportExpiryInfo({
-      expiryDate: person.passportExpiryDate,
-      travelDate: person.travelStartDate || person.travelDate,
-    }).level
-  );
+function expiryText({ person, trip }: PersonLine) {
+  const { level } = getPassportExpiryInfo({
+    expiryDate: person.passportExpiryDate,
+    travelDate: person.travelStartDate || person.travelDate,
+  });
+  // The visa desk said that they can travel, and a passport that ends so soon is still to renew.
+  const isChecked = trip.passportsVisaDeskChecked?.some((id) => id === person.id);
+  return lookUp(EXPIRY_WORDS, level === "critical" && isChecked ? "warning" : level);
+}
 
 const PEOPLE_FILTERS: readonly PeopleFilter[] = [
   {

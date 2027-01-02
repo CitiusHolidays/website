@@ -600,5 +600,19 @@
       "count": 1,
       "reason": "Old: deletes an event it has just read. Name the table when next edited."
     }
+  },
+  "passport-details": {
+    "convex/crm/importProcessor.ts": {
+      "count": 1,
+      "reason": "The fields of a guest from a sheet are gathered by name; the passport ones are saved by saveImportedPassport."
+    },
+    "convex/crm/retention/travellers.ts": {
+      "count": 1,
+      "reason": "Erases the person when the keeping time is over. The passport's fields go by forgetPassportCopies just before."
+    },
+    "convex/crm/travellers.ts": {
+      "count": 1,
+      "reason": "The traveller edit takes its own form's fields, and none of them is of the passport's dates."
+    }
   }
 }

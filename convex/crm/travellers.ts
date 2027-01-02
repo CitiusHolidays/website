@@ -74,7 +74,7 @@ import {
   mapInBoundedBatches,
   paginateRanges,
 } from "./paginationPolicy";
-import { endPassportCheckOnRename } from "./passportDetailsWrite";
+import { endPassportCheckOnRename, forgetVisaDeskNote } from "./passportDetailsWrite";
 import { classifyPassportExpiryUrgency, normalizePassportExpiryDate } from "./passportExpiry";
 import {
   canReadPassportExpiryInStaffWorkspace,
@@ -1733,6 +1733,7 @@ export async function deleteTravellerRecord(
     forgetKeptOf(ctx, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
     forgetTripPassports(ctx, travellerId),
+    forgetVisaDeskNote(ctx, travellerId),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {
       mode: "all",
       stage: "passportDetails",

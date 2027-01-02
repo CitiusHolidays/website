@@ -20,6 +20,7 @@ import {
   dayRange,
   fullDay,
   groupName,
+  newPassportThing,
   personName,
   tripThing,
   waitingPassportsStay,
@@ -39,7 +40,7 @@ import {
 } from "../people/peopleWords";
 import { isGoing, isInGroup, type Person, useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type Save, type TripPanelProps, useSave } from "./panelParts";
-import { usePerson, useVisaRecord } from "./usePerson";
+import { usePassportOffer, usePerson, useVisaRecord } from "./usePerson";
 import { usePicture } from "./usePicture";
 import { useSaveAgain } from "./useSaveAgain";
 import { useSetVisas } from "./VisasPanel";
@@ -561,26 +562,108 @@ function PersonPresses({
   );
 }
 
-/** Why To do asks somebody to look at the day this passport ends. */
-function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
+type PassportWork = ReturnType<typeof usePassportWork>;
+/** What the server says can be done about the end of this passport, live, and the presses that do it. */
+function usePassportWork(person: Person, trip: Departure, save: Save) {
+  const { finish, thing } = useOperations();
+  const toast = usePortalToast();
+  const offer = usePassportOffer(person.id, trip);
+  const note = useMutation(api.crm.passportCheck.noteVisaDeskCheck);
+  const remove = useMutation(api.crm.passportCheck.removeVisaDeskCheck);
+  const name = personName(person.fullName);
+  const takeOff = async (at: number) => {
+    const answer = await remove({ at, travellerId: person.id });
+    if (!answer.changed) {
+      toast.error(`The visa desk check of ${name} was changed again since, so that stays.`);
+    }
+    return answer;
+  };
+  return {
+    isBusy: save.busy,
+    noteVisaDesk: async (revision: number) => {
+      let undo: (() => Promise<object>) | undefined;
+      const isSaved = await save.run(async () => {
+        const { at, changed } = await note({ revision, travellerId: person.id });
+        // A colleague had noted it already: that is theirs to take off.
+        undo = changed ? () => takeOff(at) : undefined;
+      });
+      if (isSaved) {
+        finish({ message: `The visa desk checked ${name}'s passport.`, next: thing?.key, undo });
+      }
+    },
+    offer,
+    takeOff: (at: number) => save.run(() => takeOff(at)),
+  };
+}
+
+function NewPassportLink({ person, trip }: { person: Person; trip: Departure }) {
   const { open } = useOperations();
-  const found = trip.passportsRunningOut.find(({ id }) => id === person.id);
-  if (!(found && person.passportExpiryDate)) {
+  return (
+    <Button
+      className="ops-link"
+      onClick={() => open(newPassportThing(trip, person.id))}
+      type="button"
+    >
+      Type the new passport
+    </Button>
+  );
+}
+
+/** Why To do asks somebody to look at the day this passport ends, and what they can do about it. */
+function PassportEnds({
+  person,
+  trip,
+  work: { offer, isBusy, noteVisaDesk },
+}: {
+  person: Person;
+  trip: Departure;
+  work: PassportWork;
+}) {
+  const { open } = useOperations();
+  // The list names fifty people at most, and the server answers for this one.
+  const state = offer
+    ? offer.state
+    : trip.passportsRunningOut.find(({ id }) => id === person.id)?.state;
+  if (!(state && person.passportExpiryDate)) {
     return null;
   }
   const day = fullDay(person.passportExpiryDate);
-  const say = {
-    ended: `This passport has ended, on ${day}. Ask for the new one.`,
-    endingSoon: `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`,
-    endsBeforeTripOver: `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`,
-    looksWrong: `The passport dates look wrong: it is saved as ending on ${day}. Look at the passport.`,
-  } satisfies Record<typeof found.state, string>;
+  const [fact, todo] = {
+    ended: [`This passport has ended, on ${day}.`, "Ask for the new one."],
+    endingSoon: [
+      `This passport is ending soon, on ${day}. That is less than six months after the trip.`,
+      "Ask the visa desk if they can travel.",
+    ],
+    endsBeforeTripOver: [
+      `This passport is ending soon, on ${day}. That is before the trip is over.`,
+      "Ask for the new one.",
+    ],
+    looksWrong: [
+      `The passport dates look wrong: it is saved as ending on ${day}.`,
+      "Look at the passport.",
+    ],
+  }[state];
+  if (offer && !offer.isReadable) {
+    return (
+      <p className="ops-doubt">
+        {fact} Its saved details cannot be read, so type them in the passport check.
+        <span className="flex flex-wrap gap-x-4">
+          <Button
+            className="ops-link"
+            onClick={() => open(tripThing("compare", trip, person.id))}
+            type="button"
+          >
+            Open the passport check
+          </Button>
+        </span>
+      </p>
+    );
+  }
   return (
     <p className="ops-doubt">
-      {say[found.state]}
-      {found.state === "looksWrong" ? (
-        <>
-          {" "}
+      {fact} {todo}
+      <span className="flex flex-wrap gap-x-4">
+        {state === "looksWrong" ? (
           <Button
             className="ops-link"
             onClick={() => open(datesThing(trip, person.id))}
@@ -588,8 +671,48 @@ function PassportEnds({ person, trip }: { person: Person; trip: Departure }) {
           >
             Correct the dates
           </Button>
-        </>
-      ) : null}
+        ) : null}
+        {offer?.canNote ? (
+          <Button
+            className="ops-link"
+            disabled={isBusy}
+            onClick={() => noteVisaDesk(offer.revision)}
+            type="button"
+          >
+            Visa desk checked
+          </Button>
+        ) : null}
+        {offer?.canReplace ? <NewPassportLink person={person} trip={trip} /> : null}
+      </span>
+    </p>
+  );
+}
+
+/** Who noted that the visa desk checked this passport, and on which day. */
+function VisaDeskNote({
+  person,
+  trip,
+  work: { offer, isBusy, takeOff },
+}: {
+  person: Person;
+  trip: Departure;
+  work: PassportWork;
+}) {
+  if (!offer?.noted) {
+    return null;
+  }
+  const { at, byName, day } = offer.noted;
+  return (
+    <p className="ops-why">
+      Visa desk checked, noted by {byName} on {fullDay(day)}.
+      <span className="flex flex-wrap gap-x-4">
+        {offer.canTakeOff ? (
+          <Button className="ops-link" disabled={isBusy} onClick={() => takeOff(at)} type="button">
+            Take it off
+          </Button>
+        ) : null}
+        {offer.canReplace && !offer.state ? <NewPassportLink person={person} trip={trip} /> : null}
+      </span>
     </p>
   );
 }
@@ -611,6 +734,7 @@ function PersonForm({
   const updateCall = useMutation(api.crm.travellers.updateCallingStatus);
   const setVisas = useSetVisas();
   const save = useSave();
+  const work = usePassportWork(person, trip, save);
   const [before] = useState(() => draftFrom(person));
   const [draft, setDraft] = useState(before);
   const visaNotes = useVisaNotes(person.id);
@@ -666,7 +790,8 @@ function PersonForm({
       {isOff ? (
         <p className="ops-doubt">Not travelling. Not counted for passports, visas or rooms.</p>
       ) : null}
-      <PassportEnds person={person} trip={trip} />
+      <PassportEnds person={person} trip={trip} work={work} />
+      <VisaDeskNote person={person} trip={trip} work={work} />
       <h4 className="ops-sub">On this trip</h4>
       <TripFields {...fields}>{visaNotes.field}</TripFields>
       <ChildFields {...fields} />

@@ -27,9 +27,9 @@ import {
   tripRetentionVerdict,
 } from "../lib/retentionSchedule";
 import { tripEndLookup } from "../lib/retentionTrips";
+import { forgetPassportCopies } from "../passportDetailsWrite";
 import { forgetScannedDetails } from "../passportScanRowDetails";
 import { forgetKeptOf } from "../personalHashKept";
-import { syncTravellerCounts } from "../tripCounts";
 import { eraseTrip, nextToErase } from "../tripPassportCleanup";
 import { forgetTripPassports, lastTouched } from "../tripPassportErase";
 
@@ -75,14 +75,7 @@ async function deletePassport(
   await forgetScannedDetails(ctx, { guestLeaves: false, passports: [passport], traveller });
   await forgetTripPassports(ctx, traveller._id, noticeCutoff(asOf));
   await deleteStorageWhenUnreferenced(ctx, passport.storageId);
-  await ctx.db.patch("travellers", passport.travellerId, {
-    hasPassportScan: false,
-    passportCheckStatus: undefined,
-    passportDetailsOnly: undefined,
-    passportExpiryDate: undefined,
-    passportPictureMissing: undefined,
-  });
-  await syncTravellerCounts(ctx, passport.travellerId);
+  await forgetPassportCopies(ctx, passport.travellerId);
   await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
 }
 

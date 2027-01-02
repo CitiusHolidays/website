@@ -59,13 +59,16 @@ export function boardStages({
   phone,
   pickedStage,
   stages,
+  startStage,
 }: {
   isFolded: (stage: string) => boolean;
   phone: boolean;
   pickedStage: string;
   stages: readonly string[];
+  /** What a phone shows until a stage is picked. */
+  startStage: string;
 }) {
-  const picked = stages.includes(pickedStage) ? pickedStage : phone && stages[0];
+  const picked = stages.includes(pickedStage) ? pickedStage : phone && (startStage || stages[0]);
   return stages.flatMap((stage, stageIndex) => {
     let state: PipelineColumnState = isFolded(stage) ? "strip" : "open";
     if (picked) {

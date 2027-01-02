@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import {
   type Departure,
@@ -14,18 +15,49 @@ import {
 } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PassportDates } from "./PassportDatesPanel";
-import { PanelBody, type TripPanelProps } from "./panelParts";
+import { PanelBody, PanelMessage, type TripPanelProps } from "./panelParts";
+import { usePassportOffer } from "./usePerson";
 
 /**
- * The list of people, or behind a name (`wrong.<person>`) the two dates of one of them. A passport that
- * ends is another matter: the new one has a new number too, so its list leads to the person.
+ * The list of people, or behind a name the passport of one of them: `wrong.<person>` has the two dates, and
+ * `new.<person>` the number and the dates of their new passport.
  */
 export function ExpiryPanel({ id, trip }: TripPanelProps) {
   const [name, personId] = id.split(".");
-  return name === "wrong" && personId ? (
-    <PassportDates personId={personId} trip={trip} />
+  if (personId && name === "new") {
+    return <PassportDates isNew personId={personId} trip={trip} />;
+  }
+  return personId && name === "wrong" ? (
+    <WrongDates personId={personId} trip={trip} />
   ) : (
     <PeopleOfList isWrong={name === "wrong"} trip={trip} />
+  );
+}
+
+/**
+ * The two dates of somebody whose dates look wrong. An old link to somebody else's leads to the person.
+ * The server answers for this one, because the list names fifty people at most. Who was wrong when this
+ * opened stays here, so that the words after a save are read.
+ */
+function WrongDates({ personId, trip }: { personId: string; trip: Departure }) {
+  const { finish } = useOperations();
+  const offer = usePassportOffer(personId, trip);
+  const [isWrong, setWrong] = useState<boolean | null>(null);
+  if (isWrong === null && offer !== undefined) {
+    // Without saved details there is only what the list says.
+    const isListed = passportDatePeople(trip).wrong.some(({ id }) => id === personId);
+    setWrong(offer ? offer.state === "looksWrong" : isListed);
+  }
+  const leadOn = useEffectEvent(() => finish({ next: tripThing("person", trip, personId) }));
+  useEffect(() => {
+    if (isWrong === false) {
+      leadOn();
+    }
+  }, [isWrong]);
+  return isWrong ? (
+    <PassportDates personId={personId} trip={trip} />
+  ) : (
+    <PanelMessage busy>Opening…</PanelMessage>
   );
 }
 

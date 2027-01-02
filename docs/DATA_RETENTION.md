@@ -64,7 +64,8 @@ panel.
   ticks are deleted when that traveller is anonymised, and so is their number for
   [phone messages](CUSTOMER_PHONE_MESSAGES.md) unless it was used again within the period. A record that staff took the
   trip away from them loses the traveller and the reasons; the account stays shut out. A parent who deletes their account takes their consent records with it.
-- **Passport scans.** The whole `passportDetails` row goes: the encrypted payload, number hash,
+- **Passport scans.** The note that the visa desk checked it (`passportVisaDeskChecks`) goes with a passport. The whole
+  `passportDetails` row goes: the encrypted payload, number hash,
   last four digits, expiry date, file name, the Drive file id of the scan the details were read
   from, and the staff check with who made it
   ([ADR 0022](adr/0022-passport-details-from-the-scan-and-a-staff-check.md)). The last four digits only help staff recognise the

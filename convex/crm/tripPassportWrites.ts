@@ -23,11 +23,11 @@ import { isAddedUntouched, isExpiryUntouched } from "./lib/untouchedByStaff";
 import { jobCardRecordsWithNumber } from "./passportCheck";
 import {
   passportDetailsOf,
-  patchPassportTraveller,
   planPassportWrite,
   readPassportPayload,
   savePassportDetails,
   storedDetailsOf,
+  travellerWithoutPassport,
 } from "./passportDetailsWrite";
 import { forgetKeptOf } from "./personalHashKept";
 import { rebuiltNumber } from "./personalHashRebuild";
@@ -538,15 +538,7 @@ async function detailsAsBefore(
   } else {
     await ctx.db.delete("passportDetails", details._id);
     await forgetKeptOf(ctx, [details._id]);
-    await patchPassportTraveller(ctx, details.travellerId, {
-      hasPassportScan: false,
-      passportCheckStatus: undefined,
-      passportDetailsOnly: undefined,
-      passportExpiryDate: undefined,
-      passportPictureMissing: undefined,
-      passportStatus: before.passportStatus ?? "Pending",
-      updatedAt: Date.now(),
-    });
+    await travellerWithoutPassport(ctx, details.travellerId, before.passportStatus);
   }
 }
 

@@ -24,6 +24,8 @@ export interface PipelineBoardData {
   rows: readonly PipelineRow[];
   /** Changes with the pipeline, the filters and the search: whatever decides which cards belong. */
   scope: string;
+  /** What a phone shows until a stage is picked: the first one with queries. */
+  startStage: string;
 }
 
 /** The board's cards, read by its columns, its head and the record drawer. */

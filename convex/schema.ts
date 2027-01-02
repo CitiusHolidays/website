@@ -2570,6 +2570,23 @@ export default defineSchema({
     .index("by_lastFour", ["lastFour"])
     .index("by_storageId", ["storageId"]),
 
+  /**
+   * The visa desk checked this passport, which ends soon after the trip: one row for a traveller at most. It
+   * counts only for the `revision` of `passportDetails` it names. A table of its own, because the version
+   * before does not know it: Convex lets that version come back, and it ends a note by moving the revision.
+   */
+  passportVisaDeskChecks: defineTable({
+    at: v.number(),
+    by: v.id("staffUsers"),
+    // Their name then, for when their staff record is gone.
+    byName: v.string(),
+    jobCardId: v.id("jobCards"),
+    revision: v.number(),
+    travellerId: v.id("travellers"),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_travellerId", ["travellerId"]),
+
   // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
   // passport fields as ciphertext until staff review the row. Purged 90 days after the
   // trip, as passport scans are.

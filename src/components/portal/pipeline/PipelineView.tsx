@@ -38,7 +38,7 @@ import { usePipelineFolds } from "./usePipelineFolds";
 import { usePipelineMoves } from "./usePipelineMoves";
 
 const pickNothing = () => undefined;
-const NO_BOARD: PipelineBoardData = { feeds: {}, rows: [], scope: "" };
+const NO_BOARD: PipelineBoardData = { feeds: {}, rows: [], scope: "", startStage: "" };
 const NO_CARDS: PipelineCardFacts[] = [];
 
 const pipelineCollisionDetection: CollisionDetection = (args) =>
@@ -196,6 +196,7 @@ export function PipelineView({
     phone,
     pickedStage,
     stages: pipelineStages(mode),
+    startStage: data.startStage,
   }).map((column) => ({
     ...column,
     cards: cardsOf.get(column.stage) ?? NO_CARDS,

@@ -253,30 +253,60 @@ async function linkedQueriesWithLinks(ctx: QueryCtx, proposal: Doc<"proposals">)
   return { linked, linkedQueries };
 }
 
+const isSentForItsOnlyQuery = ({ linkedQueryCount, status }: Doc<"proposals">) =>
+  status === "Sent" && linkedQueryCount === 1;
+
+/** The linked Queries with their links. A Proposal sent for its only Query needs no link read. */
+async function linkedQueriesOf(ctx: QueryCtx, proposal: Doc<"proposals">) {
+  const only =
+    isSentForItsOnlyQuery(proposal) && proposal.queryId
+      ? await ctx.db.get("queries", proposal.queryId)
+      : null;
+  return only ? { linked: [], linkedQueries: [only] } : await linkedQueriesWithLinks(ctx, proposal);
+}
+
+/** How the orders of the linked Queries ended, of those this person sees. */
+function decisionsOf(
+  access: PortalAccess,
+  proposal: Doc<"proposals">,
+  linkedQueries: readonly Doc<"queries">[]
+) {
+  const outcomes = linkedQueries
+    .filter((query) => canSeeQueryRecord(access, query))
+    .map((query) => {
+      const outcome = finalOrderOutcome(query);
+      const chosen = query.acceptedProposalId;
+      return outcome === "Order Confirmed" && chosen && chosen !== proposal._id
+        ? "elsewhere"
+        : outcome;
+    });
+  return {
+    confirmed: outcomes.filter((outcome) => outcome === "Order Confirmed").length,
+    elsewhere: outcomes.filter((outcome) => outcome === "elsewhere").length,
+    lost: outcomes.filter((outcome) => outcome === "Order Lost").length,
+    total: outcomes.length,
+  };
+}
+
 /**
- * What this person may do with the Proposal as it stands now, by the rules the commands use: change
+ * How its orders ended, and what this person may do with the Proposal as it stands now, by the rules the commands use: change
  * it, delete it, and the linked Queries it can still be sent to Sales for.
  */
-async function proposalPermissions(
-  ctx: QueryCtx,
-  access: PortalAccess,
-  proposal: Doc<"proposals">
-) {
-  const nothing = { canDelete: false, canEdit: false, queriesToSend: [] };
-  const sentForItsOnlyQuery = proposal.status === "Sent" && proposal.linkedQueryCount === 1;
-  const sendable = !(sentForItsOnlyQuery || ["Accepted", "Rejected"].includes(proposal.status));
-  const { linked, linkedQueries } =
-    sendable || !canEditProposalRecord(access, proposal)
-      ? await linkedQueriesWithLinks(ctx, proposal)
-      : { linked: [], linkedQueries: [] };
+async function proposalStanding(ctx: QueryCtx, access: PortalAccess, proposal: Doc<"proposals">) {
+  const sendable = !(
+    isSentForItsOnlyQuery(proposal) || ["Accepted", "Rejected"].includes(proposal.status)
+  );
+  const { linked, linkedQueries } = await linkedQueriesOf(ctx, proposal);
+  const decisions = decisionsOf(access, proposal, linkedQueries);
   if (!canEditProposalRecord(access, proposal, linkedQueries)) {
-    return nothing;
+    return { canDelete: false, canEdit: false, decisions, queriesToSend: [] };
   }
   const canEdit = access.permissions.includes(PERMISSIONS.MANAGE_PROPOSALS);
   const orders = canEdit ? await ordersUsingProposal(ctx, proposal._id) : null;
   return {
     canDelete: orders !== null && !orders.jobCode && orders.queryCodes.length === 0,
     canEdit,
+    decisions,
     queriesToSend: sendable
       ? linked.flatMap(({ link, query }) =>
           query &&
@@ -408,7 +438,7 @@ export async function handleProposalListPage(
         canSeeEveryLinkedQuery ? proposal.linkedQueryCount : undefined
       ),
       jobCodes: await jobCodesOf(ctx, access, proposal._id),
-      ...(await proposalPermissions(ctx, access, proposal)),
+      ...(await proposalStanding(ctx, access, proposal)),
     };
   });
   return { ...page, page: compactPageItems(hydrated) };
@@ -430,7 +460,7 @@ export async function handleProposalGetDetail(ctx: QueryCtx, args: { proposalId:
   }
   return {
     ...publicProposal(proposal, [], await proposalAttachments(ctx, proposal)),
-    ...(await proposalPermissions(ctx, access, proposal)),
+    ...(await proposalStanding(ctx, access, proposal)),
   };
 }
 

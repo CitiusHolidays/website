@@ -1,8 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { TripFacts } from "../../../convex/crm/lib/tripSteps";
-import { type Departure, TRIP_CASES, type TripReader, tripHead, tripThing } from "./tripNeeds";
+import {
+  type Departure,
+  dueWords,
+  listedNeeds,
+  TRIP_CASES,
+  type TripReader,
+  tripHead,
+  tripThing,
+} from "./tripNeeds";
 import { departure, EVERYBODY, HEAD, TODAY } from "./tripNeeds.fixture";
-import { headline, toDoList, tripLine, tripsWaiting, tripToDo } from "./tripToDo";
+import { headline, stepsHeading, toDoList, tripLine, tripsWaiting, tripToDo } from "./tripToDo";
 
 const TYPED: TripReader = { ...HEAD, canTakePassports: false, readingOff: true };
 /** Nothing left to do, so a test shows only what it takes away. */
@@ -572,9 +580,9 @@ describe("The trips on the left", () => {
     const list = toDoList(trips, TYPED, TODAY);
     expect(list.map((one) => tripLine(one).state)).toEqual([
       "24 to sort out today",
-      "8 to sort out today",
-      "8 to sort out today",
-      "1 to sort out today",
+      "8 to sort out by 10 Feb",
+      "8 to sort out by 10 Mar",
+      "1 to sort out",
       "nothing to do",
     ]);
   });
@@ -621,4 +629,43 @@ describe("The trips on the left", () => {
 test("the list of a new trip opens the sheets while details are typed", () => {
   const trip = departure({});
   expect(tripToDo(trip, TYPED, TODAY).later[0]?.thing).toBe(tripThing("sheets", trip));
+});
+
+describe("The day To do names is the day Trips names", () => {
+  const leaving = (startDate: string, facts: Partial<TripFacts> = {}, more = {}) =>
+    ready({ startDate, ...facts }, { daysToGo: 30, ...more });
+  const TRIPS = ["2027-01-10", "2027-01-18", "2027-02-04", "2027-02-20", "2027-03-20"].flatMap(
+    (startDate) => [
+      leaving(startDate, { withRoom: 30 }),
+      leaving(startDate, { passportsAdded: 30, withRoom: 30 }),
+      leaving(startDate, { withRoom: 30 }, { childrenToSettle: 2 }),
+      leaving(startDate, {}, { passportsRunningOut: people("endingSoon", 2) }),
+      leaving(startDate, { visasDone: 20, withRoom: 30 }),
+    ]
+  );
+
+  test("one day for all is named, and with different days each step has its own", () => {
+    const words = new Set<string>();
+    for (const trip of TRIPS) {
+      const toDo = tripToDo(trip, HEAD, TODAY);
+      const acts = listedNeeds(trip, HEAD, TODAY).filter(({ mark }) => mark === "act");
+      const days = acts.map((need) => dueWords(need, TODAY));
+      const said = `${tripLine(toDo).state} | ${stepsHeading(toDo)}`;
+      const allNow = acts.every(({ due }) => due !== null && due <= TODAY);
+      if (acts.length > 0) {
+        expect(said.includes("these today")).toBe(allNow);
+        expect(tripLine(toDo).state.endsWith("to sort out today")).toBe(allNow);
+      }
+      if (!allNow && new Set(days).size === 1) {
+        expect(said).toContain(`to sort out ${days[0]}`);
+        expect(said).toContain(`Do these ${days[0]}`);
+      }
+      const shownDays = toDo.today.map(({ day }) => day.toLowerCase());
+      expect(shownDays).toEqual(
+        toDo.due === "mixed" ? days.map((day) => day.toLowerCase()) : days.map(() => "")
+      );
+      words.add(toDo.due === "today" || toDo.due === "mixed" ? toDo.due : "by");
+    }
+    expect([...words].sort()).toEqual(["by", "mixed", "today"]);
+  });
 });

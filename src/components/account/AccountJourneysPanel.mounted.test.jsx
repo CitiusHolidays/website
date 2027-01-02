@@ -3,6 +3,9 @@ import { act } from "react";
 import { createRoot } from "../../../test-helpers/accountPage";
 import { AccountJourneysPanel } from "./AccountJourneysPanel";
 
+/** What the office calls things. A customer reads none of it. */
+const OFFICE_WORDS = /packet|job card|offer received|organizer access|visa records/i;
+
 afterEach(() => {
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/account");
@@ -188,11 +191,13 @@ describe("Customer Account journey composition", () => {
         upcomingBookings={[]}
       />
     );
-    expect(view.container.textContent).toContain("Confirmed trip packet");
+    expect(view.container.textContent).toContain("Your confirmed trip");
     expect(view.container.textContent).toContain("Kyoto");
-    expect(view.container.textContent).toContain("Organizer access");
+    expect(view.container.textContent).toContain("You organise this trip");
     expect(view.container.textContent).toContain("JC-0001-AS");
-    expect(view.container.textContent).toContain("cannot change staff, payment, passport, or visa");
+    expect(view.container.textContent).toContain("You cannot change it here");
+    expect(view.container.textContent).not.toContain("No upcoming trips");
+    expect(view.container.textContent).not.toMatch(OFFICE_WORDS);
     expect(view.container.querySelector("input, textarea, select")).toBeNull();
     await view.unmount();
   });
