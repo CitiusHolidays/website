@@ -87,7 +87,7 @@ let goingAway: { closes: boolean; key: string; saved: boolean } | null = null;
 /** Nothing on this panel would be lost by leaving it now. */
 export const isOnItsWay = (key: string) => goingAway?.key === key;
 /** The panel a press was made in goes, or went: what is said in it now, nobody reads. */
-export const isLeft = (key: string) => key !== "" && (thingShown() !== key || isOnItsWay(key));
+export const panelIsGone = (key: string) => key !== "" && (thingShown() !== key || isOnItsWay(key));
 /**
  * For a save that is pressed again while its panel leaves: what it holds is saved, so nothing is saved
  * twice. A panel that still waits for the browser goes at once, and none stays that would not save.

@@ -43,13 +43,19 @@ const forms = [
 const DAY = /(?:Date|Due)$/;
 const LAST_DAY = /(?:end|return|out)/i;
 
+/** The rules of an expense are shared with the server, in a file of their own, with a field as a key. */
+const shared = readFileSync(new URL("../../../convex/lib/expenseForm.ts", import.meta.url), "utf8");
+
 /** Every field the rules speak of, filled in wrongly. */
 const wrong = Object.fromEntries(
-  [...source.matchAll(/form\.(\w+)|"(\w+)"/g)].map(([, read, named]) => {
-    const field = read ?? named;
-    const day = LAST_DAY.test(field) ? "2026-01-01" : "2026-01-02";
-    return [field, DAY.test(field) ? day : "-1"];
-  })
+  [...source.matchAll(/form\.(\w+)|"(\w+)"/g), ...shared.matchAll(/^ {2}(\w+): "/gm)]
+    .map(([, read, named]) => read ?? named)
+    // What a saved claim opened with: then only what was changed since is checked.
+    .filter((field) => field !== "_opened")
+    .map((field) => {
+      const day = LAST_DAY.test(field) ? "2026-01-01" : "2026-01-02";
+      return [field, DAY.test(field) ? day : "-1"];
+    })
 );
 
 test("every form asks for what it needs before it is sent", () => {

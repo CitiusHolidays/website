@@ -19,7 +19,7 @@ import { isChoosing } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
-import { goOnWorking, isLeft, leavesInsteadOfSaving, thingShown } from "../operationsAddress";
+import { goOnWorking, leavesInsteadOfSaving, panelIsGone, thingShown } from "../operationsAddress";
 import { problemAfterLeaving, problemWords } from "../problemWords";
 
 export interface TripPanelProps {
@@ -83,7 +83,7 @@ export function useSayIfGone(what: string) {
   return () => {
     const key = thingShown();
     return (words: string) => {
-      if (words && (isGoneRef.current || isLeft(key))) {
+      if (words && (isGoneRef.current || panelIsGone(key))) {
         toast.error(`${what}: ${problemAfterLeaving(words)}`);
       }
     };

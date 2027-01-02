@@ -8,7 +8,7 @@ import {
   openLayer,
 } from "./pageLeave";
 
-const before = globalThis.window;
+const before = { Element: globalThis.Element, window: globalThis.window };
 let dom: JSDOM;
 let navigation: EventTarget & { traverseTo: (key: string) => void };
 let visited: string[];
@@ -27,7 +27,7 @@ beforeEach(() => {
     },
   });
   Object.assign(dom.window, { navigation });
-  Object.assign(globalThis, { window: dom.window });
+  Object.assign(globalThis, { Element: dom.window.Element, window: dom.window });
   stop = guardPageLeave({
     ask: (move) => asked.push(move),
     check: (to) => (to?.pathname === "/portal/queries" ? "go" : "ask"),
@@ -39,7 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   stop();
   dom.window.close();
-  Object.assign(globalThis, { window: before });
+  Object.assign(globalThis, before);
 });
 
 function traverse(path: string, { cancelable = true, navigationType = "traverse" } = {}) {
