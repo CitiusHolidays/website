@@ -16,7 +16,7 @@ import { allClearWords, KIND_LABELS, kindLabel, nothingWords } from "./recoveryW
 import { useRecoveryList, useRetry, useStuckKinds } from "./useRecovery";
 
 function RecoveryOfKind({ everyones, kind }: { everyones: boolean; kind: RecoveryKind }) {
-  const { canLookBack, lookBack, looking, rows } = useRecoveryList(kind);
+  const { canLookBack, lookBack, looking, rows } = useRecoveryList(kind, everyones);
   const { busyId, press } = useRetry();
   const more =
     canLookBack || looking ? (
@@ -73,7 +73,7 @@ function StuckWork({
   everyones,
   kinds,
 }: {
-  /** They also read about email to one other person. */
+  /** They also read about email to one other person, and what deleted colleagues left. */
   everyones: boolean;
   kinds: readonly RecoveryKind[];
 }) {

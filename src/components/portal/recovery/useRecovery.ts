@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { RecoveryKind } from "@convex/crm/recoveryKinds";
+import { isStartedKind, type RecoveryKind } from "@convex/crm/recoveryKinds";
 import { useAction, useConvexAuth, useMutation, usePaginatedQuery } from "convex/react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -48,7 +48,7 @@ function useLookedThrough(status: ListPage<unknown>["status"]) {
 }
 
 /** The pages of a kind: email is kept by the outbox, every other kind by `crm/recovery`. */
-function useStuckPages(kind: RecoveryKind) {
+function useStuckPages(kind: RecoveryKind, everyones: boolean) {
   const { isAuthenticated } = useConvexAuth();
   const [referenceNow] = useState(() => Date.now());
   const isEmail = kind === "email";
@@ -70,7 +70,11 @@ function useStuckPages(kind: RecoveryKind) {
   const { status } = isEmail ? keptEmails : keptWork;
   const { loadMore } = isEmail ? emails : work;
   const looked = useLookedThrough(status);
-  const searching = rows.length === 0 && status === "CanLoadMore" && looked < LOOK_BACK;
+  // What deleted colleagues left comes after the reader's own, so a first find does not end the search.
+  const searching =
+    (rows.length === 0 || (everyones && isStartedKind(kind))) &&
+    status === "CanLoadMore" &&
+    looked < LOOK_BACK;
   // It asks the server for the next page by itself, up to a limit.
   const lookFurther = useEffectEvent(() => loadMore(PAGE_SIZE));
   useEffect(() => {
@@ -81,8 +85,9 @@ function useStuckPages(kind: RecoveryKind) {
   return { loadMore, rows, searching, status };
 }
 
-export function useRecoveryList(kind: RecoveryKind): RecoveryList {
-  const { loadMore, rows, searching, status } = useStuckPages(kind);
+/** `everyones`: for who also reads what deleted colleagues left. */
+export function useRecoveryList(kind: RecoveryKind, everyones: boolean): RecoveryList {
+  const { loadMore, rows, searching, status } = useStuckPages(kind, everyones);
   const waiting =
     status === "LoadingFirstPage" || (rows.length === 0 && (searching || status === "LoadingMore"));
   return {

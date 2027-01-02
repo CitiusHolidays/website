@@ -475,59 +475,283 @@ test.each(ALL_ROLES)(
 );
 
 /**
- * Work whose starter's staff record was deleted. Imports, exports and Job Card clean-up show only to
- * who started them, so nobody sees these. Who should is for the owner to say; a kind that somebody
- * sees, or a new one that nobody sees, fails here.
+ * Work whose starter's staff record was deleted. Everybody sees their own; what a deleted colleague
+ * left shows to Admin and Directors as well (the owner's yes), and a present colleague's to nobody.
+ * A kind that somebody else sees, or a new one that nobody sees, fails here.
  */
-const SEEN_BY_NOBODY = ["exports", "imports", "job_card_clean_up"];
+const LEFT_KINDS = ["exports", "imports", "job_card_clean_up"] as const;
+type LeftKind = (typeof LEFT_KINDS)[number];
+const SEES_LEFT_WORK = ["Admin", "Directors"];
+const STARTERS = [
+  "own",
+  "deleted",
+  "deletedBeforeRecords",
+  "deletedOldSignIn",
+  "active",
+  "switchedOff",
+  "signInChanged",
+  "signInChangedBeforeRecords",
+  "addedAgain",
+] as const;
+type Starter = (typeof STARTERS)[number];
+/** Older work has no staff record on it, and the oldest has the sign-in in its short form. */
+const NO_RECORD: readonly Starter[] = [
+  "deletedBeforeRecords",
+  "deletedOldSignIn",
+  "signInChangedBeforeRecords",
+];
+const SHOWN_AS_LEFT = ["deleted", "deletedBeforeRecords", "deletedOldSignIn"];
+const LATER = LONG_AGO + 1000;
 
-test("work that a deleted staff member left unfinished: which kinds anybody still sees", async () => {
-  const t = harness();
-  const { jobCardId } = await seed(t);
-  await stuckImport(t, jobCardId, "ops-head", "partial");
-  await stuckExport(t, jobCardId, "failed");
-  const viewerId = await t.run(async (ctx) => {
-    await ctx.db.insert("jobCardDeletionOperations", {
-      deletedCount: 3,
-      initiatedBy: `${ISSUER}|ops-head`,
-      jobCardId: `${jobCardId}-gone`,
-      jobCode: "JC-GONE",
-      lastProgressAt: LONG_AGO,
-      stage: "tickets",
-      stageCounts: [],
-      startedAt: LONG_AGO,
-      status: "failed",
-    });
-    await ctx.db.insert("portalWorkflowNudgeRuns", {
-      checked: 1,
-      cursor: null,
-      key: "scheduled",
-      referenceNow: LONG_AGO,
-      sent: 0,
-      stage: "tickets",
-      startedAt: LONG_AGO,
-      status: "failed",
-      updatedAt: LONG_AGO,
-    });
-    const staff = await ctx.db.query("staffUsers").collect();
-    const starter = staff.find(({ email }) => email.startsWith("ops-head@"));
-    const viewer = staff.find(({ email }) => email.startsWith("sales@"));
-    if (!(starter && viewer)) {
-      throw new Error("No staff");
+const startedByOf = (starter: Starter) => {
+  if (starter === "own") {
+    return `${ISSUER}|sales`;
+  }
+  return starter === "deletedOldSignIn" ? "gone-old" : `${ISSUER}|${starter}`;
+};
+
+async function startedWork(
+  t: Harness,
+  kind: LeftKind,
+  work: {
+    initiatedBy: string;
+    initiatedByStaffId?: Id<"staffUsers">;
+    jobCardId: Id<"jobCards">;
+    name: string;
+    at?: number;
+    status?: "completed" | "failed";
+  }
+) {
+  const { at = LONG_AGO, jobCardId, name, status = "failed", ...by } = work;
+  await t.run(async (ctx) => {
+    if (kind === "imports") {
+      await ctx.db.insert("passengerImportOperations", {
+        ...by,
+        batchTotal: 2,
+        completedBatches: 1,
+        created: 40,
+        errorSummary: { retryable: 0, terminal: 0 },
+        failed: 0,
+        importKinds: ["traveller"],
+        jobCardId,
+        processed: 40,
+        remaining: status === "failed" ? 12 : 0,
+        roomSummary: {},
+        sourceDigest: name,
+        startedAt: at,
+        status: status === "failed" ? "partial" : "completed",
+        total: 52,
+        updated: 0,
+        updatedAt: at,
+      });
+    } else if (kind === "exports") {
+      await ctx.db.insert("passengerExportOperations", {
+        ...by,
+        attemptCount: 1,
+        commandId: name,
+        completedAt: status === "completed" ? at : undefined,
+        exportKind: "visa",
+        jobCardId,
+        rowsProcessed: 7,
+        startedAt: at,
+        status,
+        updatedAt: at,
+      });
+    } else {
+      await ctx.db.insert("jobCardDeletionOperations", {
+        ...by,
+        deletedCount: 3,
+        jobCardId: `gone-${name}`,
+        jobCode: `JC-${name}`,
+        lastProgressAt: at,
+        stage: "tickets",
+        stageCounts: [],
+        startedAt: at,
+        status: status === "failed" ? "failed" : "complete",
+      });
     }
-    await ctx.db.delete("staffUsers", starter._id);
-    return viewer._id;
   });
-  const kinds = ["exports", "imports", "job_card_clean_up", "reminders"] as const;
-  const seen = new Set<string>();
-  for (const role of ALL_ROLES) {
-    await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: [role] }));
-    for (const kind of kinds) {
-      const rows = await list(t, "sales", kind).catch(() => []);
-      if (rows.length > 0) {
-        seen.add(kind);
-      }
+}
+
+/** One piece of stuck work of every kind by every starter, and the staff record each has or had. */
+async function seedStarters(t: Harness) {
+  const { jobCardId } = await seed(t);
+  const ids = new Map(await hireStarters(t));
+  for (const kind of LEFT_KINDS) {
+    for (const starter of STARTERS) {
+      await startedWork(t, kind, {
+        initiatedBy: startedByOf(starter),
+        initiatedByStaffId: NO_RECORD.includes(starter) ? undefined : ids.get(starter),
+        jobCardId,
+        name: starter,
+      });
     }
   }
-  expect(kinds.filter((kind) => !seen.has(kind))).toEqual(SEEN_BY_NOBODY);
+  const viewerId = ids.get("own");
+  if (!viewerId) {
+    throw new Error("Nobody to look");
+  }
+  return { jobCardId, viewerId };
+}
+
+/** The staff record that each starter has, or had: a deleted one is gone by now. */
+async function hireStarters(t: Harness) {
+  return await t.run(async (ctx) => {
+    const staff = await ctx.db.query("staffUsers").collect();
+    const viewer = staff.find(({ email }) => email.startsWith("sales@"));
+    if (!viewer) {
+      throw new Error("No staff");
+    }
+    const ids = new Map<Starter, Id<"staffUsers">>([["own", viewer._id]]);
+    for (const starter of STARTERS.slice(1)) {
+      const changed = starter.startsWith("signInChanged");
+      const email = `${starter.toLowerCase()}@day-plans.test`;
+      const fields = {
+        active: starter !== "switchedOff",
+        authUserId: `${ISSUER}|${starter}${changed ? "-new" : ""}`,
+        createdAt: NOW,
+        email,
+        emailNormalized: email,
+        name: `Synthetic ${starter}`,
+        roles: ["Operations Head" as const],
+        updatedAt: NOW,
+      };
+      const id = await ctx.db.insert("staffUsers", fields);
+      ids.set(starter, id);
+      if (starter.startsWith("deleted") || starter === "addedAgain") {
+        await ctx.db.delete("staffUsers", id);
+      }
+      if (starter === "addedAgain") {
+        await ctx.db.insert("staffUsers", fields);
+      }
+      if (changed) {
+        await ctx.db.insert("authIdentityLinks", {
+          canonicalAuthUserId: fields.authUserId,
+          createdAt: NOW,
+          legacyAuthUserId: `${ISSUER}|${starter}`,
+          status: "linked",
+          updatedAt: NOW,
+        });
+      }
+    }
+    return [...ids];
+  });
+}
+
+/** Every page of a list, as the screen asks for them. */
+async function everyPage(t: Harness, kind: LeftKind, numItems = 50) {
+  const rows: Awaited<ReturnType<typeof list>> = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 40; page += 1) {
+    const answer: Awaited<ReturnType<typeof nextPage>> = await nextPage(t, kind, cursor, numItems);
+    rows.push(...answer.page);
+    if (answer.isDone) {
+      return rows;
+    }
+    cursor = answer.continueCursor;
+  }
+  throw new Error("The pages do not end");
+}
+const nextPage = (t: Harness, kind: LeftKind, cursor: string | null, numItems: number) =>
+  actor(t, "sales").query(api.crm.recovery.list, {
+    kind,
+    paginationOpts: { cursor, numItems },
+    referenceNow: NOW,
+  });
+
+/** Whose work each row is, by its id. */
+async function startersOf(t: Harness, rows: readonly { id: string }[]) {
+  return await t.run(async (ctx) => {
+    const all = [
+      ...(await ctx.db.query("passengerImportOperations").collect()),
+      ...(await ctx.db.query("passengerExportOperations").collect()),
+      ...(await ctx.db.query("jobCardDeletionOperations").collect()),
+    ];
+    const byId = new Map(all.map((row) => [String(row._id), row.initiatedBy]));
+    const starters = rows.map(({ id }) =>
+      STARTERS.find((starter) => startedByOf(starter) === byId.get(id))
+    );
+    return starters.map(String).sort();
+  });
+}
+
+test.each(ALL_ROLES)(
+  "%s: own, a deleted and a present colleague's unfinished work",
+  async (role) => {
+    const t = harness();
+    const { viewerId } = await seedStarters(t);
+    await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: [role] }));
+    const kinds = recoveryKindsFor({
+      allowed: true,
+      permissions: ROLE_PERMISSIONS[role],
+      roles: [role],
+    });
+    const counts = await actor(t, "sales").query(api.crm.recovery.counts, { referenceNow: NOW });
+    const countOf = new Map(counts.map((count) => [count.kind, count]));
+    const expected = SEES_LEFT_WORK.includes(role) ? ["own", ...SHOWN_AS_LEFT].sort() : ["own"];
+    for (const kind of LEFT_KINDS) {
+      if (!kinds.includes(kind)) {
+        await expect(list(t, "sales", kind), kind).rejects.toThrow("FORBIDDEN");
+        expect(countOf.has(kind)).toBe(false);
+        continue;
+      }
+      const rows = await everyPage(t, kind);
+      const sees = await startersOf(t, rows);
+      // A role with the kind but without this trip sees neither; the others see their own.
+      if (sees.length === 0) {
+        expect(SEES_LEFT_WORK).not.toContain(role);
+      } else {
+        expect(sees, kind).toEqual(expected);
+      }
+      expect(countOf.get(kind)).toEqual({
+        complete: true,
+        count: rows.length,
+        kind,
+      });
+      const left = rows.filter((row) => row.startedByDeleted);
+      expect(left).toHaveLength(SEES_LEFT_WORK.includes(role) ? SHOWN_AS_LEFT.length : 0);
+      expect(left.every((row) => row.retry === null)).toBe(true);
+      // Nobody is named, and nobody's sign-in is given away.
+      expect(JSON.stringify(rows)).not.toMatch(/Synthetic|day-plans|gone-old/);
+    }
+  }
+);
+
+test.each(LEFT_KINDS)("%s: the pages of a long list end, and hold every row once", async (kind) => {
+  const t = harness();
+  const { jobCardId, viewerId } = await seedStarters(t);
+  await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: ["Directors"] }));
+  // More than one read looks at, many of them of the same moment, across a page's end.
+  for (let index = 0; index < 230; index += 1) {
+    await startedWork(t, kind, {
+      at: LONG_AGO - Math.floor(index / 7),
+      initiatedBy: `${ISSUER}|left-${index % 2}`,
+      jobCardId,
+      name: `left-${index}`,
+    });
+  }
+  const rows = await everyPage(t, kind, 1);
+  expect(new Set(rows.map(({ id }) => id)).size).toBe(rows.length);
+  expect(rows).toHaveLength(1 + SHOWN_AS_LEFT.length + 230);
+  const counts = await actor(t, "sales").query(api.crm.recovery.counts, { referenceNow: NOW });
+  const counted = counts.find((count) => count.kind === kind);
+  expect(counted).toMatchObject({ complete: false });
+});
+
+test("a line that a deleted colleague left goes once the work is done by somebody", async () => {
+  const t = harness();
+  const { jobCardId, viewerId } = await seedStarters(t);
+  await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: ["Admin"] }));
+  const mine = {
+    at: LATER,
+    initiatedBy: startedByOf("own"),
+    jobCardId,
+    status: "completed",
+  } as const;
+  await startedWork(t, "imports", { ...mine, name: "deleted" });
+  expect(await startersOf(t, await everyPage(t, "imports"))).toEqual(
+    ["own", "deletedBeforeRecords", "deletedOldSignIn"].sort()
+  );
+  await startedWork(t, "exports", { ...mine, name: "made-since" });
+  expect(await startersOf(t, await everyPage(t, "exports"))).toEqual(["own"]);
 });

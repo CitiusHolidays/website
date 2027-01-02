@@ -4,25 +4,33 @@ import {
   paginationResultValidator,
 } from "convex/server";
 import { ConvexError, type Infer, v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, type QueryCtx, query } from "../_generated/server";
+import { linkedIdentities } from "../lib/linkedIdentities";
 import { countStuckEmails } from "./emailRetry";
 import { getOfficeVisibleJob } from "./importProcessor";
 import { getVisibleJob } from "./jobCardVisibility";
 import { createActivity } from "./lib/activity";
-import { type PortalAccess, requireStaff } from "./lib/staffAccess";
+import { normalizeEmail, type PortalAccess, requireStaff } from "./lib/staffAccess";
 import { isOperationStalled } from "./operationTimePolicy";
 import { boundedPaginationOptions, compactPageItems } from "./paginationPolicy";
 import { exportsVerifiedPassportsOnly } from "./passengerExportPolicy";
 import { canManagePassengerKinds, canViewPassengerKinds } from "./passengerKindPolicy";
-import { type RecoveryKind, recoveryKindsFor } from "./recoveryKinds";
+import {
+  isStartedKind,
+  type RecoveryKind,
+  readsDeletedColleaguesWork,
+  recoveryKindsFor,
+  type StartedKind,
+} from "./recoveryKinds";
 import { assertReferenceNow } from "./referenceTimePolicy";
 import { isNudgeRunStale, WORKFLOW_NUDGE_MAX_RETRIES } from "./workflowNudgeRun";
 
 /**
  * Work that got stuck, one kind at a time (F118, F119). It only reads what each workflow records and
  * offers the retry that workflow already has; failed email is in `emailRetry`. Imports, exports and
- * deletions are the caller's own, as on the pages they started them from.
+ * deletions are the caller's own, as on the pages they started them from; Admin and Directors also
+ * read those of a colleague whose staff record was deleted.
  */
 
 const listedKindValidator = v.union(
@@ -52,6 +60,8 @@ const itemValidator = v.object({
     v.object({ kind: v.literal("passport_file"), tempDocId: v.id("passportNameScanTempDocs") }),
     v.object({ kind: v.literal("reminders"), runKey: v.string() })
   ),
+  /** The staff record of whoever started it was deleted. Absent on the caller's own. */
+  startedByDeleted: v.optional(v.literal(true)),
   /** `stopped`: no progress for a while. `used_up`: its retries are spent. */
   state: v.union(
     v.literal("failed"),
@@ -86,16 +96,29 @@ const isWholeIn = ({
 }: Pick<Doc<"passengerImportOperations">, "failed" | "remaining">) =>
   remaining === 0 && failed === 0;
 
+/** Read once per request, however many imports of one trip are looked at. */
+type ImportsByTrip = Map<Id<"jobCards">, Promise<Doc<"passengerImportOperations">[]>>;
+const tripImports = new WeakMap<QueryCtx, ImportsByTrip>();
+function importsOfTrip(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
+  const read: ImportsByTrip = tripImports.get(ctx) ?? new Map();
+  tripImports.set(ctx, read);
+  const rows =
+    read.get(jobCardId) ??
+    ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
+      .order("desc")
+      .take(IMPORTS_LOOKED_AT);
+  read.set(jobCardId, rows);
+  return rows;
+}
+
 /** Every row is in, by this import or by another of the same sheet on the same trip. */
 async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperations">) {
   if (isWholeIn(operation)) {
     return true;
   }
-  const ofTrip = await ctx.db
-    .query("passengerImportOperations")
-    .withIndex("by_jobCardId", (q) => q.eq("jobCardId", operation.jobCardId))
-    .order("desc")
-    .take(IMPORTS_LOOKED_AT);
+  const ofTrip = await importsOfTrip(ctx, operation.jobCardId);
   return ofTrip.some(
     (other) =>
       other._id !== operation._id &&
@@ -249,6 +272,244 @@ const newestOf = {
   reminders: (ctx: QueryCtx) => ctx.db.query("portalWorkflowNudgeRuns").order("desc"),
 };
 
+/** Work of one kind by who started it. */
+interface StartedWork<Row> {
+  /** The oldest work of the starter that comes after this one. */
+  after: (starter: string) => Promise<Row | null>;
+  /** What the caller reads of it, or null when it is not stuck or not theirs to see. */
+  stuck: (row: Row) => Promise<Item | null>;
+  timeOf: (row: Row) => number;
+  /** A starter's work up to this moment, newest first. */
+  upTo: (starter: string, time: number) => { take: (limit: number) => Promise<Row[]> };
+}
+interface StartedRow {
+  initiatedBy: string;
+  initiatedByStaffId?: Id<"staffUsers">;
+}
+
+const startedImports = (
+  ctx: QueryCtx,
+  access: PortalAccess,
+  now: number
+): StartedWork<Doc<"passengerImportOperations">> => ({
+  after: (starter) =>
+    ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) => q.gt("initiatedBy", starter))
+      .first(),
+  stuck: (row) => stuckImport(ctx, access, row, now),
+  timeOf: (row) => row.updatedAt,
+  upTo: (starter, time) =>
+    ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) =>
+        q.eq("initiatedBy", starter).lte("updatedAt", time)
+      )
+      .order("desc"),
+});
+
+const startedExports = (
+  ctx: QueryCtx,
+  access: PortalAccess,
+  now: number
+): StartedWork<Doc<"passengerExportOperations">> => ({
+  after: (starter) =>
+    ctx.db
+      .query("passengerExportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) => q.gt("initiatedBy", starter))
+      .first(),
+  stuck: async (row) => {
+    const item = await stuckExport(ctx, access, row, now);
+    return item && !(await madeSince(ctx, startedBy(access), row)) ? item : null;
+  },
+  timeOf: (row) => row.updatedAt,
+  upTo: (starter, time) =>
+    ctx.db
+      .query("passengerExportOperations")
+      .withIndex("by_initiatedBy_updatedAt", (q) =>
+        q.eq("initiatedBy", starter).lte("updatedAt", time)
+      )
+      .order("desc"),
+});
+
+const startedDeletions = (
+  ctx: QueryCtx,
+  now: number
+): StartedWork<Doc<"jobCardDeletionOperations">> => ({
+  after: (starter) =>
+    ctx.db
+      .query("jobCardDeletionOperations")
+      .withIndex("by_initiatedBy_startedAt", (q) => q.gt("initiatedBy", starter))
+      .first(),
+  stuck: async (row) => stuckDeletion(row, now),
+  timeOf: (row) => row.startedAt,
+  upTo: (starter, time) =>
+    ctx.db
+      .query("jobCardDeletionOperations")
+      .withIndex("by_initiatedBy_startedAt", (q) =>
+        q.eq("initiatedBy", starter).lte("startedAt", time)
+      )
+      .order("desc"),
+});
+
+/** One read looks through this much of deleted colleagues' work, and at this many starters. */
+const LEFT_ROWS = 200;
+const LEFT_STARTERS = 200;
+const LATEST = Number.MAX_SAFE_INTEGER;
+
+/** The caller made the same sheet for the trip since. Nothing else would end the line. */
+async function madeSince(ctx: QueryCtx, mine: string, operation: Doc<"passengerExportOperations">) {
+  const own = await ctx.db
+    .query("passengerExportOperations")
+    .withIndex("by_initiatedBy_exportKind_jobCardId_commandId", (q) =>
+      q
+        .eq("initiatedBy", mine)
+        .eq("exportKind", operation.exportKind)
+        .eq("jobCardId", operation.jobCardId)
+    )
+    .take(LEFT_ROWS);
+  return own.some((one) => one.completedAt !== undefined && one.startedAt > operation.updatedAt);
+}
+
+const isOnStaffList = async (ctx: QueryCtx, { initiatedByStaffId }: StartedRow) =>
+  initiatedByStaffId !== undefined && (await ctx.db.get("staffUsers", initiatedByStaffId)) !== null;
+
+/**
+ * Nobody on the staff list answers to this starter: not by a sign-in linked to theirs, and not by
+ * the staff record on their latest work, which stays the same when a sign-in changes. Work from
+ * before that record was kept has only the sign-in to go by.
+ */
+async function isDeletedStarter(ctx: QueryCtx, latest: StartedRow) {
+  if (await isOnStaffList(ctx, latest)) {
+    return false;
+  }
+  const { ids } = await linkedIdentities(ctx, latest.initiatedBy);
+  const found = await Promise.all([
+    ...ids.map((id) =>
+      ctx.db
+        .query("staffUsers")
+        .withIndex("by_authUserId", (q) => q.eq("authUserId", id))
+        .first()
+    ),
+    ctx.db
+      .query("staffUsers")
+      .withIndex("by_emailNormalized", (q) =>
+        q.eq("emailNormalized", normalizeEmail(latest.initiatedBy))
+      )
+      .first(),
+  ]);
+  return !found.some(Boolean);
+}
+
+/** Where the next read goes on: after this starter, or in their work up to a moment. */
+interface LeftPlace {
+  starter: string;
+  upTo: number | null;
+}
+const LEFT_START: LeftPlace = { starter: "", upTo: null };
+const LEFT_CURSOR = /^left:(\d*):(.*)$/s;
+const leftCursor = ({ starter, upTo }: LeftPlace) => `left:${upTo ?? ""}:${starter}`;
+function leftPlace(cursor: string | null | undefined): LeftPlace | null {
+  const found = LEFT_CURSOR.exec(cursor ?? "");
+  return found && { starter: found[2], upTo: found[1] ? Number(found[1]) : null };
+}
+
+/** Up to `room` of one starter's work. Work of the same moment stays together between two reads. */
+async function rowsOfStarter<Row>(
+  work: StartedWork<Row>,
+  { starter, upTo }: LeftPlace,
+  room: number
+) {
+  const rows = await work.upTo(starter, upTo ?? LATEST).take(room + 1);
+  const over: Row | undefined = rows[room];
+  if (!over) {
+    return { place: { starter, upTo: null }, rows };
+  }
+  const cut = work.timeOf(over);
+  const before = rows.filter((row) => work.timeOf(row) > cut);
+  if (before.length > 0) {
+    return { place: { starter, upTo: cut }, rows: before };
+  }
+  // All of one moment: a whole read takes them, a part of one leaves them to the next.
+  return room < LEFT_ROWS ? null : { place: { starter, upTo: cut - 1 }, rows };
+}
+
+/** The next starter after this one: in their work when they were deleted, past it when not. */
+async function nextStarter<Row extends StartedRow>(
+  ctx: QueryCtx,
+  work: StartedWork<Row>,
+  mine: string,
+  after: string
+): Promise<LeftPlace | null> {
+  const first = await work.after(after);
+  if (!first) {
+    return null;
+  }
+  const starter = first.initiatedBy;
+  const [latest] = await work.upTo(starter, LATEST).take(1);
+  const isLeft = starter !== mine && latest && (await isDeletedStarter(ctx, latest));
+  return { starter, upTo: isLeft ? LATEST : null };
+}
+
+/**
+ * What deleted colleagues left unfinished, one starter after the other, as far as one read looks.
+ * It steps from starter to starter in the index, so it never walks the table. Null: that was all.
+ */
+async function leftUnfinished<Row extends StartedRow>(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  work: StartedWork<Row>,
+  from: LeftPlace
+): Promise<{ items: Item[]; next: LeftPlace | null }> {
+  const mine = startedBy(access);
+  const read = async (
+    place: LeftPlace | null,
+    steps: number,
+    rows: readonly Row[]
+  ): Promise<{ next: LeftPlace | null; rows: readonly Row[] }> => {
+    if (!place || steps === 0 || rows.length >= LEFT_ROWS) {
+      return { next: place, rows };
+    }
+    if (place.upTo === null) {
+      return await read(await nextStarter(ctx, work, mine, place.starter), steps - 1, rows);
+    }
+    const found = await rowsOfStarter(work, place, LEFT_ROWS - rows.length);
+    return found ? await read(found.place, steps, [...rows, ...found.rows]) : { next: place, rows };
+  };
+  const { next, rows } = await read(from, LEFT_STARTERS, []);
+  // One sign-in can have had two staff records, and only the work of a deleted one is left over.
+  const left = await Promise.all(
+    rows.map(async (row) => ((await isOnStaffList(ctx, row)) ? null : row))
+  );
+  const items = await Promise.all(
+    compactPageItems(left).map(async (row): Promise<Item | null> => {
+      const item = await work.stuck(row);
+      // Only who started it may go on with it, so there is nothing to press.
+      return item && { ...item, retry: null, startedByDeleted: true };
+    })
+  );
+  return { items: compactPageItems(items), next };
+}
+
+async function leftOfKind(
+  ctx: QueryCtx,
+  access: PortalAccess,
+  kind: StartedKind,
+  from: LeftPlace,
+  now: number
+) {
+  switch (kind) {
+    case "exports":
+      return await leftUnfinished(ctx, access, startedExports(ctx, access, now), from);
+    case "imports":
+      return await leftUnfinished(ctx, access, startedImports(ctx, access, now), from);
+    case "job_card_clean_up":
+      return await leftUnfinished(ctx, access, startedDeletions(ctx, now), from);
+    default:
+      return kind satisfies never;
+  }
+}
+
 async function pageOf(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -296,8 +557,37 @@ export const list = query({
   handler: async (ctx, args) => {
     const access = await requireKind(ctx, args.kind);
     const now = assertReferenceNow(args.referenceNow);
-    const result = await pageOf(ctx, access, args.kind, args.paginationOpts, now);
-    return { ...result, page: compactPageItems(result.page) };
+    const { kind, paginationOpts } = args;
+    if (!(isStartedKind(kind) && readsDeletedColleaguesWork(access))) {
+      const result = await pageOf(ctx, access, kind, paginationOpts, now);
+      return { ...result, page: compactPageItems(result.page) };
+    }
+    // Their own first, as for everybody, then what deleted colleagues left.
+    const place = leftPlace(paginationOpts.cursor);
+    const own = place
+      ? null
+      : await pageOf(
+          ctx,
+          access,
+          kind,
+          {
+            ...paginationOpts,
+            endCursor: leftPlace(paginationOpts.endCursor) ? null : paginationOpts.endCursor,
+          },
+          now
+        );
+    const ownItems = compactPageItems(own?.page ?? []);
+    if (own && !own.isDone) {
+      return { ...own, page: ownItems };
+    }
+    const { items, next } = await leftOfKind(ctx, access, kind, place ?? LEFT_START, now);
+    return {
+      continueCursor: next ? leftCursor(next) : (own?.continueCursor ?? "left:end"),
+      isDone: next === null,
+      page: [...ownItems, ...items],
+      pageStatus: null,
+      splitCursor: null,
+    };
   },
   returns: paginationResultValidator(itemValidator),
 });
@@ -306,6 +596,18 @@ export const list = query({
 const COUNT_FROM = 200;
 
 async function countOf(ctx: QueryCtx, access: PortalAccess, kind: RecoveryKind, now: number) {
+  const own = await countOwn(ctx, access, kind, now);
+  if (!(isStartedKind(kind) && readsDeletedColleaguesWork(access))) {
+    return own;
+  }
+  const left = await leftOfKind(ctx, access, kind, LEFT_START, now);
+  return {
+    complete: own.complete && left.next === null,
+    count: own.count + left.items.length,
+  };
+}
+
+async function countOwn(ctx: QueryCtx, access: PortalAccess, kind: RecoveryKind, now: number) {
   const mine = startedBy(access);
   const count = async <Row>(
     newest: { take: (limit: number) => Promise<Row[]> },

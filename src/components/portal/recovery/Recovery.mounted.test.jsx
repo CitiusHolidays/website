@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import { getRolePermissions } from "@convex/crm/lib/rolePolicy";
 import { getFunctionName } from "convex/server";
 import { JSDOM } from "jsdom";
 import { act, useState } from "react";
@@ -336,7 +337,7 @@ test("with nothing stuck anywhere it says so once, for every kind, and not befor
   await draw();
   expect(chosen()).toContain("All kinds");
   expect(text()).toContain(
-    "Nothing here needs you. Problems with these show up on this page: your imports, the clean-up of Job Cards you deleted, emails to a single colleague and emails to you (alone or with others)."
+    "Nothing here needs you. Problems with these show up on this page: your imports and those of deleted colleagues, the clean-up of Job Cards that you or a deleted colleague deleted, emails to a single colleague and emails to you (alone or with others)."
   );
   counts = [stuck("imports", 0, false), stuck("email", 0)];
   await draw();
@@ -385,6 +386,53 @@ test("an import that stopped says where the sheet goes in now", async () => {
     "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers."
   );
   expect(text()).not.toContain("on the Job Card");
+});
+
+const wholeAdmin = { ...admin, permissions: getRolePermissions(["Admin"]) };
+/** What only the starter can do. */
+const STARTERS_ADVICE = /Try again|where you first did|Tell an Admin/;
+
+test.each(["exports", "imports", "job_card_clean_up"])(
+  "%s of a deleted colleague: said plainly, nothing to press, and what helps instead",
+  async (name) => {
+    const left = {
+      count: 3,
+      href: "/portal/job-cards/1",
+      id: "left",
+      retry: null,
+      startedByDeleted: true,
+      state: "failed",
+      subject: name === "exports" ? "JC-1 rooming" : "JC-1",
+      total: 5,
+      updatedAt: 1000,
+    };
+    await open({ results: [left], status: "Exhausted" }, { access: wholeAdmin, kind: name });
+    expect(names()[0].textContent).toContain("Started by a deleted colleague");
+    expect(text()).toContain("A colleague who was deleted from the team started this.");
+    expect(document.querySelector('[aria-label^="Try again"]')).toBeNull();
+    expect(text()).not.toMatch(STARTERS_ADVICE);
+    expect(text()).toContain(
+      {
+        exports:
+          "make it yourself in Operations, under Sheets on the trip's page, beside “Rooming list”",
+        imports: "Find the same file, then import it in Operations",
+        job_card_clean_up: "Tell whoever looks after the CRM which Job Card it was.",
+      }[name]
+    );
+  }
+);
+
+test("a first find does not end the search for what deleted colleagues left", async () => {
+  const mine = { count: 1, id: "a", retry: null, state: "stopped", subject: "JC-1", total: 2 };
+  await open({ results: [mine], status: "CanLoadMore" }, { access: wholeAdmin, kind: "imports" });
+  await until(() => loads.length === 3);
+  expect(loads).toEqual([50, 50, 50]);
+  loads.length = 0;
+  await open(
+    { results: [mine], status: "CanLoadMore" },
+    { access: { ...wholeAdmin, roles: ["Operations Head"] }, kind: "imports" }
+  );
+  expect(loads).toEqual([]);
 });
 
 test("a failed export names the way to its sheet, by the name it has there", async () => {
