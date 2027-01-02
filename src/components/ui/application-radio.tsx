@@ -1,8 +1,9 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, use } from "react";
 import { cn } from "@/lib/utils";
 import { Radio as BaseRadio, RadioGroup as BaseRadioGroup } from "./foundation/base";
+import { SavingContext } from "./savingContext";
 
 export interface RadioGroupProps<Value extends string = string>
   extends Omit<ComponentProps<typeof BaseRadioGroup<Value>>, "onValueChange"> {
@@ -10,10 +11,14 @@ export interface RadioGroupProps<Value extends string = string>
 }
 
 export function RadioGroup<Value extends string = string>({
+  disabled,
   onValueChange,
   ...props
 }: RadioGroupProps<Value>) {
-  return <BaseRadioGroup<Value> onValueChange={onValueChange} {...props} />;
+  const saving = use(SavingContext);
+  return (
+    <BaseRadioGroup<Value> disabled={disabled || saving} onValueChange={onValueChange} {...props} />
+  );
 }
 
 export interface RadioProps<Value extends string = string>

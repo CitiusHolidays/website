@@ -18,13 +18,13 @@ const islandClasses = {
 };
 
 const sizeClasses = {
-  compact: "min-h-11 gap-2 py-1.5 ps-5 pe-1.5 text-sm",
-  large: "min-h-14 gap-3 py-2 ps-7 pe-2 text-sm sm:ps-8",
+  compact: "min-h-11 gap-2 py-1.5 ps-[min(1.25rem,6.25vw)] pe-1.5 text-sm",
+  large: "min-h-14 gap-3 py-2 ps-[min(1.75rem,8.75vw)] pe-2 text-sm sm:ps-8",
 };
 
 const islandSizeClasses = {
-  compact: "size-8",
-  large: "size-10",
+  compact: "size-[min(2rem,10vw)]",
+  large: "size-[min(2.5rem,12.5vw)]",
 };
 
 export default function PublicContactCta({
@@ -41,7 +41,7 @@ export default function PublicContactCta({
   return (
     <Link
       className={cn(
-        "group motion-reduce-spatial inline-flex w-fit items-center justify-center rounded-full border font-semibold transition-[scale,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-3 active:scale-[0.98]",
+        "group motion-reduce-spatial inline-flex w-fit max-w-full items-center justify-center rounded-full border font-semibold transition-[scale,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-3 active:scale-[0.98]",
         sizeClasses[size],
         toneClasses[tone],
         className
@@ -52,7 +52,7 @@ export default function PublicContactCta({
       onMouseEnter={startIcon}
       onMouseLeave={stopIcon}
     >
-      <span>{children}</span>
+      <span className="wrap-break-word min-w-0">{children}</span>
       <span
         aria-hidden="true"
         className={cn(

@@ -13,6 +13,7 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { ChangedMeanwhileError, startFromSaved } from "@/lib/portal/recordChanges";
@@ -209,8 +210,8 @@ function FeedbackForm({
   const setRating = (value: string) =>
     setDraft((current) => ({ ...current, vendorRating: value ? Number(value) : null }));
   return (
-    <PortalForm onSubmit={save}>
-      <fieldset className="grid min-w-0 gap-5 sm:grid-cols-2" disabled={saving}>
+    <PortalForm onSubmit={save} saving="heldInside">
+      <SavingFields className="grid min-w-0 gap-5 sm:grid-cols-2" saving={saving}>
         <div className="sm:col-span-2 sm:max-w-sm">
           <Select
             label="Feedback category"
@@ -241,7 +242,7 @@ function FeedbackForm({
           options={RATING_OPTIONS}
           value={String(draft.vendorRating ?? "")}
         />
-      </fieldset>
+      </SavingFields>
       <p className="mt-4 text-[length:var(--portal-meta-size)] text-brand-muted">
         Save first to add photos. Keep passports and guest contact details out of your report.
       </p>

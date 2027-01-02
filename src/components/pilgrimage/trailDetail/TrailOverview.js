@@ -76,7 +76,7 @@ export default function TrailOverview({ trail }) {
         aria-hidden="true"
         className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:linear-gradient(to_bottom,black,transparent_80%)]`}
       />
-      <div className={`${PUBLIC_FRAME} grid gap-12 lg:grid-cols-12 lg:gap-16`}>
+      <div className={`${PUBLIC_FRAME} grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16`}>
         <div className="-mt-40 flex justify-center sm:-mt-52 lg:col-span-4 lg:justify-start">
           <div className="w-full max-w-[22rem] lg:sticky lg:top-28 lg:self-start">
             <DepartureCard trail={trail} />

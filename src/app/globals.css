@@ -548,6 +548,11 @@ body {
   border-radius: var(--portal-control-radius, 0.5rem);
 }
 
+[data-saving-fields]:disabled .portal-input {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .portal-input:focus-visible {
   outline: 2px solid var(--portal-focus, var(--color-citius-blue));
   outline-offset: 2px;
@@ -1388,7 +1393,22 @@ tr:has([data-record-opener][aria-current="true"]) > td {
   );
 }
 
-@media (max-width: 767px) {
+/* Enlarged text can make one word of a heading wider than a phone, and no browser can be relied on to draw a
+   hyphen where it then parts the word. So a heading grows only until its longest word fills the column: these
+   are the sizes of `text-lg` to `text-4xl` inside one. The large titles have such a cap in their own class. At
+   the usual text size no cap is reached on a screen of 320px or more. */
+html:not(:has(.portal-shell)) :is(h1, h2, h3, h4) {
+  --text-lg: min(1.125rem, 7.8vw);
+  --text-xl: min(1.25rem, 9vw);
+  --text-2xl: min(1.5rem, 10vw);
+  --text-3xl: min(1.875rem, 11.2vw);
+  --text-4xl: min(2.25rem, 18.5vw);
+
+  overflow-wrap: break-word;
+}
+
+/* In the text's size, as the bar it stands above: enlarged text shows that bar on a wider screen too. */
+@media (width < 48rem) {
   .safe-area-fixed-corner.mobile-bottom-bar-offset,
   .safe-area-fixed-panel.mobile-bottom-bar-offset {
     bottom: calc(max(0.75rem, var(--safe-area-inset-bottom)) + 4.75rem);
@@ -1399,6 +1419,26 @@ tr:has([data-record-opener][aria-current="true"]) > td {
 @media (width <= 900px) {
   body[data-passport-menu] footer {
     padding-bottom: calc(62px + var(--safe-area-inset-bottom));
+  }
+}
+
+/* A message of the passport lies over the foot of the window until it is closed. */
+body[data-passport-notice] footer {
+  padding-bottom: var(--passport-notice-room);
+}
+
+/* The chat button floats over the right end of the footer's last line, until the window is wide enough
+   for it to stand beside the line. The line keeps 1rem of its own under it. */
+@media (width < 100rem) {
+  body:has([data-concierge]) footer {
+    padding-bottom: calc(max(1.5rem, var(--safe-area-inset-bottom)) + 3rem);
+  }
+}
+
+/* On a phone the Spiritual Trails page has a bar at its foot, and the chat button stands above it. */
+@media (width < 48rem) {
+  body:has([data-phone-bar]) footer {
+    padding-bottom: calc(max(0.75rem, var(--safe-area-inset-bottom)) + 7.75rem);
   }
 }
 

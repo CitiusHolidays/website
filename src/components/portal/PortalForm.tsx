@@ -4,6 +4,7 @@ import { type ComponentProps, type ReactNode, useRef } from "react";
 import type { NamedProblems } from "@/lib/portal/fieldProblems";
 import { PRIVATE_FORM } from "@/lib/privateForm";
 import { FormChecksContext, useFieldMessage } from "./formChecksContext";
+import { SavingFields } from "./SavingFields";
 import { type Answer, useAnswerInView } from "./useAnswerInView";
 import { type FormChecks, useFormChecks } from "./useFormChecks";
 
@@ -53,6 +54,12 @@ interface PortalFormProps extends Omit<ComponentProps<"form">, "onSubmit"> {
   onSubmit?: (event: SubmitEvent) => Answer;
   /** Rules the fields cannot state themselves, by field name (`data-field-key`). */
   problems?: () => NamedProblems;
+  /**
+   * True while a save runs: all of the form waits, so nobody types what the save does not take.
+   * "heldInside": the form holds its fields itself, with `SavingFields`.
+   * "typingGoesOn": what is typed meanwhile is kept and still to be saved.
+   */
+  saving: boolean | "heldInside" | "typingGoesOn";
 }
 
 /**
@@ -60,7 +67,7 @@ interface PortalFormProps extends Omit<ComponentProps<"form">, "onSubmit"> {
  * moves to the first; `onSubmit` runs only when nothing needs attention, and what it says went wrong
  * comes into view. The browser's own message bubbles never show. Use this in place of `<form>`.
  */
-export function PortalForm({ children, onSubmit, problems, ...props }: PortalFormProps) {
+export function PortalForm({ children, onSubmit, problems, saving, ...props }: PortalFormProps) {
   const rootRef = useRef<HTMLFormElement>(null);
   const { check, checks } = useFormChecks({ problems, rootRef, values: children });
   const answerInView = useAnswerInView();
@@ -74,7 +81,13 @@ export function PortalForm({ children, onSubmit, problems, ...props }: PortalFor
   };
   return (
     <form {...props} {...PRIVATE_FORM} noValidate onSubmit={submit}>
-      <FormChecksProvider checks={checks}>{children}</FormChecksProvider>
+      <FormChecksProvider checks={checks}>
+        {saving === true || saving === false ? (
+          <SavingFields saving={saving}>{children}</SavingFields>
+        ) : (
+          children
+        )}
+      </FormChecksProvider>
     </form>
   );
 }

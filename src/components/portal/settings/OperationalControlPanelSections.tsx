@@ -3,6 +3,7 @@
 import { Check, ChevronDown, CircleAlert, RotateCcw } from "lucide-react";
 import { type ChangeEvent, useId, useState } from "react";
 import { PortalSearchField } from "@/components/portal/PortalSearchField";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { cn } from "@/lib/utils";
 import { Badge } from "../workspace/portalWorkspaceListUi";
 import type {
@@ -617,7 +618,10 @@ export function ChangeSetReviewPanel({
           {identity.targetEnvironment} · {identity.targetDeployment} · {identity.targetRevision}
         </p>
       </div>
-      <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
+      <SavingFields
+        className="mt-4 grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_14rem]"
+        saving={pending}
+      >
         <label className="text-brand-dark text-sm">
           <span className="font-medium">Why are you making this change?</span>
           <textarea
@@ -649,7 +653,7 @@ export function ChangeSetReviewPanel({
               : "At that time every feature above goes back to what it was."}
           </p>
         </label>
-      </div>
+      </SavingFields>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button
           className="portal-outline-btn min-h-11"
@@ -1575,15 +1579,17 @@ export function UndoReviewPanel({
         Apply to {changeSet.targetEnvironment} · {changeSet.targetDeployment} ·{" "}
         {changeSet.targetRevision}
       </p>
-      <label className="mt-4 block text-brand-dark text-sm">
-        <span className="font-medium">Why are you undoing this change?</span>
-        <textarea
-          className="portal-input portal-field mt-1.5 min-h-24! resize-y py-2.5!"
-          onChange={(event) => onReasonChange(event.target.value)}
-          placeholder="Required for the activity history"
-          value={reason}
-        />
-      </label>
+      <SavingFields saving={pending}>
+        <label className="mt-4 block text-brand-dark text-sm">
+          <span className="font-medium">Why are you undoing this change?</span>
+          <textarea
+            className="portal-input portal-field mt-1.5 min-h-24! resize-y py-2.5!"
+            onChange={(event) => onReasonChange(event.target.value)}
+            placeholder="Required for the activity history"
+            value={reason}
+          />
+        </label>
+      </SavingFields>
       <div className="mt-4 flex justify-end gap-2">
         <button
           className="portal-outline-btn min-h-11"

@@ -12,6 +12,7 @@ import {
   UnsavedChangesProvider,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { getEntityModalFieldColumns } from "@/lib/portal/entityModalLayout";
@@ -285,6 +286,7 @@ export function EntityModalShell({
           data-testid="portal-entity-modal"
           onSubmit={handleSubmit}
           problems={fieldProblems}
+          saving="heldInside"
           tabIndex={-1}
         />
       }
@@ -309,14 +311,14 @@ export function EntityModalShell({
                 lifecycleQuery={lifecycleQuery}
                 modal={modal}
               />
-              <fieldset className="min-w-0" disabled={isSaving}>
+              <SavingFields className="min-w-0" saving={isSaving}>
                 {renderFieldContent({
                   fieldBody,
                   fieldColumns: getEntityModalFieldColumns(modal),
                   isDetailLoading,
                   isDetailMissing,
                 })}
-              </fieldset>
+              </SavingFields>
             </div>
             <EntityModalFooter
               detailBlocked={isDetailLoading || isDetailMissing}

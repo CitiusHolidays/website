@@ -15,7 +15,7 @@ function RouteRow({ trail }) {
   return (
     <li>
       <Link
-        className="group grid gap-6 rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-8 lg:grid-cols-12 lg:gap-x-10"
+        className="group grid grid-cols-1 gap-6 rounded-[1.75rem] focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-8 lg:grid-cols-12 lg:gap-x-10"
         href={`/pilgrimage/${trail.slug}`}
       >
         <div className="relative aspect-2/1 overflow-hidden rounded-[1.75rem] lg:order-last lg:col-span-8 lg:aspect-11/5">
@@ -27,8 +27,8 @@ function RouteRow({ trail }) {
             src={trail.heroBackground.src}
           />
         </div>
-        <div className="flex flex-col items-start lg:col-span-4">
-          <h4 className="text-balance font-heading font-semibold text-2xl text-public-night leading-[1.12] tracking-[-0.025em] md:text-3xl">
+        <div className="flex min-w-0 flex-col items-start lg:col-span-4">
+          <h4 className="wrap-break-word max-w-full text-balance font-heading font-semibold text-2xl text-public-night leading-[1.12] tracking-[-0.025em] md:text-3xl">
             {trail.title}
           </h4>
           <p className="mt-3 text-pretty text-public-orange-ink text-sm leading-6">
@@ -124,7 +124,7 @@ export default function SpiritualTrailsHub({ groups }) {
       id="all-trails"
     >
       <div className={PUBLIC_FRAME}>
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
           <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="all-trails-title">
             All routes
           </h2>

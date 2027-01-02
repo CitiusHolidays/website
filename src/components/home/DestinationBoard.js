@@ -72,7 +72,7 @@ function PlaceFeature({ destination }) {
       />
       <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,color-mix(in_oklch,var(--color-public-night)_90%,transparent)_0%,color-mix(in_oklch,var(--color-public-night)_45%,transparent)_42%,transparent_70%),linear-gradient(to_right,color-mix(in_oklch,var(--color-public-night)_55%,transparent)_0%,transparent_55%)]" />
       <div className="flex w-full max-w-[38rem] flex-col items-start gap-5 p-6 sm:p-8 lg:p-12">
-        <h3 className="text-balance font-heading font-semibold text-[clamp(2.25rem,5vw,4.25rem)] text-white leading-[0.98] tracking-[-0.035em]">
+        <h3 className="text-balance font-heading font-semibold text-[clamp(min(2.25rem,13.3vw),5vw,4.25rem)] text-white leading-[0.98] tracking-[-0.035em]">
           {destination.name}
         </h3>
         <p className="text-pretty text-base text-white/85 leading-relaxed sm:text-lg">

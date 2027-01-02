@@ -17,15 +17,76 @@ const DECIDES = new Set([
   "method",
 ]);
 
+/** Attributes that name the element a component draws. */
+const AS = new Set(["as", "component"]);
+
 const isShared = (one: ts.JsxAttributeLike, file: ts.SourceFile) =>
   ts.isJsxSpreadAttribute(one) && one.expression.getText(file) === "PRIVATE_FORM";
 const decides = (one: ts.JsxAttributeLike) =>
   ts.isJsxAttribute(one) && ts.isIdentifier(one.name) && DECIDES.has(one.name.text);
 
+/** The words of an expression, but not of a component or a function inside it. */
+function textsIn(node: ts.Node): string[] {
+  if (ts.isFunctionLike(node) || ts.isClassLike(node)) {
+    return [];
+  }
+  const inside: string[] = [];
+  ts.forEachChild(node, (child) => {
+    inside.push(...textsIn(child));
+  });
+  return ts.isStringLiteralLike(node) ? [node.text] : inside;
+}
+
+/** Names that can stand for a form in this file: `const Tag = isOpen ? "form" : "div"`, `{ as: Tag = "form" }`. */
+function namesOfForms(file: ts.SourceFile) {
+  const names = new Set<string>();
+  const nextForms = new Set<string>();
+  const look = (node: ts.Node) => {
+    if (
+      (ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isParameter(node)) &&
+      node.initializer &&
+      ts.isIdentifier(node.name) &&
+      textsIn(node.initializer).includes("form")
+    ) {
+      names.add(node.name.text);
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      textsIn(node.right).includes("form")
+    ) {
+      names.add(node.left.getText(file));
+    } else if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "next/form" &&
+      node.importClause?.name
+    ) {
+      nextForms.add(node.importClause.name.text);
+    }
+    ts.forEachChild(node, look);
+  };
+  look(file);
+  return { names, nextForms };
+}
+
 /** What is wrong with the forms of one file: each could put its fields in the address. */
 function problemsIn(source: string, path = "part.tsx") {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const problems: string[] = [];
+  const { names, nextForms } = namesOfForms(file);
+  /** `form`, `m.form`, a tag held in a variable, or `<Group as="form">`. */
+  const isForm = (tag: string, own: readonly ts.JsxAttributeLike[]) =>
+    tag === "form" ||
+    tag.endsWith(".form") ||
+    names.has(tag) ||
+    names.has(tag.split(".").at(0) ?? "") ||
+    own.some(
+      (one) =>
+        ts.isJsxAttribute(one) &&
+        AS.has(one.name.getText(file)) &&
+        one.initializer &&
+        textsIn(one.initializer).includes("form")
+    );
   const look = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const name = node.tagName.getText(file);
@@ -34,7 +95,10 @@ function problemsIn(source: string, path = "part.tsx") {
       const after = own
         .slice(shared + 1)
         .some((one) => ts.isJsxSpreadAttribute(one) || decides(one));
-      if (name === "form" && (shared < 0 || after)) {
+      if (nextForms.has(name)) {
+        // Its whole work is to put the fields in the address of the next page.
+        problems.push("a form of next/form");
+      } else if (isForm(name, own) && (shared < 0 || after)) {
         problems.push(shared < 0 ? "a form without PRIVATE_FORM" : "something after PRIVATE_FORM");
       }
       if (["button", "Button", "input"].includes(name) && own.some(decides)) {
@@ -87,13 +151,31 @@ describe("Forms", () => {
     ["<form {...PRIVATE_FORM} {...props} />", "something after PRIVATE_FORM"],
     ['<button formMethod="get" />', "a button that sends its form by itself"],
     ['React.createElement("form", { onSubmit: send })', "a form made by hand"],
+    ["<m.form onSubmit={send}><input name='phone' /></m.form>", "a form without PRIVATE_FORM"],
+    ["<motion.form {...PRIVATE_FORM} {...props} />", "something after PRIVATE_FORM"],
+    ['const Tag = isOpen ? "form" : "div"; <Tag onSubmit={send} />', "a form without PRIVATE_FORM"],
+    [
+      'const Box = ({ as: Tag = "form" }) => <Tag onSubmit={send} />',
+      "a form without PRIVATE_FORM",
+    ],
+    ['let Tag; Tag = "form"; <Tag onSubmit={send} />', "a form without PRIVATE_FORM"],
+    ['const Moving = m.create("form"); <Moving onSubmit={send} />', "a form without PRIVATE_FORM"],
+    ['const TAGS = { edit: "form" }; <TAGS.edit />', "a form without PRIVATE_FORM"],
+    ['<Reorder.Group as="form" />', "a form without PRIVATE_FORM"],
+    ['import Form from "next/form"; <Form action="/places" />', "a form of next/form"],
+    ['import Go from "next/form"; <Go {...PRIVATE_FORM} />', "a form of next/form"],
   ])("The check sees %s", (source, problem) => {
     expect(problemsIn(source)).toEqual([problem]);
   });
 
-  test("The check lets a good form pass", () => {
-    expect(problemsIn("<form {...props} {...PRIVATE_FORM} noValidate onSubmit={send} />")).toEqual(
-      []
-    );
+  test.each([
+    "<form {...props} {...PRIVATE_FORM} noValidate onSubmit={send} />",
+    "<m.form {...PRIVATE_FORM} noValidate onSubmit={send} />",
+    'const Tag = isOpen ? "form" : "div"; <Tag {...PRIVATE_FORM} onSubmit={send} />',
+    'const Tag = isOpen ? "section" : "div"; <Tag />',
+    'const Panel = () => { const kind = "form"; return <p>{kind}</p>; }; <Panel />',
+    'import { Form } from "./Form"; <Form />',
+  ])("The check lets %s pass", (source) => {
+    expect(problemsIn(source)).toEqual([]);
   });
 });

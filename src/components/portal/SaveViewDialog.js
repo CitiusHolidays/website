@@ -56,7 +56,7 @@ export default function SaveViewDialog({ open, onClose, onSave, saving = false }
       onClose={closeAndReset}
       open={open}
       popupRef={popupRef}
-      popupRender={<PortalForm aria-busy={saving || undefined} onSubmit={submit} />}
+      popupRender={<PortalForm aria-busy={saving || undefined} onSubmit={submit} saving={saving} />}
       triggerless={false}
     >
       <PortalDialogContents open={open}>

@@ -13,6 +13,7 @@ import { useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatDisplayDate } from "@/lib/formatDate";
 import { MoreRows } from "../travel/TravelWorkspaceUi";
@@ -143,10 +144,10 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
         Create a link for this tour. Anyone with it can submit feedback until it expires, it is
         full, or you revoke it.
       </p>
-      <PortalForm className="mt-4" onSubmit={make}>
-        <fieldset
+      <PortalForm className="mt-4" onSubmit={make} saving="heldInside">
+        <SavingFields
           className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-end"
-          disabled={busy}
+          saving={busy}
         >
           <Input
             id={undefined}
@@ -172,7 +173,7 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
           >
             Create feedback link
           </Button>
-        </fieldset>
+        </SavingFields>
         {error ? (
           <p className="mt-3 text-portal-danger text-sm" role="alert">
             {error}

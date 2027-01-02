@@ -186,6 +186,7 @@ function AddOfficeForm({
           : "Enter a short code of 2–12 letters, digits or dashes.",
         name: name.trim().length < 2 ? "Enter a name of 2 letters or more." : null,
       })}
+      saving={saving}
     >
       <PanelHead title="Add an office" />
       <DialogBody>

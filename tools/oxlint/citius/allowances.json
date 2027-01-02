@@ -538,10 +538,6 @@
       "count": 3,
       "reason": "KNOWN FAULT: alerts use the UTC day before 05:30 in India. Reported 31 December 2026."
     },
-    "convex/customerJourneyModel.ts": {
-      "count": 1,
-      "reason": "Old: the UTC day for a customer's journey. Not proven wrong for a customer abroad."
-    },
     "convex/lib/customerTripDetails.ts": {
       "count": 1,
       "reason": "Old: day arithmetic on a value that is already a whole day, written in a way the guard cannot follow."

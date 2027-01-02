@@ -1,11 +1,12 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useMutation } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { type RefObject, useId, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import {
   AssessmentSection,
@@ -15,11 +16,14 @@ import {
   SupplierSection,
   TourDetailsSection,
 } from "./PostTourReportSections";
-import { ReportDocument } from "./ReportDocument";
+import { Answers, ReportDocument } from "./ReportDocument";
 import { ReportLayout } from "./ReportLayout";
+import { leftOutOf } from "./reportClash";
 import { reportFieldProblems } from "./reportQuestions";
 import {
   forgetPostTourReportDraft,
+  keptPostTourReportDraft,
+  type ReadReport,
   type ReportView,
   type ReportWorkspace,
   type SaveReportDraft,
@@ -83,17 +87,37 @@ export function PostTourReportForm({
   workspace,
   report,
   viewerKey,
+  onReadReport,
   onSaveDraft,
   onSubmitReport,
 }: {
   workspace: ReportWorkspace;
   report: ReportView | null;
   viewerKey: string;
+  onReadReport: ReadReport;
   onSaveDraft: SaveReportDraft;
   onSubmitReport: SubmitReport;
 }) {
-  const { change, draft, error, errorRef, formRef, message, pending, reportId, save } =
-    usePostTourReportDraft({ onSaveDraft, onSubmitReport, report, viewerKey, workspace });
+  const {
+    change,
+    draft,
+    error,
+    errorRef,
+    formRef,
+    message,
+    pending,
+    reportId,
+    save,
+    theirs,
+    theirsRef,
+  } = usePostTourReportDraft({
+    onReadReport,
+    onSaveDraft,
+    onSubmitReport,
+    report,
+    viewerKey,
+    workspace,
+  });
   useReportRecordBusy(pending);
   const id = useId();
   const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
@@ -110,19 +134,32 @@ export function PostTourReportForm({
       onSubmit={submitForm}
       problems={() => reportFieldProblems(draft)}
       ref={formRef}
+      saving="heldInside"
     >
-      <fieldset className="min-w-0" disabled={pending}>
+      <SavingFields className="min-w-0" saving={pending}>
         <TourDetailsSection {...section} idPrefix={id} />
         <PerformanceSection {...section} />
         <HitMissSection {...section} />
         <SupplierSection {...section} />
         <ClosureSection {...section} />
         <AssessmentSection {...section} report={report} viewerName={workspace.viewerName} />
-      </fieldset>
+      </SavingFields>
       <p className="mb-4 max-w-prose text-[length:var(--portal-meta-size)] text-brand-muted leading-5">
         Submit shares the report with CRM staff and alerts only the selected Directors, Finance Head
         and related Sales/Contracting people. Drafts send no alert.
       </p>
+      {theirs.length > 0 ? (
+        <section
+          aria-label="What your colleague answered"
+          className="mb-4 scroll-mt-20"
+          ref={theirsRef}
+        >
+          <h3 className="mb-3 font-semibold text-brand-dark text-sm">
+            What your colleague answered where you did too
+          </h3>
+          <Answers answers={theirs.map((answer) => ({ ...answer, wide: true }))} />
+        </section>
+      ) : null}
       <SaveBar
         error={error}
         errorRef={errorRef}
@@ -135,12 +172,46 @@ export function PostTourReportForm({
   );
 }
 
+/** A colleague submitted the report while this person wrote: their words are not in it, and stay here. */
+function LeftOut({ report, workspace }: { report: ReportView; workspace: ReportWorkspace }) {
+  const { jobCardId, viewerKey } = workspace;
+  const [draft, setDraft] = useState(() => keptPostTourReportDraft(viewerKey, jobCardId));
+  const answers = draft ? leftOutOf(report.content, draft) : [];
+  if (answers.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-label="What you wrote" className="mb-6 border-brand-border border-b pb-6">
+      <p className="portal-form-alert" role="alert">
+        Somebody else submitted this report while you were writing. These answers of yours are not
+        in it. Copy what is still needed and give it to them. It stays here until you close or
+        reload this page.
+      </p>
+      <div className="my-4">
+        <Answers answers={answers.map((answer) => ({ ...answer, wide: true }))} />
+      </div>
+      <Button
+        onClick={() => {
+          forgetPostTourReportDraft(viewerKey, jobCardId);
+          setDraft(undefined);
+        }}
+        type="button"
+        variant="outline"
+      >
+        Take this away
+      </Button>
+    </section>
+  );
+}
+
 /** The report to fill in, the stored one to read, or who can write it. */
 function ReportBody({
+  onReadReport,
   onSaveDraft,
   onSubmitReport,
   workspace,
 }: {
+  onReadReport: ReadReport;
   onSaveDraft: SaveReportDraft;
   onSubmitReport: SubmitReport;
   workspace: ReportWorkspace;
@@ -157,13 +228,17 @@ function ReportBody({
   return (
     <ReportLayout>
       {report && (!canPrepare || report.status === "submitted") ? (
-        <ReportDocument
-          content={report.content}
-          report={report}
-          viewerName={workspace.viewerName}
-        />
+        <>
+          {report.status === "submitted" ? <LeftOut report={report} workspace={workspace} /> : null}
+          <ReportDocument
+            content={report.content}
+            report={report}
+            viewerName={workspace.viewerName}
+          />
+        </>
       ) : (
         <PostTourReportForm
+          onReadReport={onReadReport}
           onSaveDraft={onSaveDraft}
           onSubmitReport={onSubmitReport}
           report={report}
@@ -180,6 +255,7 @@ export function StructuredPostTourReport({
 }: {
   workspace: ReportWorkspace | null | undefined;
 }) {
+  const convex = useConvex();
   const archive = useMutation(api.crm.postTourReports.archive);
   const saveDraft = useMutation(api.crm.postTourReports.saveDraft);
   const submitReport = useMutation(api.crm.postTourReports.submit);
@@ -256,6 +332,9 @@ export function StructuredPostTourReport({
       ) : null}
       <ReportBody
         key={`${workspace.viewerKey}:${workspace.jobCardId}:${submitted ? "submitted" : "editing"}:${epoch}`}
+        onReadReport={() =>
+          convex.query(api.crm.postTourReports.workspace, { jobCardId: workspace.jobCardId })
+        }
         onSaveDraft={saveDraft}
         onSubmitReport={submitReport}
         workspace={workspace}

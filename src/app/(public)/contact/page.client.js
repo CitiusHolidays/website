@@ -112,7 +112,7 @@ export default function ContactPage({ form }) {
           aria-hidden="true"
           className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:linear-gradient(to_bottom,black,transparent_75%)]`}
         />
-        <div className={`${PUBLIC_FRAME} grid gap-12 lg:grid-cols-12 lg:gap-16`}>
+        <div className={`${PUBLIC_FRAME} grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16`}>
           <div className="lg:sticky lg:top-28 lg:col-span-5 lg:self-start">
             <h2 className={PUBLIC_SECTION_TITLE} id="contact-form-title">
               Send us a brief
@@ -142,7 +142,7 @@ export default function ContactPage({ form }) {
             </div>
           </div>
 
-          <div className="rounded-[1.75rem] bg-public-surface p-6 shadow-[0_30px_70px_-40px_rgb(15_23_42/0.35)] ring-1 ring-public-ink/8 sm:p-10 lg:col-span-7">
+          <div className="rounded-[1.75rem] bg-public-surface p-[min(1.5rem,7.5vw)] shadow-[0_30px_70px_-40px_rgb(15_23_42/0.35)] ring-1 ring-public-ink/8 sm:p-10 lg:col-span-7">
             {form}
           </div>
         </div>

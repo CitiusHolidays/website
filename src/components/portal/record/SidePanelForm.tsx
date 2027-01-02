@@ -125,6 +125,7 @@ export function SidePanelForm({
             event.preventDefault();
             return submit();
           }}
+          saving={busy}
         />
       }
       triggerless={fromMenu}

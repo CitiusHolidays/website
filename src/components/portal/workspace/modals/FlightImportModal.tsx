@@ -7,6 +7,7 @@ import { EntityModalFieldSection } from "@/components/portal/entityModal/EntityM
 import { Select } from "@/components/portal/PortalModalForm";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { formatCount } from "@/lib/countMessage";
 import { usePatchReducer } from "@/lib/portal/patchReducer";
@@ -67,21 +68,22 @@ function useSavedFlights(jobCardId: string) {
 
 function flightImportStatus({
   asks,
-  errorCount,
   fileName,
   groupCount,
   isParsing,
   jobCardId,
+  leftOut,
   plan,
   problem,
 }: {
   /** Flights of travellers with a booking change, and the person has not said to change them. */
   asks: boolean;
-  errorCount: number;
   fileName: string;
   groupCount: number;
   isParsing: boolean;
   jobCardId: string;
+  /** Rows that need correction, and rows that repeat a flight. */
+  leftOut: number;
   plan: FlightImportPlan | null;
   /** Why the file has no flights to upload. */
   problem: string;
@@ -105,7 +107,7 @@ function flightImportStatus({
     `${plan.createCount} to add`,
     `${plan.updateCount} to update`,
     plan.removed.length > 0 ? `${plan.removed.length} to remove` : "",
-    errorCount > 0 ? `${errorCount} not uploaded` : "",
+    leftOut > 0 ? `${leftOut} not uploaded` : "",
     asks ? "changes to confirm" : "",
   ]
     .filter(Boolean)
@@ -122,7 +124,8 @@ function RemovedFlights({ removed }: { removed: FlightImportPlan["removed"] }) {
         {formatCount(removed.length, "saved flight")} will be removed
       </h3>
       <p className="mt-0.5 text-[length:var(--portal-meta-size)] text-brand-muted">
-        The file replaces these groups, and these flights are not in it.
+        The file replaces these groups. These saved flights go, and the flights listed below are
+        what each group has then.
       </p>
       <ul className="mt-1 text-brand-dark text-sm">
         {removed.map(({ groupName, segment }) => (
@@ -142,12 +145,14 @@ function FlightImportPreview({
   groups,
   isBusy,
   plan,
+  repeated,
 }: {
   children: ReactNode;
   errors: Parameters<typeof ImportIssueList>[0]["rows"];
   groups: FlightImportGroup[];
   isBusy: boolean;
   plan: FlightImportPlan | null;
+  repeated: Parameters<typeof ImportIssueList>[0]["rows"];
 }) {
   const segmentCount = groups.reduce((sum, group) => sum + group.segments.length, 0);
   return (
@@ -170,6 +175,7 @@ function FlightImportPreview({
       {plan ? children : null}
       {plan ? <RemovedFlights removed={plan.removed} /> : null}
       <ImportIssueList rows={errors} title="Rows needing correction" />
+      <ImportIssueList rows={repeated} title="Flights that are in the file twice" />
       <FlightSegmentGroups
         groups={groups.map((group) => ({
           ...group,
@@ -225,6 +231,7 @@ export function FlightImportModal({
   const setJobCardId = (value: string) => patchFlightState({ jobCardId: value });
   const groups = parsed?.groups || EMPTY_FLIGHT_IMPORT_GROUPS;
   const errors = parsed?.errors || [];
+  const repeated = parsed?.repeated || [];
   const { accepted, changes, isLoading, plan } = useImportPlan(
     open ? jobCardId : "",
     groups,
@@ -286,7 +293,7 @@ export function FlightImportModal({
         jobCardId: jobCardId as Id<"jobCards">,
       });
       toast.success(
-        `Flight import complete. Created ${formatCount(result.createdSegments, "segment")}; updated ${formatCount(result.updatedSegments, "segment")}.`
+        `Flight import complete. Created ${formatCount(result.createdSegments, "segment")}; updated ${formatCount(result.updatedSegments, "segment")}${repeated.length > 0 ? `; left out ${formatCount(repeated.length, "repeated row")}` : ""}.`
       );
       closeAndReset();
     } catch (err) {
@@ -317,11 +324,11 @@ export function FlightImportModal({
           ? "This file cannot be read. The reason is at the top."
           : flightImportStatus({
               asks: !accepted,
-              errorCount: errors.length,
               fileName,
               groupCount: groups.length,
               isParsing,
               jobCardId,
+              leftOut: errors.length + repeated.length,
               plan,
               problem: parsed?.reading.problem ?? "",
             })
@@ -329,7 +336,7 @@ export function FlightImportModal({
       statusId={statusId}
       title="Import Flights"
     >
-      <fieldset className="min-w-0" disabled={isSaving}>
+      <SavingFields className="min-w-0" saving={isSaving}>
         <div className="grid gap-4 md:grid-cols-2">
           <Select
             label="Job Card"
@@ -345,19 +352,25 @@ export function FlightImportModal({
             onChange={handleFile}
           />
         </div>
-      </fieldset>
+      </SavingFields>
       {parsed ? (
-        <fieldset className="min-w-0" disabled={isSaving}>
+        <SavingFields className="min-w-0" saving={isSaving}>
           <SheetReadingPanel
             choices={choices}
             key={fileName}
             onChoose={chooseReading}
             reading={parsed.reading}
           />
-        </fieldset>
+        </SavingFields>
       ) : null}
       {groups.length + errors.length > 0 ? (
-        <FlightImportPreview errors={errors} groups={groups} isBusy={isLoading} plan={plan}>
+        <FlightImportPreview
+          errors={errors}
+          groups={groups}
+          isBusy={isLoading}
+          plan={plan}
+          repeated={repeated}
+        >
           <BookedFlightChangesQuestion
             accepted={accepted}
             changes={changes}

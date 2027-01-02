@@ -1,10 +1,5 @@
 [
   {
-    "fault": "cut off: a \"All Sales Queries0 work items need attention\"",
-    "flow": "journeys/everyLayout.spec.ts › @layout computer: the first page of sales-cement",
-    "why": "The menu is 3 pixels too narrow for this label beside a dot."
-  },
-  {
     "fault": "outside: span \"Q-E0E-INCOMPLETE-HANDOFF\"",
     "flow": "journeys/everyLayout.spec.ts › @layout phone: Proposals",
     "why": "Only the test's own code Q-E2E-INCOMPLETE-HANDOFF is this long. A real one is Q-0001."

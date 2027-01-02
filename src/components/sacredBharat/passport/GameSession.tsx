@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { closeStage } from "../map/stage";
 import { Icon } from "./icons";
 import { passport, usePassport } from "./passport";
@@ -17,6 +17,28 @@ const GOOD_NEWS_MS = 6000;
 
 function Notice() {
   const { notice } = usePassport();
+  const messageRef = useRef<HTMLDivElement>(null);
+  // The message stays until it is closed, so the site's footer makes room under its last line for it.
+  useLayoutEffect(() => {
+    const message = messageRef.current;
+    if (!(notice && message)) {
+      return;
+    }
+    const { body } = document;
+    const makeRoom = () =>
+      body.style.setProperty(
+        "--passport-notice-room",
+        `${Math.ceil(window.innerHeight - message.getBoundingClientRect().top)}px`
+      );
+    makeRoom();
+    body.setAttribute("data-passport-notice", "");
+    window.addEventListener("resize", makeRoom);
+    return () => {
+      window.removeEventListener("resize", makeRoom);
+      body.removeAttribute("data-passport-notice");
+      body.style.removeProperty("--passport-notice-room");
+    };
+  }, [notice]);
   const isGood = notice?.kind === "merged";
   useEffect(() => {
     if (!isGood) {
@@ -28,7 +50,7 @@ function Notice() {
   return (
     <div role="status">
       {notice ? (
-        <div className={styles.notice}>
+        <div className={styles.notice} ref={messageRef}>
           <p>{noticeText(notice)}</p>
           {notice.kind === "merge-failed" ? (
             <button className={styles.solid} onClick={passport.retryMerge} type="button">

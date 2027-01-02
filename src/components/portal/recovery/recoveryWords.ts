@@ -1,6 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import type { RecoveryKind } from "@convex/crm/recoveryKinds";
 import type { FunctionReturnType } from "convex/server";
+import { SHEETS } from "@/components/portal/operations/sheetNames";
 
 export type StuckWork = FunctionReturnType<typeof api.crm.recovery.list>["page"][number];
 export type FailedEmail = FunctionReturnType<typeof api.crm.emailRetry.listFailed>["page"][number];
@@ -64,12 +65,21 @@ const WATCHED_WORDS = {
   reminders: "the daily reminders",
 } satisfies Record<RecoveryKind, string>;
 
-/** Said once for every kind the person may see. `everyones`: they also read other people's email. */
+/** For Admin and Directors, who also read what nobody else would. */
+const WIDER_WATCHED_WORDS = {
+  ...WATCHED_WORDS,
+  exports: "your exports and those of deleted colleagues",
+  imports: "your imports and those of deleted colleagues",
+  job_card_clean_up: "the clean-up of Job Cards that you or a deleted colleague deleted",
+} satisfies typeof WATCHED_WORDS;
+
+/** Said once for every kind the person may see. `everyones`: they also read other people's work. */
 export function allClearWords(counts: readonly StuckCount[], everyones: boolean) {
   const recent = counts.every(({ complete }) => complete) ? "" : " recent";
+  const words = everyones ? WIDER_WATCHED_WORDS : WATCHED_WORDS;
   const kinds = kindList.format(
     counts.flatMap(({ kind }) =>
-      kind === "email" && everyones ? ["emails to a single colleague", TO_YOU] : WATCHED_WORDS[kind]
+      kind === "email" && everyones ? ["emails to a single colleague", TO_YOU] : words[kind]
     )
   );
   return `Nothing${recent} here needs you. Problems with these show up on this page: ${kinds}.`;
@@ -84,11 +94,17 @@ const NOTHING_WORDS = {
   reminders: "The daily reminders are running.",
 } satisfies Record<RecoveryKind, string>;
 
+const WIDER_NOTHING_WORDS = {
+  ...NOTHING_WORDS,
+  email: "No email to you has failed, alone or with others, and none to a single colleague.",
+  exports: "None of your exports is stuck, and no deleted colleague left one.",
+  imports: "None of your imports is stuck, and no deleted colleague left one.",
+  job_card_clean_up: "Every Job Card that you or a deleted colleague deleted is cleaned up.",
+} satisfies typeof NOTHING_WORDS;
+
 /** Said only when the server looked through everything of the kind. */
 export const nothingWords = (kind: RecoveryKind, everyones: boolean) =>
-  kind === "email" && everyones
-    ? "No email to you has failed, alone or with others, and none to a single colleague."
-    : NOTHING_WORDS[kind];
+  (everyones ? WIDER_NOTHING_WORDS : NOTHING_WORDS)[kind];
 
 const figure = (count: number) => count.toLocaleString("en-IN");
 const counted = (count: number, one: string, many: string) =>
@@ -104,26 +120,61 @@ const SHEET_LABELS = new Map([
   ["visa", "Visa"],
 ]);
 
+/** The server writes a Job Card number, a space and the kind of sheet. */
+const exportKindOf = (subject: string | null) => (subject ?? "").split(" ")[1] ?? "";
+
 function exportTitle(subject: string | null) {
-  const [jobCode = "", kind = ""] = (subject ?? "").split(" ");
-  return `${SHEET_LABELS.get(kind) ?? "Spreadsheet"} export for ${jobCode}`;
+  const [jobCode = ""] = (subject ?? "").split(" ");
+  return `${SHEET_LABELS.get(exportKindOf(subject)) ?? "Spreadsheet"} export for ${jobCode}`;
+}
+
+const IMPORT_AGAIN =
+  "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers.";
+/**
+ * For rows that were tried and not saved. What is kept does not say why: a guest's other passport
+ * number, a missing Travel Batch or a connection that failed. So it must hold for each of them, and
+ * only the import says which: some reasons before the upload, the others in its report.
+ */
+const PUT_RIGHT =
+  "If a row is not saved again, the reason is beside it, in the check before the upload or in the report after it. Put that right, then import once more.";
+/** Only the passenger list has a window that shows a sheet made here. The trip makes every kind afresh. */
+function exportAdvice(exportKind: string) {
+  const name = SHEETS.find(({ kind }) => kind === exportKind)?.name;
+  const onTheTrip = `in Operations, under Sheets on the trip's page${name ? `, beside “${name}”` : ""}`;
+  return exportKind === "passenger"
+    ? `Try again makes the same sheet. Download it under Ticketing, with Export Passengers, or ${onTheTrip}.`
+    : `Download it ${onTheTrip}. It is made afresh there. Try again clears this line and downloads nothing.`;
+}
+const NOT_TWICE = "Saved rows are not saved twice.";
+
+/** Only who started it could go on with it, and they are gone. What helps instead, kind by kind. */
+function leftAdvice(kind: RecoveryKind, subject: string | null) {
+  switch (kind) {
+    case "imports":
+      return `The sheet was on their computer. Find the same file, then import it in Operations, under Sheets on the trip's page. ${NOT_TWICE} This line goes once every row is in.`;
+    case "exports": {
+      const name = SHEETS.find((sheet) => sheet.kind === exportKindOf(subject))?.name;
+      return `If the sheet is still needed, make it yourself in Operations, under Sheets on the trip's page${name ? `, beside “${name}”` : ""}. This line goes once you have.`;
+    }
+    default:
+      return "The Job Card is gone from every list, and nothing here can finish the rest. Tell whoever looks after the CRM which Job Card it was.";
+  }
 }
 
 function stuckWords(kind: RecoveryKind, item: StuckWork) {
-  const { count, state, subject, total } = item;
+  const { count, refused = 0, state, subject, total } = item;
   const stopped = state === "stopped" ? "It stopped without finishing. " : "";
   switch (kind) {
     case "imports":
       return {
-        advice:
-          "Import the same sheet again where you first did: in Operations, under Sheets on the trip's page, or on the Ticket Dashboard under More, Import Passengers. Saved rows are not saved twice.",
+        advice: [IMPORT_AGAIN, refused > 0 ? PUT_RIGHT : "", NOT_TWICE].filter(Boolean).join(" "),
         linkLabel: "Open the Job Card",
         title: `Import for ${subject}`,
-        words: `${stopped}${figure(count)} of ${counted(total ?? count, "row", "rows")} not saved yet.`,
+        words: `${stopped}${figure(count)} of ${counted(total ?? count, "row", "rows")} not saved yet.${refused > 0 ? ` ${counted(refused, "row was", "rows were")} tried and could not be saved.` : ""}`,
       };
     case "exports":
       return {
-        advice: "Try again makes the same sheet. Download it from the export window.",
+        advice: exportAdvice(item.retry?.kind === "export" ? item.retry.exportKind : ""),
         linkLabel: "Open the Job Card",
         title: exportTitle(subject),
         words: `${stopped || "It failed. "}${counted(count, "row was", "rows were")} ready.`,
@@ -157,8 +208,16 @@ function stuckWords(kind: RecoveryKind, item: StuckWork) {
 }
 
 export function stuckRow(kind: RecoveryKind, item: StuckWork): RecoveryRow {
-  const { href, id, retry, updatedAt } = item;
-  return { href, id, retry, running: false, updatedAt, ...stuckWords(kind, item) };
+  const { href, id, retry, startedByDeleted, subject, updatedAt } = item;
+  const row = { href, id, retry, running: false, updatedAt, ...stuckWords(kind, item) };
+  return startedByDeleted
+    ? {
+        ...row,
+        advice: leftAdvice(kind, subject),
+        standing: "Started by a deleted colleague",
+        words: `A colleague who was deleted from the team started this. ${row.words}`,
+      }
+    : row;
 }
 
 const REASON_WORDS = {

@@ -37,12 +37,15 @@ function Actions({ programme }) {
   );
 }
 
-/** One dark table with the pictures as its heads. A phone keeps both programmes side by side too. */
+/**
+ * One dark table with the pictures as its heads. A phone keeps both programmes side by side too, and
+ * the table scrolls sideways when enlarged text needs more than the screen's width.
+ */
 function ComparisonTable() {
   const [first] = PROGRAMMES;
   return (
-    <div className="mt-12 overflow-hidden rounded-[1.75rem] bg-public-night text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] ring-1 ring-white/8 lg:mt-16">
-      <table className="w-full table-fixed border-collapse text-left">
+    <div className="relative mt-12 overflow-x-auto overflow-y-hidden rounded-[1.75rem] bg-public-night text-white shadow-[0_36px_70px_-34px_rgb(4_12_48/0.55)] ring-1 ring-white/8 lg:mt-16">
+      <table className="w-full min-w-[17rem] table-fixed border-collapse text-left">
         <caption className="sr-only">
           {PROGRAMMES.map(({ title }) => title).join(" compared with ")}
         </caption>
@@ -114,8 +117,11 @@ export default function JourneyComparison({ className }) {
         className={`${PUBLIC_PAPER_TEXTURE} -z-10 [mask-image:linear-gradient(to_bottom,transparent,black_20%,black_70%,transparent)]`}
       />
       <div className={PUBLIC_FRAME}>
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
-          <h2 className={`${PUBLIC_SECTION_TITLE} lg:col-span-6`} id="journey-comparison-title">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
+          <h2
+            className={`${PUBLIC_SECTION_TITLE} wrap-break-word lg:col-span-6`}
+            id="journey-comparison-title"
+          >
             How the two compare
           </h2>
           <p className="max-w-[48ch] text-pretty text-base text-public-ink/78 leading-7 lg:col-span-5 lg:col-start-8">

@@ -20,7 +20,7 @@ function createComponents(postTitle, headingIds, lead) {
     block: {
       // A pull-quote: set large in Poppins under an orange quotation mark, reaching past the measure.
       blockquote: ({ children }) => (
-        <blockquote className="relative my-14 border-public-ink/10 border-y py-8 font-heading font-medium text-[clamp(1.375rem,2.4vw,1.75rem)] text-public-night leading-[1.35] tracking-[-0.02em] lg:mr-[-6rem]">
+        <blockquote className="relative my-14 border-public-ink/10 border-y py-8 font-heading font-medium text-[clamp(min(1.375rem,11vw),2.4vw,1.75rem)] text-public-night leading-[1.35] tracking-[-0.02em] lg:mr-[-6rem]">
           <span
             aria-hidden="true"
             className="-mb-3 block font-heading font-semibold text-[4.5rem] text-citius-orange leading-[0.8]"

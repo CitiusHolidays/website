@@ -25,15 +25,34 @@ const DIRECTOR_ROLES = ["Admin", "Director Cement", "Directors"];
 /** As for exports (`PASSENGER_EXPORT_KINDS`): the two that no sheet can bring back in. */
 const EXPORT_ONLY_KINDS = ["exceptions", "insurance"];
 
-const ONE_PERSONS_EMAIL_ROLES = ["Admin", "Directors"];
+/** Who reads here about work that was not for them or not theirs. */
+const WIDER_ROLES = ["Admin", "Directors"];
+const readsWider = (access: Pick<RecoveryAccess, "roles"> | null | undefined) =>
+  WIDER_ROLES.some((role) => access?.roles?.includes(role));
 
 /**
  * Who also reads here about a failed email to one named person that was not for them. It gives no more
  * than that: who receives an update, and who may send it again, stays with the update itself.
  */
 export function readsOnePersonsEmail(access: Pick<RecoveryAccess, "roles"> | null | undefined) {
-  return ONE_PERSONS_EMAIL_ROLES.some((role) => access?.roles?.includes(role));
+  return readsWider(access);
 }
+
+/**
+ * Who also reads here about an import, an export or a Job Card clean-up that a colleague left
+ * unfinished whose staff record was deleted: nobody else would. What they may do stays as it is.
+ */
+export function readsDeletedColleaguesWork(
+  access: Pick<RecoveryAccess, "roles"> | null | undefined
+) {
+  return readsWider(access);
+}
+
+/** The kinds that are somebody's own: they show to who started them, and to nobody else by rights. */
+const STARTED_KINDS = ["exports", "imports", "job_card_clean_up"] as const;
+export type StartedKind = (typeof STARTED_KINDS)[number];
+export const isStartedKind = (kind: RecoveryKind): kind is StartedKind =>
+  STARTED_KINDS.some((one) => one === kind);
 
 const RULES = {
   email: ({ permissions }) => permissions.has("view:emailDeliveryStatus"),

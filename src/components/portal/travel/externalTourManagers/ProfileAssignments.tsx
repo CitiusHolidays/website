@@ -9,6 +9,7 @@ import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain
 import { FieldMessage, PortalForm } from "@/components/portal/PortalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { RecordSection } from "@/components/portal/record/RecordSection";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
 import { inputVariants } from "@/components/ui/application-field-variants";
@@ -148,37 +149,48 @@ function AssignmentForm({ profile }: { profile: Profile }) {
     setBusy(false);
   };
   return (
-    <PortalForm className="mt-4 space-y-3 border-brand-border border-t pt-5" onSubmit={save}>
-      <RequiredSelect busy={busy} label="Assign to a Job Card" onChange={choose} value={jobCardId}>
-        <option value="">Choose a Job Card</option>
-        {jobs.results.map((job) => (
-          <option key={job.jobCardId} value={job.jobCardId}>
-            {job.jobCode} · {job.destination}
-          </option>
-        ))}
-      </RequiredSelect>
-      <div className="-mt-1 empty:hidden">
-        <MoreRows noun={["Job Card", "Job Cards"]} page={jobs} />
-      </div>
-      <SeriesPicker
-        busy={busy}
-        jobCardId={jobCardId}
-        onChange={chooseBatch}
-        value={travelBatchId}
-      />
-      <div className="pt-1">
-        <Button disabled={busy} loading={busy} type="submit" variant="small">
-          Add assignment
-        </Button>
-      </div>
-      <p aria-live="polite" className="text-brand-muted text-sm empty:hidden" role="status">
-        {status}
-      </p>
-      {error ? (
-        <p className="text-portal-danger text-sm" role="alert">
-          {error}
+    <PortalForm
+      className="mt-4 border-brand-border border-t pt-5"
+      onSubmit={save}
+      saving="heldInside"
+    >
+      <SavingFields className="min-w-0 space-y-3" saving={busy}>
+        <RequiredSelect
+          busy={busy}
+          label="Assign to a Job Card"
+          onChange={choose}
+          value={jobCardId}
+        >
+          <option value="">Choose a Job Card</option>
+          {jobs.results.map((job) => (
+            <option key={job.jobCardId} value={job.jobCardId}>
+              {job.jobCode} · {job.destination}
+            </option>
+          ))}
+        </RequiredSelect>
+        <div className="-mt-1 empty:hidden">
+          <MoreRows noun={["Job Card", "Job Cards"]} page={jobs} />
+        </div>
+        <SeriesPicker
+          busy={busy}
+          jobCardId={jobCardId}
+          onChange={chooseBatch}
+          value={travelBatchId}
+        />
+        <div className="pt-1">
+          <Button disabled={busy} loading={busy} type="submit" variant="small">
+            Add assignment
+          </Button>
+        </div>
+        <p aria-live="polite" className="text-brand-muted text-sm empty:hidden" role="status">
+          {status}
         </p>
-      ) : null}
+        {error ? (
+          <p className="text-portal-danger text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </SavingFields>
     </PortalForm>
   );
 }
@@ -193,6 +205,9 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   );
   const [chosen, setChosen] = useState<(typeof unlinked)[number] | null>(null);
   const selected = chosen?.id ?? "";
+  const [travelBatchId, setBatch] = useState("");
+  // On a trip with groups an outside manager leads one of them, and older assignments name none.
+  const needsGroup = chosen?.status === "Assigned" && !chosen.travelBatchId;
   // A colleague can link the chosen one meanwhile. It stays chosen, and Save tells who has it now.
   const offered =
     chosen && !unlinked.some((row) => row.id === chosen.id) ? [chosen, ...unlinked] : unlinked;
@@ -200,8 +215,11 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const choose = (event: React.ChangeEvent<HTMLSelectElement>) =>
+  const choose = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setChosen(offered.find((row) => row.id === event.target.value) ?? null);
+    setBatch("");
+  };
+  const chooseBatch = (event: React.ChangeEvent<HTMLSelectElement>) => setBatch(event.target.value);
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -211,12 +229,18 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
       await link({
         externalProfileId: profile.id,
         tourManagerId: selected,
+        ...propertiesWhen(needsGroup && travelBatchId, () => ({ travelBatchId })),
         // A row without a version is from a server that cannot compare these.
         ...propertiesWhen(chosen?.version !== undefined, () => ({
-          seen: { externalProfileId: "", staffId: "" },
+          seen: {
+            externalProfileId: "",
+            staffId: "",
+            ...propertiesWhen(needsGroup && travelBatchId, () => ({ travelBatchId: "" })),
+          },
         })),
       });
       setChosen(null);
+      setBatch("");
       setStatus("Existing assignment linked.");
     } catch (cause) {
       setError(travelError(cause, "The assignment could not be linked. Try again."));
@@ -228,38 +252,51 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
       <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-citius-blue text-sm focus-visible:outline-2 focus-visible:outline-citius-blue">
         Link an existing assignment
       </summary>
-      <PortalForm className="space-y-3 pt-3" onSubmit={save}>
-        <p className="text-brand-muted text-sm">
-          Choose a previous external assignment for this person. Its contact details will use this
-          profile.
-        </p>
-        <RequiredSelect busy={busy} label="Unlinked assignment" onChange={choose} value={selected}>
-          <option value="">Choose an assignment</option>
-          {offered.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.name} · {row.jobCode || "No Job Card"}
-            </option>
-          ))}
-        </RequiredSelect>
-        <div className="-mt-1 empty:hidden">
-          <MoreRows
-            noun={["unlinked assignment", "unlinked assignments"]}
-            page={{ ...rows, results: unlinked }}
-          />
-        </div>
-        <div className="pt-1">
-          <Button disabled={busy} loading={busy} type="submit" variant="small">
-            Link assignment
-          </Button>
-        </div>
-        <p aria-live="polite" className="text-brand-muted text-sm empty:hidden" role="status">
-          {status}
-        </p>
-        {error ? (
-          <p className="text-portal-danger text-sm" role="alert">
-            {error}
+      <PortalForm className="pt-3" onSubmit={save} saving="heldInside">
+        <SavingFields className="min-w-0 space-y-3" saving={busy}>
+          <p className="text-brand-muted text-sm">
+            Choose a previous external assignment for this person. Its contact details will use this
+            profile.
           </p>
-        ) : null}
+          <RequiredSelect
+            busy={busy}
+            label="Unlinked assignment"
+            onChange={choose}
+            value={selected}
+          >
+            <option value="">Choose an assignment</option>
+            {offered.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.name} · {row.jobCode || "No Job Card"}
+              </option>
+            ))}
+          </RequiredSelect>
+          <div className="-mt-1 empty:hidden">
+            <MoreRows
+              noun={["unlinked assignment", "unlinked assignments"]}
+              page={{ ...rows, results: unlinked }}
+            />
+          </div>
+          <SeriesPicker
+            busy={busy}
+            jobCardId={needsGroup ? (chosen.jobCardId ?? "") : ""}
+            onChange={chooseBatch}
+            value={travelBatchId}
+          />
+          <div className="pt-1">
+            <Button disabled={busy} loading={busy} type="submit" variant="small">
+              Link assignment
+            </Button>
+          </div>
+          <p aria-live="polite" className="text-brand-muted text-sm empty:hidden" role="status">
+            {status}
+          </p>
+          {error ? (
+            <p className="text-portal-danger text-sm" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </SavingFields>
       </PortalForm>
     </details>
   );

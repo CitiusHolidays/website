@@ -1017,7 +1017,13 @@ export default defineSchema({
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_openState", ["jobCardId", "openState"])
     .index("by_openState", ["openState"])
-    .index("by_initiatedBy_jobCardId_sourceDigest", ["initiatedBy", "jobCardId", "sourceDigest"]),
+    .index("by_initiatedBy_jobCardId_sourceDigest", ["initiatedBy", "jobCardId", "sourceDigest"])
+    .index("by_jobCardId_and_sourceDigest_and_remaining_and_failed", [
+      "jobCardId",
+      "sourceDigest",
+      "remaining",
+      "failed",
+    ]),
 
   passengerImportOperationBatches: defineTable({
     accepted: v.number(),

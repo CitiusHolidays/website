@@ -12,12 +12,6 @@ const SCROLLS =
 /** Stays in view at the end of a panel whose form scrolls. */
 const STAYS = '[data-foot-bar="true"]';
 
-/**
- * The stand-in browser keeps a list that was closed, and it takes the focus back when the page is next
- * drawn: in the two forms of a passport, where the last thing chosen is a list. Seen in Chromium instead.
- */
-const isWithAList = () => document.activeElement?.getAttribute("role") === "combobox";
-
 let scrolledTo: WeakSet<Element> | null = null;
 function noteScrolls() {
   const seen = new WeakSet<Element>();
@@ -64,7 +58,7 @@ export function watchSight() {
       const scroller = message.closest(SCROLLS);
       const isBeside = message.closest(STAYS) || !(scroller && placeOfForm().contains(scroller));
       const hasFocus = message.contains(document.activeElement);
-      return hasFocus ? isBeside || seen.has(message) : isBeside && isWithAList();
+      return hasFocus && (isBeside || seen.has(message));
     });
     return said.length === 0 || inSight
       ? ""

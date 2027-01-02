@@ -74,7 +74,7 @@ function TrustSection() {
 
         {/* The record as one sentence, as on MICE: the figures carry the ink, the rest recedes. */}
         <div className="mt-8 grid gap-12 lg:mt-10 lg:grid-cols-12 lg:gap-x-10">
-          <p className="max-w-[20ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.4vw,4.1rem)] text-white/60 leading-[1.06] tracking-[-0.035em] lg:col-span-8">
+          <p className="max-w-[20ch] text-balance font-heading font-semibold text-[clamp(min(2.25rem,13.3vw),4.4vw,4.1rem)] text-white/60 leading-[1.06] tracking-[-0.035em] lg:col-span-8">
             We’ve served <span className="text-white sm:whitespace-nowrap">1000+ yatris</span> with
             a <span className="text-citius-orange">100% safety record</span>, and the full yatra
             takes <span className="text-white">14 days</span>.
@@ -113,7 +113,7 @@ function GallerySection({ images }) {
       <div className={PUBLIC_FRAME}>
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em] lg:col-span-6"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] leading-[1.04] tracking-[-0.035em] lg:col-span-6"
             id="sacred-gallery-title"
           >
             Photos from past yatras
@@ -134,7 +134,7 @@ export default function PilgrimagePageClient({ images }) {
   const hubGroups = groupTrailsForHub(getTrailsForHub());
 
   return (
-    <div className="bg-public-paper pb-[calc(4.75rem+var(--safe-area-inset-bottom,0px))] md:pb-0">
+    <div className="bg-public-paper">
       <SpiritualHero />
 
       <div className="scroll-mt-20" id="journey-details">
@@ -159,8 +159,11 @@ export default function PilgrimagePageClient({ images }) {
         title="Planning your yatra?"
       />
 
-      {/* Sticky Mobile CTA */}
-      <div className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-white/10 border-t bg-public-night/95 pt-3 backdrop-blur-md md:hidden">
+      {/* Sticky Mobile CTA. The footer makes room for it (globals.css). */}
+      <div
+        className="safe-area-bottom-bar fixed right-0 bottom-0 left-0 z-50 flex gap-3 border-white/10 border-t bg-public-night/95 pt-3 backdrop-blur-md md:hidden"
+        data-phone-bar=""
+      >
         <Link
           className="flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/25 py-3 text-center font-medium text-sm text-white focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-2"
           href={PILGRIMAGE_CONTACT_HREFS.callback}

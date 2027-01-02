@@ -185,7 +185,7 @@ export default function ServicesHero() {
 
       <div className={`${FRAME} relative pt-24 text-center sm:pt-36 lg:pt-40`}>
         <h1
-          className="public-enter mx-auto max-w-[19ch] text-balance font-heading font-medium text-[clamp(2.1rem,4.2vw,3.6rem)] leading-[1.08] tracking-[-0.03em]"
+          className="public-enter mx-auto max-w-[19ch] text-balance font-heading font-medium text-[clamp(min(2.1rem,19.9vw),4.2vw,3.6rem)] leading-[1.08] tracking-[-0.03em]"
           id="services-title"
         >
           Travel & Event Services

@@ -1,4 +1,5 @@
 import type { Doc } from "./_generated/dataModel";
+import { indiaCalendarDate } from "./crm/referenceTimePolicy";
 import type { CustomerJourneyEntitlementProjection } from "./lib/customerIdentityAccess";
 import type { RuntimeObject } from "./lib/runtimeValues";
 import { isRuntimeObject, isRuntimeString } from "./lib/runtimeValues";
@@ -29,10 +30,6 @@ function cleanText<Value>(value: Value) {
 function dateOnly<Value>(value: Value) {
   const match = cleanText(value).match(DATE_ONLY_PREFIX_PATTERN);
   return match?.[1] ?? null;
-}
-
-function referenceDateOnly(referenceNow: number) {
-  return new Date(referenceNow).toISOString().slice(0, 10);
 }
 
 export function normalizeJourneyItinerary<Value>(value: Value): JourneyItineraryEntry[] {
@@ -103,7 +100,7 @@ export function classifyCustomerJourney(
     return "cancelled";
   }
   const journeyEnd = dateOnly(trip?.endDate) ?? dateOnly(trip?.startDate);
-  if (journeyEnd && journeyEnd < referenceDateOnly(referenceNow)) {
+  if (journeyEnd && journeyEnd < indiaCalendarDate(referenceNow)) {
     return "past";
   }
   return "upcoming";

@@ -6,6 +6,7 @@ import { MultiStateButton } from "@/components/motion-ui/multi-state-button";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
 import {
@@ -80,6 +81,7 @@ export function PaymentLinkForm({
       onSubmit={edit.submit}
       problems={edit.problems}
       ref={formRef}
+      saving="heldInside"
     >
       {edit.error ? (
         <p
@@ -92,9 +94,9 @@ export function PaymentLinkForm({
         </p>
       ) : null}
       <UnsavedChangesProvider report={edit.report}>
-        <fieldset
+        <SavingFields
           className="grid min-w-0 items-start gap-4 min-[26rem]:grid-cols-2"
-          disabled={saving}
+          saving={saving}
         >
           <Input
             autoComplete="off"
@@ -146,7 +148,7 @@ export function PaymentLinkForm({
               required
             />
           </div>
-        </fieldset>
+        </SavingFields>
       </UnsavedChangesProvider>
       <p className="mt-4 text-[length:var(--portal-meta-size)] text-brand-muted">
         {sends

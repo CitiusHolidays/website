@@ -35,7 +35,7 @@ export default function PublicEngravedHero({
     >
       <div className={`${PUBLIC_FRAME} relative z-10 pt-32 text-center sm:pt-36`}>
         <h1
-          className="public-enter mx-auto max-w-[18ch] text-balance font-heading font-medium text-[clamp(2.4rem,5vw,4.25rem)] leading-[1.04] tracking-[-0.035em]"
+          className="public-enter mx-auto max-w-[18ch] text-balance font-heading font-medium text-[clamp(min(2.4rem,13.6vw),5vw,4.25rem)] leading-[1.04] tracking-[-0.035em]"
           id={titleId}
         >
           {title}

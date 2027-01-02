@@ -348,6 +348,7 @@ export function PassportCheckForm({
         return check.send(draft);
       }}
       problems={problems}
+      saving={check.saving}
     >
       <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:overflow-hidden">
         {scanPane}

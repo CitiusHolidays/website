@@ -73,7 +73,8 @@ function rowsNamed(result: Result) {
     "groups" in result
       ? result.groups.flatMap(({ segments }) => segments)
       : [...result.rows, ...result.skipped];
-  return [...named, ...result.errors]
+  const repeated = "repeated" in result ? result.repeated : [];
+  return [...named, ...repeated, ...result.errors]
     .map(({ sourceRowNumber }) => sourceRowNumber)
     .sort((a, b) => a - b);
 }

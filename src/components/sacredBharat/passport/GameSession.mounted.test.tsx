@@ -61,6 +61,10 @@ test("A failed session check says so, and never shows the passport as an empty o
     main.textContent?.includes("We cannot check right now whether you are signed in.")
   );
   expect(main.querySelector("output")?.textContent).toBe("closed, unknown");
+  // The footer makes room for the message for as long as it is there.
+  const { body } = dom.window.document;
+  expect(body.hasAttribute("data-passport-notice")).toBe(true);
+  expect(body.style.getPropertyValue("--passport-notice-room")).toBe(`${dom.window.innerHeight}px`);
 
   // The next check works, and nobody is signed in after all.
   answer = nobodyIsSignedIn;
@@ -68,4 +72,6 @@ test("A failed session check says so, and never shows the passport as an empty o
   await act(() => authClient.$store.notify("$sessionSignal"));
   await until(() => main.querySelector("output")?.textContent === "open, guest");
   expect(main.textContent).not.toContain("We cannot check right now whether you are signed in.");
+  expect(body.hasAttribute("data-passport-notice")).toBe(false);
+  expect(body.style.getPropertyValue("--passport-notice-room")).toBe("");
 });

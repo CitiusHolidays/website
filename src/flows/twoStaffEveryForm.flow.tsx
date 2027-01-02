@@ -1,6 +1,7 @@
 import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
+import { forgetPostTourReportDraft } from "@/components/portal/postTour/usePostTourReportDraft";
 import { defineFlow } from "./flowRuntime";
 import { usualCompany } from "./keptCompany";
 import type { LeftForm } from "./leaveForm";
@@ -53,6 +54,8 @@ function twoStaff(name: string, open: () => Promise<[Company, LeftForm]>) {
 }
 const office = async () => {
   const company = await usualCompany();
+  // An earlier flow in this tab can have left words in the report of the same people.
+  forgetPostTourReportDraft(company.staff["Tour Manager"], String(company.ids.jobCardId));
   return company;
 };
 

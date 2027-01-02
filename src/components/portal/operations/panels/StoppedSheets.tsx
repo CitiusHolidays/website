@@ -11,6 +11,13 @@ import { Problem, useSave } from "./panelParts";
 
 type OpenSheet = FunctionReturnType<typeof api.crm.openImports.listOpenSheets>[number];
 
+/** Where nothing was refused, choosing the sheet again is all it takes. */
+function whatToDo(refused: number) {
+  return refused > 0
+    ? `${plural(refused, "row")} could not be saved, and that has to be put right first. Choose the same sheet again to see why: the reason stands beside the row, in the check or in the report after saving. Put it right, then choose the sheet once more.`
+    : "Choose the same sheet again and it goes on.";
+}
+
 function StoppedSheet({ sheet }: { sheet: OpenSheet }) {
   const { reader } = useOperations();
   const finishAsItIs = useMutation(api.crm.openImports.finishSheetAsItIs);
@@ -41,7 +48,7 @@ function StoppedSheet({ sheet }: { sheet: OpenSheet }) {
     <section className="ops-failed">
       <h4>The sheet stopped at {inWords}</h4>
       <p className="ops-why">
-        Choose the same sheet again and it goes on.
+        {whatToDo(sheet.refused)}
         {sheet.startedByName ? ` ${sheet.startedByName} started it.` : ""}
       </p>
       {reader.canEdit ? (

@@ -88,8 +88,12 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
     draft: draftOf(opened.fields),
     givenNames: opened.givenNames,
     surname: opened.surname,
-    // With somebody of this name on the trip, a person has to say which it is.
-    whose: opened.candidates.length > 0 ? "" : `new:${trip.travelBatchId ?? ""}`,
+    // With somebody of this name on the trip, a person has to say which it is, and with groups that
+    // the address does not choose from, which group.
+    whose:
+      opened.candidates.length > 0 || (opened.travelBatches.length > 0 && !trip.travelBatchId)
+        ? ""
+        : `new:${trip.travelBatchId ?? ""}`,
   }));
   const [typed, setTyped] = useState(first);
   const guest = personName(`${typed.givenNames} ${typed.surname}`);
@@ -206,6 +210,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
         return send(false);
       }}
       problems={problems}
+      saving={save.busy}
     >
       <div className="ops-form-fields">
         <h3 className="ops-panel-say">

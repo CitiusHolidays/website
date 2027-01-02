@@ -14,7 +14,7 @@ function initialsOf(name) {
 /** The member's photograph in a circle, or their initials on Citius blue. */
 function ProfileAvatar({ member }) {
   return (
-    <div className="relative size-16 shrink-0 overflow-hidden rounded-full bg-[#102a83] ring-1 ring-public-ink/10 sm:size-24">
+    <div className="relative size-[min(4rem,20vw)] shrink-0 overflow-hidden rounded-full bg-[#102a83] ring-1 ring-public-ink/10 sm:size-24">
       {member.image ? (
         <Image
           alt={member.name}
@@ -68,9 +68,9 @@ export default function TeamMember({ member }) {
 
   return (
     <article className="flex h-full flex-col text-public-ink">
-      <div className="flex items-center gap-4 sm:block">
+      <div className="flex items-center gap-[min(1rem,5vw)] sm:block">
         <ProfileAvatar member={member} />
-        <h3 className="font-heading font-semibold text-public-night text-xl tracking-[-0.02em] sm:mt-5">
+        <h3 className="min-w-0 font-heading font-semibold text-public-night text-xl tracking-[-0.02em] sm:mt-5">
           {member.name}
         </h3>
       </div>

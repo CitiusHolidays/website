@@ -178,13 +178,20 @@ describe("Mounted contact intent", () => {
     const nameLabel = container.querySelector('label[for="name"]');
     const message = container.querySelector('textarea[name="message"]');
     const messageLabel = container.querySelector('label[for="message"]');
-    expect(nameLabel.style.transform).toBe("translate3d(0, -50%, 0) scale(1)");
+    // The label looks at the field after it, so it is right before the scripts are there too. Where it
+    // then stands is looked at in a real browser by e2e/public/earlyTyping.spec.ts.
+    const RAISED = ":is(:focus,:not(:placeholder-shown))";
+    const isRaised = (label) =>
+      label.className.includes(`has-[+${RAISED}]:`) && label.matches(`:has(+ ${RAISED})`);
+    expect(name.placeholder).toBe(" ");
+    expect(nameLabel.getAttribute("style")).toBeNull();
+    expect(isRaised(nameLabel)).toBe(false);
     expect(nameLabel.className).toContain("transition-[color,transform]");
     expect(nameLabel.className).toContain("duration-[160ms]");
-    expect(messageLabel.style.transform).toBe("translate3d(0, 0, 0) scale(1)");
+    expect(isRaised(messageLabel)).toBe(false);
 
     await act(async () => name.focus());
-    expect(nameLabel.style.transform).toContain("calc(-50% - 40px)");
+    expect(isRaised(nameLabel)).toBe(true);
     const valueSetter = Object.getOwnPropertyDescriptor(
       dom.window.HTMLInputElement.prototype,
       "value"
@@ -194,10 +201,10 @@ describe("Mounted contact intent", () => {
       name.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
       name.blur();
     });
-    expect(nameLabel.style.transform).toContain("calc(-50% - 40px)");
+    expect(isRaised(nameLabel)).toBe(true);
 
     await act(async () => message.focus());
-    expect(messageLabel.style.transform).toBe("translate3d(-8px, -40px, 0) scale(0.85)");
+    expect(isRaised(messageLabel)).toBe(true);
     await act(async () => root.unmount());
     container.remove();
   });

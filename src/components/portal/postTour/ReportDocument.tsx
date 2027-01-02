@@ -12,7 +12,7 @@ interface Answer {
   wide?: boolean;
 }
 
-function Answers({ answers }: { answers: readonly Answer[] }) {
+export function Answers({ answers }: { answers: readonly Answer[] }) {
   return (
     <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
       {answers.map(({ label, value, wide }) => (

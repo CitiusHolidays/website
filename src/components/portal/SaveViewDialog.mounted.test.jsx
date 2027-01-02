@@ -212,11 +212,13 @@ describe("SaveViewDialog", () => {
     document.body.append(container);
     const root = createRoot(container);
 
-    await act(async () => root.render(<Harness saving />));
+    await act(async () => root.render(<Harness />));
     await act(async () => container.querySelector("#save-view-trigger").click());
     await until(viewNameHasFocus);
+    await act(async () => root.render(<Harness saving />));
 
     const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog.querySelector("input").matches(":disabled")).toBe(true);
     const [close, cancel, save] = dialog.querySelectorAll("button");
     expect(close.disabled).toBe(true);
     expect(cancel.disabled).toBe(true);

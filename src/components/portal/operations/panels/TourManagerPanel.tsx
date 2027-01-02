@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useAnswerInView } from "@/components/portal/useAnswerInView";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
@@ -115,7 +116,7 @@ function ReportingNote({
   };
   return (
     <section className="mt-6" ref={partRef}>
-      <div className="ops-grid">
+      <SavingFields className="ops-grid min-w-0" saving={save.busy}>
         <Textarea
           fieldKey="reportingInstructions"
           help="When and where to report. They see it in their app."
@@ -124,7 +125,7 @@ function ReportingNote({
           value={report.text}
         />
         <Textarea fieldKey="notes" label="Notes" onChange={notes.type} value={notes.text} />
-      </div>
+      </SavingFields>
       <Problem>{save.problem}</Problem>
       <div className="ops-do">
         <Button disabled={save.busy} onClick={() => answer(send)} type="button" variant="outline">

@@ -7,6 +7,7 @@ import { expect } from "vitest";
 import { openOffice } from "./flowOffice";
 import { defineFlow, getFlowRuntime } from "./flowRuntime";
 import { openOperationsPanel } from "./operationsPanel";
+import { fieldNames, misnamed } from "./twoStaffForm";
 
 /**
  * Two staff have the same panel open. Asha's is older: Bina saves while it is open. Whatever Asha saves
@@ -292,6 +293,8 @@ for (const panel of panels) {
             const field = atPlace(Object.keys(opened), place);
             const before = TAKES_OTHERS_AWAY.has(field) ? {} : opened;
             const asha = await open("asha");
+            // A field can go with what she chooses: a guardian with "adult".
+            const names = fieldNames(document.body);
             const hers = await asha.change(field, 1);
             if (isCutOff) {
               asha.cutOff();
@@ -305,6 +308,9 @@ for (const panel of panels) {
             if (!told.includes("Someone else saved that")) {
               throw new Error(`Asha and Bina both changed ${field}, and Asha read: "${told}"`);
             }
+            expect(misnamed(told, new Set([...names, ...fieldNames(document.body)])).join()).toBe(
+              ""
+            );
             expectStored(field, await read(), { ...before, [field]: theirs });
             expectSaved(field, await asha.save());
             asha.close();

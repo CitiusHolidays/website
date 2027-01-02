@@ -1,7 +1,6 @@
 import { importKeyOfPerson } from "@convex/crm/lib/importKeys";
 import { canBePassportNumber, comparedPassportNumber } from "@convex/crm/lib/passportFields";
 import {
-  indiaCalendarDate,
   parseIsoCalendarDate,
   parseNamedCalendarDate,
   parseNumericDmyCalendarDate,
@@ -9,6 +8,7 @@ import {
 } from "@convex/crm/referenceTimePolicy";
 import { formatCount } from "../countMessage";
 import { isRuntimeNumber, isRuntimeString, propertiesWhen } from "../runtimeValues";
+import { birthDateAsWritten } from "./birthDate";
 import {
   FLIGHT_EXPORT_HEADER as flightExportHeader,
   PASSENGER_EXPORT_HEADERS as passengerExportHeaders,
@@ -181,11 +181,15 @@ export interface ImportedFlightGroup {
 
 type MutableImportedFlightGroup = ImportedFlightGroup & {
   headerStart: number;
+  /** Flight rows read so far. A repeated one counts, so that the rows after it keep their keys. */
+  rowCount: number;
 };
 
 export interface FlightWorkbookParseResult {
   errors: SpreadsheetImportError[];
   groups: ImportedFlightGroup[];
+  /** Rows that name a flight their group has already. Such a flight is taken once, from its first row. */
+  repeated: SpreadsheetImportError[];
 }
 
 /** A result with what was found in the workbook, for the window to show. */
@@ -474,7 +478,7 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
   }
 
   // Read every supported shape strictly without a local-time guess or `new Date` rollover:
-  // padded/unpadded ISO or numeric YMD, numeric DMY (two-digit years stay 20xx), then named
+  // padded/unpadded ISO or numeric YMD, numeric DMY (a two-digit year is 20xx), then named
   // months. Impossible calendar days, bad year lengths, repeated or mixed whitespace delimiters and
   // malformed suffixes stay as raw text so server validation rejects them instead of turning them
   // into a valid-looking date.
@@ -500,6 +504,12 @@ export function normalizeImportedDate(value: WorkbookCellValue): string {
 
   return text;
 }
+
+/** A birth date, which is never in the future. Every other date keeps the reading above. */
+const normalizeImportedBirthDate = (value: WorkbookCellValue) =>
+  value instanceof Date
+    ? normalizeImportedDate(value)
+    : birthDateAsWritten(String(value ?? ""), normalizeImportedDate(value));
 
 const clockText = (hours: number, minutes: number) =>
   `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
@@ -530,7 +540,7 @@ function formatDuration(value: WorkbookCellValue): string {
 function passengerImportKey({ contactNo, dateOfBirth, fullName }: ImportKeyInput): string {
   return importKeyOfPerson({
     contactNo: clean(contactNo),
-    dateOfBirth: normalizeImportedDate(dateOfBirth),
+    dateOfBirth: normalizeImportedBirthDate(dateOfBirth),
     fullName: clean(fullName),
   });
 }
@@ -843,7 +853,7 @@ function templateRowBase({
   const cell = (id: string) => saidCell(getByHeader(row, headers, TEMPLATE_HEADINGS.get(id)));
   const fullName = fullNameFromTemplateRow(row, headers);
   const nameParts = templateNameParts(row, headers);
-  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const dateOfBirth = normalizeImportedBirthDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
   const passportNumber = passportNumberFromCell(
     getByHeader(row, headers, TEMPLATE_HEADINGS.get("passportNumber"))
@@ -1007,7 +1017,6 @@ const PEOPLE_RULES = {
 };
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const SHORT_YEAR_RE = /[./\-\s]\d{2}$/;
 const MONTH_FIRST_RE = /mm\W*dd/i;
 const HAS_DIGIT_RE = /\d/;
 const YES_RE = /^(y|yes|ok|going|willing|confirm(ed)?)$/i;
@@ -1066,15 +1075,8 @@ class UnreadCells {
 
 function dateFromCell(cell: WorkbookCellValue, isBirthDate: boolean, dayOrder?: DayOrder) {
   const value = dayOrder === "month" ? withDayFirst(cell) : cell;
-  const date = normalizeImportedDate(value);
-  if (!ISO_DATE_RE.test(date)) {
-    return "";
-  }
-  // Nobody is born in the future: "12/06/67" is 1967.
-  const isShortYear = !(value instanceof Date) && SHORT_YEAR_RE.test(cellText(value));
-  return isBirthDate && isShortYear && date > indiaCalendarDate(Date.now())
-    ? `${Number(date.slice(0, 4)) - 100}${date.slice(4)}`
-    : date;
+  const date = isBirthDate ? normalizeImportedBirthDate(value) : normalizeImportedDate(value);
+  return ISO_DATE_RE.test(date) ? date : "";
 }
 
 /** The value of a matched column as the row readers take it; empty when it cannot be read. */
@@ -1757,7 +1759,7 @@ function parsePassengerDataRow({
     };
   }
 
-  const dateOfBirth = normalizeImportedDate(cell("dateOfBirth"));
+  const dateOfBirth = normalizeImportedBirthDate(cell("dateOfBirth"));
   const contactNo = clean(cell("contactNo"));
   const passportNumber = passportNumberFromCell(
     getByHeader(row, headers, PASSENGER_HEADINGS.get("passportNumber"))
@@ -2062,10 +2064,14 @@ function flightRows(
 
 /** One flight of a group; its key keeps a repeated import on the same saved flight. */
 function flightSegment(
-  { groupIndex, headerStart: start, segments, sourceSheet }: MutableImportedFlightGroup,
+  {
+    groupIndex,
+    headerStart: start,
+    rowCount: segmentIndex,
+    sourceSheet,
+  }: MutableImportedFlightGroup,
   { cells: row, sourceRowNumber }: Pick<SheetRow, "cells" | "sourceRowNumber">
 ): ImportedFlightSegment {
-  const segmentIndex = segments.length;
   const dateLabel = clean(row[start]);
   const flightNumber = clean(row[start + 2]);
   const origin = clean(row[start + 4]);
@@ -2097,11 +2103,92 @@ function flightSegment(
   };
 }
 
+const flightCode = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** "12-Jun-2031" and "2031-06-12" are one day. A day without a year is compared as it is written. */
+function flightDay(label: string) {
+  const date = normalizeImportedDate(label);
+  return ISO_DATE_RE.test(date) ? date : flightCode(label);
+}
+
+/** What a flight saves beside the number, day and places that make it that flight. */
+const FLIGHT_DETAILS = ["airline", "departTime", "arriveTime", "duration", "transit"] as const;
+type FlightDetail = (typeof FLIGHT_DETAILS)[number];
+
+const detailText = (segment: ImportedFlightSegment, field: FlightDetail) =>
+  NO_DETAIL_RE.test(segment[field]) ? "" : segment[field].toLowerCase().replace(/\s/g, "");
+/** An empty cell, or the dash our own export writes for one. */
+const NO_DETAIL_RE = /^[-–—\s]*$/;
+
+const otherDetails = (left: ImportedFlightSegment, right: ImportedFlightSegment) =>
+  FLIGHT_DETAILS.filter((field) => detailText(left, field) !== detailText(right, field));
+
+/**
+ * One flight number on one day between the same two places is one flight, however it is typed. Without
+ * a day or a number ("-" until it is known), only a row that says all the same is.
+ */
+function isSameFlight(left: ImportedFlightSegment, right: ImportedFlightSegment) {
+  const day = flightDay(left.dateLabel);
+  const number = flightCode(left.flightNumber);
+  return (
+    number === flightCode(right.flightNumber) &&
+    day === flightDay(right.dateLabel) &&
+    flightCode(left.origin) === flightCode(right.origin) &&
+    flightCode(left.destination) === flightCode(right.destination) &&
+    ((day !== "" && number !== "") || otherDetails(left, right).length === 0)
+  );
+}
+
+const FLIGHT_LABELS = new Map(FLIGHT_FIELDS.map(({ id, label }) => [id, label.toLowerCase()]));
+const detailsInWords = (segment: ImportedFlightSegment, fields: readonly FlightDetail[]) =>
+  fields.map((field) => `${FLIGHT_LABELS.get(field)} ${segment[field]}`).join(", ");
+
+/** Gives the flight what only its repeated row has, and says what became of every other word there. */
+function mergeRepeated(first: ImportedFlightSegment, again: ImportedFlightSegment) {
+  const other = otherDetails(first, again).filter((field) => detailText(again, field));
+  const added = other.filter((field) => !detailText(first, field));
+  const differs = other.filter((field) => detailText(first, field));
+  const { dateLabel, flightNumber, sourceRowNumber: row } = first;
+  const flight = [flightNumber, dateLabel].filter(Boolean).join(" on ");
+  const message = [
+    `${flight} is already in row ${row}, so it is added once.`,
+    added.length > 0 ? `Taken from this row: ${detailsInWords(again, added)}.` : "",
+    differs.length > 0
+      ? `The rows differ. Used: ${detailsInWords(first, differs)}. Left out: ${detailsInWords(again, differs)}. If this row is right, take row ${row} out of the file.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const { id, sourceRowNumber, sourceSheet } = again;
+  return {
+    merged: { ...first, ...Object.fromEntries(added.map((field) => [field, again[field]])) },
+    repeated: { id, message, sourceRowNumber, sourceSheet } satisfies SpreadsheetImportError,
+  };
+}
+
+/** Adds the row's flight to its group, or joins it to the same flight that the group has already. */
+function addFlight(
+  group: MutableImportedFlightGroup,
+  row: Parameters<typeof flightSegment>[1],
+  repeated: SpreadsheetImportError[]
+) {
+  const segment = flightSegment(group, row);
+  const at = group.segments.findIndex((earlier) => isSameFlight(earlier, segment));
+  group.rowCount += 1;
+  if (at < 0) {
+    group.segments.push(segment);
+  } else {
+    const joined = mergeRepeated(group.segments[at], segment);
+    group.segments[at] = joined.merged;
+    repeated.push(joined.repeated);
+  }
+}
+
 /** The flights of one tab. Each time the headings stand in it, a new group starts. */
 function flightGroupsOf(
   plan: TabPlan,
   unread: UnreadCells,
-  errors: SpreadsheetImportError[]
+  { errors, repeated }: Pick<FlightWorkbookParseResult, "errors" | "repeated">
 ): ImportedFlightGroup[] {
   const sourceSheet = plan.name;
   const groups: MutableImportedFlightGroup[] = [];
@@ -2121,6 +2208,7 @@ function flightGroupsOf(
         headerStart,
         id: `${sourceSheet}:${groupIndex + 1}`,
         name: `${sourceSheet} itinerary ${groupIndex + 1}`,
+        rowCount: 0,
         segments: [],
         sourceSheet,
         travelBatchReference: pendingTravelBatchReference || undefined,
@@ -2132,7 +2220,7 @@ function flightGroupsOf(
     } else if (current) {
       const [date, airline, flightNumber] = row.slice(current.headerStart).map(clean);
       if (flightNumber) {
-        current.segments.push(flightSegment(current, flightRow));
+        addFlight(current, flightRow, repeated);
       } else if (date || airline) {
         errors.push({
           id: `${sourceSheet}:${sourceRowNumber}`,
@@ -2143,7 +2231,7 @@ function flightGroupsOf(
       }
     }
   }
-  return groups.flatMap(({ headerStart: _headerStart, ...group }) =>
+  return groups.flatMap(({ headerStart: _headerStart, rowCount: _rowCount, ...group }) =>
     group.segments.length > 0 ? [group] : []
   );
 }
@@ -2156,9 +2244,12 @@ function readFlightWorkbook(
   const waits = isWaiting(plans);
   const unread = new UnreadCells();
   const errors: SpreadsheetImportError[] = [];
+  const repeated: SpreadsheetImportError[] = [];
   const groups = waits
     ? []
-    : plans.flatMap((plan) => (plan.isRead ? flightGroupsOf(plan, unread, errors) : []));
+    : plans.flatMap((plan) =>
+        plan.isRead ? flightGroupsOf(plan, unread, { errors, repeated }) : []
+      );
   const opened: OpenedWorkbook = {
     oddDates: new UnreadCells(),
     reading: {
@@ -2172,10 +2263,10 @@ function readFlightWorkbook(
     unread,
   };
   const read = { left: errors.length, taken: groups.length };
-  return { errors, groups, reading: finishedReading(opened, FLIGHT_FIELDS, read) };
+  return { errors, groups, reading: finishedReading(opened, FLIGHT_FIELDS, read), repeated };
 }
 
 export function parseFlightWorkbook(workbook: WorkbookRows): FlightWorkbookParseResult {
-  const { errors, groups } = readFlightWorkbook(workbook);
-  return { errors, groups };
+  const { errors, groups, repeated } = readFlightWorkbook(workbook);
+  return { errors, groups, repeated };
 }

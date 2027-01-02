@@ -69,7 +69,7 @@ function seenProposalFields(
       value: shownQueries.map((query) => String(query._id)),
       words: shownQueries.map((query) => query.queryCode).join(", "),
     },
-    sellingPrice: seenMoney("Selling Price", proposal.sellingPrice),
+    sellingPrice: seenMoney("Selling Price per Person", proposal.sellingPrice),
     taxRate: seenNumber("Tax (%)", proposal.taxRate),
     visaCostPerPax: seenMoney("Visa Cost/Pax", proposal.visaCostPerPax),
   };

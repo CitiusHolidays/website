@@ -61,7 +61,7 @@ function ProposalCard() {
   return (
     <figure className="public-enter mx-auto w-full max-w-[20rem] rounded-[1.5rem] bg-[#121726]/86 p-4 pb-12 text-left text-[13px] text-white shadow-[0_40px_90px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/12 backdrop-blur-xl [--public-enter-delay:60ms] [mask-image:linear-gradient(to_bottom,black_90%,transparent)]">
       <figcaption className="sr-only">The kind of proposal we send back.</figcaption>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="font-heading font-semibold text-xl leading-tight tracking-[-0.02em]">Dubai</p>
         <span className="shrink-0 rounded-full bg-white/12 px-2.5 py-0.5 font-medium text-[11px] text-white leading-4 ring-1 ring-white/25">
           Sample prices
@@ -72,7 +72,8 @@ function ProposalCard() {
       <PlanTimeline />
 
       <dl className="mt-4 rounded-xl bg-citius-orange/14 px-3 py-2.5">
-        <div className="flex items-baseline justify-between">
+        {/* The price goes under its name once enlarged text has no room for both on one line. */}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
           <dt className="font-medium text-citius-orange">Per person</dt>
           <dd className="font-heading font-semibold text-base text-citius-orange tabular-nums">
             ₹98,000

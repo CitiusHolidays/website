@@ -33,6 +33,28 @@ const lookAt = (page: Page) =>
     ].join("|");
   });
 
+/**
+ * A person reads what a press did before the next one. Sacred Bharat takes a second press within 450 ms
+ * for the same press, so that a double click does not undo itself, and the planner moves a place to
+ * another list, which takes the old button off the page while it is being reached for.
+ */
+const READING_MS = 500;
+const STILL_MS = 250;
+const PATIENCE_MS = 2000;
+async function readThePage(page: Page, pressedAt: number) {
+  await page.waitForTimeout(Math.max(0, pressedAt + READING_MS - Date.now()));
+  const until = Date.now() + PATIENCE_MS;
+  let seen = await lookAt(page).catch(() => "");
+  for (let since = Date.now(); Date.now() - since < STILL_MS && Date.now() < until; ) {
+    await page.waitForTimeout(50);
+    const now = await lookAt(page).catch(() => "");
+    if (now !== seen) {
+      seen = now;
+      since = Date.now();
+    }
+  }
+}
+
 async function buttonsOf(page: Page) {
   return await page.locator("button:visible").evaluateAll(
     (buttons, chosen) =>
@@ -78,7 +100,9 @@ for (const { path, url } of PUBLIC_PAGES) {
     const home = page.url();
     const done = new Set<string>();
     const dead: string[] = [];
+    let pressedAt = 0;
     for (;;) {
+      await readThePage(page, pressedAt);
       const next = (await buttonsOf(page)).find(({ name }) => !done.has(samePress(name)));
       if (!next) {
         break;
@@ -92,7 +116,8 @@ for (const { path, url } of PUBLIC_PAGES) {
       await (box && box.width > 2
         ? button.click({ timeout: 5000 }).catch(() => undefined)
         : button.press("Enter"));
-      const until = Date.now() + WAIT_MS;
+      pressedAt = Date.now();
+      const until = pressedAt + WAIT_MS;
       while (
         Date.now() < until &&
         asked === askedBefore &&

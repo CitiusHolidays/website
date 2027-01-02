@@ -18,6 +18,7 @@ mock.module("@convex/_generated/api", () => ({
   },
 }));
 mock.module("convex/react", () => ({
+  useConvex: () => ({ query: async () => null }),
   useMutation: (reference) => (args) => {
     mutations.push([reference, args]);
     return reference === "archive" && archiveFails

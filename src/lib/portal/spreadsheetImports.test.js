@@ -809,6 +809,105 @@ describe("Flight spreadsheet imports", () => {
     expect(result.groups).toHaveLength(0);
     expect(result.errors[0].message).toContain("Flight No");
   });
+
+  const flightSheet = (...rows) =>
+    parseFlightWorkbook(workbookFromSheets({ Goa: [[...FLIGHT_EXPORT_HEADER], ...rows] }));
+  const DAY_ONE = ["12-Jan-27", "Test Air", "TA 101", "10:00", "DEL", "12:00", "GOI", "2h", ""];
+  const daysOf = ({ groups }) => groups.flatMap(({ segments }) => segments.map((s) => s.dateLabel));
+
+  test("Takes a flight that is in the sheet twice once, and says which row was left out", () => {
+    const typedOtherwise = ["2027-01-12", "TEST AIR", "ta-101", "10:00", "del", "12:00", "goi"];
+    const result = flightSheet(DAY_ONE, DAY_ONE, typedOtherwise);
+    expect(daysOf(result)).toEqual(["12-Jan-27"]);
+    expect(result.errors).toEqual([]);
+    expect(
+      result.repeated.map(({ message, sourceRowNumber }) => [sourceRowNumber, message])
+    ).toEqual(
+      [3, 4].map((row) => [row, "TA 101 on 12-Jan-27 is already in row 2, so it is added once."])
+    );
+  });
+
+  test("Keeps two flights whose number is not known yet, unless the rows say all the same", () => {
+    const unknown = DAY_ONE.with(2, "-");
+    const later = unknown.with(3, "18:00").with(5, "20:00");
+    const { groups, repeated } = flightSheet(unknown, later, unknown);
+    expect(groups[0].segments.map(({ departTime }) => departTime)).toEqual(["10:00", "18:00"]);
+    expect(repeated.map(({ sourceRowNumber }) => sourceRowNumber)).toEqual([4]);
+  });
+
+  // Date, airline, number, departure, from, arrival, to, duration, transit.
+  const DETAILS = [1, 3, 5, 7, 8];
+
+  test("Fills what the first row of a flight leaves empty from the second, and says so", () => {
+    const bare = DETAILS.reduce((row, at) => row.with(at, at === 8 ? "-" : ""), DAY_ONE);
+    const { groups, repeated } = flightSheet(bare, DAY_ONE.with(8, "4h 15m"));
+    expect(groups[0].segments).toMatchObject([
+      {
+        airline: "Test Air",
+        arriveTime: "12:00",
+        departTime: "10:00",
+        duration: "2h",
+        transit: "4h 15m",
+      },
+    ]);
+    expect(repeated[0].message).toBe(
+      "TA 101 on 12-Jan-27 is already in row 2, so it is added once. Taken from this row: airline Test Air, departure time 10:00, arrival time 12:00, duration 2h, transit 4h 15m."
+    );
+  });
+
+  test.each(DETAILS)("Names both words when two rows of a flight differ in column %i", (at) => {
+    const first = DAY_ONE.with(8, "1h");
+    const { groups, repeated } = flightSheet(first, first.with(at, "Other 9"));
+    expect(Object.values(groups[0].segments[0])).toContain(first[at]);
+    const { message } = repeated[0];
+    expect(message).toContain("The rows differ. Used: ");
+    expect(message).toContain(` ${first[at]}. Left out: `);
+    expect(message).toContain("Other 9. If this row is right, take row 2 out of the file.");
+  });
+
+  test("Loses no word of a repeated flight, whichever cells are filled", () => {
+    for (let filled = 0; filled < 2 ** (2 * DETAILS.length); filled += 1) {
+      const rowWith = (shift, word) =>
+        DETAILS.reduce(
+          (row, at, index) =>
+            row.with(at, Math.floor(filled / 2 ** (shift + index)) % 2 ? `${word}${at}` : ""),
+          DAY_ONE
+        );
+      const rows = [rowWith(0, "first"), rowWith(DETAILS.length, "second")];
+      const { groups, repeated } = flightSheet(...rows);
+      const shown = JSON.stringify([groups, repeated]);
+      const lost = rows.flatMap((row) =>
+        DETAILS.map((at) => row[at]).filter((w) => w && !shown.includes(w))
+      );
+      expect(lost).toEqual([]);
+      expect(groups[0].segments).toHaveLength(1);
+    }
+  });
+
+  test("Keeps two flights of one number: on two days, on two legs, in two groups, or without a day", () => {
+    const [nextDay, nextLeg] = [
+      DAY_ONE.with(0, "13-Jan-27"),
+      DAY_ONE.with(4, "GOI").with(6, "BLR"),
+    ];
+    const undated = [DAY_ONE.with(0, ""), DAY_ONE.with(0, "").with(3, "18:00")];
+    const result = flightSheet(
+      DAY_ONE,
+      nextDay,
+      nextLeg,
+      ...undated,
+      [],
+      [...FLIGHT_EXPORT_HEADER],
+      DAY_ONE
+    );
+    expect(result.repeated).toEqual([]);
+    expect(result.groups.map(({ segments }) => segments.length)).toEqual([5, 1]);
+  });
+
+  test("Keeps every other flight on its saved row, so an import again takes the double one away", () => {
+    const [second, third] = [DAY_ONE.with(0, "13-Jan-27"), DAY_ONE.with(0, "14-Jan-27")];
+    const { groups } = flightSheet(DAY_ONE, DAY_ONE, second, third);
+    expect(groups[0].segments.map(({ segmentIndex }) => segmentIndex)).toEqual([0, 2, 3]);
+  });
 });
 
 describe("Imported spreadsheet dates", () => {
@@ -959,11 +1058,11 @@ describe("Imported spreadsheet dates", () => {
     }
   });
 
-  test("Keeps the head century for two-digit named years while numeric day-first stays 20xx", () => {
+  test("Reads two-digit years of every date but a birth date: named months by century, numbers as 20xx", () => {
     for (const timeZone of ["Asia/Kolkata", "UTC", "America/New_York"]) {
       process.env.TZ = timeZone;
-      const birthDates = ["12-Jun-67", "12 Jun 67", "12 June 67", "June 12, 67", "Jun 12, 67"];
-      expect(birthDates.map(normalizeImportedDate)).toEqual([
+      const named = ["12-Jun-67", "12 Jun 67", "12 June 67", "June 12, 67", "Jun 12, 67"];
+      expect(named.map(normalizeImportedDate)).toEqual([
         "1967-06-12",
         "1967-06-12",
         "1967-06-12",

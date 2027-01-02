@@ -918,6 +918,48 @@ describe("Mounted live feature control sections", () => {
     );
     await view.unmount();
   });
+
+  test("a reason waits while its change is applied or undone, and its words stay", async () => {
+    const target = {
+      targetDeployment: "preview-control-check",
+      targetEnvironment: "preview",
+      targetRevision: "abc1234",
+    };
+    const words = {
+      controlLabels,
+      onCancel: noop,
+      onReasonChange: noop,
+      reason: "Rain on the road",
+    };
+    const view = await mount(
+      <>
+        <ChangeSetReviewPanel
+          {...words}
+          allControls={[control]}
+          changes={[{ control, state: "disabled" }]}
+          identity={target}
+          onApply={noop}
+          onRestorationChange={noop}
+          pending
+          restoration="2h"
+        />
+        <UndoReviewPanel
+          {...words}
+          changeSet={{ ...target, changes: [] }}
+          onConfirm={noop}
+          pending
+        />
+      </>
+    );
+    const fields = [...view.container.querySelectorAll("textarea, select")];
+    expect(fields.map((field) => [field.value, field.matches(":disabled")])).toEqual([
+      ["Rain on the road", true],
+      ["2h", true],
+      ["Rain on the road", true],
+    ]);
+    await view.unmount();
+  });
+
   test("searches only completed Test Lab runs and labels the run button by state", async () => {
     const run = (id, overrides) => ({
       _id: id,

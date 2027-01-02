@@ -4,6 +4,7 @@
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { UnsavedChangesProvider } from "@/components/portal/PortalUnsavedChanges";
+import { SavingFields } from "@/components/portal/SavingFields";
 import type { Answer } from "@/components/portal/useAnswerInView";
 import { AddItem } from "./AddItem";
 import { ItemRow } from "./ItemRow";
@@ -106,10 +107,10 @@ export function ItemsForm({
       onSubmit={onSubmit}
       problems={() => (open ? itemProblems(open) : {})}
       ref={formRef}
+      saving="heldInside"
     >
       <UnsavedChangesProvider report={report}>
-        <fieldset className="min-w-0" disabled={saving}>
-          <legend className="sr-only">Items</legend>
+        <SavingFields className="min-w-0" label="Items" saving={saving}>
           <ul className="outline-none" ref={listRef} tabIndex={-1}>
             {items.map((item, index) => (
               <ItemRow
@@ -147,7 +148,7 @@ export function ItemsForm({
             </p>
           ) : null}
           <AddItem items={items} onAdd={add} />
-        </fieldset>
+        </SavingFields>
       </UnsavedChangesProvider>
     </PortalForm>
   );

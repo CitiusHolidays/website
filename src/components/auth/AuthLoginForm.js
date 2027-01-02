@@ -3,8 +3,11 @@
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import Link from "next/link";
+import { useRef } from "react";
+import { EarlyPress } from "@/components/ui/EarlyPress";
 import { authRecoveryHref } from "@/lib/auth-sign-in-targets";
 import { PRIVATE_FORM } from "@/lib/privateForm";
+import { useEarlyInput } from "@/lib/useEarlyInput";
 
 const AUTH_INPUT_CLASS =
   "w-full rounded-xl border border-[#e2e8f0] bg-white px-4 py-3 pl-11 text-[#0f172a] outline-none transition-[border-color,box-shadow] duration-200 placeholder:font-normal placeholder:text-[#94a3b8] focus:border-auth-accent-ink focus:ring-2 focus:ring-auth-accent-ink";
@@ -206,7 +209,7 @@ export function AuthOtherSignIn({ variantId }) {
 
 function AuthModeSwitch({ mode, onToggleMode }) {
   return (
-    <div className="mt-6 text-center">
+    <div className="relative mt-6 text-center">
       <p className="text-[#64748b]">
         {mode === "signin" ? "Don't have an account?" : "Already have an account?"}
         <button
@@ -217,6 +220,7 @@ function AuthModeSwitch({ mode, onToggleMode }) {
           {mode === "signin" ? "Sign up" : "Sign in"}
           <span className="absolute -bottom-0.5 left-0 size-0.5 bg-auth-accent-ink transition-[width] group-hover:w-full" />
         </button>
+        <EarlyPress className="text-[#0B1026]/70" />
       </p>
     </div>
   );
@@ -237,10 +241,19 @@ export function AuthLoginForm({
   onToggleMode,
 }) {
   const submitLabel = authSubmitLabel(copy, isLoading, mode);
+  const formRef = useRef(null);
+  useEarlyInput("sign-in", formRef, onInputChange);
 
   return (
     <>
-      <form {...PRIVATE_FORM} aria-busy={isLoading} className="space-y-4" onSubmit={onSubmit}>
+      <form
+        {...PRIVATE_FORM}
+        aria-busy={isLoading}
+        className="space-y-4"
+        data-early-input="sign-in"
+        onSubmit={onSubmit}
+        ref={formRef}
+      >
         <AnimatePresence mode="wait">
           {mode === "signup" && variant.allowSignup && (
             <m.div
@@ -268,20 +281,23 @@ export function AuthLoginForm({
 
         <AuthFormError formError={formError} formStatusRef={formStatusRef} />
 
-        <button
-          aria-busy={isLoading}
-          className={AUTH_PRIMARY_ACTION_CLASS}
-          disabled={isLoading}
-          type="submit"
-        >
-          <span>{submitLabel}</span>
-          {!isLoading && (
-            <ArrowRight
-              aria-hidden="true"
-              className="size-5 transition-transform fine-hover:group-hover:translate-x-1"
-            />
-          )}
-        </button>
+        <div className="relative">
+          <button
+            aria-busy={isLoading}
+            className={AUTH_PRIMARY_ACTION_CLASS}
+            disabled={isLoading}
+            type="submit"
+          >
+            <span>{submitLabel}</span>
+            {!isLoading && (
+              <ArrowRight
+                aria-hidden="true"
+                className="size-5 transition-transform fine-hover:group-hover:translate-x-1"
+              />
+            )}
+          </button>
+          <EarlyPress className="mt-0.5 text-[#0B1026]/70" />
+        </div>
       </form>
 
       {variant.allowSignup ? <AuthModeSwitch mode={mode} onToggleMode={onToggleMode} /> : null}

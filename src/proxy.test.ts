@@ -23,3 +23,35 @@ test("whoever is asked to sign in on a page of the workspace comes back to that 
     expect(passedOn.get(`x-middleware-request-${RETURN_PATH_HEADER}`)).toBe(`${address}?open=one`);
   }
 });
+
+const contact = (query: string) => `https://www.citius.test/contact${query}`;
+
+test.each([
+  ["?name=Asha&email=asha%40example.test&phone=&subject=&message=", ""],
+  ["?company=&name=Asha&email=&phone=&subject=&message=", ""],
+  ["?name=&email=asha%40example.test&message=&intent=mice-proposal", "?intent=mice-proposal"],
+  ["?name=&email=&phone=9800000000&subject=&message=", ""],
+  ["?name=&email=&phone=&subject=A+trip&message=", ""],
+  ["?message=Two+people", ""],
+])("An old Contact address is cleaned whichever field was filled in: %s", (query, left) => {
+  const url = contact(query);
+  expect(runsFor({ config, url })).toBe(true);
+  expect(proxy(new NextRequest(url)).headers.get("location")).toBe(contact(left));
+});
+
+test.each([
+  "",
+  "?intent=mice-proposal",
+  "?intent=pilgrimage-callback&destination=kailash",
+  "?destination=bali&intent=trip-like-this",
+  "?utm_source=mail",
+])("A visit to Contact%s does not pass through here", (query) => {
+  expect(runsFor({ config, url: contact(query) })).toBe(false);
+});
+
+test.each(["/", "/mice?name=Asha", "/sacred-bharat/places?search=Kashi"])(
+  "Neither does %s",
+  (path) => {
+    expect(runsFor({ config, url: `https://www.citius.test${path}` })).toBe(false);
+  }
+);

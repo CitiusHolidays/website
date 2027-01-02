@@ -20,6 +20,8 @@ import {
   passengerImportCommitRequests,
   runPassengerImportBatchSequence,
 } from "./passengerImportClient";
+import { FLIGHT_EXPORT_HEADER, parseFlightWorkbook } from "./spreadsheetImports";
+import { workbookFromSheets } from "./workbookAdapter";
 
 installImportEncryptionKey();
 
@@ -162,6 +164,43 @@ describe("A sheet that is edited and uploaded again", () => {
     expect(await counted("second")).toEqual({ created: 0, failed: 0, updated: 2 });
     expect(await counted("second")).toEqual({ created: 0, failed: 0, updated: 2 });
     expect(await travellersOf(f)).toHaveLength(2);
+  });
+});
+
+describe("A guest saved as born in 2067, when the sheet says 12/06/67 again", () => {
+  const ROHAN = (born: string, phone = "", number = "") =>
+    row("MEHTA", "ROHAN", born, phone, number);
+  const birthDatesOf = async (f: Harness) =>
+    (await passportsOf(f)).map(
+      ({ encryptedPayload }) => decryptPassportDetails(encryptedPayload).dateOfBirth
+    );
+
+  test.each([
+    ["with neither phone nor number", ROHAN("12/06/2067"), ROHAN("12/06/67")],
+    ["by phone", ROHAN("12/06/2067", "9000000001"), ROHAN("12/06/67", "9000000001")],
+    ["with a new phone", ROHAN("12/06/2067", "9000000001"), ROHAN("12/06/67", "9000000002")],
+    ["by number", ROHAN("12/06/2067", "", "Z7654321"), ROHAN("12/06/67", "", "Z7654321")],
+    ["with a first number", ROHAN("12/06/2067"), ROHAN("12/06/67", "", "Z7654321")],
+  ])("stays one guest and gets the right year: %s", async (_found, saved, onSheet) => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, saved);
+    expect(await birthDatesOf(f)).toEqual(["2067-06-12"]);
+    const again = await importSheet(f, "traveller", HEADINGS, onSheet);
+    expect(again.previewed).toEqual(["update"]);
+    expect(again.saved).toEqual(["updated"]);
+    expect(again.messages.join()).toContain("changes the saved");
+    expect(await travellersOf(f)).toHaveLength(1);
+    expect(await birthDatesOf(f)).toEqual(["1967-06-12"]);
+  });
+
+  test("two of one name without numbers are left for staff, and nobody is added or changed", async () => {
+    const f = await setup();
+    await importSheet(f, "traveller", HEADINGS, ROHAN("12/06/2067"), ROHAN("01/02/2070"));
+    const again = await importSheet(f, "traveller", HEADINGS, ROHAN("12/06/67"), ROHAN("01/02/70"));
+    expect(again.previewed).toEqual(["refuse", "refuse"]);
+    expect(again.messages[0]).toContain("Two or more guests on this Job Card have this name");
+    expect(await travellersOf(f)).toHaveLength(2);
+    expect((await birthDatesOf(f)).sort()).toEqual(["2067-06-12", "2070-02-01"]);
   });
 });
 
@@ -360,6 +399,21 @@ describe("What an import saves is what the CRM's own forms save", () => {
 });
 
 describe("The other imports, cut off and run again", () => {
+  test("a flight that is in the sheet twice is saved once, and one of another day beside it", async () => {
+    const f = await setup();
+    const flight = (day: string) => [day, "Test Air", "TA 101", "10:00", "DEL", "12:00", "GOI"];
+    const [first, nextDay] = [flight("12-Jan-27"), flight("13-Jan-27")];
+    const { groups } = parseFlightWorkbook(
+      workbookFromSheets({ Goa: [[...FLIGHT_EXPORT_HEADER], first, first, nextDay] })
+    );
+    const args = { groups, jobCardId: f.jobCardId };
+    const result = await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    expect(result).toMatchObject({ createdSegments: 2, totalSegments: 2 });
+    await f.ops.mutation(api.crm.imports.commitFlightImport, args);
+    const saved = await f.t.run((ctx) => ctx.db.query("flightSegments").collect());
+    expect(saved.map(({ dateLabel }) => dateLabel)).toEqual(["12-Jan-27", "13-Jan-27"]);
+  });
+
   test("a flight sheet is saved whole or not at all, and whole the next time", async () => {
     const f = await setup();
     const flight = (at: number) => ({

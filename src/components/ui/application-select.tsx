@@ -1,9 +1,10 @@
 "use client";
 
 import { Check, ChevronDown } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, use, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Select as BaseSelect } from "./foundation/base";
+import { SavingContext } from "./savingContext";
 
 export interface SelectOption {
   disabled?: boolean;
@@ -44,7 +45,7 @@ export function Select({
   "data-field-key": fieldKey,
   "data-field-label": fieldLabel,
   defaultOpen,
-  disabled,
+  disabled: switchedOff,
   form,
   iconClassName,
   id,
@@ -57,6 +58,8 @@ export function Select({
   open,
   value,
 }: SelectProps) {
+  const saving = use(SavingContext);
+  const disabled = switchedOff || saving;
   const selectedLabel = options.find((option) => option.value === value)?.label;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const restoreFocusAfterCommitRef = useRef(false);
@@ -86,6 +89,11 @@ export function Select({
     nextValue: string | null,
     details: BaseSelect.Root.ChangeEventDetails
   ) => {
+    // A list that was open when the save began is drawn outside the form's fields.
+    if (saving) {
+      details.cancel();
+      return;
+    }
     // When the list changes, the library clears a value that is no longer in it. A saved link can sit
     // outside a list that is loading, filtered or one page long, so only a person may change it.
     const missing = value !== "" && !options.some((option) => option.value === value);

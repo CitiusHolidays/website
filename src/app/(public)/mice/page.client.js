@@ -27,9 +27,9 @@ import {
  */
 function ProcessStep({ index, isLast, step }) {
   return (
-    <li className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-5 sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
+    <li className="grid grid-cols-[min(2.75rem,13.75vw)_minmax(0,1fr)] gap-x-[min(1.25rem,6.25vw)] sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
       <div aria-hidden="true" className="flex flex-col items-center xl:mb-8 xl:flex-row">
-        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
+        <span className="grid size-[min(2.75rem,13.75vw)] shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
           {index + 1}
         </span>
         {isLast ? null : (
@@ -39,7 +39,7 @@ function ProcessStep({ index, isLast, step }) {
       <div
         className={`${isLast ? "" : "pb-12"} pt-2 md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-x-8 xl:row-span-3 xl:grid-cols-1 xl:grid-rows-subgrid xl:pt-0 xl:pb-0`}
       >
-        <h3 className="text-balance font-heading font-semibold text-white text-xl leading-snug tracking-[-0.02em]">
+        <h3 className="wrap-break-word text-balance font-heading font-semibold text-white text-xl leading-snug tracking-[-0.02em]">
           {step.title}
         </h3>
         <p className="mt-2.5 max-w-[56ch] text-pretty text-base text-white/80 leading-7 md:mt-0 xl:mt-3 xl:text-[0.9375rem]">
@@ -64,7 +64,7 @@ function HowItWorks() {
       <div className={FRAME}>
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em] lg:col-span-6"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em] lg:col-span-6"
             id="mice-process-title"
           >
             How it works

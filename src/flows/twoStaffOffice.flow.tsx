@@ -2,8 +2,10 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { Company } from "@convex/everyFunction/company.fixture";
 import { currentMoment, onTheMadeUpDate, setMoment } from "@convex/everyFunction/moment.fixture";
+import type { PostTourReportContent } from "@convex/lib/postTourReportContent";
 import { fromAny } from "@total-typescript/shoehorn";
 import { expect } from "vitest";
+import { forgetPostTourReportDraft } from "@/components/portal/postTour/usePostTourReportDraft";
 import { chooseFrom, front, nameOf, tickBox } from "./flowAppPage";
 import { connectFlowBackend, FlowConnections } from "./flowBackend";
 import { defineFlow } from "./flowRuntime";
@@ -239,5 +241,155 @@ for (const line of ["live", "cut off"]) {
         }
       )
     )
+  );
+}
+
+defineFlow("An old assignment on a trip with groups is linked, and asks which group first", () =>
+  onTheMadeUpDate(() =>
+    withAsha(
+      (company) => ({
+        ...MORE_OPERATIONS_PANELS["travel/externalTourManagers/ProfileAssignments.tsx, an old one"](
+          company
+        ),
+        choose: {},
+        first: async ({ as, ids }) => {
+          const { jobCardId } = ids;
+          await as("Admin").mutation(api.crm.jobCards.createTravelBatch, {
+            jobCardId,
+            travelStartDate: "2026-12-10",
+          });
+          return await as("Admin").mutation(api.crm.ops.createTourManager, {
+            jobCardId,
+            name: "Old Guide",
+          });
+        },
+      }),
+      async ({ company, page, still }) => {
+        await chooseFrom("Unlinked assignment", "Old Guide");
+        await still();
+        await page.click("Link assignment");
+        await still();
+        expect(nameOf(front())).not.toContain("Existing assignment linked.");
+        await chooseFrom("Travel in series", "B02");
+        await page.click("Link assignment");
+        await still();
+        expect(nameOf(front())).toContain("Existing assignment linked.");
+        const groups = await company.t.run(async ({ db }) => {
+          const all = await db.query("tourManagerAssignments").collect();
+          const led = all.filter((row) => row.externalProfileId === company.ids.externalProfileId);
+          return await Promise.all(
+            led.map(async ({ travelBatchId }) =>
+              travelBatchId ? (await db.get("travelBatches", travelBatchId))?.batchCode : "none"
+            )
+          );
+        });
+        expect([...groups].sort()).toEqual(["B01", "B02"]);
+      }
+    )
+  )
+);
+
+/** Types in the one field of this name, and in no other. */
+function typeOne(label: string, words: string) {
+  const field = [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      "form input, form textarea"
+    ),
+  ].find((each) => [...(each.labels ?? [])].some((name) => nameOf(name).startsWith(label)));
+  if (!field) {
+    throw new Error(`No field ${label}`);
+  }
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, words);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+/** Everything that a submitted report needs. */
+const filledReport = (content: PostTourReportContent): PostTourReportContent => ({
+  ...content,
+  assessment: { learnings: "Theirs", rating: 8, repeat: "Yes", status: "Good" },
+  closure: {
+    additionalCost: "No",
+    billing: "Completed",
+    budgetVariation: "No",
+    pendingDetails: "",
+    refundPending: "No",
+  },
+  performance: { handling: 4, itinerary: 4, overall: 4, satisfaction: 4, services: 4 },
+  suppliers: content.suppliers.map((supplier) => ({ ...supplier, rating: "na" })),
+  tour: {
+    ...content.tour,
+    client: "Theirs",
+    endDate: "2026-12-15",
+    guests: 7,
+    startDate: "2026-12-10",
+    tourManager: "Theirs",
+  },
+});
+
+/** The office's own tour report. Two people who may prepare it have it open. */
+for (const line of ["saves it", "submits it"]) {
+  defineFlow(
+    `Two staff on one tour report, a colleague ${line}: nothing of either is lost unseen`,
+    () =>
+      onTheMadeUpDate(async () => {
+        const company = await openOperationsCompany();
+        forgetPostTourReportDraft(company.staff["Tour Manager"], company.ids.jobCardId);
+        const connections = new FlowConnections();
+        const form = FORMS["postTour/StructuredPostTourReport.tsx"](company.ids);
+        const { page } = await openForm(company, form, connections);
+        const colleague = connectFlowBackend(company.as("Operations Head"), { connections });
+        const still = () => onceStill(page.backend.idle, () => [nameOf(document.body)]);
+        const { jobCardId } = company.ids;
+        const read = () => colleague.client.query(api.crm.postTourReports.workspace, { jobCardId });
+        const fillIn = async (label: string, text: string) => {
+          typeOne(label, text);
+          await still();
+        };
+        try {
+          await fillIn("What were the three biggest highlights", "Mine: the boat");
+          await fillIn("Top three learnings", "Mine: start early");
+          const opened = await read();
+          if (!opened) {
+            throw new Error("No report to prepare");
+          }
+          const content = structuredClone(opened.report?.content ?? opened.initial);
+          Object.assign(content, filledReport(content), { highlights: "Theirs: the fort" });
+          content.tour.destination = "Theirs: Udaipur";
+          const saved = await colleague.client.mutation(api.crm.postTourReports.saveDraft, {
+            content,
+            expectedRevision: opened.report?.revision ?? 0,
+            jobCardId: opened.jobCardId,
+            reportId: opened.report?.id,
+          });
+          if (line === "submits it") {
+            await colleague.client.mutation(api.crm.postTourReports.submit, {
+              expectedRevision: saved.revision,
+              reportId: saved.id,
+            });
+            await still();
+            const shown = nameOf(document.body);
+            expect(shown).toContain("Somebody else submitted this report while you were writing");
+            expect(shown).toContain("Mine: the boat");
+            expect(shown).toContain("Mine: start early");
+            expect(shown).toContain("Theirs: the fort");
+            return;
+          }
+          await still();
+          await page.click("Save draft");
+          await still();
+          expect(nameOf(document.body)).toContain("Press the button again");
+          expect(nameOf(document.body)).toContain("Theirs: the fort");
+          expect((await read())?.report?.content.highlights).toBe("Theirs: the fort");
+          await page.click("Save draft");
+          await still();
+          expect((await read())?.report?.content).toMatchObject({
+            assessment: { learnings: "Mine: start early" },
+            highlights: "Mine: the boat",
+            tour: { destination: "Theirs: Udaipur" },
+          });
+        } finally {
+          colleague.close();
+          page.close();
+        }
+      })
   );
 }

@@ -244,14 +244,22 @@ describe("CommercialFilesModal", () => {
       note.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const sent = [];
+    let refuse;
     const message = "“Note” is now Theirs. Check it, then save again to keep it.";
     answerCommand = ({ seen }) => {
       sent.push(seen);
       return sent.length === 1
-        ? Promise.resolve({ changedMeanwhile: { message, now: { note: "Theirs" } } })
+        ? new Promise((resolve) => {
+            refuse = () => resolve({ changedMeanwhile: { message, now: { note: "Theirs" } } });
+          })
         : Promise.resolve();
     };
     await act(async () => buttonNamed(dialog, "Save note").click());
+    // It is on its way: words typed now would not be in it, and a second press would send it twice.
+    expect(note.matches(":disabled")).toBe(true);
+    expect(buttonNamed(dialog, "Saving…").matches(":disabled")).toBe(true);
+    await act(async () => refuse());
+    expect(note.matches(":disabled")).toBe(false);
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe(message);
     expect(document.querySelectorAll("[data-sonner-toast]")).toHaveLength(0);
     expect(note.value).toBe("Mine");

@@ -1,6 +1,7 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
+import { classifyCustomerJourney } from "../customerJourneyModel";
 import { filterRecordsByDateRange } from "./lib";
 import { metricHarness } from "./metric.fixture";
 import { minorReferenceDate } from "./travellerGuardianPolicy";
@@ -85,6 +86,13 @@ describe("At 02:00 in India it is already the new day", () => {
     );
     expect(overdue).toEqual([late]);
   });
+});
+
+test("a customer's trip that ended yesterday is past", () => {
+  const ended = (endDate: string) =>
+    classifyCustomerJourney({ status: "confirmed" }, { endDate, startDate: "2026-11-20" }, TWO_AM);
+  expect(ended(YESTERDAY)).toBe("past");
+  expect(ended(TODAY)).toBe("upcoming");
 });
 
 describe("Totals stored before the change", () => {

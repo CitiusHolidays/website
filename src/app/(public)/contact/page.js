@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import ModernContactForm from "@/components/ui/ModernContactForm";
+import ModernContactForm, { ContactPrefill } from "@/components/ui/ModernContactForm";
 import { socialMetadata } from "@/data/socialCards";
 import {
   ACCOUNT_DELETION_HREF,
@@ -36,7 +36,7 @@ function destinationFor(contactIntent, value) {
   return contactIntent === "event-photo-booth" ? resolveContactDestination(value) : "";
 }
 
-async function ContactFormForIntent({ searchParams }) {
+async function PrefillFromAddress({ searchParams }) {
   const query = await searchParams;
   if (isLegacyAccountDeletionIntent(query?.intent)) {
     redirect(ACCOUNT_DELETION_HREF);
@@ -45,26 +45,30 @@ async function ContactFormForIntent({ searchParams }) {
 
   const destination = destinationFor(contactIntent, query?.destination);
   return (
-    <ModernContactForm
+    <ContactPrefill
       initialValues={getContactIntentPrefill(contactIntent, destination)}
       intent={contactIntent}
-      key={`${contactIntent ?? "general"}:${destination}`}
     />
   );
 }
 
 /**
- * Only the form reads the URL query, so the hero, offices, and the brief guidance are in the static
- * shell for direct visits and client navigations alike. Until the query resolves, the form shows
- * the general enquiry it shows for most visits.
+ * The whole page, its form included, is in the static shell for direct visits and client navigations
+ * alike. What the URL query asks for comes later, into the same form: a second form in its place
+ * would throw away what somebody typed by then.
  */
 export default function ContactPage({ searchParams }) {
   return (
     <ContactPageClient
       form={
-        <Suspense fallback={<ModernContactForm initialValues={GENERAL_ENQUIRY} />}>
-          <ContactFormForIntent searchParams={searchParams} />
-        </Suspense>
+        <ModernContactForm
+          fromAddress={
+            <Suspense fallback={null}>
+              <PrefillFromAddress searchParams={searchParams} />
+            </Suspense>
+          }
+          initialValues={GENERAL_ENQUIRY}
+        />
       }
     />
   );

@@ -376,6 +376,25 @@ describe("Opening a record from its row", () => {
     expect(plain).not.toContain("cursor-pointer");
   });
 
+  test("A row or card that opens nothing has no hand, lights up nowhere and answers no press", async () => {
+    const view = await mount(table());
+    await drawBothRowLayouts();
+    const cards = [...view.container.querySelectorAll(".md\\:hidden *")];
+    const lines = [...view.container.querySelectorAll("tbody tr")];
+    expect(lines).toHaveLength(ROWS.length);
+    expect(cards.some((node) => node.textContent.includes("Q-0001"))).toBe(true);
+    const looks = [...lines, ...cards]
+      .filter((node) => !node.closest('button, a, input, label, [role="checkbox"]'))
+      .flatMap((node) => [...node.classList]);
+    expect(
+      looks.filter(
+        (name) =>
+          name === "cursor-pointer" || name.startsWith("hover:") || name.startsWith("portal-press")
+      )
+    ).toEqual([]);
+    await view.unmount();
+  });
+
   test("Only a row or card that opens a record answers a press", async () => {
     const view = await mount(table({ onOpenRow: noop }));
     await drawBothRowLayouts();

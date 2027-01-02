@@ -32,7 +32,7 @@ export default function TrailsBand() {
       <div className={cn(PUBLIC_FRAME, "relative")}>
         <div className="max-w-[38rem] max-lg:pt-40">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2.1rem,4.2vw,3.75rem)] leading-[1.02] tracking-[-0.035em]"
+            className="text-balance font-heading font-semibold text-[clamp(min(2.1rem,12.9vw),4.2vw,3.75rem)] leading-[1.02] tracking-[-0.035em]"
             id="home-trails-title"
           >
             Kailash Mansarovar, overland or from the air
@@ -41,7 +41,7 @@ export default function TrailsBand() {
             We arrange the permits, the acclimatisation days and guides trained to spot altitude
             sickness, with oxygen carried throughout the yatra.
           </p>
-          <ul className="mt-10 grid gap-px overflow-hidden rounded-[var(--radius-public-media)] bg-white/15 sm:grid-cols-2">
+          <ul className="mt-10 grid grid-cols-1 gap-px overflow-hidden rounded-[var(--radius-public-media)] bg-white/15 sm:grid-cols-2">
             {TRAILS.map((trail) => (
               <li className="bg-public-night/80 p-6" key={trail.title}>
                 <h3 className="font-heading font-semibold text-lg leading-snug">{trail.title}</h3>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  type FocusEvent,
   type KeyboardEvent,
   Suspense,
   useEffect,
@@ -17,6 +18,8 @@ import { SITE_DESCRIPTIONS } from "@/data/sacredBharat/siteDescriptions";
 import { type SacredSite, SITES } from "@/data/sacredBharat/sites";
 import { getSite, sitePoints } from "@/lib/sacredBharat/catalogue";
 import { scorePassport } from "@/lib/sacredBharat/scoring";
+import { useEarlyInput } from "@/lib/useEarlyInput";
+import { EarlyPress } from "../../ui/EarlyPress";
 import SacredMap from "../map/SacredMap";
 import type { LampMapHandle } from "../map/types";
 import { changeFilter, readFilter, useFilter } from "./filter";
@@ -56,12 +59,32 @@ function FilterFromAddress() {
   return null;
 }
 
-function Filters({ found }: { found: number }) {
+/**
+ * A browser leaves a button that shows only in part where it is when the keyboard lands on it. A finger
+ * also focuses what it presses, and a row that moves under it would lose the press.
+ */
+function showWhole({ currentTarget }: FocusEvent<HTMLButtonElement>) {
+  if (currentTarget.matches(":focus-visible")) {
+    currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
+export function Filters({ found }: { found: number }) {
   const filter = useFilter();
-  const pickCollection = (picked: string) =>
-    changeFilter({ collection: COLLECTIONS.find(({ id }) => id === picked)?.id ?? "" });
+  const rootRef = useRef<HTMLElement>(null);
+  const change = ({
+    target,
+  }: {
+    target: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  }) =>
+    changeFilter(
+      target.name === "collection"
+        ? { collection: COLLECTIONS.find(({ id }) => id === target.value)?.id ?? "" }
+        : { [target.name]: target.value }
+    );
+  useEarlyInput("places", rootRef, change);
   return (
-    <search>
+    <search data-early-input="places" ref={rootRef}>
       <div className={styles.filters}>
         <label className={styles.search}>
           <Icon name="search" />
@@ -69,7 +92,8 @@ function Filters({ found }: { found: number }) {
             aria-label="Search places"
             autoComplete="off"
             enterKeyHint="search"
-            onChange={(event) => changeFilter({ search: event.target.value })}
+            name="search"
+            onChange={change}
             placeholder="Search a place"
             type="search"
             value={filter.search}
@@ -78,7 +102,8 @@ function Filters({ found }: { found: number }) {
         <select
           aria-label="Collection"
           className={styles.collectionPicker}
-          onChange={(event) => pickCollection(event.target.value)}
+          name="collection"
+          onChange={change}
           value={filter.collection}
         >
           <option value="">All collections</option>
@@ -88,11 +113,7 @@ function Filters({ found }: { found: number }) {
             </option>
           ))}
         </select>
-        <select
-          aria-label="State"
-          onChange={(event) => changeFilter({ state: event.target.value })}
-          value={filter.state}
-        >
+        <select aria-label="State" name="state" onChange={change} value={filter.state}>
           <option value="">All states</option>
           {STATES.map((state) => (
             <option key={state}>{state}</option>
@@ -105,17 +126,21 @@ function Filters({ found }: { found: number }) {
             aria-pressed={filter.collection === id}
             key={id}
             onClick={() => changeFilter({ collection: id })}
+            onFocus={showWhole}
             type="button"
           >
             {name}
           </button>
         ))}
       </fieldset>
-      <p className={styles.found} role="status">
-        {found === PLACE_COUNT && `${PLACE_COUNT} places`}
-        {found === 0 && "No place found. Try a city or a state."}
-        {found > 0 && found < PLACE_COUNT && `${counted(found, "place")} found`}
-      </p>
+      <div className="relative">
+        <p className={styles.found} role="status">
+          {found === PLACE_COUNT && `${PLACE_COUNT} places`}
+          {found === 0 && "No place found. Try a city or a state."}
+          {found > 0 && found < PLACE_COUNT && `${counted(found, "place")} found`}
+        </p>
+        <EarlyPress className="text-left text-public-muted" />
+      </div>
     </search>
   );
 }

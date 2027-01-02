@@ -1,7 +1,6 @@
 "use client";
 
 import type { Id } from "@convex/_generated/dataModel";
-
 import Image from "next/image";
 import {
   type ChangeEvent,
@@ -16,6 +15,7 @@ import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { PortalFigureStrip } from "@/components/portal/PortalFigureStrip";
 import { FormChecksProvider, PortalForm } from "@/components/portal/PortalForm";
 import { FileField, FormNote, Input, Select } from "@/components/portal/PortalModalForm";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useFormChecks } from "@/components/portal/useFormChecks";
 import { Button } from "@/components/ui/application-button";
 import { Checkbox } from "@/components/ui/application-checkbox";
@@ -1308,9 +1308,9 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
             }
             event.preventDefault();
           }}
+          saving="heldInside"
         >
-          <fieldset className="min-w-0 space-y-5" disabled={busy}>
-            <legend className="sr-only">Edit destination scene</legend>
+          <SavingFields className="min-w-0 space-y-5" label="Edit destination scene" saving={busy}>
             <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
               <div className="min-w-0 flex-1 basis-56">
                 <Select
@@ -1378,7 +1378,7 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
                 upload={upload}
               />
             ) : null}
-          </fieldset>
+          </SavingFields>
           <SceneDraftActions
             busy={busy}
             conflict={conflict}

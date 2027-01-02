@@ -7,6 +7,7 @@ import { PortalForm } from "@/components/portal/PortalForm";
 import { Input, Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { useReportRecordBusy } from "@/components/portal/record/recordDrawerContext";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { useClashMutation } from "@/components/portal/useClashMutation";
 import { Button } from "@/components/ui/application-button";
 import { inputVariants } from "@/components/ui/application-field-variants";
@@ -158,130 +159,134 @@ export function ProfileForm({
     setBusy(false);
   };
   return (
-    <PortalForm className="@container mt-5 space-y-5" onSubmit={save}>
-      <div className="grid @md:grid-cols-2 gap-5">
-        <div className="@md:col-span-2">
+    <PortalForm className="@container mt-5" onSubmit={save} saving="heldInside">
+      <SavingFields className="min-w-0 space-y-5" saving={busy}>
+        <div className="grid @md:grid-cols-2 gap-5">
+          <div className="@md:col-span-2">
+            <Input
+              disabled={busy}
+              label="Full name"
+              maxLength={160}
+              onChange={change("name")}
+              required
+              value={draft.name}
+            />
+          </div>
           <Input
+            autoComplete="email"
             disabled={busy}
-            label="Full name"
-            maxLength={160}
-            onChange={change("name")}
-            required
-            value={draft.name}
+            help={
+              signInEmail
+                ? "This email is their app and CRM sign-in. Ask an administrator to change it."
+                : ""
+            }
+            label="Email"
+            onChange={change("email")}
+            readOnly={signInEmail}
+            type="email"
+            value={draft.email}
+          />
+          <Input
+            autoComplete="tel"
+            disabled={busy}
+            label="Phone"
+            onChange={change("phone")}
+            placeholder="Include country code"
+            type="tel"
+            value={draft.phone}
           />
         </div>
-        <Input
-          autoComplete="email"
-          disabled={busy}
-          help={
-            signInEmail
-              ? "This email is their app and CRM sign-in. Ask an administrator to change it."
-              : ""
-          }
-          label="Email"
-          onChange={change("email")}
-          readOnly={signInEmail}
-          type="email"
-          value={draft.email}
-        />
-        <Input
-          autoComplete="tel"
-          disabled={busy}
-          label="Phone"
-          onChange={change("phone")}
-          placeholder="Include country code"
-          type="tel"
-          value={draft.phone}
-        />
-      </div>
-      <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
-        Add an email or phone so the team can reuse the right person.
-      </p>
-      <Input
-        disabled={busy}
-        help="Separate destinations with commas. Leave unknown experience blank."
-        label="Destinations handled"
-        onChange={change("destinations")}
-        placeholder="Greece, Italy, Switzerland"
-        value={draft.destinations}
-      />
-      <div className="max-w-60">
+        <p className="text-[length:var(--portal-meta-size)] text-brand-muted">
+          Add an email or phone so the team can reuse the right person.
+        </p>
         <Input
           disabled={busy}
-          label="Years of experience, optional"
-          max={60}
-          min={0}
-          onChange={change("experienceYears")}
-          step="0.5"
-          type="number"
-          value={draft.experienceYears}
+          help="Separate destinations with commas. Leave unknown experience blank."
+          label="Destinations handled"
+          onChange={change("destinations")}
+          placeholder="Greece, Italy, Switzerland"
+          value={draft.destinations}
         />
-      </div>
-      <Textarea
-        disabled={busy}
-        label="Tour experience"
-        maxLength={1500}
-        onChange={change("experienceSummary")}
-        placeholder="Group types, languages, local knowledge and relevant tour work"
-        value={draft.experienceSummary}
-      />
-      <section className="space-y-4 border-brand-border border-t pt-5">
-        <h3 className="font-heading font-semibold text-base">Reported history</h3>
-        <div className="grid @md:grid-cols-2 gap-5">
+        <div className="max-w-60">
           <Input
             disabled={busy}
-            label="Past tours, optional"
-            max={10_000}
+            label="Years of experience, optional"
+            max={60}
             min={0}
-            onChange={change("reportedPastTours")}
-            step={1}
+            onChange={change("experienceYears")}
+            step="0.5"
             type="number"
-            value={draft.reportedPastTours}
+            value={draft.experienceYears}
           />
-          <label className="block" htmlFor={`${id}-source`}>
-            <span className="mb-1.5 block font-medium text-brand-dark text-sm">History source</span>
-            <select
-              className={`${inputVariants({ surface: "staff" })} portal-field`}
-              disabled={busy}
-              id={`${id}-source`}
-              onChange={chooseSource}
-              value={draft.reportedPastToursSource}
-            >
-              <option value="self_reported">Tour manager reported</option>
-              <option value="staff_recorded">Staff recorded</option>
-            </select>
-          </label>
         </div>
         <Textarea
           disabled={busy}
-          label="Source and context"
-          maxLength={1000}
-          onChange={change("reportedPastToursNote")}
-          placeholder="Where this history came from and when it was recorded"
-          required={draft.reportedPastTours !== ""}
-          rows={3}
-          value={draft.reportedPastToursNote}
+          label="Tour experience"
+          maxLength={1500}
+          onChange={change("experienceSummary")}
+          placeholder="Group types, languages, local knowledge and relevant tour work"
+          value={draft.experienceSummary}
         />
-      </section>
-      {profile ? (
-        <label className="flex min-h-11 cursor-pointer items-center gap-3">
-          <input checked={draft.active} disabled={busy} onChange={active} type="checkbox" />
-          <span className="text-sm">Use for new assignments</span>
-        </label>
-      ) : null}
-      {error ? (
-        <p className="text-portal-danger text-sm" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-3">
-        <Button disabled={busy} loading={busy} type="submit" variant="primary">
-          Save profile
-        </Button>
-        <Button disabled={busy} onClick={onCancel} type="button" variant="outline">
-          Cancel
-        </Button>
-      </div>
+        <section className="space-y-4 border-brand-border border-t pt-5">
+          <h3 className="font-heading font-semibold text-base">Reported history</h3>
+          <div className="grid @md:grid-cols-2 gap-5">
+            <Input
+              disabled={busy}
+              label="Past tours, optional"
+              max={10_000}
+              min={0}
+              onChange={change("reportedPastTours")}
+              step={1}
+              type="number"
+              value={draft.reportedPastTours}
+            />
+            <label className="block" htmlFor={`${id}-source`}>
+              <span className="mb-1.5 block font-medium text-brand-dark text-sm">
+                History source
+              </span>
+              <select
+                className={`${inputVariants({ surface: "staff" })} portal-field`}
+                disabled={busy}
+                id={`${id}-source`}
+                onChange={chooseSource}
+                value={draft.reportedPastToursSource}
+              >
+                <option value="self_reported">Tour manager reported</option>
+                <option value="staff_recorded">Staff recorded</option>
+              </select>
+            </label>
+          </div>
+          <Textarea
+            disabled={busy}
+            label="Source and context"
+            maxLength={1000}
+            onChange={change("reportedPastToursNote")}
+            placeholder="Where this history came from and when it was recorded"
+            required={draft.reportedPastTours !== ""}
+            rows={3}
+            value={draft.reportedPastToursNote}
+          />
+        </section>
+        {profile ? (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+            <input checked={draft.active} disabled={busy} onChange={active} type="checkbox" />
+            <span className="text-sm">Use for new assignments</span>
+          </label>
+        ) : null}
+        {error ? (
+          <p className="text-portal-danger text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap gap-3">
+          <Button disabled={busy} loading={busy} type="submit" variant="primary">
+            Save profile
+          </Button>
+          <Button disabled={busy} onClick={onCancel} type="button" variant="outline">
+            Cancel
+          </Button>
+        </div>
+      </SavingFields>
     </PortalForm>
   );
 }

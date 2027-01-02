@@ -14,19 +14,6 @@ import { FORMS, OPERATIONS_FORMS } from "./staffForms";
  */
 /** It stays open on purpose: useTripNote.ts keeps what is typed meanwhile for the next save. */
 const KEEPS_TYPING = "travellerApp/parts/destination/TripNoteForm.tsx";
-/** Their fields still take words after the press. Those words are not in what is being saved. */
-const isOpenWhileSaving = (file: string) =>
-  file.startsWith("operations/panels/") || OPEN_WHILE_SAVING.has(file);
-const OPEN_WHILE_SAVING = new Set([
-  "jobCard/TripAccessForm.tsx",
-  "paymentReview/PaymentPanel.tsx",
-  "record/SidePanelForm.tsx",
-  "travellerApp/parts/day-plan/PlanDialog.tsx",
-  "workspace/officeCheckIn/DeleteSessionForm.tsx",
-  "workspace/officeCheckIn/OfficeSettingsDialog.tsx",
-  "workspace/officeCheckIn/TeamRecordDialogs.tsx",
-  "workspace/operations/PassportCheckForm.tsx",
-]);
 
 function keepsWhatWasTyped(file: string, save: () => ReturnType<typeof fillInAndSave>) {
   defineFlow(`Staff form ${file} keeps what was typed`, () =>
@@ -37,7 +24,7 @@ function keepsWhatWasTyped(file: string, save: () => ReturnType<typeof fillInAnd
       expect(left, "the browser itself would send the form and leave the page").toEqual([]);
       const isLocked = open.length === 0;
       expect(isLocked, "whether what is typed while it saves could be lost").toBe(
-        !(isOpenWhileSaving(file) || file === KEEPS_TYPING)
+        file !== KEEPS_TYPING
       );
       expect(missing, `${screen}\n${JSON.stringify(failures)}`).toEqual([]);
       expect(words.length).toBeGreaterThan(0);

@@ -110,6 +110,7 @@ export function TripNoteForm({
         note:
           length > NOTE_LIMIT ? `This is ${length - NOTE_LIMIT} characters too long.` : undefined,
       })}
+      saving="typingGoesOn"
     >
       {clash ? <ClashNotice onKeep={keep} onTake={goBack} theirs={theirs} /> : null}
       <div ref={fieldRef}>

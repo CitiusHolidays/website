@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Select } from "@/components/portal/PortalModalForm";
+import { SavingFields } from "@/components/portal/SavingFields";
 import { tripKey } from "@/lib/portal/tripNeeds";
 import { useOperations } from "../operationsContext";
 import { PanelBody, PanelMessage } from "./panelParts";
@@ -11,6 +12,7 @@ import { SheetReader } from "./SheetReader";
 export function BringInPanel() {
   const { reader, trips } = useOperations();
   const [key, setKey] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   if (!reader.canEdit) {
     return <PanelMessage>Only Operations can bring in a sheet.</PanelMessage>;
   }
@@ -19,22 +21,24 @@ export function BringInPanel() {
   const jobs = new Map((trips ?? []).map((one) => [one.jobCardId, one]));
   return (
     <PanelBody title="Bring in a sheet">
-      <Select
-        fieldKey="trip"
-        label="Which trip is it for?"
-        onChange={setKey}
-        options={[
-          { label: "Choose a trip", value: "" },
-          ...[...jobs.values()].map((one) => ({
-            label: `${one.clientName}, ${one.jobCode}`,
-            value: tripKey(one),
-          })),
-        ]}
-        value={key}
-      />
+      <SavingFields saving={isSaving}>
+        <Select
+          fieldKey="trip"
+          label="Which trip is it for?"
+          onChange={setKey}
+          options={[
+            { label: "Choose a trip", value: "" },
+            ...[...jobs.values()].map((one) => ({
+              label: `${one.clientName}, ${one.jobCode}`,
+              value: tripKey(one),
+            })),
+          ]}
+          value={key}
+        />
+      </SavingFields>
       {trip ? (
         <div className="mt-6">
-          <SheetReader key={key} trip={trip} />
+          <SheetReader key={key} onSaving={setIsSaving} trip={trip} />
         </div>
       ) : null}
     </PanelBody>

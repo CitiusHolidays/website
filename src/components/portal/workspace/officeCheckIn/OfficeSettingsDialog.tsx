@@ -571,6 +571,7 @@ function OfficeSettingsForm({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={handleSubmit}
       problems={() => checkRuleDraft(draft, office.rule).problems}
+      saving={settings.saving}
     >
       <PanelHead title={`Edit ${office.name}`} />
       <DialogBody>

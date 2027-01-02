@@ -128,7 +128,8 @@ export function parseNumericYmdCalendarDate(value: string): CalendarDateMatch {
 /**
  * Reads spreadsheet day-first numbers (`12/06/2031`, `12/06/67`, `05-01-31`) with an
  * optional valid time suffix. Only exact two-digit (20xx policy) or four-digit years
- * are accepted; one-, three- and five-digit years are matched and rejected.
+ * are accepted; one-, three- and five-digit years are matched and rejected. A birth date goes
+ * through `birthDateAsWritten` of `src/lib/portal/birthDate.ts` as well.
  */
 export function parseNumericDmyCalendarDate(value: string): CalendarDateMatch {
   const match = NUMERIC_DMY_VALUE_PATTERN.exec(value);

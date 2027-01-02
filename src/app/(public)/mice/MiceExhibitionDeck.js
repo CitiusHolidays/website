@@ -41,7 +41,7 @@ export default function MiceExhibitionDeck({ items }) {
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div className="max-w-[38rem]">
             <h2
-              className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
+              className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
               id="mice-exhibition-title"
             >
               Past trips and events
@@ -52,7 +52,7 @@ export default function MiceExhibitionDeck({ items }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 aria-label="Show previous event photo"
                 className="grid size-11 cursor-pointer place-items-center rounded-full border border-public-ink/18 bg-public-surface text-public-night shadow-xs transition-colors duration-200 fine-hover:hover:border-public-night focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-2 active:scale-[0.96]"
@@ -75,7 +75,7 @@ export default function MiceExhibitionDeck({ items }) {
             </div>
 
             <Link
-              className="group inline-flex min-h-11 items-center gap-2 rounded-full border border-public-ink/18 bg-public-surface px-5 font-medium text-public-night text-sm shadow-xs transition-colors duration-200 fine-hover:hover:border-public-night focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-3"
+              className="group inline-flex min-h-11 items-center gap-2 rounded-full border border-public-ink/18 bg-public-surface px-5 py-1 font-medium text-public-night text-sm shadow-xs transition-colors duration-200 fine-hover:hover:border-public-night focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-3"
               href="/gallery"
             >
               <span>See the full gallery</span>
@@ -88,7 +88,7 @@ export default function MiceExhibitionDeck({ items }) {
         </div>
 
         {/* Daylight gallery perspective stage: matted centerpiece flanked by angled peeking prints */}
-        <div className="mt-12 grid items-center gap-5 [perspective:1400px] lg:mt-14 lg:grid-cols-12">
+        <div className="mt-12 grid grid-cols-1 items-center gap-5 [perspective:1400px] lg:mt-14 lg:grid-cols-12">
           <button
             aria-label={`Show ${prevItem.location}`}
             className="group relative hidden aspect-[4/5] cursor-pointer overflow-hidden rounded-[var(--radius-public-media)] bg-public-surface p-2 opacity-65 shadow-md ring-1 ring-public-ink/10 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] fine-hover:hover:opacity-95 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-public-orange-ink focus-visible:outline-offset-3 lg:col-span-2 lg:block"
@@ -112,7 +112,7 @@ export default function MiceExhibitionDeck({ items }) {
           </button>
 
           <figure className="lg:col-span-8">
-            <div className="public-media-edge overflow-hidden border border-public-ink/10 bg-public-surface p-2.5 sm:p-3.5">
+            <div className="public-media-edge overflow-hidden border border-public-ink/10 bg-public-surface p-[min(0.625rem,3.125vw)] sm:p-3.5">
               <div className="relative aspect-[16/10] overflow-hidden rounded-[calc(var(--radius-public-media)-0.5rem)] bg-public-ink/5">
                 {items.map((item, idx) => (
                   <div
@@ -136,9 +136,9 @@ export default function MiceExhibitionDeck({ items }) {
                 ))}
               </div>
 
-              <figcaption className="flex flex-col justify-between gap-2 px-2 pt-4 pb-1 sm:flex-row sm:items-baseline">
+              <figcaption className="flex flex-col justify-between gap-2 px-[min(0.5rem,2.5vw)] pt-4 pb-1 sm:flex-row sm:items-baseline">
                 <div>
-                  <p className="font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
+                  <p className="wrap-break-word font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
                     {current.location}
                   </p>
                   <p className="mt-1 text-pretty text-public-ink/75 text-sm leading-6">
@@ -175,8 +175,11 @@ export default function MiceExhibitionDeck({ items }) {
           </button>
         </div>
 
-        {/* Direct jump filmstrip */}
-        <ul className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {/*
+         * Direct jump filmstrip: two across on a phone and five above that, as long as a name's longest
+         * word has room beside its photo. That room is measured in the text, so enlarged text gets fewer.
+         */}
+        <ul className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(9rem,50%_-_0.375rem)),1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(max(9.75rem,20%_-_0.6rem),1fr))]">
           {items.map((item, idx) => {
             const isSelected = idx === activeIndex;
             return (
@@ -192,7 +195,7 @@ export default function MiceExhibitionDeck({ items }) {
                   onClick={() => setActiveIndex(idx)}
                   type="button"
                 >
-                  <span className="relative block size-11 shrink-0 overflow-hidden rounded-lg bg-public-ink/5">
+                  <span className="relative block size-[min(2.75rem,13.75vw)] shrink-0 overflow-hidden rounded-lg bg-public-ink/5">
                     <Image
                       alt=""
                       className={cn("object-cover", item.objectPosition)}
@@ -201,7 +204,7 @@ export default function MiceExhibitionDeck({ items }) {
                       src={item.photo.src}
                     />
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-medium text-xs sm:text-sm">
+                  <span className="wrap-break-word min-w-0 flex-1 font-medium text-xs sm:text-sm">
                     {item.label}
                   </span>
                 </button>

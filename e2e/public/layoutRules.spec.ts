@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { known } from "../helpers/layout";
 import { FAULTS, SOUND } from "../helpers/layoutRuleCases";
 import { findLayoutFaults } from "../helpers/layoutRules";
-import known from "../layout/known-faults.json";
 
 /** Only ever lower this. */
-const KNOWN_TODAY = 15;
+const KNOWN_TODAY = 0;
 
 /** The rules themselves: each planted fault is named, and a sound page has none. */
 test.use({ hasTouch: true, isMobile: true, video: "off", viewport: { height: 844, width: 390 } });

@@ -16,7 +16,7 @@ const draw = (page: Page, name: string) => page.screenshot({ path: `menu ${name}
 async function expectMarked(menu: Locator, label: string) {
   const marked = menu.locator('[aria-current="page"]');
   await expect(marked).toHaveCount(1);
-  await expect(marked.locator("span.truncate")).toHaveText(label);
+  await expect(marked.locator("[data-nav-label]")).toHaveText(label);
 }
 
 for (const role of ROLES) {
@@ -36,7 +36,7 @@ for (const role of ROLES) {
         await expect(areas.locator("a[aria-current]")).toHaveText(/^Operations/);
         const marked = list.and(page.locator('[aria-current="page"]'));
         await expect(marked).toHaveCount(1);
-        await expect(marked.locator("span.truncate")).toHaveText(target.label);
+        await expect(marked.locator("[data-nav-label]")).toHaveText(target.label);
         await draw(page, `computer ${role} ${target.label}`);
       });
     }

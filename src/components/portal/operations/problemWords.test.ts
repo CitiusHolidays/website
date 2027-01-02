@@ -35,11 +35,19 @@ test("A refusal calls a field what the form calls it", () => {
     "“Number of people” and “Notes” were changed."
   );
   const server = sources("convex/crm", ".ts");
-  const panels = sources("src/components/portal/operations/panels", ".tsx");
+  const panels = sources("src/components/portal/operations/panels", ".tsx").toLowerCase();
   for (const [there, here] of fieldsNamedHere) {
     // Said by the server, and on a form here, else the pair is of no use.
     expect([there, server.includes(`"${there}"`)]).toEqual([there, true]);
-    expect([here, panels.includes(`label="${here}"`)]).toEqual([here, true]);
+    // One fact can stand in two fields: a name.
+    const fields = panels.includes(`label="${here.toLowerCase()}"`) ? [here] : here.split(" and ");
+    for (const field of fields.map((name) => name.toLowerCase())) {
+      // "Note for Asha" has the name of its tour manager in it.
+      const isThere = [`label="${field}"`, `label={\`${field} for $`].some((label) =>
+        panels.includes(label)
+      );
+      expect([field, isThere]).toEqual([field, true]);
+    }
   }
 });
 

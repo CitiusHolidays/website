@@ -22,10 +22,15 @@ export default function PublicBannerCard({
           className="absolute inset-0 bg-[linear-gradient(to_bottom,transparent_40%,rgb(12_17_43/0.55))]"
         />
       </div>
-      <div className="relative flex flex-1 flex-col px-6 pt-6 pb-6 sm:px-7 sm:pb-7">
+      <div className="relative flex flex-1 flex-col px-[min(1.5rem,7.5vw)] pt-6 pb-6 sm:px-7 sm:pb-7">
         {title}
         {children}
-        {actions ? <div className="mt-6 grid grid-cols-2 gap-2">{actions}</div> : null}
+        {/* Two across, or one under the other once enlarged text has no room for its words. */}
+        {actions ? (
+          <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(7rem,50%_-_0.25rem)),1fr))] gap-2">
+            {actions}
+          </div>
+        ) : null}
       </div>
     </Element>
   );

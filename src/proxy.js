@@ -34,7 +34,12 @@ export const config = {
     "/portal/:path*",
     "/auth",
     "/auth/:path*",
-    // Only for an address that the Contact form made. Any other visit does not pass through here.
+    // Only for an address that the Contact form made, whichever of its fields was filled in: an empty one
+    // does not count as there. Any other visit does not pass through here.
+    { has: [{ key: "email", type: "query" }], source: "/contact" },
     { has: [{ key: "message", type: "query" }], source: "/contact" },
+    { has: [{ key: "name", type: "query" }], source: "/contact" },
+    { has: [{ key: "phone", type: "query" }], source: "/contact" },
+    { has: [{ key: "subject", type: "query" }], source: "/contact" },
   ],
 };
