@@ -73,7 +73,13 @@ function fixture(key) {
     viewerName: "Synthetic Operations",
   };
 }
-async function mount(workspace, onSaveDraft, onReadReport = noSubmit) {
+async function mount(
+  workspace,
+  onSaveDraft,
+  onReadReport = noSubmit,
+  report = null,
+  onSubmitReport = noSubmit
+) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -82,8 +88,8 @@ async function mount(workspace, onSaveDraft, onReadReport = noSubmit) {
       <PostTourReportForm
         onReadReport={onReadReport}
         onSaveDraft={onSaveDraft}
-        onSubmitReport={noSubmit}
-        report={null}
+        onSubmitReport={onSubmitReport}
+        report={report}
         viewerKey={workspace.viewerKey}
         workspace={workspace}
       />
@@ -311,4 +317,174 @@ test("a report that a colleague saved meanwhile: both are told and kept, and the
   });
   expect(host.querySelector('[role="status"]').textContent).toContain("Draft saved.");
   expect(told()).toBeNull();
+});
+
+const REFUSED =
+  "Somebody else changed this report while you had it open. Copy what you wrote, reload the page to see their version, then add yours and save.";
+/** A stored report that Ravi writes in, and the form of Asha on it. */
+function desk(key) {
+  const workspace = fixture(key);
+  const server = {
+    calls: [],
+    content: workspace.initial,
+    id: "report-1",
+    reads: true,
+    revision: 1,
+  };
+  const ravi = (tour) => {
+    server.content = { ...server.content, tour: { ...server.content.tour, ...tour } };
+    server.revision += 1;
+  };
+  const report = () =>
+    server.id && {
+      content: server.content,
+      id: server.id,
+      revision: server.revision,
+      status: "draft",
+    };
+  const open = () =>
+    mount(
+      workspace,
+      (args) => {
+        server.calls.push(args);
+        if (args.expectedRevision !== (server.id ? server.revision : 0)) {
+          return Promise.reject(new ConvexError(REFUSED));
+        }
+        server.content = args.content;
+        server.revision = args.expectedRevision + 1;
+        server.id ??= "report-2";
+        return Promise.resolve({ id: server.id, revision: server.revision });
+      },
+      () =>
+        server.reads
+          ? Promise.resolve({ ...workspace, report: report() })
+          : Promise.reject(new Error("offline")),
+      report()
+    );
+  return { open, ravi, server };
+}
+const listed = (host) =>
+  host.querySelector('[aria-label="What your colleague answered"]')?.textContent ?? "";
+const said = (host) => host.querySelector('form [role="alert"]')?.textContent ?? "";
+const pressSave = (host) => act(async () => button(host, "Save draft").click());
+const clientOf = ({ content }) => content.tour.client;
+
+/** Asha and Ravi both answer who the client is, and Asha was told once. */
+async function afterOneClash(key) {
+  const both = desk(key);
+  const host = await both.open();
+  await fill(control(host, "Client / Company"), "My group");
+  both.ravi({ client: "Their group" });
+  await pressSave(host);
+  expect(listed(host)).toContain("Their group");
+  return { ...both, host };
+}
+
+test("a second clash elsewhere keeps the first answer of the colleague in the list", async () => {
+  const { host, ravi, server } = await afterOneClash("again");
+  ravi({ destination: "Udaipur" });
+  await pressSave(host);
+  expect(listed(host)).toContain("Their group");
+  expect(said(host)).toContain("theirs is listed at the end of the form");
+  expect(clientOf(server)).toBe("Their group");
+  await pressSave(host);
+  expect(server.content.tour).toMatchObject({ client: "My group", destination: "Udaipur" });
+  expect([listed(host), said(host)]).toEqual(["", ""]);
+});
+
+test("whoever leaves after a clash and comes back is told again before anything is written over", async () => {
+  const { open, server } = await afterOneClash("return");
+  await act(() => root.unmount());
+  root = null;
+  const host = await open();
+  expect(control(host, "Client / Company").value).toBe("My group");
+  expect(listed(host)).toContain("Their group");
+  expect(said(host)).toContain("theirs is listed at the end of the form");
+  await pressSave(host);
+  expect(clientOf(server)).toBe("My group");
+});
+
+test.each([
+  ["changes that answer once more", "Their other group", "Their other group"],
+  ["puts it back to what it was", "Synthetic group", "Synthetic group"],
+  ["writes what she has", "My group", ""],
+])("the colleague %s: the list says what is stored now", async (_what, client, shown) => {
+  const { host, ravi, server } = await afterOneClash(`then-${client}`);
+  ravi({ client });
+  await pressSave(host);
+  expect(listed(host)).toContain(shown);
+  expect(listed(host)).not.toContain("Their group");
+  expect(clientOf(server)).toBe(client);
+  await pressSave(host);
+  expect(clientOf(server)).toBe("My group");
+});
+
+test("taking the colleague's answer ends it, and a later one of theirs comes in by itself", async () => {
+  const { host, ravi, server } = await afterOneClash("taken");
+  await fill(control(host, "Client / Company"), "Their group");
+  expect(listed(host)).toBe("");
+  ravi({ client: "Their last word" });
+  await pressSave(host);
+  expect(control(host, "Client / Company").value).toBe("Their last word");
+  await pressSave(host);
+  expect(clientOf(server)).toBe("Their last word");
+});
+
+test("a report that is archived after a clash: a new one starts with all that is in the form", async () => {
+  const { host, ravi, server } = await afterOneClash("archived");
+  ravi({ destination: "Udaipur" });
+  await pressSave(host);
+  server.id = null;
+  await pressSave(host);
+  expect(said(host)).toContain("Somebody archived this report");
+  expect(listed(host)).toBe("");
+  expect(control(host, "Destination").value).toBe("Udaipur");
+  await pressSave(host);
+  expect(server.id).toBe("report-2");
+  expect(server.content.tour).toMatchObject({ client: "My group", destination: "Udaipur" });
+});
+
+test("when the stored report cannot be read nothing is saved, and the next press tells", async () => {
+  const { host, ravi, server } = await afterOneClash("unread");
+  ravi({ client: "Their other group" });
+  server.reads = false;
+  await pressSave(host);
+  expect(said(host)).toContain("Copy what you wrote");
+  expect(clientOf(server)).toBe("Their other group");
+  server.reads = true;
+  await pressSave(host);
+  expect(listed(host)).toContain("Their other group");
+  expect(clientOf(server)).toBe("Their other group");
+});
+
+test("a colleague who saves between the two steps of a submit: nothing is sent, and the words say so", async () => {
+  const workspace = fixture("between");
+  const whole = {
+    ...workspace.initial,
+    assessment: { learnings: "Start early", rating: 8, repeat: "Yes", status: "Good" },
+    closure: {
+      additionalCost: "No",
+      billing: "Completed",
+      budgetVariation: "No",
+      pendingDetails: "",
+      refundPending: "No",
+    },
+    highlights: "The boat",
+    performance: { handling: 4, itinerary: 4, overall: 4, satisfaction: 4, services: 4 },
+    suppliers: workspace.initial.suppliers.map((supplier) => ({ ...supplier, rating: "na" })),
+  };
+  const report = { content: whole, id: "report-1", revision: 1, status: "draft" };
+  const theirs = { ...whole, highlights: "The fort" };
+  const host = await mount(
+    workspace,
+    () => Promise.resolve({ id: "report-1", revision: 2 }),
+    () => Promise.resolve({ ...workspace, report: { ...report, content: theirs, revision: 3 } }),
+    report,
+    () => Promise.reject(new ConvexError(REFUSED))
+  );
+  await act(async () => button(host, "Submit report").click());
+  await act(async () => new Promise((done) => setTimeout(done, 20)));
+  expect(said(host)).toContain("Your answers are saved");
+  expect(said(host)).toContain("not submitted yet");
+  expect(control(host, "What were the three biggest highlights").value).toBe("The fort");
 });

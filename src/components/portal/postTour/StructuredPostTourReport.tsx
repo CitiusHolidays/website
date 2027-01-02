@@ -98,15 +98,26 @@ export function PostTourReportForm({
   onSaveDraft: SaveReportDraft;
   onSubmitReport: SubmitReport;
 }) {
-  const { change, draft, error, errorRef, formRef, message, pending, reportId, save, theirs } =
-    usePostTourReportDraft({
-      onReadReport,
-      onSaveDraft,
-      onSubmitReport,
-      report,
-      viewerKey,
-      workspace,
-    });
+  const {
+    change,
+    draft,
+    error,
+    errorRef,
+    formRef,
+    message,
+    pending,
+    reportId,
+    save,
+    theirs,
+    theirsRef,
+  } = usePostTourReportDraft({
+    onReadReport,
+    onSaveDraft,
+    onSubmitReport,
+    report,
+    viewerKey,
+    workspace,
+  });
   useReportRecordBusy(pending);
   const id = useId();
   const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
@@ -138,7 +149,11 @@ export function PostTourReportForm({
         and related Sales/Contracting people. Drafts send no alert.
       </p>
       {theirs.length > 0 ? (
-        <section aria-label="What your colleague answered" className="mb-4">
+        <section
+          aria-label="What your colleague answered"
+          className="mb-4 scroll-mt-20"
+          ref={theirsRef}
+        >
           <h3 className="mb-3 font-semibold text-brand-dark text-sm">
             What your colleague answered where you did too
           </h3>
@@ -161,9 +176,7 @@ export function PostTourReportForm({
 function LeftOut({ report, workspace }: { report: ReportView; workspace: ReportWorkspace }) {
   const { jobCardId, viewerKey } = workspace;
   const [draft, setDraft] = useState(() => keptPostTourReportDraft(viewerKey, jobCardId));
-  const answers = draft
-    ? leftOutOf(report.content, { before: draft.before, mine: draft.content })
-    : [];
+  const answers = draft ? leftOutOf(report.content, draft) : [];
   if (answers.length === 0) {
     return null;
   }

@@ -109,11 +109,24 @@ function mergePart<Part extends Record<string, Answer>>({ before, mine, theirs }
   return { ...mine, ...Object.fromEntries(untouched) };
 }
 
+/** A draft on a stored report: what is written, and the report it is written over. */
+export interface ReportDraft {
+  /** The report as it was stored when this person last saw all of it. */
+  before: PostTourReportContent;
+  content: PostTourReportContent;
+  /** Where both of them answered (`path`). It stays so from clash to clash, until the draft is saved. */
+  unsettled: readonly string[];
+}
+
 /**
  * Two people changed one report. What only one of them answered counts; where both did, this person's
- * stays in the form and `both` holds the colleague's, so that nobody writes over it unseen.
+ * stays in the form and the answer is unsettled, so that nobody writes over the colleague's unseen.
+ * Taking the colleague's answer leaves it to the colleague again.
  */
-export function mergeReports({ before, mine, theirs }: Versions<PostTourReportContent>) {
+export function mergeReports(
+  { before, content: mine, unsettled }: ReportDraft,
+  theirs: PostTourReportContent
+): ReportDraft {
   const part = <Name extends "assessment" | "closure" | "performance" | "tour">(name: Name) =>
     mergePart({ before: before[name], mine: mine[name], theirs: theirs[name] });
   const own = ({
@@ -139,21 +152,37 @@ export function mergeReports({ before, mine, theirs }: Versions<PostTourReportCo
     tour: part("tour"),
   };
   const [opened, written, stored] = [before, mine, theirs].map(answersOf);
-  const both = REPORT_ANSWERS.flatMap((answer): AnswerInWords[] => {
-    const [old, typed, now] = [opened, written, stored].map((one) => one.get(answer.path));
-    return same(typed, old) || same(now, old) || same(now, typed)
-      ? []
-      : [{ label: answer.label, value: inWords(answer, now) || "Taken out" }];
+  const wasUnsettled = new Set(unsettled);
+  const both = REPORT_ANSWERS.filter(({ path }) => {
+    const [old, typed, now] = [opened, written, stored].map((one) => one.get(path));
+    return !(same(typed, old) || same(typed, now)) && (wasUnsettled.has(path) || !same(now, old));
   });
-  return { both, content };
+  return { before: theirs, content, unsettled: both.map(({ path }) => path) };
+}
+
+/** What the colleague answered where this person's own answer is about to go over it. */
+export function colleaguesAnswers({ before, content, unsettled }: ReportDraft): AnswerInWords[] {
+  const [stored, written] = [before, content].map(answersOf);
+  const open = new Set(unsettled);
+  return REPORT_ANSWERS.flatMap((answer) =>
+    open.has(answer.path) && !same(stored.get(answer.path), written.get(answer.path))
+      ? [{ label: answer.label, value: inWords(answer, stored.get(answer.path)) || "Taken out" }]
+      : []
+  );
+}
+
+/** Whether the draft says anything that is not stored. */
+export function isSaidAlready({ before, content }: ReportDraft) {
+  const [stored, written] = [before, content].map(answersOf);
+  return REPORT_ANSWERS.every(({ path }) => same(stored.get(path), written.get(path)));
 }
 
 /** What this person wrote that is not in the report as it was sent. */
 export function leftOutOf(
   sent: PostTourReportContent,
-  { before, mine }: Pick<Versions<PostTourReportContent>, "before" | "mine">
+  { before, content }: Pick<ReportDraft, "before" | "content">
 ): AnswerInWords[] {
-  const [stands, was, own] = [sent, before, mine].map(answersOf);
+  const [stands, was, own] = [sent, before, content].map(answersOf);
   return REPORT_ANSWERS.flatMap((answer) => {
     const typed = own.get(answer.path);
     return same(typed, was.get(answer.path)) || same(typed, stands.get(answer.path))
