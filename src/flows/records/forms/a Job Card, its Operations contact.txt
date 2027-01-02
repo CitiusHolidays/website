@@ -1,7 +1,7 @@
 a Job Card, its Operations contact
   Admin, Directors, Operations Head, Director Cement
     list Job Card (needed): JC/SA/001/26-27 - Journey Textiles [Select job card…, JC/SA/001/26-27 - Journey Textiles]
-    list Operations SPOC (needed): Select team member… [Select team member…, Operations, Operations Cement, Operations Head, Second Group Guide]
+    list Operations SPOC (needed): Select team member… [Select team member…, Operations, Operations Head, Second Group Guide]
     buttons: Save
   Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
     not offered

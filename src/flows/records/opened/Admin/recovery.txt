@@ -9,4 +9,4 @@ recovery for Admin
   It failed. 2 rows were ready.
   12/11/2026, 06:00
   What to do
-  Try again makes the same sheet. Download it from the export window.
+  Download it in Operations, under Sheets on the trip's page, beside “Visa sheet”. It is made afresh there. Try again clears this line and downloads nothing.
