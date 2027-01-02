@@ -134,15 +134,13 @@ const TYPED = {
   phone: "+91 98000 00000",
 };
 
-test("Contact sends what was typed and ticked before the scripts, and raises its labels", async () => {
+test("Contact sends what was typed and ticked before the scripts", async () => {
   const start = draw(<parts.ContactForm initialValues={{ message: "", subject: "" }} />);
   for (const [name, text] of Object.entries(TYPED)) {
     field(name).value = text;
   }
   field("consent").checked = true;
   await start();
-  const label = (name) => document.querySelector(`label[for="${name}"]`).style.transform;
-  expect(label("name")).not.toBe(label("subject"));
   await typeNow("subject", "A trip");
   await send();
   expect(sent).toHaveLength(1);

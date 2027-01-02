@@ -88,25 +88,18 @@ function resizeMessageInput(event) {
   textarea.style.height = `${textarea.scrollHeight}px`;
 }
 
-function floatingLabelStyle({ error, focused, raised, textarea = false }) {
-  const idleTransform = textarea
-    ? "translate3d(0, 0, 0) scale(1)"
-    : "translate3d(0, -50%, 0) scale(1)";
-  const raisedTransform = textarea
-    ? "translate3d(-8px, -40px, 0) scale(0.85)"
-    : "translate3d(-8px, calc(-50% - 40px), 0) scale(0.85)";
-  let color = "var(--color-public-muted)";
-  if (error) {
-    color = "#b91c1c";
-  } else if (focused) {
-    color = "var(--color-public-orange-ink)";
-  }
-  return {
-    color,
-    transform: raised ? raisedTransform : idleTransform,
-    transformOrigin: "left center",
-  };
-}
+/**
+ * The label stands in its field and moves above it once the field has the focus or holds words. CSS alone
+ * does that, by the placeholder nobody sees, so it also holds for what is typed before the scripts come.
+ */
+const LABEL_CLASS =
+  "pointer-events-none absolute left-12 origin-left text-base transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
+const LINE_LABEL_CLASS =
+  "top-1/2 [transform:translate3d(0,-50%,0)_scale(1)] has-[+:is(:focus,:not(:placeholder-shown))]:[transform:translate3d(-8px,calc(-50%_-_40px),0)_scale(0.85)]";
+const MESSAGE_LABEL_CLASS =
+  "top-5 [transform:translate3d(0,0,0)_scale(1)] has-[+:is(:focus,:not(:placeholder-shown))]:[transform:translate3d(-8px,-40px,0)_scale(0.85)]";
+const labelColor = (error) =>
+  error ? "text-red-700" : "text-public-muted has-[+:focus]:text-public-orange-ink";
 
 function validateContactForm(values) {
   const nextErrors = {};
@@ -135,7 +128,6 @@ const INITIAL_FORM_STATE = {
   buttonState: "idle",
   edited: {},
   errors: {},
-  focusedField: null,
   formValues: EMPTY_FORM_VALUES,
   submitted: false,
   turnstileGeneration: 0,
@@ -214,7 +206,6 @@ function contactFormReducer(state, action) {
             : { ...state.formValues, [action.name]: action.value },
       };
     },
-    SET_FOCUSED: () => ({ ...state, focusedField: action.field }),
     START_ANOTHER: () => ({
       ...state,
       announcement: "",
@@ -251,7 +242,7 @@ function useModernContactForm(initialValues, intent) {
     { initialValues, intent },
     createInitialFormState
   );
-  const { announcement, formValues, errors, focusedField, buttonState, submitted } = state;
+  const { announcement, formValues, errors, buttonState, submitted } = state;
   const turnstileTokenRef = useRef("");
   const formLoadedAtRef = useRef(0);
   const formRef = useRef(null);
@@ -272,8 +263,6 @@ function useModernContactForm(initialValues, intent) {
     const { checked, name, type, value } = event.target;
     dispatch({ name, type: "SET_FIELD", value: type === "checkbox" ? checked : value });
   };
-  const clearFocusedField = () => dispatch({ field: null, type: "SET_FOCUSED" });
-  const focusField = (event) => dispatch({ field: event.currentTarget.name, type: "SET_FOCUSED" });
 
   useEarlyInput("contact", formRef, (event) => {
     // The server refuses a form that was filled faster than anybody types, and this one was open before.
@@ -391,10 +380,7 @@ function useModernContactForm(initialValues, intent) {
     announcement,
     asksForPlace: state.asksForPlace,
     buttonState,
-    clearFocusedField,
     errors,
-    focusedField,
-    focusField,
     formRef,
     formValues,
     handleTurnstileExpire,
@@ -442,10 +428,7 @@ function ContactEnquiryForm({ form }) {
   const {
     asksForPlace,
     buttonState,
-    clearFocusedField,
     errors,
-    focusField,
-    focusedField,
     formRef,
     formValues,
     handleTurnstileExpire,
@@ -500,56 +483,46 @@ function ContactEnquiryForm({ form }) {
           />
         </div>
       ) : null}
-      {INPUT_FIELDS.map((field) => {
-        const focused = focusedField === field.name;
-        const raised = focused || Boolean(formValues[field.name]);
-        return (
-          <div className="relative" key={field.name}>
-            <div className="absolute top-1/2 left-4 z-10 -translate-y-1/2 transform">
-              <field.icon
-                aria-hidden="true"
-                className={`size-5 ${errors[field.name] ? "text-red-700" : "text-public-muted"}`}
-              />
-            </div>
-
-            <label
-              className="pointer-events-none absolute top-1/2 left-12 text-base transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-              htmlFor={field.name}
-              style={floatingLabelStyle({
-                error: Boolean(errors[field.name]),
-                focused,
-                raised,
-              })}
-            >
-              {field.label}
-            </label>
-
-            <input
-              aria-describedby={errors[field.name] ? `${field.name}-error` : undefined}
-              aria-invalid={errors[field.name] ? "true" : "false"}
-              aria-label={field.label}
-              autoComplete={field.autoComplete}
-              className={`${FIELD_CLASS} ${errors[field.name] ? FIELD_ERROR_CLASS : FIELD_IDLE_CLASS}`}
-              disabled={buttonState === "processing"}
-              id={field.name}
-              name={field.name}
-              onBlur={clearFocusedField}
-              onChange={updateFormValue}
-              onFocus={focusField}
-              type={field.type}
-              value={formValues[field.name]}
+      {INPUT_FIELDS.map((field) => (
+        <div className="relative" key={field.name}>
+          <div className="absolute top-1/2 left-4 z-10 -translate-y-1/2 transform">
+            <field.icon
+              aria-hidden="true"
+              className={`size-5 ${errors[field.name] ? "text-red-700" : "text-public-muted"}`}
             />
-            {errors[field.name] ? (
-              <p
-                className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm"
-                id={`${field.name}-error`}
-              >
-                <AlertCircle className="shrink-0" size={14} /> {errors[field.name]}
-              </p>
-            ) : null}
           </div>
-        );
-      })}
+
+          <label
+            className={`${LABEL_CLASS} ${LINE_LABEL_CLASS} ${labelColor(errors[field.name])}`}
+            htmlFor={field.name}
+          >
+            {field.label}
+          </label>
+
+          <input
+            aria-describedby={errors[field.name] ? `${field.name}-error` : undefined}
+            aria-invalid={errors[field.name] ? "true" : "false"}
+            aria-label={field.label}
+            autoComplete={field.autoComplete}
+            className={`${FIELD_CLASS} ${errors[field.name] ? FIELD_ERROR_CLASS : FIELD_IDLE_CLASS}`}
+            disabled={buttonState === "processing"}
+            id={field.name}
+            name={field.name}
+            onChange={updateFormValue}
+            placeholder=" "
+            type={field.type}
+            value={formValues[field.name]}
+          />
+          {errors[field.name] ? (
+            <p
+              className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm"
+              id={`${field.name}-error`}
+            >
+              <AlertCircle className="shrink-0" size={14} /> {errors[field.name]}
+            </p>
+          ) : null}
+        </div>
+      ))}
 
       <div className="relative">
         <div className="absolute top-5 left-4 z-10">
@@ -560,14 +533,8 @@ function ContactEnquiryForm({ form }) {
         </div>
 
         <label
-          className="pointer-events-none absolute top-5 left-12 text-base transition-[color,transform] duration-[160ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+          className={`${LABEL_CLASS} ${MESSAGE_LABEL_CLASS} ${labelColor(errors.message)}`}
           htmlFor="message"
-          style={floatingLabelStyle({
-            error: Boolean(errors.message),
-            focused: focusedField === "message",
-            raised: focusedField === "message" || Boolean(formValues.message),
-            textarea: true,
-          })}
         >
           Message
         </label>
@@ -580,10 +547,9 @@ function ContactEnquiryForm({ form }) {
           disabled={buttonState === "processing"}
           id="message"
           name="message"
-          onBlur={clearFocusedField}
           onChange={updateFormValue}
-          onFocus={focusField}
           onInput={resizeMessageInput}
+          placeholder=" "
           ref={messageRef}
           rows={4}
           value={formValues.message}
@@ -662,7 +628,7 @@ export default function ModernContactForm({ fromAddress = null, initialValues, i
   return (
     <div className="w-full">
       <div className="mb-10">
-        <h2 className="font-heading font-semibold text-2xl text-public-ink tracking-[-0.01em] sm:text-3xl">
+        <h2 className="font-heading font-semibold text-[min(1.5rem,9.4vw)] text-public-ink leading-[calc(2/1.5)] tracking-[-0.01em] sm:text-3xl sm:leading-[1.2]">
           Let&apos;s Start a Conversation
         </h2>
         <p className="mt-3 max-w-[52ch] text-pretty text-public-muted leading-7">
