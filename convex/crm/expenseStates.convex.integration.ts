@@ -8,9 +8,9 @@ import { modules } from "../test.setup";
 
 /**
  * Everything a person can do to an expense, in a random order that is the same each time. After each
- * step its fields must still mean one thing. `EXPENSE_WALKS` tries more of them. Synthetic data only.
+ * step its fields must still mean one thing. A higher `WALKS` tries more of them. Synthetic data only.
  */
-const WALKS = Number(process.env.EXPENSE_WALKS ?? 40);
+const WALKS = 40;
 const STEPS = 30;
 const ISSUER = "https://expense-states.test";
 const { approvals, finance } = api.crm;

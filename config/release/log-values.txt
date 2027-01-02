@@ -24,6 +24,10 @@ convex/crm/expenseAttachmentActions.ts: claimError
 convex/crm/expenseAttachmentActions.ts: fileError
 convex/crm/expenseAttachments.ts: claimError
 convex/crm/expenseAttachments.ts: error
+convex/crm/expenseCommands.ts: problem.message
+convex/crm/expenseDecision.ts: refusal
+convex/crm/expenseDecision.ts: refusals.changed
+convex/crm/expenseDecision.ts: refusals.outdated
 convex/crm/expenseLifecycle.ts: approvalStatus
 convex/crm/expenseLifecycle.ts: reimbursementStatus
 convex/crm/fieldPassports.ts: limit.retryAfterSeconds
