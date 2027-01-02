@@ -56,7 +56,7 @@ const CHANGED = "Somebody else changed this report";
 const TOLD = {
   archived:
     "Somebody archived this report while you had it open, so nothing of yours is saved yet. Press the button again to start a new report with what you wrote.",
-  both: "Somebody else saved this report while you had it open, so nothing of yours is saved yet. What only they answered is in the form now. Where you both did, yours is in the form and theirs is listed above the buttons. Press the button again to save it like this.",
+  both: "Somebody else saved this report while you had it open, so nothing of yours is saved yet. What only they answered is in the form now. Where you both did, yours is in the form and theirs is listed at the end of the form. Press the button again to save it like this.",
   theirs:
     "Somebody else saved this report while you had it open, so nothing of yours is saved yet. Their answers are in the form now, beside yours. Press the button again to save both.",
 };
