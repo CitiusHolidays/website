@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { metricHarness, NOW } from "./metric.fixture";
@@ -279,14 +279,12 @@ describe("Finance says that an approved expense was paid back", () => {
 
   test("the amount still to be paid back falls, and comes again; what was spent stays", async () => {
     const h = metricHarness();
-    const admin = await h.admin();
-    const expenseId: Id<"expenseEntries"> = await h.expense({
-      amount: 900,
-      approvalStatus: "Approved",
-      managerReviewStatus: "Approved",
-      reimbursementStatus: "Pending",
-    });
-    await h.expense({ amount: 50, approvalStatus: "Approved", reimbursementStatus: "Pending" });
+    const approved = { approvalStatus: "Approved", reimbursementStatus: "Pending" } as const;
+    const [admin, expenseId] = await Promise.all([
+      h.admin(),
+      h.expense({ ...approved, amount: 900, managerReviewStatus: "Approved" }),
+      h.expense({ ...approved, amount: 50 }),
+    ]);
     await h.recount();
     const figures = async () => {
       await h.settle();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fromPartial } from "@total-typescript/shoehorn";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import type { PortalExpenseListRow } from "../../portalViewTypes";
 import { type ExpenseCommands, expenseDecisions, paidBackStep } from "./expenseSteps";
 
@@ -26,10 +26,14 @@ test("A draft keeps Submit for its claimant only, and one under approval has non
   expect(steps({ approvalStatus: "Approved", submittedForApprovalAt })).toEqual([]);
 });
 
+interface Sent {
+  expenseId: string;
+  paidBack: boolean;
+}
+
 test("Only who the server lets is offered to say it was paid back, and then to take it back", async () => {
-  type Sent = { expenseId: string; paidBack: boolean };
   const sent: Sent[] = [];
-  const commands = fromPartial<Parameters<typeof paidBackStep>[1]>({
+  const commands = fromAny<Parameters<typeof paidBackStep>[1], object>({
     setExpensePaidBack: (args: Sent) => Promise.resolve(sent.push(args)),
   });
   const step = (row: Partial<PortalExpenseListRow>) =>

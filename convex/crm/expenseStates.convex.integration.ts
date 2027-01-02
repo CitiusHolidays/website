@@ -116,12 +116,14 @@ async function walk(seed: number) {
   );
   await person("finance", ["Finance"]);
   await person("admin", ["Admin"]);
-  const { id: expenseId } = await as("claimant").mutation(finance.createExpense, {
-    amount: 100,
-    category: "Hotel",
-    paidBy: "Employee",
-  });
-  const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["receipt"])));
+  const [{ id: expenseId }, storageId] = await Promise.all([
+    as("claimant").mutation(finance.createExpense, {
+      amount: 100,
+      category: "Hotel",
+      paidBy: "Employee",
+    }),
+    t.run((ctx) => ctx.storage.store(new Blob(["receipt"]))),
+  ]);
   const approvalId = async () =>
     (await t.run((ctx) => ctx.db.query("approvalRequests").order("desc").first()))?._id ?? "";
   const byFinance = (
@@ -148,7 +150,7 @@ async function walk(seed: number) {
     });
   const paidBack = (value: boolean) =>
     as("finance").mutation(finance.setExpensePaidBack, { expenseId, paidBack: value });
-  const steps: Record<string, () => Promise<unknown>> = {
+  const steps = {
     amount: () =>
       as("claimant").mutation(finance.updateExpense, {
         amount: Math.ceil(random() * 900),
@@ -193,8 +195,8 @@ async function walk(seed: number) {
   const seen: string[] = [];
   const path: string[] = [];
   for (let step = 0; step < STEPS; step += 1) {
-    const name = pick(Object.keys(steps));
-    const isDone = await steps[name]().then(
+    const [name, take] = pick(Object.entries(steps));
+    const isDone = await take().then(
       () => true,
       () => false
     );

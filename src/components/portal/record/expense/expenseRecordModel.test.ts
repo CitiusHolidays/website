@@ -39,6 +39,6 @@ test("Marking is the main button of the open expense, taking it back waits in th
 
 test("It says that it was paid back, by whom and when", () => {
   expect(shown(approved)).toBe("Pending");
-  expect(shown(paidBack)).toBe("Paid back · Synthetic finance · 2 Jan 2027");
+  expect(shown(paidBack)).toBe("Paid back · Synthetic finance · 02/01/2027");
   expect(shown({ ...approved, reimbursementStatus: "Reimbursed" })).toBe("Paid back");
 });

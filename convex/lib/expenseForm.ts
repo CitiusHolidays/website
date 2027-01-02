@@ -28,6 +28,7 @@ interface ExpenseProblem {
 
 // SAFETY: these are the keys written out above.
 const WORD_FIELDS = Object.keys(WORDS) as WordField[];
+// SAFETY: these too.
 const PART_FIELDS = Object.keys(PARTS) as PartField[];
 
 /**

@@ -57,12 +57,13 @@ async function withFinance() {
   await as("manager").mutation(finance.decideExpenseManager, { expenseId, status: "Approved" });
   const told = () =>
     t.run(async (ctx) => {
-      const staff = new Map(
-        (await ctx.db.query("staffUsers").collect()).map(({ _id, name }) => [String(_id), name])
-      );
-      const bells = await ctx.db.query("notifications").collect();
-      const emails = await ctx.db.query("notificationEmailOutbox").collect();
-      const history = await ctx.db.query("activityLogs").collect();
+      const [people, bells, emails, history] = await Promise.all([
+        ctx.db.query("staffUsers").collect(),
+        ctx.db.query("notifications").collect(),
+        ctx.db.query("notificationEmailOutbox").collect(),
+        ctx.db.query("activityLogs").collect(),
+      ]);
+      const staff = new Map(people.map(({ _id, name }) => [String(_id), name]));
       return {
         bells: bells.map(({ body, entityType, recipientRole, recipientStaffId, title }) =>
           [staff.get(String(recipientStaffId)) ?? recipientRole, entityType, title, body].join(
