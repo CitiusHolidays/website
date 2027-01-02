@@ -341,7 +341,7 @@ const visaDeskRow = (ctx: QueryCtx | MutationCtx, travellerId: Id<"travellers">)
   ctx.db
     .query("passportVisaDeskChecks")
     .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
-    .first();
+    .unique();
 
 /** The visa desk's note, while it is about the passport as it is now. */
 export async function visaDeskNoteOf(ctx: QueryCtx | MutationCtx, details: Doc<"passportDetails">) {
