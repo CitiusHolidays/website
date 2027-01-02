@@ -203,7 +203,7 @@ function DoubtForm({ opened, trip }: Pick<TripPanelProps, "trip"> & { opened: Op
       className="ops-form"
       onSubmit={(event) => {
         event.preventDefault();
-        send(false);
+        return send(false);
       }}
       problems={problems}
     >

@@ -345,7 +345,7 @@ export function PassportCheckForm({
       onKeyDown={sendOnShortcut}
       onSubmit={(event) => {
         event.preventDefault();
-        check.send(draft);
+        return check.send(draft);
       }}
       problems={problems}
     >

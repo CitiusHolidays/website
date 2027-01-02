@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
-/** What a save gives back: most forms wait for it, and some only start it. */
+/** What a save gives back. One that only starts it has to hand on what it waits for. */
 export type Answer = Promise<void> | void;
-
-const WORKS_ON = ["input", "keydown", "pointerdown"] as const;
 
 /** Moves to a message or a field, as far as needed and no further, and has it read out. */
 export function bringIntoView(target: HTMLElement) {
@@ -13,83 +11,69 @@ export function bringIntoView(target: HTMLElement) {
   target.scrollIntoView?.({ block: "nearest" });
 }
 
-/** A busy phone draws what a save said some time after the save is over. */
-const DRAWN_MS = 1000;
-
-const messagesIn = (place: Element) =>
-  [...place.querySelectorAll<HTMLElement>('[role="alert"]')].filter(
-    (message) => message.textContent?.trim() && !message.classList.contains("sr-only")
+const messagesIn = (part: Element) =>
+  [...part.querySelectorAll<HTMLElement>('[role="alert"]')].filter(
+    (one) => one.textContent?.trim() && !one.classList.contains("sr-only")
   );
 
-function showMessage(message: HTMLElement) {
-  if (!message.hasAttribute("tabindex")) {
+function showMessage(message: HTMLElement | undefined) {
+  if (message) {
     message.tabIndex = -1;
     message.classList.add("outline-none");
+    bringIntoView(message);
   }
-  bringIntoView(message);
 }
 
 /** For a rule of the whole form, which has no field to move to. */
-export function showFirstMessage(place: Element) {
-  const [message] = messagesIn(place);
-  if (message) {
-    showMessage(message);
-  }
+export const showFirstMessage = (part: Element) => showMessage(messagesIn(part)[0]);
+
+interface Press {
+  /** What had the focus, and what was typed in it: Enter in a field saves too. */
+  from: Element | null;
+  part: Element;
+  /** What stood there before, such as a notice about a scan, with its words. */
+  stood: Map<Element, string | null>;
+  typed: ReturnType<typeof typedIn>;
+}
+const typedIn = (field: Element | null) => (field && "value" in field ? field.value : null);
+
+/** The focus is where the press left it, or nowhere: a button that is switched off lets go of it. */
+function isStillThere({ from, part, typed }: Press) {
+  const now = part.ownerDocument.activeElement;
+  return now === from ? typedIn(now) === typed : !now || now.contains(part);
 }
 
-/** Looks out for the message that answers one press, until it came or the person works on. */
-function lookOut(form: Element) {
-  const place = form.closest('[role="dialog"]') ?? form;
-  const before = new Map(messagesIn(place).map((message) => [message, message.textContent]));
-  let isOpen = true;
-  const end = () => {
-    isOpen = false;
-    observer.disconnect();
-    for (const sign of WORKS_ON) {
-      place.removeEventListener(sign, end, true);
-    }
-  };
-  const look = () => {
-    const news = messagesIn(place).find((message) => before.get(message) !== message.textContent);
-    if (news) {
-      end();
-      showMessage(news);
-    }
-    return news !== undefined;
-  };
-  const { defaultView } = place.ownerDocument;
-  const observer = new (defaultView ?? window).MutationObserver(look);
-  observer.observe(place, { characterData: true, childList: true, subtree: true });
-  for (const sign of WORKS_ON) {
-    place.addEventListener(sign, end, true);
-  }
-  return { end, isOpen: () => isOpen && place.isConnected, look, place };
-}
+/** What came or changed since the press, or else the answer to the last one, if it still stands. */
+const answerTo = ({ part, stood }: Press, lastAnswer: Element | undefined) =>
+  messagesIn(part).find((one) => stood.get(one) !== one.textContent) ??
+  messagesIn(part).find((one) => one === lastAnswer);
 
 /**
- * Whoever presses Save and is not served sees why: the message that answers the press comes into view
- * and takes the focus. One that comes without a press, such as a colleague's save, moves nothing.
+ * Whoever presses Save and is not served sees why. Once the save is over, its message in the part
+ * that was pressed comes into view and takes the focus. Somebody who went on meanwhile keeps
+ * the focus, and has it read out. `part` holds the button and what it says, and nothing of a neighbour.
  * `PortalForm` does this for a form. Use the hook only where a form cannot go.
  */
 export function useAnswerInView() {
-  const lookingOut = useRef<ReturnType<typeof lookOut>>(null);
-  useEffect(() => () => lookingOut.current?.end(), []);
-
-  return async (form: Element, save: () => Answer) => {
-    lookingOut.current?.end();
-    const lookout = lookOut(form);
-    lookingOut.current = lookout;
-    const answer = save();
-    await answer;
-    // What the answer changes is drawn first.
-    setTimeout(() => {
-      // The same words again are no change on screen, so a message that still stands is shown again.
-      if (lookout.isOpen() && !lookout.look()) {
-        showFirstMessage(lookout.place);
+  const last = useRef<Press>(null);
+  const answer = useRef<Element>(undefined);
+  const [over, setOver] = useState<Press | null>(null);
+  // After what the save changed is drawn. A save that worked took its message away, or its form.
+  useEffect(() => {
+    if (over && over === last.current) {
+      const message = answerTo(over, answer.current);
+      answer.current = message;
+      if (isStillThere(over)) {
+        showMessage(message);
       }
-    });
-    if (answer) {
-      setTimeout(lookout.end, DRAWN_MS);
     }
+  }, [over]);
+
+  return async (part: Element, save: () => Answer) => {
+    const from = part.ownerDocument.activeElement;
+    const stood = new Map(messagesIn(part).map((one) => [one, one.textContent]));
+    const press = { from, part, stood, typed: typedIn(from) };
+    last.current = press;
+    await Promise.resolve(save()).finally(() => setOver(press));
   };
 }

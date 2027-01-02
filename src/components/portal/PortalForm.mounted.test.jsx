@@ -597,11 +597,8 @@ describe("What a save that failed says", () => {
     await aMoment();
     expect(document.activeElement).toBe(field);
 
-    act(() => {
-      document.querySelector('form [type="submit"]').click();
-      field.focus();
-      field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    });
+    act(() => document.querySelector('form [type="submit"]').click());
+    await typeInto(field, "As");
     await until(() => alert()?.textContent === "The server says no.");
     await aMoment();
     expect(document.activeElement).toBe(field);

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/application-button";
 import { isChoosing } from "@/lib/portal/pageLeave";
 import { mapMutationError } from "@/lib/portal/runMutation";
 import type { Departure } from "@/lib/portal/tripNeeds";
+import type { Answer } from "../../useAnswerInView";
 import { type OnStep, StoppedHalfWay } from "../inTurn";
 import { goOnWorking, leavesInsteadOfSaving, panelIsGone, thingShown } from "../operationsAddress";
 import { problemAfterLeaving, problemWords } from "../problemWords";
@@ -183,7 +184,7 @@ export function PanelForm({
   /** More buttons after the one that saves. */
   extra?: ReactNode;
   label: string;
-  onSave: (form: HTMLFormElement) => void;
+  onSave: (form: HTMLFormElement) => Answer;
   problems?: () => Record<string, string>;
   save: Save;
 }) {
@@ -191,7 +192,7 @@ export function PanelForm({
   const words = save.busy ? save.progress || "Saving…" : label;
   const send = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    onSave(event.currentTarget);
+    return onSave(event.currentTarget);
   };
   return (
     <PortalForm

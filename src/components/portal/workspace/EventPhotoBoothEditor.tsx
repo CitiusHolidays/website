@@ -1303,11 +1303,10 @@ function SceneEditor({ editor }: { editor: ReturnType<typeof useBoothEditor> }) 
         <PortalForm
           className="min-w-0"
           onSubmit={(event) => {
-            if (templateAction) {
-              event.preventDefault();
-            } else {
-              save(event);
+            if (!templateAction) {
+              return save(event);
             }
+            event.preventDefault();
           }}
         >
           <fieldset className="min-w-0 space-y-5" disabled={busy}>

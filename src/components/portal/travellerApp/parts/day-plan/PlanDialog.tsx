@@ -7,6 +7,7 @@ import { PortalDialogContents } from "@/components/portal/PortalDialogPresence";
 import { PortalForm } from "@/components/portal/PortalForm";
 import { PanelHead, PortalPanel } from "@/components/portal/PortalPanel";
 import { useUnsavedChangesGuard } from "@/components/portal/PortalUnsavedChanges";
+import type { Answer } from "@/components/portal/useAnswerInView";
 import { Button } from "@/components/ui/application-button";
 import { ControlledDialogClose } from "@/components/ui/application-dialog";
 
@@ -38,7 +39,7 @@ export function PlanDialog({
   help: ReactNode;
   initialFocus?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onSubmit: () => void;
+  onSubmit: () => Answer;
   open: boolean;
   submitDisabled?: boolean;
   submitLabel: string;
@@ -57,9 +58,7 @@ export function PlanDialog({
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!(busy || submitDisabled)) {
-      onSubmit();
-    }
+    return busy || submitDisabled ? undefined : onSubmit();
   };
   return (
     <PortalPanel

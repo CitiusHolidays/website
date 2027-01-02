@@ -98,7 +98,7 @@ export function PostTourReportForm({
   const id = useId();
   const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save(true);
+    return save(true);
   };
   const saveDraft = () => save(false);
   const section = { change, draft };

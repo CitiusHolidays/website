@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Check, Loader2, Search } from "lucide-react";
-import { type ChangeEvent, useId, useState } from "react";
+import { type ChangeEvent, useId, useRef, useState } from "react";
 import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain";
 import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
@@ -196,6 +196,7 @@ function StaffChecklist({
       return next;
     });
   };
+  const partRef = useRef<HTMLDivElement>(null);
   const answerInView = useAnswerInView();
   const setResult = (id: StaffId, result: SaveResult) =>
     setResults((current) => new Map(current).set(id, result));
@@ -236,7 +237,7 @@ function StaffChecklist({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col" ref={partRef}>
       <PanelHead title={`Staff at ${office.name}`} />
       <DialogBody>
         <p className="text-brand-muted text-sm">
@@ -301,7 +302,7 @@ function StaffChecklist({
           aria-busy={saving || undefined}
           className="portal-primary-btn"
           disabled={saving}
-          onClick={({ currentTarget }) => answerInView(currentTarget, save)}
+          onClick={() => partRef.current && answerInView(partRef.current, save)}
           type="button"
         >
           <SteadyLabel label="Save changes" saving={saving} />

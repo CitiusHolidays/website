@@ -173,6 +173,11 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
             Create feedback link
           </Button>
         </fieldset>
+        {error ? (
+          <p className="mt-3 text-portal-danger text-sm" role="alert">
+            {error}
+          </p>
+        ) : null}
       </PortalForm>
       {link ? (
         <div className="mt-4 grid gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -200,11 +205,6 @@ function RequestComposer({ job }: { job: FeedbackJob }) {
       >
         {status}
       </p>
-      {error ? (
-        <p className="mt-3 text-portal-danger text-sm" role="alert">
-          {error}
-        </p>
-      ) : null}
       <details className="mt-4 border-brand-border border-t">
         <summary className="min-h-11 cursor-pointer content-center font-medium text-brand-dark text-sm">
           Feedback links

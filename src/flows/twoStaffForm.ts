@@ -54,9 +54,12 @@ const differing = (one: readonly string[], other: readonly string[]) => {
 
 type Opened = Awaited<ReturnType<typeof openForm>>["page"];
 
+const LIST_CLOSES_MS = 100;
 /** Presses Save, and says yes when it asks whether to go on. */
 export async function pressSave(page: Opened, save: string) {
   const button = await page.button(save);
+  // A list has the focus back a moment after something was chosen in it.
+  await pause(LIST_CLOSES_MS);
   button.focus();
   button.click();
   await pause(30);

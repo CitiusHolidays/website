@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
@@ -66,6 +66,7 @@ function ReportingNote({
   useReportUnsavedChanges(report.isChanged || notes.isChanged);
   // Two leaders can share a first name, and then only the whole one says who is meant.
   const first = isOneOfMore ? assignment.name : assignment.name.split(" ")[0] || assignment.name;
+  const partRef = useRef<HTMLElement>(null);
   const answerInView = useAnswerInView();
   const send = async () => {
     // The note for them tells them, in the bell and by email. The office's own notes tell nobody.
@@ -107,8 +108,13 @@ function ReportingNote({
       version.lookAgain();
     }
   };
+  const answer = (work: () => Promise<void>) => {
+    if (partRef.current) {
+      answerInView(partRef.current, work);
+    }
+  };
   return (
-    <section className="mt-6">
+    <section className="mt-6" ref={partRef}>
       <div className="ops-grid">
         <Textarea
           fieldKey="reportingInstructions"
@@ -121,20 +127,10 @@ function ReportingNote({
       </div>
       <Problem>{save.problem}</Problem>
       <div className="ops-do">
-        <Button
-          disabled={save.busy}
-          onClick={({ currentTarget }) => answerInView(currentTarget, send)}
-          type="button"
-          variant="outline"
-        >
+        <Button disabled={save.busy} onClick={() => answer(send)} type="button" variant="outline">
           {isOneOfMore ? `Save the note for ${first}` : "Save the note"}
         </Button>
-        <Button
-          disabled={save.busy}
-          onClick={({ currentTarget }) => answerInView(currentTarget, takeOff)}
-          type="button"
-          variant="danger"
-        >
+        <Button disabled={save.busy} onClick={() => answer(takeOff)} type="button" variant="danger">
           Take {first} off
         </Button>
       </div>

@@ -3,7 +3,7 @@ import { placeOfForm } from "./leaveForm";
 
 /**
  * Whether a person who presses Save sees what it says. Without a layout that means: the message has the
- * focus, or it was scrolled to after the press, or it stands where nothing scrolls, beside the button.
+ * focus, and it was scrolled to after the press or stands where nothing scrolls, beside the button.
  */
 const ABOUT_A_COLLEAGUE = /(?:Someone else|Somebody else|A colleague) /;
 /** What scrolls inside a panel. The page of a form that stands on one scrolls as a whole. */
@@ -11,6 +11,12 @@ const SCROLLS =
   'main, [class*="overflow-y-auto"], [class*="overflow-auto"], .ops-form, .ops-form-fields, .ops-split, .ops-side, .ops-panel-body, .ops-panel-scroll';
 /** Stays in view at the end of a panel whose form scrolls. */
 const STAYS = '[data-foot-bar="true"]';
+
+/**
+ * The stand-in browser keeps a list that was closed, and it takes the focus back when the page is next
+ * drawn: in the two forms of a passport, where the last thing chosen is a list. Seen in Chromium instead.
+ */
+const isWithAList = () => document.activeElement?.getAttribute("role") === "combobox";
 
 let scrolledTo: WeakSet<Element> | null = null;
 function noteScrolls() {
@@ -20,6 +26,14 @@ function noteScrolls() {
     Element.prototype.scrollIntoView = function scrollIntoView(...how) {
       scrolledTo?.add(this);
       own?.apply(this, how);
+    };
+    // A browser scrolls to what gets the focus, unless it is told not to.
+    const { focus } = HTMLElement.prototype;
+    HTMLElement.prototype.focus = function focusAndScroll(how) {
+      if (!how?.preventScroll) {
+        scrolledTo?.add(this);
+      }
+      focus.call(this, how);
     };
   }
   scrolledTo = seen;
@@ -49,10 +63,11 @@ export function watchSight() {
     const inSight = said.some((message) => {
       const scroller = message.closest(SCROLLS);
       const isBeside = message.closest(STAYS) || !(scroller && placeOfForm().contains(scroller));
-      return isBeside || message.contains(document.activeElement) || seen.has(message);
+      const hasFocus = message.contains(document.activeElement);
+      return hasFocus ? isBeside || seen.has(message) : isBeside && isWithAList();
     });
     return said.length === 0 || inSight
       ? ""
-      : `The message is out of sight: ${said.map(nameOf).join(" | ").slice(0, 200)}`;
+      : `The message is out of sight or without the focus: ${said.map(nameOf).join(" | ").slice(0, 200)}`;
   };
 }

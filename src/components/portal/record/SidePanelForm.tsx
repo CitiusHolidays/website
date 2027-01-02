@@ -123,7 +123,7 @@ export function SidePanelForm({
           aria-busy={busy || undefined}
           onSubmit={(event) => {
             event.preventDefault();
-            submit();
+            return submit();
           }}
         />
       }
