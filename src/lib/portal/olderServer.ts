@@ -2,7 +2,8 @@ import { api } from "@convex/_generated/api";
 import type { ConvexReactClient, MutationOptions } from "convex/react";
 import { type FunctionReference, getFunctionName } from "convex/server";
 import type { Value } from "convex/values";
-import { ADDED_ARGUMENTS } from "./addedArguments";
+import { isRuntimeObject } from "@/lib/runtimeValues";
+import { ADDED_ARGUMENTS, ADDED_SEEN } from "./addedArguments";
 
 type Args = Record<string, Value>;
 type Save = (
@@ -12,6 +13,20 @@ type Save = (
 ) => Promise<Value>;
 type Client = Pick<ConvexReactClient, "action" | "mutation" | "query">;
 const NEW_HOTEL = getFunctionName(api.crm.ops.createHotel);
+
+function without(values: Args, names: readonly string[] = []) {
+  const left = new Set(names);
+  return Object.fromEntries(Object.entries(values).filter(([name]) => !left.has(name)));
+}
+
+/** What the release before this one takes of it. */
+function asBefore(name: string, args: Args) {
+  const known = without(args, ADDED_ARGUMENTS.get(name));
+  const { seen } = known;
+  return isRuntimeObject(seen) && ADDED_SEEN.has(name)
+    ? { ...known, seen: without(seen, ADDED_SEEN.get(name)) }
+    : known;
+}
 
 /** Asked anew each time: an older server can be put back while the page is open. */
 async function comparesSaves(client: Client) {
@@ -33,12 +48,14 @@ export function speaksToOlderServers<Any extends Client>(client: Any): Any {
     async (reference, sent, options) => {
       const args = sent ?? {};
       const name = getFunctionName(reference);
-      const added = new Set(ADDED_ARGUMENTS.get(name));
-      if (!Object.keys(args).some((each) => added.has(each)) || (await comparesSaves(client))) {
+      if (!(ADDED_ARGUMENTS.has(name) || ADDED_SEEN.has(name))) {
+        return await send(reference, sent, options);
+      }
+      const before = asBefore(name, args);
+      if (JSON.stringify(before) === JSON.stringify(args) || (await comparesSaves(client))) {
         return await send(reference, args, options);
       }
-      const known = Object.entries(args).filter(([each]) => !added.has(each));
-      const answer = await send(reference, Object.fromEntries(known), options);
+      const answer = await send(reference, before, options);
       const { earlyCheckIn = false, lateCheckout = false } = args;
       if (name === NEW_HOTEL && (earlyCheckIn || lateCheckout)) {
         // The older server takes these in a second call, as its own page sends them.

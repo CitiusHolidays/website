@@ -29,6 +29,8 @@ import { pressSave } from "./twoStaffForm";
 type Args = Record<string, Value>;
 type Call = (reference: FunctionReference<"action" | "mutation">, args?: Args) => Promise<Value>;
 const KNOWN = new Map(Object.entries(released.takes));
+/** The fields that each command of the live release compares, as far as a form here sends them. */
+const SEEN = new Map<string, string>(Object.entries(released.sees));
 const MARK = "crm/staff:comparesSaves";
 
 function olderServer() {
@@ -43,6 +45,13 @@ function olderServer() {
       const unknown = Object.keys(args).filter((each) => !takes.has(each));
       if (unknown.length > 0) {
         refused.push(`${name} refuses ${unknown.join(", ")}`);
+      }
+      const compared = new Set(SEEN.get(name)?.split(" "));
+      const unseen = Object.keys(args.seen ?? {}).filter((each) => !compared.has(each));
+      if (takes.has("seen") && unseen.length > 0) {
+        refused.push(
+          `${name} compares no ${unseen.join(", ")}: name it in ADDED_SEEN, or in "sees" of releasedArguments.json when the live release does`
+        );
       }
       return send(reference, args);
     };

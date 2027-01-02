@@ -66,3 +66,13 @@ test("An older server hears of an early check-in in a second call, and of none i
     plain,
   ]);
 });
+
+test("An older server is not asked to compare a field that it cannot", async () => {
+  const { client, sent } = page({ compares: false });
+  const link = { externalProfileId: "guide-1", tourManagerId: "old-1" };
+  await client.mutation(api.crm.ops.updateTourManager, {
+    ...link,
+    seen: { externalProfileId: "", staffId: "" },
+  });
+  expect(sent).toEqual([["crm/ops:updateTourManager", { ...link, seen: { staffId: "" } }]]);
+});

@@ -1,8 +1,8 @@
 /**
  * The way back. When the release before this one is put back, pages of this one stay open for a while,
  * and a Convex function refuses a whole call for one argument that it does not know. So what was added
- * since that release is named here, and `olderServer.ts`
- * leaves it out for a server that has no `comparesSaves`.
+ * since that release is named here, and
+ * `olderServer.ts` leaves it out for a server that has no `comparesSaves`.
  *
  * `convex/everyFunction/released.convex.integration.ts` fails when an added argument is missing here,
  * and says how to renew this list at the next release.
@@ -28,4 +28,9 @@ export const ADDED_ARGUMENTS = new Map<string, readonly string[]>([
   ["crm/travellers:updateCallingStatus", SEEN],
   ["crm/travellers:updateMany", ["seenValues"]],
   ["crm/visa:setMany", ["seenStatuses"]],
+]);
+
+/** A command that compared before, and now compares one field more: an older server refuses its name. */
+export const ADDED_SEEN = new Map<string, readonly string[]>([
+  ["crm/ops:updateTourManager", ["externalProfileId"]],
 ]);
