@@ -53,6 +53,37 @@ const differing = (one: readonly string[], other: readonly string[]) => {
   return one.filter((row) => !known.has(row));
 };
 
+const NAMED = /“([^”]+)” is now/g;
+/** What stands beside a name and is not part of it: a star, "optional", or a unit in brackets. */
+const SPOKEN = /\*|, optional|\([^)]*\)\s*$/gi;
+const spoken = (words: string) =>
+  words.replace(SPOKEN, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+const textsOf = (form: Element, selector: string, attribute?: string) =>
+  [...form.querySelectorAll(selector)].map(
+    (part) => (attribute ? part.getAttribute(attribute) : part.textContent) ?? ""
+  );
+/** What a form calls its fields. */
+export const fieldNames = (form: Element = placeOfForm()) =>
+  new Set(
+    [
+      ...textsOf(form, "label, legend, h3, dt, th"),
+      ...textsOf(form, "[data-field-label]", "data-field-label"),
+      ...textsOf(form, "[aria-label]", "aria-label"),
+    ].map(spoken)
+  );
+
+/** A clash names each field as the form does, or the person looks for one that is not there. */
+export const misnamed = (words: string, names = fieldNames()) =>
+  [...words.matchAll(NAMED)].flatMap(([, name]) =>
+    names.has(spoken(name)) ||
+    spoken(name)
+      .split(" and ")
+      .every((part) => names.has(part))
+      ? []
+      : [`The clash names “${name}”, which this form does not have`]
+  );
+
 type Opened = Awaited<ReturnType<typeof openForm>>["page"];
 
 /** Presses Save, and says yes when it asks whether to go on. */
@@ -152,6 +183,7 @@ export async function twoStaffSave(
     if (!words) {
       faults.push(`Asha is not told. On screen: ${nameOf(placeOfForm()).slice(0, 300)}`);
     }
+    faults.push(...misnamed(words));
     if (isPressed && outOfSight()) {
       faults.push(outOfSight());
     }

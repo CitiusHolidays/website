@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { emptyPostTourReport } from "@convex/lib/postTourReportContent";
+import { ConvexError } from "convex/values";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 
@@ -72,13 +73,14 @@ function fixture(key) {
     viewerName: "Synthetic Operations",
   };
 }
-async function mount(workspace, onSaveDraft) {
+async function mount(workspace, onSaveDraft, onReadReport = noSubmit) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(() =>
     root.render(
       <PostTourReportForm
+        onReadReport={onReadReport}
         onSaveDraft={onSaveDraft}
         onSubmitReport={noSubmit}
         report={null}
@@ -269,4 +271,44 @@ test("submitted read-only view shows the stored snapshot without save or submiss
   expect(host.querySelector("form, input, textarea, button")).toBeNull();
   expect(host.textContent).toContain("Server-derived manager");
   expect(host.textContent).not.toContain(workspace.viewerName);
+});
+
+test("a report that a colleague saved meanwhile: both are told and kept, and the next press saves", async () => {
+  const workspace = fixture("clash");
+  const stored = structuredClone(workspace.initial);
+  stored.tour.client = "Their group";
+  stored.tour.destination = "Udaipur";
+  const calls = [];
+  const host = await mount(
+    workspace,
+    (args) => {
+      calls.push(args);
+      return args.expectedRevision === 4
+        ? Promise.resolve({ id: "report-theirs", revision: 5 })
+        : Promise.reject(
+            new ConvexError(
+              "Somebody else changed this report while you had it open. Copy what you wrote, reload the page to see their version, then add yours and save."
+            )
+          );
+    },
+    async () => ({
+      ...workspace,
+      report: { content: stored, id: "report-theirs", revision: 4, status: "draft" },
+    })
+  );
+  await fill(control(host, "Client / Company"), "My group");
+  await act(async () => button(host, "Save draft").click());
+  expect(host.querySelector('[role="alert"]').textContent).toContain("Press the button again");
+  expect(control(host, "Client / Company").value).toBe("My group");
+  expect(control(host, "Destination").value).toBe("Udaipur");
+  const told = () => host.querySelector('[aria-label="What your colleague answered"]');
+  expect(told().textContent).toContain("Client / CompanyTheir group");
+  await act(async () => button(host, "Save draft").click());
+  expect(calls[1]).toMatchObject({
+    content: { tour: { client: "My group", destination: "Udaipur" } },
+    expectedRevision: 4,
+    reportId: "report-theirs",
+  });
+  expect(host.querySelector('[role="status"]').textContent).toContain("Draft saved.");
+  expect(told()).toBeNull();
 });

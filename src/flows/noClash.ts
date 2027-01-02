@@ -66,7 +66,8 @@ export const DECIDED_ONCE = new Set([
   "workspace/officeCheckIn/DeleteSessionForm.tsx",
   // One page for the trip: the screen shows what the colleague chose, and the list closes.
   "travellerApp/parts/destination/ChooseDialog.tsx",
-  // The whole report is compared, and its words say how to go on.
+  // The form takes in what only the colleague answered, so it changes: a flow of its own in
+  // twoStaffOffice.flow.tsx presses again.
   "postTour/StructuredPostTourReport.tsx",
 ]);
 
