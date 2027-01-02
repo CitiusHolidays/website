@@ -117,8 +117,7 @@ async function after(from: "Approvals" | "Expenses", status: Status) {
       status,
     });
   }
-  const now = await told();
-  const { counted, requests } = await closed();
+  const [now, { counted, requests }] = await Promise.all([told(), closed()]);
   return {
     bells: now.bells.slice(before.bells.length),
     counted: counted.slice(countedBefore).sort(),
