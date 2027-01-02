@@ -131,8 +131,8 @@ test.each(Object.entries(SAVED))(
       const isPartChanged = after.some((value, index) => value !== before[index]);
       const sum = after.reduce((total, value) => total + value, 0);
       const isRight =
-        ["category", "expenseDate", "paidBy"].every(
-          (field) => edit[field as Field]?.trim() !== ""
+        (["category", "expenseDate", "paidBy"] as const).every(
+          (field) => edit[field]?.trim() !== ""
         ) &&
         (!isPartChanged || (after.every((value) => value >= 0) && sum > 0));
       const stored = await t.run((ctx) => ctx.db.get("expenseEntries", expenseId));
