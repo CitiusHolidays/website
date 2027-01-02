@@ -332,6 +332,7 @@ const OFFER = {
   canNote: false,
   canReplace: false,
   canTakeOff: false,
+  isReadable: true,
   noted: null,
   revision: 7,
   state: null,

@@ -20,7 +20,6 @@ import {
   dayRange,
   fullDay,
   groupName,
-  mayReadPassports,
   newPassportThing,
   personName,
   tripThing,
@@ -41,7 +40,7 @@ import {
 } from "../people/peopleWords";
 import { isGoing, isInGroup, type Person, useTripGroups } from "../useTrip";
 import { PanelForm, PanelMessage, type Save, type TripPanelProps, useSave } from "./panelParts";
-import { usePerson, useVisaRecord } from "./usePerson";
+import { usePassportOffer, usePerson, useVisaRecord } from "./usePerson";
 import { usePicture } from "./usePicture";
 import { useSaveAgain } from "./useSaveAgain";
 import { useSetVisas } from "./VisasPanel";
@@ -566,12 +565,9 @@ function PersonPresses({
 type PassportWork = ReturnType<typeof usePassportWork>;
 /** What the server says can be done about the end of this passport, live, and the presses that do it. */
 function usePassportWork(person: Person, trip: Departure, save: Save) {
-  const { finish, reader, thing, today } = useOperations();
+  const { finish, thing } = useOperations();
   const toast = usePortalToast();
-  const offer = useQuery(
-    api.crm.passportCheck.getPassportChoices,
-    mayReadPassports(trip, reader) ? { today, travellerId: person.id } : "skip"
-  );
+  const offer = usePassportOffer(person.id, trip);
   const note = useMutation(api.crm.passportCheck.noteVisaDeskCheck);
   const remove = useMutation(api.crm.passportCheck.removeVisaDeskCheck);
   const name = personName(person.fullName);
@@ -632,15 +628,40 @@ function PassportEnds({
     return null;
   }
   const day = fullDay(person.passportExpiryDate);
-  const say = {
-    ended: `This passport has ended, on ${day}. Ask for the new one.`,
-    endingSoon: `This passport is ending soon, on ${day}. That is less than six months after the trip. Ask the visa desk if they can travel.`,
-    endsBeforeTripOver: `This passport is ending soon, on ${day}. That is before the trip is over. Ask for the new one.`,
-    looksWrong: `The passport dates look wrong: it is saved as ending on ${day}. Look at the passport.`,
-  } satisfies Record<typeof state, string>;
+  const [fact, todo] = {
+    ended: [`This passport has ended, on ${day}.`, "Ask for the new one."],
+    endingSoon: [
+      `This passport is ending soon, on ${day}. That is less than six months after the trip.`,
+      "Ask the visa desk if they can travel.",
+    ],
+    endsBeforeTripOver: [
+      `This passport is ending soon, on ${day}. That is before the trip is over.`,
+      "Ask for the new one.",
+    ],
+    looksWrong: [
+      `The passport dates look wrong: it is saved as ending on ${day}.`,
+      "Look at the passport.",
+    ],
+  }[state];
+  if (offer && !offer.isReadable) {
+    return (
+      <p className="ops-doubt">
+        {fact} Its saved details cannot be read, so type them in the passport check.
+        <span className="flex flex-wrap gap-x-4">
+          <Button
+            className="ops-link"
+            onClick={() => open(tripThing("compare", trip, person.id))}
+            type="button"
+          >
+            Open the passport check
+          </Button>
+        </span>
+      </p>
+    );
+  }
   return (
     <p className="ops-doubt">
-      {say[state]}
+      {fact} {todo}
       <span className="flex flex-wrap gap-x-4">
         {state === "looksWrong" ? (
           <Button

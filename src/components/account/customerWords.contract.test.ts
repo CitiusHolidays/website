@@ -13,7 +13,8 @@ const TEXTS = />([^<>{}]*[a-z][^<>{}]*)<|"([^"\n]* [^"\n]*)"|`([^`\n]* [^`\n]*)`
 const CODE = /\.(?:jsx?|tsx?)$/;
 
 test("No text of the Customer Account uses the office's words", () => {
-  const found = readdirSync(import.meta.dir)
+  const found = readdirSync(import.meta.dir, { recursive: true })
+    .map(String)
     .filter((name) => CODE.test(name) && !name.includes(".test."))
     .flatMap((name) => {
       const code = readFileSync(join(import.meta.dir, name), "utf8").replace(COMMENTS, "");

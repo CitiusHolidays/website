@@ -77,9 +77,16 @@ const startedBy = (access: PortalAccess) => access.authUserId ?? access.email;
 
 const IMPORTS_LOOKED_AT = 200;
 
-/** Every row was handled, by this import or by another of the same sheet on the same trip. */
+/** Nothing is left and nothing was refused. A refused row is not in, though nobody works on it any more. */
+const isWholeIn = ({
+  failed,
+  remaining,
+}: Pick<Doc<"passengerImportOperations">, "failed" | "remaining">) =>
+  remaining === 0 && failed === 0;
+
+/** Every row is in, by this import or by another of the same sheet on the same trip. */
 async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperations">) {
-  if (operation.remaining === 0 && operation.failed === 0) {
+  if (isWholeIn(operation)) {
     return true;
   }
   const ofTrip = await ctx.db
@@ -91,7 +98,7 @@ async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperation
     (other) =>
       other._id !== operation._id &&
       other.sourceDigest === operation.sourceDigest &&
-      other.remaining === 0
+      isWholeIn(other)
   );
 }
 

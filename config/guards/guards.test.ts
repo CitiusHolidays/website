@@ -1,8 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
+import { WRITE_GUARDS } from "../../tools/oxlint/citius/owners";
 import {
   CORRECT_CODE,
   KNOWN_ESCAPES,
@@ -128,4 +137,20 @@ describe("What still gets past, so that nobody relies on it", () => {
 test("Breaking a line in two does not change how many hits it has", () => {
   expect(heard("one line", ONE_LINE)).toHaveLength(2);
   expect(heard("two lines", TWO_LINES)).toHaveLength(2);
+});
+
+const FUNCTION_NAME = /\b[a-z]+[A-Z]\w*\b(?!\.ts)/g;
+test("Every function a guard tells somebody to use is there", () => {
+  const folder = join(ROOT, "convex");
+  const code = readdirSync(folder, { recursive: true })
+    .map(String)
+    .filter((path) => path.endsWith(".ts") && !path.includes("_generated"))
+    .map((path) => readFileSync(join(folder, path), "utf8"))
+    .join("\n");
+  const missing = WRITE_GUARDS.flatMap(({ id, instead }) =>
+    (instead.match(FUNCTION_NAME) ?? [])
+      .filter((name) => !new RegExp(`(?:function|const) ${name}\\b`).test(code))
+      .map((name) => `${id}: ${name}`)
+  );
+  expect(missing).toEqual([]);
 });

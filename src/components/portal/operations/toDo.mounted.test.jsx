@@ -125,7 +125,14 @@ function openPassport({ travellerId }) {
     ...fields
   } = passports[travellerId] ?? {};
   const name = travellerId.replace("wrong", "GUEST ");
-  return Promise.resolve({ canDecide, detailsUnreadable, fields, fullName: name, revision });
+  return Promise.resolve({
+    canDecide,
+    detailsUnreadable,
+    fields,
+    fullName: name,
+    revision,
+    warnings: [],
+  });
 }
 /** How the line drops: before the save arrives, or after it, with the answer lost. */
 let dropsLine = "";
@@ -151,6 +158,25 @@ function saveDates(args) {
   }
   return Promise.resolve({ revision: revision + 1 });
 }
+/** What the server says of one passport, whoever the list names: fifty at most. */
+let serverStates = {};
+function offerOf(travellerId) {
+  const listed = TRIPS.flatMap((trip) => trip.passportsRunningOut).find(
+    ({ id }) => id === travellerId
+  );
+  const state = serverStates[travellerId] ?? listed?.state ?? null;
+  const canReplace = state !== null && state !== "looksWrong";
+  const { isReadable = true } = passports[travellerId] ?? {};
+  return {
+    canNote: false,
+    canReplace: canReplace && isReadable,
+    canTakeOff: false,
+    isReadable,
+    noted: null,
+    revision: 1,
+    state,
+  };
+}
 /** What the server answers to a new passport by itself, instead of saving it. */
 let refusal = null;
 function saveNew(args) {
@@ -171,6 +197,8 @@ function saveNew(args) {
     : Promise.resolve({ revision: revision + 1 });
 }
 const ACTIONS = {
+  // No picture comes back in these tests.
+  getPicture: () => new Promise(nothing),
   saveNewPassport: saveNew,
   savePassportDates: (args) => (refusal ? refusal() : saveDates(args)),
 };
@@ -197,6 +225,10 @@ mock.module("convex/react", () => ({
     switch (getFunctionName(query)) {
       case "crm/tripSteps:listTrips":
         return { more: false, trips: TRIPS };
+      case "crm/passportCheck:getPassportChoices":
+        return offerOf(args.travellerId);
+      case "crm/travellers:getListRow":
+        return people.find(({ id }) => id === args.travellerId) ?? null;
       case "crm/tripPassports:getAvailability":
         return availability;
       default:
@@ -278,6 +310,7 @@ afterEach(async () => {
   sent.length = 0;
   dropsLine = "";
   refusal = null;
+  serverStates = {};
   TRIPS[0].passportsRunningOut = PEOPLE;
 });
 afterAll(() => dom.window.close());
@@ -637,6 +670,105 @@ test("Change opens the two dates again with what is saved", async () => {
   expect(sent.at(-1)).toMatchObject({ expiryDate: "2033-04-19", revision: 2 });
   expect(dialog().textContent).toContain("Guest 1 is saved.The passport ends on 19 April 2033.");
 });
+
+const SAME = { expiryDate: "2035-12-01", issueDate: "2025-12-02", number: "Y 765-4321" };
+const MIXES = ["Y 765-4321", "X1"].flatMap((number) =>
+  ["2035-12-01", "2035-12-09"].map((expiryDate) => [
+    `${number === SAME.number ? "the same" : "another"} number, ends ${expiryDate}`,
+    { ...SAME, expiryDate, number },
+  ])
+);
+test.each(MIXES)(
+  "over a colleague's newer passport, %s: what it says can be done",
+  async (_what, theirs) => {
+    await openNew();
+    passports.wrong1 = { ...theirs, revision: 2 };
+    await typeNew();
+    if (theirs === MIXES[0][1]) {
+      // They typed the very same one.
+      expect(dialog().textContent).toContain("The new passport of Guest 1 is saved.");
+      return;
+    }
+    expect(dialog().textContent).toContain("saving puts it in the place of theirs");
+    // The line drops once in between. What was read stays read.
+    dropsLine = "before";
+    await press("Save the new passport");
+    await wait();
+    dropsLine = "";
+    await press("Save the new passport");
+    await wait();
+    expect(dialog().textContent).toContain("The new passport of Guest 1 is saved.");
+    expect(passports.wrong1).toMatchObject({ expiryDate: "2035-12-01", issueDate: "2025-12-02" });
+  }
+);
+
+test("over a colleague's newer passport, the very same one typed then is said to be saved", async () => {
+  await openNew();
+  passports.wrong1 = { ...SAME, expiryDate: "2035-12-09", revision: 2 };
+  await typeNew();
+  const before = sent.length;
+  await typeNew({ ...NEW, expiryDate: "09/12/2035" });
+  expect(sent).toHaveLength(before);
+  expect(dialog().textContent).toContain("This passport is saved already");
+});
+
+const FIFTY = Array.from({ length: 50 }, (_, index) => ({
+  fullName: `EARLY ${index}`,
+  id: `early${index}`,
+  state: "looksWrong",
+}));
+const FAR = {
+  callingStatus: "Pending",
+  cancellation: false,
+  fullName: "FAR GUEST",
+  guardians: [],
+  hasPassportScan: false,
+  id: "far",
+  isMinor: false,
+  lastMinuteDrop: false,
+  notRecordedFields: [],
+  parentalConsent: null,
+  passportCheckStatus: "pending",
+  passportExpiryDate: "2027-04-01",
+  travelBatchId: "",
+  visaRequired: false,
+  visaStatus: "Not Required",
+};
+test.each([
+  ["looksWrong", "Correct the dates", "Save the dates"],
+  ["ended", "Type the new passport", "Save the new passport"],
+  ["endingSoon", "Type the new passport", "Save the new passport"],
+  ["endsBeforeTripOver", "Type the new passport", "Save the new passport"],
+])(
+  "number 51, whom the list does not name, %s: the button reaches its form",
+  async (state, button, save) => {
+    TRIPS[0].passportsRunningOut = FIFTY;
+    people = [FAR];
+    serverStates = { far: state };
+    passports = { far: { ...WRONG } };
+    await open("?thing=person.dubai.far");
+    await wait();
+    await press(button);
+    await wait();
+    expect(words('[role="dialog"] .portal-primary-btn')).toEqual([save]);
+  }
+);
+
+test.each(["ended", "endingSoon", "endsBeforeTripOver", "looksWrong"])(
+  "details nobody can read, %s: the person says so and leads to the check",
+  async (state) => {
+    people = [{ ...FAR, id: "wrong1" }];
+    serverStates = { wrong1: state };
+    passports = { wrong1: { isReadable: false } };
+    await open("?thing=person.dubai.wrong1");
+    await wait();
+    const said = dialog().querySelector(".ops-doubt");
+    expect(said.textContent).toContain("Its saved details cannot be read");
+    expect(said.textContent).not.toContain("Ask");
+    await press("Open the passport check");
+    expect(location.search).toBe("?thing=compare.dubai.wrong1");
+  }
+);
 
 const UNREADABLE =
   "The saved details of this passport cannot be read. Open the whole passport check and type the details there.";

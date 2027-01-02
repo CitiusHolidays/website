@@ -127,6 +127,8 @@ const departureFields = {
   ),
   /** All of them, also when there are more than the names above. */
   passportsRunningOutTotal: v.number(),
+  /** Whose passport ends as soon and was checked by the visa desk, so that it needs nobody. */
+  passportsVisaDeskChecked: v.array(v.id("travellers")),
   startDate: v.union(v.string(), v.null()),
   status: v.string(),
   /** Blank without one, and for a reader who may not see who leads. */
@@ -375,7 +377,11 @@ function runningOut(
   const { batch, endDate, startDate } = group;
   const lastDay = startDate && (endDate ?? startDate);
   if (!(seesPassports && lastDay)) {
-    return { passportsRunningOut: [], passportsRunningOutTotal: 0 };
+    return {
+      passportsRunningOut: [],
+      passportsRunningOutTotal: 0,
+      passportsVisaDeskChecked: [],
+    };
   }
   const noted = new Set(checked.map(({ _id }) => _id));
   const named = people.flatMap(({ issueDate, traveller }) => {
@@ -397,6 +403,12 @@ function runningOut(
   return {
     passportsRunningOut: named,
     passportsRunningOutTotal: Math.max(named.length, counted.length),
+    passportsVisaDeskChecked: checked
+      .filter(({ passportExpiryDate, travelBatchId }) => {
+        const state = passportDateState({ expiryDate: passportExpiryDate, lastDay, today });
+        return travelBatchId === batch?._id && state === "endingSoon";
+      })
+      .map(({ _id }) => _id),
   };
 }
 

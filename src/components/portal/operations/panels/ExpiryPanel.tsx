@@ -16,6 +16,7 @@ import {
 import { useOperations } from "../operationsContext";
 import { PassportDates } from "./PassportDatesPanel";
 import { PanelBody, PanelMessage, type TripPanelProps } from "./panelParts";
+import { usePassportOffer } from "./usePerson";
 
 /**
  * The list of people, or behind a name the passport of one of them: `wrong.<person>` has the two dates, and
@@ -35,16 +36,21 @@ export function ExpiryPanel({ id, trip }: TripPanelProps) {
 
 /**
  * The two dates of somebody whose dates look wrong. An old link to somebody else's leads to the person.
- * Who was wrong when this opened stays here, so that the words after a save are read.
+ * The server answers for this one, because the list names fifty people at most. Who was wrong when this
+ * opened stays here, so that the words after a save are read.
  */
 function WrongDates({ personId, trip }: { personId: string; trip: Departure }) {
   const { finish } = useOperations();
-  const [isWrong] = useState(() =>
-    passportDatePeople(trip).wrong.some(({ id }) => id === personId)
-  );
+  const offer = usePassportOffer(personId, trip);
+  const [isWrong, setWrong] = useState<boolean | null>(null);
+  if (isWrong === null && offer !== undefined) {
+    // Without saved details there is only what the list says.
+    const isListed = passportDatePeople(trip).wrong.some(({ id }) => id === personId);
+    setWrong(offer ? offer.state === "looksWrong" : isListed);
+  }
   const leadOn = useEffectEvent(() => finish({ next: tripThing("person", trip, personId) }));
   useEffect(() => {
-    if (!isWrong) {
+    if (isWrong === false) {
       leadOn();
     }
   }, [isWrong]);

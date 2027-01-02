@@ -175,6 +175,10 @@ describe("on a trip of the office", () => {
       const { at, changed } = await tick(o);
       expect(changed).toBe(true);
       expect(await ending(o)).toEqual(GONE);
+      expect((await groupOf(o))?.passportsVisaDeskChecked).toEqual([o.meera]);
+      const ticketing = await staff(o.t, "Ticketing", ["Head of Ticketing"]);
+      const theirs = await groupOf({ ...o, head: ticketing });
+      expect([theirs?.canReadPassports, theirs?.passportsVisaDeskChecked]).toEqual([false, []]);
       expect(await look(o.colleague, o.meera)).toMatchObject({
         canNote: false,
         canTakeOff: true,
@@ -239,6 +243,7 @@ describe("on a trip of the office", () => {
       await move("2027-03-28", "2027-04-04");
       const group = await groupOf(o);
       expect(group?.passportsRunningOut.map(({ state }) => state)).toEqual(["endsBeforeTripOver"]);
+      expect(group?.passportsVisaDeskChecked).toEqual([]);
       expect(await ending(o)).toEqual(LISTED);
       await move("2027-01-05", "2027-04-01");
       expect((await ending(o)).named).toEqual([]);

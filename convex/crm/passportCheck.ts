@@ -555,6 +555,7 @@ export const getPassportChoices = query({
       canNote: mayChange && fields !== null && !noted && isForVisaDesk(state),
       canReplace: mayChange && fields !== null && needsNewPassport(state),
       canTakeOff: mayChange && noted !== null,
+      isReadable: fields !== null,
       noted: noted
         ? { at: noted.at, byName: by?.name ?? noted.byName, day: indiaCalendarDate(noted.at) }
         : null,
@@ -568,6 +569,8 @@ export const getPassportChoices = query({
       canNote: v.boolean(),
       canReplace: v.boolean(),
       canTakeOff: v.boolean(),
+      /** The saved details can be opened. Without them nothing can be noted or replaced. */
+      isReadable: v.boolean(),
       noted: v.union(v.object({ at: v.number(), byName: v.string(), day: v.string() }), v.null()),
       revision: v.number(),
       state: v.union(literalUnion(PASSPORT_DATE_STATES), v.null()),

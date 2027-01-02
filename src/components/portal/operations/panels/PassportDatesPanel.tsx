@@ -3,13 +3,14 @@
 import { api } from "@convex/_generated/api";
 import { NOT_ONLY_DATES } from "@convex/crm/lib/passportCheckRules";
 import {
+  isSameNumber,
   looksWrong,
   type NewPassport,
+  newPassportOverNewerProblems,
   newPassportProblems,
   passportDatesProblems,
   typedPassport,
 } from "@convex/crm/lib/passportDates";
-import { normalizePassportNumber } from "@convex/crm/lib/passportFields";
 import { isCalendarDate } from "@convex/crm/referenceTimePolicy";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -187,7 +188,7 @@ const isSameText = (left: NewPassport, right: NewPassport) =>
 const isSavedAs = (saved: NewPassport, typed: NewPassport) =>
   saved.expiryDate === typed.expiryDate &&
   saved.issueDate === typed.issueDate &&
-  normalizePassportNumber(saved.number) === normalizePassportNumber(typed.number);
+  isSameNumber(saved.number, typed.number);
 
 /** A field in focus would open the keyboard of a phone over what the panel says. */
 const isTouchScreen = () => window.matchMedia("(pointer: coarse)").matches;
@@ -292,7 +293,11 @@ function DatesForm({
     isSaving ? undefined : setDraft((now) => ({ ...now, [field]: value }));
   const problems = () =>
     isNew
-      ? { ...newPassportProblems(draft, { dateOfBirth, number: saved.number }, today) }
+      ? {
+          ...(hasClash
+            ? newPassportOverNewerProblems(draft, { ...saved, dateOfBirth }, today)
+            : newPassportProblems(draft, { dateOfBirth, number: saved.number }, today)),
+        }
       : problemsOfDates(draft, saved, today);
   const send = async () => {
     if (isSaving) {
@@ -302,8 +307,13 @@ function DatesForm({
     const typed = isNew ? typedPassport(draft) : { ...draft, number: saved.number };
     const { expiryDate, issueDate, number } = typed;
     const about = { expiryDate, issueDate, revision, travellerId: personId };
+    // A colleague saved this very passport with another date: what else they saved of it stays.
+    const isSamePassport = hasClash && isSameNumber(saved.number, number);
     const outcome = await outcomeOf(
-      () => (isNew ? saveNew({ ...about, number, overNewer: hasClash }) : saveDates(about)),
+      () =>
+        isNew && !isSamePassport
+          ? saveNew({ ...about, number, overNewer: hasClash })
+          : saveDates(about),
       words
     );
     if (outcome.kind === "unreadable") {
@@ -313,7 +323,8 @@ function DatesForm({
     const isOpen = outcome.kind === "stale" || outcome.kind === "unknown";
     const now = isOpen ? await open() : null;
     const { hasNewer, isSaved } = standOf(outcome, now, { isNew, revision, typed });
-    setHasClash(hasNewer);
+    // Once read it stays read, also when the line drops at the next save.
+    setHasClash((was) => was || hasNewer);
     setSave({
       isSaving: false,
       refusal: isSaved || hasNewer ? "" : wordsFor(outcome, now !== null, words),

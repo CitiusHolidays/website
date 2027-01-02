@@ -90,6 +90,31 @@ export const typedPassport = ({ expiryDate, issueDate, number }: NewPassport): N
   number: number.trim().toUpperCase(),
 });
 
+/** Whether both texts are one number, however they are spaced. */
+export const isSameNumber = (left: string, right: string) =>
+  normalizePassportNumber(left) === normalizePassportNumber(right);
+
+/**
+ * The same over a passport that a colleague saved meanwhile, and that the person has read. It can be the
+ * very one they hold, with another date: then only its dates are corrected.
+ */
+export function newPassportOverNewerProblems(
+  typed: NewPassport,
+  newer: NewPassport & Pick<PassportFields, "dateOfBirth">,
+  today: string
+) {
+  const { expiryDate, issueDate, number } = typedPassport(typed);
+  const problems = newPassportProblems(typed, { dateOfBirth: newer.dateOfBirth }, today);
+  if (
+    isSameNumber(newer.number, number) &&
+    newer.expiryDate === expiryDate &&
+    newer.issueDate === issueDate
+  ) {
+    problems.number = "This passport is saved already, with this number and these dates.";
+  }
+  return problems;
+}
+
 /**
  * What is wrong with each field of a new passport, or nothing where it can be saved. `stored` is the
  * passport before it: the new one has another number, and its holder was born before it was issued. No
@@ -111,7 +136,7 @@ export function newPassportProblems(typed: NewPassport, stored: PassportFields, 
   const numberProblem = number ? passportNumberProblem(number) : "Type the passport number.";
   if (numberProblem) {
     problems.number = numberProblem;
-  } else if (normalizePassportNumber(stored.number ?? "") === normalizePassportNumber(number)) {
+  } else if (isSameNumber(stored.number ?? "", number)) {
     problems.number = "This number is saved already. Type the number of the new passport.";
   }
   return problems;

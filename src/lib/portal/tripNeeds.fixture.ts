@@ -72,6 +72,7 @@ export function departure(changes: Partial<TripFacts>, more: Partial<Departure> 
     operationsOwnerName: "",
     passportsRunningOut: [],
     passportsRunningOutTotal: 0,
+    passportsVisaDeskChecked: [],
     startDate: facts.startDate ?? null,
     status: "Open",
     steps: serverSteps(facts, TODAY),

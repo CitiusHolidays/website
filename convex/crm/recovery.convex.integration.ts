@@ -145,6 +145,27 @@ describe("what is stuck", () => {
     ]);
   });
 
+  // Rows that were refused are not in either, though none is left to do.
+  const ROWS = [
+    { failed: 0, remaining: 0 },
+    { failed: 3, remaining: 0 },
+    { failed: 0, remaining: 12 },
+    { failed: 3, remaining: 12 },
+  ];
+  test.each(
+    ROWS.flatMap((first) => ROWS.flatMap((second) => ROWS.map((third) => [first, second, third])))
+  )("a sheet with rows that are not in is named by a line: %j, %j and %j", async (...tries) => {
+    const t = harness();
+    const { jobCardId } = await seed(t);
+    for (const rows of tries) {
+      const id = await stuckImport(t, jobCardId, "ops-head", "partial");
+      await t.run((ctx) => ctx.db.patch("passengerImportOperations", id, rows));
+    }
+    const isIn = tries.some(({ failed, remaining }) => failed + remaining === 0);
+    const lines = (await list(t, "ops-head", "imports")).length;
+    expect(lines > 0).toBe(!isIn);
+  });
+
   test("work without progress counts as stopped; work under way and finished work do not show", async () => {
     const t = harness();
     const { jobCardId } = await seed(t);
