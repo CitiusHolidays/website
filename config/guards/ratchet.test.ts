@@ -36,7 +36,7 @@ describe("The reviewed list of old hits", () => {
   });
 
   test("Points only at owners that exist", () => {
-    for (const owner of [...WRITE_GUARDS.map((guard) => guard.owner), ...DELETE_OWNERS.values()]) {
+    for (const { owner } of [...WRITE_GUARDS, ...DELETE_OWNERS.values()]) {
       expect([owner, existsSync(resolve(ROOT, owner))]).toEqual([owner, true]);
     }
   });

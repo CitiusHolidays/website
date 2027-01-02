@@ -7,6 +7,8 @@ export interface Sample {
   guard?: string;
   /** What the message must say, so that the reader knows the fix. */
   names?: string;
+  /** What it must not say, because somebody would do just that. */
+  neverSays?: string;
   path?: string;
 }
 
@@ -14,7 +16,8 @@ export interface Sample {
 const D = "$";
 /** A project's colors, for the guard that knows them. */
 const THEME = {
-  "src/app/globals.css": '@import "tailwindcss";\n@theme { --color-brand-dark: #1a2c4e; }\n',
+  "src/app/globals.css":
+    '@import "tailwindcss";\n@theme { --color-brand-dark: #1a2c4e; --color-brand-light: #f8fafc; --color-public-night: #0b1026; }\n',
 };
 const INVITES = "export const endInviteOnEmailChange = async () => {};";
 
@@ -47,11 +50,26 @@ export const PAST_FAULTS = {
     names: "not-disabled:active:scale-[0.99]",
     path: "src/components/auth/Send.tsx",
   },
+  "a color with two letters swapped": {
+    beside: THEME,
+    code: `export const Slip = () => <p className="text-brand-drak">Slip</p>;`,
+    guard: "unknown-color",
+    names: "If you meant text-brand-dark, write that.",
+    path: "src/components/portal/Slip.tsx",
+  },
   "a customer sign-in looked up without its linked ids, staffPasswordSetup R370-R2-1": {
     code: `const owns = (ctx, authUserId) => ctx.db.query("bookings").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const check = async (ctx, staff) => await owns(ctx, staff.authUserId);`,
     guard: "linked-identities",
     names: "linkedIdentities(ctx, id)",
+  },
+  "a dark surface whose name is one letter away from a nearly white one": {
+    beside: THEME,
+    code: `export const Night = () => <p className="bg-brand-night text-white">Night</p>;`,
+    guard: "unknown-color",
+    names: "brand-dark, brand-light, public-night. Then check that the text can be read",
+    neverSays: "bg-brand-light",
+    path: "src/components/portal/Night.tsx",
   },
   "a date rolled over, 357 F4": {
     code: `export const expiry = (day: string) => new Date(\`${D}{day}T00:00:00Z\`).getTime();`,
@@ -159,7 +177,7 @@ export const ping = action({ args: {}, handler: async () => { await fetch("https
   "an expense marked as paid back past Finance's rules": {
     code: `export const pay = async (ctx, id) => { await ctx.db.patch("expenseEntries", id, { reimbursementStatus: "Reimbursed" }); };`,
     guard: "expense-decision",
-    names: "setExpensePaidBack",
+    names: "`handleSetExpensePaidBack` for an expense",
     path: "convex/crm/expenseCommands.ts",
   },
   "bytes kept with Buffer in the default runtime": {
@@ -186,6 +204,11 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
     code: `export const visits = async (ctx, identity) => await ctx.db.query("sacredBharatVisits").withIndex("by_authUserId", (q) => q.eq("authUserId", identity.subject)).collect();`,
     guard: "linked-identities",
     names: "authorizedCustomerIdentityIds",
+  },
+  "somebody's phone number deleted elsewhere": {
+    code: `export const drop = async (ctx, id) => { await ctx.db.delete("customerPhoneContacts", id); };`,
+    guard: "record-deletes",
+    names: "`forgetTravellerPhones` for a traveller who goes",
   },
   "status changed on a decided order, REPORT-wave F11": {
     code: `export const setStatus = async (ctx, id, status) => { await ctx.db.patch("queries", id, { contractingStatus: status }); };`,
@@ -255,7 +278,7 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
   "a kept STOP deleted elsewhere": {
     code: `export const drop = async (ctx, id) => { await ctx.db.delete("customerPhoneStops", id); };`,
     guard: "record-deletes",
-    names: "customerPhoneStops.ts",
+    names: "`openContact` for a number that is used again",
   },
   "a kept STOP written elsewhere": {
     code: `export const keep = async (ctx, phoneHash, stoppedAt) => { await ctx.db.insert("customerPhoneStops", { phoneHash, stoppedAt }); };`,

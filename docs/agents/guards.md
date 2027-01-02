@@ -32,7 +32,7 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `staff-sign-in` | Writing which sign-in or email a staff member has | `convex/crm/staff.ts` |
 | `traveller-phones` | Writing who agreed to phone messages, or the STOP of a number | `convex/lib/customerPhoneConsent.ts` |
 | `kept-stop` | Writing the STOP that stays when a traveller is deleted | `convex/lib/customerPhoneStops.ts` |
-| `record-deletes` | Deleting a record away from the code that clears what hangs off it | The file the message names |
+| `record-deletes` | Deleting a record away from the code that clears what hangs off it | The function the message names for your case |
 | `unnamed-table` | A write whose table no guard can see | Name the table in the call |
 | `raw-date-parse` | Reading a date without checking it (2030-02-31 becomes 3 March) | `calendarDayMs`, `instantMs` |
 | `local-clock` | Taking the day from the clock of whichever computer runs the code | `indiaCalendarDate`, `shiftCalendarDate` |
