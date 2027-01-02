@@ -52,8 +52,11 @@ export function resolvePortalRoute(pathname: string, fallbackView: string): Reso
   return { params: {}, view: fallbackView };
 }
 
-/** Behind and ahead of a page stands nothing of an earlier one, so no step can lead there. */
-export function startAt(address: string) {
-  window.history.replaceState(null, "", address);
+/**
+ * Behind and ahead of a page stands nothing of an earlier one, so no step can lead there. `behind` is the
+ * page that the person came from, for a walk that goes back to it.
+ */
+export function startAt(address: string, behind = address) {
+  window.history.replaceState(null, "", behind);
   window.history.pushState(null, "", address);
 }

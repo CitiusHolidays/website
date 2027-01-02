@@ -45,6 +45,8 @@ interface OpenLayer {
 
 /** Everything open over the page (side panels, quick search, the file preview), the front one last. */
 const layers: OpenLayer[] = [];
+/** The page that each of them was opened on. */
+const openedOn = new WeakMap<OpenLayer, string>();
 /** What to do once a panel has closed, while it asks whether it may. */
 let afterPanel: { layer: OpenLayer; move: () => void } | null = null;
 /**
@@ -91,9 +93,14 @@ const guardsAgainst = (to: URL | null) =>
 /** The guard whose work this move would lose; the one opened last answers. */
 const guardAgainst = (to: URL | null) => guardsAgainst(to).at(0);
 
-/** Back and Forward belong to what is in front. A panel closes, and may ask first; the page stays. */
+/**
+ * Back and Forward belong to what is in front. A panel closes, and may ask first; the page stays. A form
+ * that a link opened goes with its page, so a step within that page would leave it standing: it closes too.
+ */
 function guardAgainstStep(to: URL): LeaveGuard | undefined {
-  const close = layers.at(-1)?.back;
+  const front = layers.at(-1);
+  const staysOnPage = front && openedOn.get(front) === to.pathname;
+  const close = front?.back ?? (staysOnPage ? front.leave : undefined);
   return close
     ? { ask: () => close(), check: () => "ask", discard: () => undefined }
     : guardAgainst(to);
@@ -289,6 +296,7 @@ export function guardPageLeave(guard: LeaveGuard) {
 /** Puts something in front of all that is open. `isFront` says whether Escape is for it too. */
 export function openLayer(layer: OpenLayer) {
   watchAddress();
+  openedOn.set(layer, window.location.pathname);
   // A panel lies under quick search and the file preview, also when it comes after them.
   const topPanel = layers.filter(({ leave }) => leave).at(-1);
   const overPanels = topPanel ? layers.indexOf(topPanel) + 1 : 0;

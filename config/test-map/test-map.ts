@@ -42,6 +42,8 @@ const NEARBY = /^\.\.?\//;
 const ENDINGS = ["", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.tsx", "/index.js"];
 const PAGE = /^src\/app\/.*\/page\.(?:js|tsx)$/;
 const ROUTE = /^src\/app\/.*\/route\.(?:js|ts)$/;
+/** The flows that fill in a form, or leave it, take it from this list. */
+const LISTED_FORMS = "src/flows/staffForms.ts";
 const FORM = /<form\b|<PortalForm\b/;
 /** Words and pictures of one email, or a call that hands an email over to be sent. */
 const EMAIL = /\bhtml\b[\s\S]*\bsubject\b|\bsubject\b[\s\S]*\bhtml\b/;
@@ -179,7 +181,9 @@ export function readTestMap(root: string): MapEntry[] {
       path.replaceAll('"', ""),
     ])
   );
-  const testText = [...sources].filter(([file]) => TEST.test(file)).map(([, source]) => source);
+  const testText = [...sources]
+    .filter(([file]) => TEST.test(file) || file === LISTED_FORMS)
+    .map(([, source]) => source);
   /** A flow that opens a form through its page names the form's file. */
   const isNamed = (file: string) =>
     testText.some((source) => source.includes(`"${file.replace(STAFF_SCREENS, "")}": (`));

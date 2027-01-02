@@ -105,9 +105,13 @@ const labelOf = (field: HTMLInputElement | HTMLTextAreaElement) =>
   field.getAttribute("aria-label") ?? nameOf(field.labels?.[0] ?? field);
 
 /** Types in every field of the form that takes words, and says which. */
-export function typeEverywhere(typed: Record<string, string>, within: Element = front()) {
+export function typeEverywhere(
+  typed: Record<string, string>,
+  within: Element = front(),
+  fields = FIELDS
+) {
   const words: string[] = [];
-  for (const field of within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)) {
+  for (const field of within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(fields)) {
     if (field.disabled || field.readOnly || NOT_TYPED.has(field.type)) {
       continue;
     }
@@ -227,6 +231,8 @@ export async function sharedCompany() {
 
 export interface AppPage {
   address: string;
+  /** The page the person came from, where the browser's Back leads. */
+  behind?: string;
   /** Loads the page, as Next.js would. */
   page: () => Promise<{ default: ComponentType }>;
   params?: Record<string, string>;
@@ -255,11 +261,18 @@ export function holdWrites({ client }: Pick<Backend, "client">, refused?: Error)
     answer.promise.catch(() => undefined);
     answer.reject(refused);
   }
+  const end = () => Object.assign(client, { action, mutation });
   return {
     asked: () => asked,
     letGo: () => {
-      Object.assign(client, { action, mutation });
+      end();
       answer.resolve();
+    },
+    /** What waited is refused after all, so nothing was stored. */
+    refuse: (why: Error) => {
+      end();
+      answer.promise.catch(() => undefined);
+      answer.reject(why);
     },
   };
 }
@@ -305,7 +318,7 @@ async function lastPageIsDone(deadline = performance.now() + PATIENCE_MS): Promi
 
 export async function openAppPage(
   opened: Pick<Company, "as">,
-  { address, page, params = {}, who }: AppPage
+  { address, behind, page, params = {}, who }: AppPage
 ) {
   const person = opened.as(who);
   const backend = connectFlowBackend(asTheClientSends(person));
@@ -320,7 +333,7 @@ export async function openAppPage(
       write.apply(this, given);
       queueMicrotask(() => window.dispatchEvent(new Event(WRITTEN)));
     };
-  startAt(address);
+  startAt(address, behind);
   Object.assign(window.history, {
     back: () => {
       landing = landed();
