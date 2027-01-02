@@ -2253,7 +2253,7 @@ describe("only the two dates", () => {
       }),
     ];
     for (const [who, seen, refusal] of [
-      ["sales", revision, "FORBIDDEN"],
+      ["accounts", revision, "FORBIDDEN"],
       ["ops-head", revision - 1, "This passport changed while you were"],
     ] as const) {
       const answers = await Promise.allSettled(steps(who, seen));
