@@ -1,5 +1,10 @@
 import { firstReviewOf } from "./expenseApprovers";
-import { hasExpenseApprovalHistory, isNeverSubmittedExpenseDraft } from "./expenseLifecycle";
+import {
+  hasExpenseApprovalHistory,
+  isNeverSubmittedExpenseDraft,
+  PAID_BACK_ACTION,
+  paidBackRefusal,
+} from "./expenseLifecycle";
 import { canManageAllExpenses, canMutateUnlinkedExpense, isExpenseCreator } from "./expensePolicy";
 import { canApproveExpenseAsManager, mayDecideExpense } from "./expenseScope";
 import { getVisibleJob } from "./jobCardVisibility";
@@ -175,6 +180,19 @@ export async function presentApprovalExpense(
   return presentExpenseFacts(expense, scope.job, proofAttachment);
 }
 
+/** Who marked it as paid back, and when, from its history: nothing can change it after that. */
+async function paidBackMark(ctx: QueryCtx, expense: Doc<"expenseEntries">) {
+  if (expense.reimbursementStatus !== "Reimbursed") {
+    return null;
+  }
+  const last = await ctx.db
+    .query("activityLogs")
+    .withIndex("by_entity", (q) => q.eq("entityType", "expense").eq("entityId", expense._id))
+    .order("desc")
+    .first();
+  return last?.action === PAID_BACK_ACTION ? last : null;
+}
+
 export async function presentExpenseListRow(
   ctx: QueryCtx,
   access: PortalAccess,
@@ -185,9 +203,10 @@ export async function presentExpenseListRow(
     return null;
   }
   const { job } = scope;
-  const [proofAttachment, hasApprovalHistory] = await Promise.all([
+  const [proofAttachment, hasApprovalHistory, paidBack] = await Promise.all([
     expense.proofAttachmentId ? ctx.db.get("attachments", expense.proofAttachmentId) : null,
     hasExpenseApprovalHistory(ctx, expense._id),
+    paidBackMark(ctx, expense),
   ]);
   const permissions = expensePermissions(access, expense, hasApprovalHistory);
   // Read only for the claims a person could submit: what they must have settled first.
@@ -196,12 +215,17 @@ export async function presentExpenseListRow(
     : null;
   const canApproveFinance =
     permissions.canApproveFinance && (await mayDecideExpense(ctx, access, expense));
+  const canSetPaidBack =
+    reviewsForFinance(access) &&
+    paidBackRefusal(expense, expense.reimbursementStatus !== "Reimbursed") === null &&
+    (await mayDecideExpense(ctx, access, expense));
   return {
     ...presentExpenseFacts(expense, job, proofAttachment),
     amount: expense.amount,
     approvalStatus: expense.approvalStatus === "Needs Info" ? "Pending" : expense.approvalStatus,
     ...permissions,
     canApproveFinance,
+    canSetPaidBack,
     canSubmit: permissions.canSubmit && missing === null,
     cardAmount: valueOr(expense.cardAmount, 0),
     cashAmount: valueOr(expense.cashAmount, 0),
@@ -221,6 +245,8 @@ export async function presentExpenseListRow(
     managerReviewedByName: valueOr(expense.managerReviewedByName, ""),
     managerReviewStatus: valueOr(expense.managerReviewStatus, "Pending"),
     notes: valueOr(expense.notes, ""),
+    paidBackAt: optionalIso(paidBack?.createdAt),
+    paidBackByName: valueOr(paidBack?.actorName, ""),
     paidBy: expense.paidBy,
     reimbursementStatus: expense.reimbursementStatus,
     rejectionReason: readableRejectionReason(access, expense),

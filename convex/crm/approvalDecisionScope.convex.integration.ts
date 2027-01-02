@@ -129,10 +129,10 @@ test.each(ACCOUNTS)("%s decides no office expense they may not see, on any path"
     ).rejects.toThrow("FORBIDDEN");
   }
   await expect(
-    actor.mutation(api.crm.finance.updateExpenseStatus, {
-      approvalStatus: "Approved",
+    actor.mutation(api.crm.finance.decideExpenseFinance, {
       expenseId,
       reimbursementStatus: "Reimbursed",
+      status: "Approved",
     })
   ).rejects.toThrow("FORBIDDEN");
   expect(await stored(ids)).toEqual(before);

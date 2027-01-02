@@ -61,6 +61,24 @@
       "reason": "The function that uses it is only called by \"use node\" actions; the default runtime imports constants from this file."
     }
   },
+  "expense-decision": {
+    "convex/crm/expenseApprovalWorkflow.ts": {
+      "count": 3,
+      "reason": "Before Finance: a claim is sent, which sets every review to waiting, and the manager says yes or no."
+    },
+    "convex/crm/expenseAttachments.ts": {
+      "count": 2,
+      "reason": "Another receipt, or none, starts the reviews over. An approved expense is refused first."
+    },
+    "convex/crm/expenseCommands.ts": {
+      "count": 2,
+      "reason": "A new expense starts undecided, and an edit starts the reviews over. An approved expense is refused first."
+    },
+    "convex/crm/expenseLifecycleMigration.ts": {
+      "count": 1,
+      "reason": "Repairs old pairs of statuses that cannot be. Run by hand, once."
+    }
+  },
   "invoice-money": {
     "convex/crm/invoiceOutstandingProjection.ts": {
       "count": 1,

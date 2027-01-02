@@ -22,6 +22,7 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `order-status` | Writing the Sales, Contracting or Pipeline status of an order | `convex/crm/queryCommands.ts` |
 | `job-card-dates` | Writing a Job Card's trip dates, which decide when passports are deleted | `convex/crm/jobCardCommands.ts` |
 | `batch-dates` | The same for a Travel Batch | `convex/crm/jobCardTravelBatchCommands.ts` |
+| `expense-decision` | Writing what Finance decided on an expense, or whether it was paid back | `convex/crm/expenseDecision.ts` |
 | `passport-details` | Writing a passport's number and dates, or the note that the visa desk checked them | `convex/crm/passportDetailsWrite.ts` |
 | `trip-end` | A deletion job working out by itself when a trip ended | `travellerTripEndDate`, `jobCardTripEndDate` |
 | `invoice-money` | Writing an invoice's amounts | `convex/crm/invoiceCommands.ts` |

@@ -156,6 +156,12 @@ export const ping = action({ args: {}, handler: async () => { await fetch("https
     code: `export const line = (expense) => \`Expense of ₹${D}{expense.amount.toLocaleString()} needs approval\`;`,
     guard: "row-currency",
   },
+  "an expense marked as paid back past Finance's rules": {
+    code: `export const pay = async (ctx, id) => { await ctx.db.patch("expenseEntries", id, { reimbursementStatus: "Reimbursed" }); };`,
+    guard: "expense-decision",
+    names: "setExpensePaidBack",
+    path: "convex/crm/expenseCommands.ts",
+  },
   "bytes kept with Buffer in the default runtime": {
     code: `import { mutation } from "../_generated/server";
 export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").toString("base64") });`,

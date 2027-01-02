@@ -12,6 +12,7 @@ import {
   PROPOSAL_STATUSES,
   QUERY_TYPES,
   REIMBURSEMENT_STATUSES,
+  reimbursementText,
   SALES_STATUSES,
   SEAT_STATUSES,
   TICKET_STATUSES,
@@ -153,7 +154,11 @@ export const LIST_FILTER_CONFIG = {
     {
       field: "reimbursementStatus",
       label: "Reimbursement",
-      options: staticOptions(REIMBURSEMENT_STATUSES, "All reimbursement statuses"),
+      options: staticOptions(
+        REIMBURSEMENT_STATUSES,
+        "All reimbursement statuses",
+        reimbursementText
+      ),
     },
     {
       field: "category",

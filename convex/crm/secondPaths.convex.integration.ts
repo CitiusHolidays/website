@@ -220,23 +220,59 @@ describe("a seat changed on the ticket", () => {
 
 describe("an expense is for more than nothing", () => {
   const claim = { category: "Hotel", paidBy: "Employee" };
+  const NOTHING = "Enter at least one expense amount greater than zero.";
   const WRONG = [
-    ["nothing", { cashAmount: 0 }],
-    ["less than nothing", { cashAmount: -500 }],
-    ["no number", { cashAmount: Number.NaN }],
-    ["less than nothing in one part", { cardAmount: 900, cashAmount: -500 }],
+    ["nothing", { cashAmount: 0 }, NOTHING],
+    ["less than nothing", { cashAmount: -500 }, "Cash Amount cannot be negative."],
+    ["no number", { cashAmount: Number.NaN }, "Cash Amount cannot be negative."],
+    [
+      "less than nothing in one part",
+      { cardAmount: 900, cashAmount: -500 },
+      "Cash Amount cannot be negative.",
+    ],
+    ["a total of nothing", { amount: 0 }, NOTHING],
+    ["a total below nothing", { amount: -500 }, NOTHING],
+    ["a total that is no number", { amount: Number.NaN }, NOTHING],
   ] as const;
 
-  test.fails.each(WRONG)("a new one for %s is saved", async (_name, amounts) => {
+  test.each(WRONG)("a new one for %s is refused", async (_name, amounts, words) => {
     const { actor } = await world("admin");
-    await expect(actor.mutation(finance.createExpense, { ...claim, ...amounts })).rejects.toThrow();
+    await expect(actor.mutation(finance.createExpense, { ...claim, ...amounts })).rejects.toThrow(
+      words
+    );
   });
 
-  test.fails.each(WRONG)("one changed to %s is saved", async (_name, amounts) => {
+  test.each(WRONG)("one changed to %s is refused", async (_name, amounts, words) => {
     const { actor } = await world("admin");
     const { id } = await actor.mutation(finance.createExpense, { ...claim, cashAmount: 100 });
     await expect(
       actor.mutation(finance.updateExpense, { expenseId: id, ...amounts })
-    ).rejects.toThrow();
+    ).rejects.toThrow(words);
+  });
+
+  test("an old one for nothing takes a note, but is sent only once it has an amount", async () => {
+    const { actor, t } = await world("admin");
+    const { id: expenseId } = await actor.mutation(finance.createExpense, {
+      ...claim,
+      cashAmount: 100,
+    });
+    await t.run((ctx) => ctx.db.patch("expenseEntries", expenseId, { amount: 0, cashAmount: 0 }));
+    await actor.mutation(finance.updateExpense, { expenseId, notes: "Synthetic note" });
+    // The page sends the parts and the currency of an amount together.
+    const parts = { cardAmount: 0, cashAmount: 0, currency: "USD", epayAmount: 0 } as const;
+    await actor.mutation(finance.updateExpense, { expenseId, ...parts });
+    const row = () => actor.query(finance.getExpenseListRow, { expenseId });
+    expect(await row()).toMatchObject({
+      canSubmit: false,
+      currency: "USD",
+      notes: "Synthetic note",
+      submitNeeds: NOTHING,
+    });
+    await expect(actor.mutation(finance.submitExpenseForApproval, { expenseId })).rejects.toThrow(
+      NOTHING
+    );
+    await actor.mutation(finance.updateExpense, { cashAmount: 40, expenseId });
+    expect(await row()).toMatchObject({ amount: 40, canSubmit: true, submitNeeds: null });
+    await actor.mutation(finance.submitExpenseForApproval, { expenseId });
   });
 });

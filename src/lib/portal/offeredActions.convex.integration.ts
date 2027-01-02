@@ -133,6 +133,111 @@ test.each(ALL_ROLES)("%s is offered no expense action that is refused", async (r
   }
 });
 
+/** Everything `assertMayDecideExpense` looks at: whose claim it is, whose turn it was, and the trip. */
+const WHOSE = {
+  "a colleague's, for the office": {},
+  "a colleague's, on a trip they are on": { trip: "mine" },
+  "a colleague's, on another trip": { trip: "other" },
+  "a colleague's, whose manager they are": { managed: true },
+  "their own, for the office": { own: true },
+  "their own, on a trip": { own: true, trip: "mine" },
+} satisfies Record<string, { managed?: boolean; own?: boolean; trip?: "mine" | "other" }>;
+
+test.each(ALL_ROLES)(
+  "%s may say an expense was paid back exactly where they may approve it, their own too",
+  async (role) => {
+    const { me, meId, query, staffId, t } = await office(role);
+    const queryId = await query();
+    const { finance } = api.crm;
+    for (const [whose, kind] of Object.entries<{
+      managed?: boolean;
+      own?: boolean;
+      trip?: "mine" | "other";
+    }>(WHOSE)) {
+      const expense = (fields: Partial<Doc<"expenseEntries">>) =>
+        t.run(async (ctx) => {
+          const jobCardId = kind.trip
+            ? await ctx.db.insert("jobCards", {
+                clientName: "Synthetic group",
+                confirmedPax: 2,
+                createdAt: NOW,
+                createdBy: "somebody else",
+                jobCode: "JC-1",
+                queryType: "MICE",
+                status: "Open",
+                updatedAt: NOW,
+                ...(kind.trip === "mine"
+                  ? { collaboratorStaffIds: [staffId], operationsOwnerId: staffId, queryId }
+                  : {}),
+              })
+            : undefined;
+          const expenseId = await ctx.db.insert("expenseEntries", {
+            amount: 100,
+            approvalStatus: "Pending",
+            approvalVersion: 1,
+            category: "Hotel",
+            createdAt: NOW,
+            createdBy: kind.own ? meId : "somebody else",
+            financeReviewStatus: "Pending",
+            jobCardId,
+            managerApprovedProofDigest: "",
+            managerApprovedVersion: 1,
+            managerApproverStaffId: kind.managed ? staffId : undefined,
+            managerReviewStatus: "Approved",
+            paidBy: "Employee",
+            reimbursementStatus: "Pending",
+            submittedForApprovalAt: NOW,
+            updatedAt: NOW,
+            ...fields,
+          });
+          await ctx.db.insert("approvalRequests", {
+            createdAt: NOW,
+            entityId: expenseId,
+            entityType: "expense",
+            expenseVersion: 1,
+            proofDigest: "",
+            requestCode: "APR-1",
+            requestedBy: "somebody else",
+            status: "Pending",
+            summary: "Hotel expense",
+            type: "Expense",
+            updatedAt: NOW,
+          });
+          return expenseId;
+        });
+      const approves = await accepted(
+        me.mutation(finance.decideExpenseFinance, {
+          expenseId: await expense({}),
+          status: "Approved",
+        })
+      );
+      const expenseId = await expense({
+        approvalStatus: "Approved",
+        financeReviewStatus: "Approved",
+      });
+      const isOffered = async () =>
+        getRolePermissions([role]).includes("view:expenses")
+          ? Boolean((await me.query(finance.getExpenseListRow, { expenseId }))?.canSetPaidBack)
+          : false;
+      const offered = [await isOffered()];
+      const marks = await accepted(
+        me.mutation(finance.setExpensePaidBack, { expenseId, paidBack: true })
+      );
+      await t.run((ctx) =>
+        ctx.db.patch("expenseEntries", expenseId, { reimbursementStatus: "Reimbursed" })
+      );
+      offered.push(await isOffered());
+      const takesBack = await accepted(
+        me.mutation(finance.setExpensePaidBack, { expenseId, paidBack: false })
+      );
+      expect([whose, { marks, offered, takesBack }]).toEqual([
+        whose,
+        { marks: approves, offered: [approves, approves], takesBack: approves },
+      ]);
+    }
+  }
+);
+
 test("an old expense that is already approved or paid back is not offered Submit", async () => {
   const { me, meId, t } = await office("Sales");
   const settled = [

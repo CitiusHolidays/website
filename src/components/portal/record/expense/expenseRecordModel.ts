@@ -1,5 +1,6 @@
 import { formatMoney } from "@convex/lib/money";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { reimbursementText } from "@/lib/portal/constants";
 import {
   canActOnExpenses,
   splitText,
@@ -10,6 +11,7 @@ import {
   type ExpenseStep,
   expenseDecisions,
   expenseFormFields,
+  paidBackStep,
   removeProofStep,
 } from "../../workspace/admin/expenseList/expenseSteps";
 import type { PortalExpenseListRow } from "../../workspace/portalViewTypes";
@@ -65,7 +67,15 @@ export function approvalFacts(row: PortalExpenseListRow): RecordFact[] {
     ...(row.rejectionReason
       ? [{ id: "reason", label: "Reason", value: row.rejectionReason, wide: true }]
       : []),
-    { id: "reimbursement", label: "Reimbursement", value: row.reimbursementStatus },
+    {
+      id: "reimbursement",
+      label: "Reimbursement",
+      value: said(
+        reimbursementText(row.reimbursementStatus),
+        row.paidBackByName,
+        dateText(row.paidBackAt)
+      ),
+    },
     {
       id: "manager",
       label: "Manager review",
@@ -106,7 +116,7 @@ export function expenseActions(
     return { kept: false, main: null, menu: [] };
   }
   const pending = savingAction(row.id) !== undefined;
-  const action = (step: ExpenseReject | ExpenseStep): RecordAction => ({
+  const action = (step: ExpenseReject | ExpenseStep<string>): RecordAction => ({
     danger: step.danger,
     id: step.key,
     label: step.label,
@@ -133,6 +143,10 @@ export function expenseActions(
     : null;
   const [decision, ...others] = expenseDecisions(row, workspace).map(action);
   const removeProof = removeProofStep(row, workspace);
+  const paidBack = paidBackStep(row, workspace);
+  const paidBackAction = paidBack ? action(paidBack) : null;
+  // Taking it back is for a mistake, so it waits in the menu.
+  const isMarked = paidBack?.key === "takeBackPaid";
   const remove = row.canDelete
     ? deleteRecordAction({
         args: { expenseId: String(row.id) },
@@ -145,10 +159,11 @@ export function expenseActions(
   return {
     /** It entered approval, so there is no Delete. A draft can lack Delete for other reasons. */
     kept: !row.canDelete && Boolean(row.submittedForApprovalAt),
-    main: decision ?? edit,
+    main: decision ?? edit ?? (isMarked ? null : paidBackAction),
     menu: [
       decision ? edit : null,
       ...others,
+      isMarked ? paidBackAction : null,
       removeProof ? action(removeProof) : null,
       remove ? { ...remove, pending } : null,
     ].filter((item) => item !== null),

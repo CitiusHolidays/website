@@ -106,6 +106,23 @@ export const WRITE_GUARDS: readonly WriteGuard[] = [
     what: "a payment that no booking has",
   },
   {
+    id: "expense-decision",
+    instead:
+      "decideForFinance or setExpensePaidBack, which check who decides, close the request and keep the history",
+    owner: "convex/crm/expenseDecision.ts",
+    tables: {
+      expenseEntries: [
+        "approvalStatus",
+        "financeReviewStatus",
+        "financeReviewedAt",
+        "financeReviewedBy",
+        "financeReviewedByName",
+        "reimbursementStatus",
+      ],
+    },
+    what: "what Finance decided on an expense, and whether it was paid back",
+  },
+  {
     id: "passport-details",
     instead:
       "savePassportDetails or saveImportedPassport, which end the staff check and the visa desk's note when the number or a date changes, and forgetPassportCopies where a passport goes",

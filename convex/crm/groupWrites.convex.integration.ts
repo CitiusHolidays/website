@@ -1596,12 +1596,12 @@ describe("Money of the trip names no group", () => {
         actor.mutation(f.decideExpenseFinance, { expenseId, status: "Approved" }),
     ],
     [
-      "finance.updateExpenseStatus",
+      "finance.decideExpenseFinance, paid back at once",
       ({ actor, expenseId }) =>
-        actor.mutation(f.updateExpenseStatus, {
-          approvalStatus: "Approved",
+        actor.mutation(f.decideExpenseFinance, {
           expenseId,
-          reimbursementStatus: "Pending",
+          reimbursementStatus: "Reimbursed",
+          status: "Approved",
         }),
     ],
     [

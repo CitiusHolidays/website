@@ -7,12 +7,11 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { mutation, query } from "../_generated/server";
 import {
-  handleDecideExpenseFinance,
   handleDecideExpenseManager,
   handleSubmitExpenseForApproval,
-  handleUpdateExpenseStatus,
 } from "./expenseApprovalWorkflow";
 import { handleCreateExpense, handleRemoveExpense, handleUpdateExpense } from "./expenseCommands";
+import { handleDecideExpenseFinance, handleSetExpensePaidBack } from "./expenseDecision";
 import {
   hasMaterialExpenseChange as hasMaterialExpenseChangeImplementation,
   MATERIAL_EXPENSE_FIELDS as MATERIAL_EXPENSE_FIELDS_DEFINITION,
@@ -220,17 +219,10 @@ export const decideExpenseFinance = mutation({
   returns: expenseIdResultValidator,
 });
 
-export const updateExpenseStatus = mutation({
-  args: {
-    approvalStatus: v.union(v.literal("Pending"), v.literal("Approved"), v.literal("Rejected")),
-    expenseId: v.string(),
-    reimbursementStatus: v.union(
-      v.literal("Not Submitted"),
-      v.literal("Pending"),
-      v.literal("Reimbursed")
-    ),
-  },
-  handler: handleUpdateExpenseStatus,
+/** Finance says that an approved expense was paid back, or takes that back after a mistake. */
+export const setExpensePaidBack = mutation({
+  args: { expenseId: v.string(), paidBack: v.boolean() },
+  handler: handleSetExpensePaidBack,
   returns: expenseIdResultValidator,
 });
 
