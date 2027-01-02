@@ -306,11 +306,14 @@ export function installPageClock() {
 }
 
 const isBusy = () => underWay.size > 0 || immediates > 0 || isCodeLoading();
+/** After so many looks in vain the next ones come less often: looking is work too, and hides a standstill. */
+const LOOKS_IN_VAIN = 500;
+const SELDOM_MS = 25;
 /** One turn of this process. While something outside it is under way, it may rest. */
-const turn = () =>
+const turn = (inVain: number) =>
   new Promise<void>((resolve) => {
     if (underWay.size > 0 || isCodeLoading()) {
-      setTimeout(resolve, 1);
+      setTimeout(resolve, inVain > LOOKS_IN_VAIN ? SELDOM_MS : 1);
     } else {
       setImmediate(resolve);
     }
@@ -349,14 +352,16 @@ function watchStandstill() {
 /** Until nothing is left to do but wait for a timer. `look` is asked after each turn and can end it. */
 async function rest(look?: () => boolean) {
   const standstill = watchStandstill();
+  let inVain = 0;
   for (let quiet = 0; quiet < QUIET_TURNS; ) {
     if (look?.()) {
       return true;
     }
     const before = `${happened} ${countTimers()}`;
     // biome-ignore lint/performance/noAwaitInLoops: one turn after another
-    await turn();
+    await turn(inVain);
     const isMoving = `${happened} ${countTimers()}` !== before;
+    inVain = isMoving ? 0 : inVain + 1;
     quiet = isBusy() || isMoving ? 0 : quiet + 1;
     standstill(isMoving);
   }
