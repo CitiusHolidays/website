@@ -73,6 +73,18 @@ function canReceiveRestoredFocus(element) {
   return !("disabled" in element && element.disabled === true);
 }
 
+/**
+ * A list or heading that Tab skips can hold the focus. Named to the dialog it would pass the focus on to
+ * the first link inside, so it gets it here and the dialog moves nothing.
+ */
+function giveFocusBack(element) {
+  if (element.tabIndex >= 0 || !element.querySelector(FOCUSABLE_SELECTOR)) {
+    return element;
+  }
+  element.focus({ preventScroll: true });
+  return false;
+}
+
 /** An option leaves with its list, so focus returns to the control that opened the list. */
 function lastingOrigin(element) {
   const list = element?.closest('[role="listbox"]');
@@ -255,11 +267,11 @@ export function PortalConfirmProvider({ children }) {
   };
   const resolveFinalFocus = () => {
     if (canReceiveRestoredFocus(originRef.current)) {
-      return originRef.current;
+      return giveFocusBack(originRef.current);
     }
     const chosen = focusWithoutOriginRef.current?.();
     if (canReceiveRestoredFocus(chosen)) {
-      return chosen;
+      return giveFocusBack(chosen);
     }
     const fallback = Array.from(
       fallbackRootRef.current?.querySelectorAll(FOCUSABLE_SELECTOR) ?? []

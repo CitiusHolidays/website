@@ -213,6 +213,11 @@ function SavingPanel({ onAsk, open }) {
         <button data-testid="the-name" type="button">
           The name
         </button>
+        <ul aria-label="The list" data-testid="the-list" tabIndex={-1}>
+          <li>
+            <a href="/elsewhere">A link in the list</a>
+          </li>
+        </ul>
       </main>
       {open ? (
         <div aria-label="The panel" role="dialog">
@@ -280,6 +285,15 @@ describe("Mounted portal confirmation", () => {
     act(() => page.get("the-name").focus());
     await page.answer("submit");
     expect(document.activeElement).toBe(page.get("the-name"));
+    await page.close();
+  });
+
+  test("A list that Tab skips keeps the focus itself, and no link inside it gets it", async () => {
+    const page = await askWhileSaving();
+    await page.show(false);
+    act(() => page.get("the-list").focus());
+    await page.answer("submit");
+    expect(document.activeElement).toBe(page.get("the-list"));
     await page.close();
   });
 

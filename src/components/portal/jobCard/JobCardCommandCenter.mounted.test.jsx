@@ -335,7 +335,7 @@ describe("The one filled button", () => {
       expect(filled(page)).toEqual([label]);
       expect(words(await moreActions(page))).toContain("Move to Ready for Departure");
       await press(mainButton(page), () => Boolean(form(page)));
-      expect(form(page)).toEqual([type, { jobCardId: "jc-1" }]);
+      expect(form(page)).toEqual([type, { _owners: { "jc-1": "" }, jobCardId: "jc-1" }]);
       expect(server.calls).toEqual([]);
       await unmount();
       document.body.replaceChildren();
