@@ -77,3 +77,30 @@ for (const name of WERE_RED) {
     3 * MINUTE_MS
   );
 }
+
+/** A save that was never answered keeps asking before the window closes, and every walk has one window. */
+const LEFT_OVER = `
+  const { installHappyDom } = await import("./src/flows/browserGaps");
+  const { endOfWalk, installPageClock, lastPageIsOver, openedPage } = await import("./src/flows/pageClock");
+  installHappyDom();
+  installPageClock();
+  const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const close = openedPage(() => undefined);
+  window.addEventListener("beforeunload", (event) => event.preventDefault());
+  const calledOff = () => undefined;
+  window.addEventListener("resize", calledOff, { once: true });
+  window.removeEventListener("resize", calledOff);
+  document.addEventListener("click", calledOff, { once: true });
+  document.dispatchEvent(new Event("click"));
+  const first = asks();
+  close();
+  await lastPageIsOver();
+  console.log(JSON.stringify([first, asks(), await endOfWalk(), await endOfWalk()]));
+  process.exit(0);
+`;
+test("what a page leaves listening on the window is named once, and the next walk is not held", async () => {
+  const { stderr, stdout } = await runChild("bun", ["-e", LEFT_OVER], { cwd: ROOT });
+  expect(stdout.trim(), stderr).toBe(
+    JSON.stringify([true, false, ["beforeunload: (event) => event.preventDefault()"], []])
+  );
+});

@@ -1,5 +1,4 @@
 import type { Company } from "@convex/everyFunction/company.fixture";
-import { openCompany } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import released from "@convex/everyFunction/releasedArguments.json";
 import { fromAny } from "@total-typescript/shoehorn";
@@ -8,6 +7,7 @@ import { type FunctionReference, getFunctionName } from "convex/server";
 import { ConvexError, type Value } from "convex/values";
 import { appears, nameOf } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { type LeftForm, openForm, workIn } from "./leaveForm";
 import { openOperationsCompany } from "./operationsCompany";
 import {
@@ -103,11 +103,6 @@ function onOlderServer(name: string, open: () => Promise<[Company, LeftForm]>) {
     })
   );
 }
-const office = async () => {
-  const company = await openCompany();
-  company.goOn();
-  return company;
-};
 
 /** Its page asks the site and not Convex: src/app/api/portal keeps both together. */
 const THROUGH_THE_SITE = "paymentLinks/PaymentLinkForm.tsx";
@@ -117,13 +112,13 @@ for (const [file, formIn] of Object.entries(FORMS)) {
     continue;
   }
   onOlderServer(file, async () => {
-    const company = await office();
+    const company = await usualCompany();
     return [company, formIn(company.ids)];
   });
 }
 for (const [file, formIn] of Object.entries({ ...MODAL_FORMS, ...MORE_PANELS, ...SAVED_RECORDS })) {
   onOlderServer(file, async () => {
-    const company = await office();
+    const company = await usualCompany();
     return [company, formIn(company)];
   });
 }
@@ -164,11 +159,11 @@ function inDoubt(name: string, open: () => Promise<[Company, LeftForm]>) {
   );
 }
 inDoubt("an owner", async () => {
-  const company = await office();
+  const company = await usualCompany();
   return [company, MODAL_FORMS.assignOperationsOwner()];
 });
 inDoubt("the times of a check-in", async () => {
-  const company = await office();
+  const company = await usualCompany();
   return [company, FORMS["workspace/officeCheckIn/TeamRecordDialogs.tsx"]()];
 });
 inDoubt("several people", async () => {

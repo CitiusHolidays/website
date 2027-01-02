@@ -1,9 +1,10 @@
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { ConvexError } from "convex/values";
 import { expect } from "vitest";
 import { appears, holdWrites, nameOf, typeEverywhere } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { type LeftForm, openForm, placeOfForm, workIn } from "./leaveForm";
 import { saysWhy, watchSight } from "./messageInSight";
 import { openOperationsCompany } from "./operationsCompany";
@@ -89,20 +90,15 @@ function staysInSight(name: string, open: () => Promise<[Company, LeftForm]>) {
   );
 }
 
-const office = async () => {
-  const company = await openCompany();
-  company.goOn();
-  return company;
-};
 for (const [file, formIn] of Object.entries(FORMS)) {
   staysInSight(file, async () => {
-    const company = await office();
+    const company = await usualCompany();
     return [company, formIn(company.ids)];
   });
 }
 for (const [file, formIn] of Object.entries({ ...MODAL_FORMS, ...MORE_PANELS, ...SAVED_RECORDS })) {
   staysInSight(file, async () => {
-    const company = await office();
+    const company = await usualCompany();
     return [company, formIn(company)];
   });
 }

@@ -22,7 +22,7 @@ export const FULL_SPEED_OPTION = {
  * Measured on Linux x64 with Bun 1.5.0 and Node 22, as the peak of all its processes together, and rounded up:
  *   Bun tests      660 with one worker on the 28 slowest files with coverage; 2,060 with four on all files
  *   Convex tests   381 with one worker, 1,165 with four
- *   flows          452 with one worker, 774 with two, 1,281 with four
+ *   flows          930 with one worker, 1,850 with two, 3,160 with four, each process for at most 100 walks
  *   CRM flows      1,440 with one worker, 1,937 with two, 3,361 with four, the layout engine among them
  *   React Doctor   1,265 with one thread, 1,855 with four
  *   Biome 712, then oxlint 892: the same with one thread as with four
@@ -37,7 +37,7 @@ const NEEDS = {
   crm: { base: 800, worker: 650 },
   deadcode: { base: 300, worker: 0 },
   doctor: { base: 1100, worker: 250 },
-  flows: { base: 200, worker: 400 },
+  flows: { base: 300, worker: 800 },
   lint: { base: 950, worker: 0 },
   types: { base: 1700, worker: 0 },
 } as const;

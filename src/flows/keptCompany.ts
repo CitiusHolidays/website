@@ -10,11 +10,16 @@ export function kept<Made extends Pick<Company, "t">>(make: () => Promise<Made>)
   const begin = async () => {
     const company = await make();
     const { components, transactionManager } = await insideOf(company.t);
-    const putBack = keepDatabases(Object.values(components).map(({ db }) => db));
+    const databases = Object.values(components).map(({ db }) => db);
+    const putBack = keepDatabases(databases);
     const { _lastCommitTs } = transactionManager;
     const moment = currentMoment();
     return () => {
       putBack();
+      for (const db of databases) {
+        // No walk is under way, so nobody reads on in a query of the last one.
+        db._queryResults = {};
+      }
       Object.assign(transactionManager, { _lastCommitTs });
       setMoment(moment);
       return company;

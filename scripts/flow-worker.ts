@@ -7,12 +7,13 @@ import {
   consumeFlowMetrics,
   getRegisteredFlows,
 } from "../src/flows/flowRuntime";
-import { endOfWalk, installPageClock, settle } from "../src/flows/pageClock";
+import { answerLate, endOfWalk, installPageClock, settle } from "../src/flows/pageClock";
 
 export const FLOW_WORKER_ENTRY = import.meta.filename;
 
 interface WorkerInitMessage {
   files: string[];
+  isSlow: boolean;
   type: "init";
 }
 
@@ -68,7 +69,10 @@ async function executeFlowJob(message: WorkerRunMessage) {
     error = caught instanceof Error ? caught.message : String(caught);
   }
   // Before the runner hears of it: the next walk would begin while the last page of this one goes on.
-  await endOfWalk();
+  const left = await endOfWalk();
+  if (left.length > 0) {
+    error ??= `Its page has gone and still listens on the window, for the next walk: ${left.join("; ")}`;
+  }
   const { frames, steps } = consumeFlowMetrics();
   const result = {
     frames,
@@ -98,6 +102,9 @@ function startFlowWorker() {
     if (message.type === "init") {
       if (!initialized) {
         initialized = true;
+        if (message.isSlow) {
+          answerLate();
+        }
         const { error } = await initializeFlows(message.files);
         if (error) {
           sendToCoordinator({ error, type: "init-error" });

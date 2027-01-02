@@ -63,12 +63,17 @@ export function coming<Result>(work: Promise<Result>, what: string): Promise<Res
 /** Milliseconds of the computer's own time, and not the same each time, so that answers swap places. */
 const HELD_MS = [0, 10, 2, 40, 5];
 let held = 0;
+let isSlow = false;
+/** From now on this process answers late. */
+export const answerLate = () => {
+  isSlow = true;
+};
 /**
  * `test:flows --slow` holds back every answer of the backend and every piece of code that loads late, as
  * a computer does that is busy with something else. No walk may answer differently for it.
  */
 export function heldBack<Result>(answer: Promise<Result>): Promise<Result> {
-  if (process.env.FLOW_SLOW !== "1") {
+  if (!isSlow) {
     return answer;
   }
   held += 1;
@@ -210,6 +215,60 @@ function countLateCode() {
   });
 }
 
+/** React asks each document for it a single time, with the first page, and never calls it off. */
+const ONCE_FOR_GOOD = "selectionchange";
+const SPACES = /\s+/g;
+const SAID = 160;
+/** What a page of this walk still listened to when it was gone. */
+const leftBehind = new Set<string>();
+interface Listening {
+  /** Ends what was set only to hear when it is over. */
+  end: AbortController;
+  listener: EventListenerOrEventListenerObject;
+  stop: () => void;
+  type: string;
+}
+/** What listens on the window and its document, which every page of this process shares. */
+const listening = new Set<Listening>();
+function noteListeners(place: Document | Window) {
+  const { addEventListener, removeEventListener } = place;
+  const forget = (type: string, listener: EventListenerOrEventListenerObject) => {
+    for (const one of listening) {
+      if (one.type === type && one.listener === listener) {
+        listening.delete(one);
+        one.end.abort();
+      }
+    }
+  };
+  place.addEventListener = (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    how?: AddEventListenerOptions | boolean
+  ) => {
+    addEventListener.call(place, type, listener, how);
+    forget(type, listener);
+    const end = new AbortController();
+    const stop = () => removeEventListener.call(place, type, listener, how);
+    listening.add({ end, listener, stop, type });
+    if (isRuntimeObject(how)) {
+      const ended = () => forget(type, listener);
+      how.signal?.addEventListener("abort", ended, { signal: end.signal });
+      if (how.once) {
+        addEventListener.call(place, type, ended);
+        end.signal.addEventListener("abort", () => removeEventListener.call(place, type, ended));
+      }
+    }
+  };
+  place.removeEventListener = (
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    how?: EventListenerOptions | boolean
+  ) => {
+    forget(type, listener);
+    removeEventListener.call(place, type, listener, how);
+  };
+}
+
 /** Takes over the clock of this process. The walks' worker does it before it loads React or the app. */
 export function installPageClock() {
   if (isInstalled) {
@@ -236,6 +295,8 @@ export function installPageClock() {
   };
   globalThis.Worker = countedWorker(globalThis.Worker);
   countLateCode();
+  noteListeners(globalThis.window);
+  noteListeners(globalThis.document);
 }
 
 const isBusy = () => underWay.size > 0 || immediates > 0 || isCodeLoading();
@@ -381,14 +442,29 @@ export async function lastPageIsOver() {
   if (pages.size === 0) {
     await pass(PATIENCE_MS);
     forgetTimers();
+    for (const one of listening) {
+      const { listener, stop, type } = one;
+      if (type !== ONCE_FOR_GOOD) {
+        // Named, and then gone: the next walk is not to answer for it.
+        stop();
+        listening.delete(one);
+        leftBehind.add(`${type}: ${String(listener).replaceAll(SPACES, " ").slice(0, SAID)}`);
+      }
+    }
   }
 }
 
-/** A walk is over. Its pages have answered what was asked, and none of them stays. */
+/**
+ * A walk is over. Its pages have answered what was asked, and none of them stays. Gives what one left on
+ * the window, such as a question before it closes: all walks share it, so that is a fault of this walk.
+ */
 export async function endOfWalk() {
   await rest().catch(() => underWay.clear());
   for (const close of pages) {
     close();
   }
   await lastPageIsOver().catch(() => underWay.clear());
+  const left = [...leftBehind];
+  leftBehind.clear();
+  return left;
 }

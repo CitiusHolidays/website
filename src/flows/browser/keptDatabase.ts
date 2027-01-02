@@ -8,6 +8,8 @@ interface Database {
   _documents: StoredDocuments;
   _lastCreationTime: number;
   _nextDocId: number;
+  /** What each query still had to give. It is never thrown away by itself. */
+  _queryResults: AnythingByName;
   _storage: Record<string, Blob>;
   _tableIds: Map<string, Set<string>>;
 }

@@ -71,6 +71,8 @@ export async function pressSave(page: Opened, save: string) {
 /** What the form sends for Bina, without sending it. */
 async function savedByBina(company: Company, form: LeftForm, save: string): Promise<SentCall> {
   const { page } = await openForm(company, form);
+  const answer = Promise.withResolvers<never>();
+  answer.promise.catch(() => undefined);
   try {
     await workIn(form, true);
     let sent: SentCall | undefined;
@@ -78,7 +80,7 @@ async function savedByBina(company: Company, form: LeftForm, save: string): Prom
       (kind: SentCall["kind"]) =>
       (reference: SentCall["reference"], args: Record<string, Value> = {}) => {
         sent ??= { args, kind, reference };
-        return new Promise<never>(() => undefined);
+        return answer.promise;
       };
     Object.assign(page.backend.client, { action: note("action"), mutation: note("mutation") });
     await pressSave(page, save);
@@ -91,6 +93,9 @@ async function savedByBina(company: Company, form: LeftForm, save: string): Prom
     return call;
   } finally {
     page.close();
+    // The page is gone, and what it still does ends: the app asks before the window closes until then.
+    answer.reject(new Error("Kept back, and not sent"));
+    await settle();
   }
 }
 
