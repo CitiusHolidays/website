@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePortalConfirm } from "@/components/portal/PortalConfirmDialog";
 import { Textarea } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
+import { useAnswerInView } from "@/components/portal/useAnswerInView";
 import { useDueSoonMutation } from "@/components/portal/useDueSoonMutation";
 import { Button } from "@/components/ui/application-button";
 import { type Departure, dayRange, tripName } from "@/lib/portal/tripNeeds";
@@ -65,6 +66,7 @@ function ReportingNote({
   useReportUnsavedChanges(report.isChanged || notes.isChanged);
   // Two leaders can share a first name, and then only the whole one says who is meant.
   const first = isOneOfMore ? assignment.name : assignment.name.split(" ")[0] || assignment.name;
+  const answerInView = useAnswerInView();
   const send = async () => {
     // The note for them tells them, in the bell and by email. The office's own notes tell nobody.
     const isSaved = await save.run(async () => {
@@ -119,10 +121,20 @@ function ReportingNote({
       </div>
       <Problem>{save.problem}</Problem>
       <div className="ops-do">
-        <Button disabled={save.busy} onClick={send} type="button" variant="outline">
+        <Button
+          disabled={save.busy}
+          onClick={({ currentTarget }) => answerInView(currentTarget, send)}
+          type="button"
+          variant="outline"
+        >
           {isOneOfMore ? `Save the note for ${first}` : "Save the note"}
         </Button>
-        <Button disabled={save.busy} onClick={takeOff} type="button" variant="danger">
+        <Button
+          disabled={save.busy}
+          onClick={({ currentTarget }) => answerInView(currentTarget, takeOff)}
+          type="button"
+          variant="danger"
+        >
           Take {first} off
         </Button>
       </div>

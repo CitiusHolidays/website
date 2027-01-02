@@ -15,6 +15,7 @@ import {
   TYPED,
   workIn,
 } from "./leaveForm";
+import { watchSight } from "./messageInSight";
 import { onceStill, pause } from "./stillness";
 
 /**
@@ -126,8 +127,10 @@ export async function twoStaffSave(
     }
     const before = told();
     const theirs = await recordsOf(company);
+    const outOfSight = watchSight();
     // A form that heard of it already says so, and may offer something else than Save until then.
-    if (!(form.goOn && ABOUT_A_COLLEAGUE.test(before))) {
+    const isPressed = !(form.goOn && ABOUT_A_COLLEAGUE.test(before));
+    if (isPressed) {
       await pressSave(page, save);
     }
     await onceStill(page.backend.idle, look);
@@ -140,6 +143,9 @@ export async function twoStaffSave(
     }
     if (!words) {
       faults.push(`Asha is not told. On screen: ${nameOf(placeOfForm()).slice(0, 300)}`);
+    }
+    if (isPressed && outOfSight()) {
+      faults.push(outOfSight());
     }
     if (isFinal) {
       return faults;

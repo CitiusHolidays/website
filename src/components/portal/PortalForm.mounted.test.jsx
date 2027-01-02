@@ -541,3 +541,70 @@ describe("Every staff form says what each field needs", () => {
     expect(raw.filter((file) => !own.includes(file))).toEqual([]);
   });
 });
+
+describe("What a save that failed says", () => {
+  /** The same words each time. The other button stands for a colleague's save: nobody pressed Save. */
+  function RefusedForm() {
+    const [error, setError] = useState("");
+    const save = async (event) => {
+      event.preventDefault();
+      setError("");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      setError("The server says no.");
+    };
+    return (
+      <PortalForm onSubmit={save}>
+        <OwnTextField />
+        {error ? <p role="alert">{error}</p> : null}
+        <button onClick={() => setError("Someone else saved.")} type="button">
+          A colleague
+        </button>
+        <button type="submit">Save</button>
+      </PortalForm>
+    );
+  }
+  const alert = () => document.querySelector('form p[role="alert"]');
+
+  test("comes into view with the focus, and again when it says the same", async () => {
+    const shown = [];
+    const before = dom.window.HTMLElement.prototype.scrollIntoView;
+    dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
+      shown.push(this.textContent);
+    };
+    const unmount = await mount(<RefusedForm />);
+    await typeInto(document.querySelector("form input"), "A");
+    const press = async () => {
+      const button = document.querySelector('form [type="submit"]');
+      button.focus();
+      act(() => button.click());
+      await aMoment();
+      await until(() => document.activeElement === alert());
+      return [shown.length, document.activeElement === alert()];
+    };
+    expect(await press()).toEqual([1, true]);
+    expect(await press()).toEqual([2, true]);
+    expect(new Set(shown)).toEqual(new Set(["The server says no."]));
+    await unmount();
+    dom.window.HTMLElement.prototype.scrollIntoView = before;
+  });
+
+  test("leaves the focus with whoever types, when it comes without a press or later", async () => {
+    const unmount = await mount(<RefusedForm />);
+    const field = document.querySelector("form input");
+    field.focus();
+    await typeInto(field, "A");
+    act(() => document.querySelector('form [type="button"]').click());
+    await aMoment();
+    expect(document.activeElement).toBe(field);
+
+    act(() => {
+      document.querySelector('form [type="submit"]').click();
+      field.focus();
+      field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    });
+    await until(() => alert()?.textContent === "The server says no.");
+    await aMoment();
+    expect(document.activeElement).toBe(field);
+    await unmount();
+  });
+});

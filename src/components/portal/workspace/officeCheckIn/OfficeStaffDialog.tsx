@@ -9,6 +9,7 @@ import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
+import { useAnswerInView } from "@/components/portal/useAnswerInView";
 import { useClashMutation } from "@/components/portal/useClashMutation";
 import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
@@ -73,7 +74,7 @@ function ResultMark({ result }: { result: SaveResult | undefined }) {
     );
   }
   return (
-    <span className="block text-[length:var(--portal-meta-size)] text-portal-danger">
+    <span className="block text-[length:var(--portal-meta-size)] text-portal-danger" role="alert">
       Not saved: {result.error}
     </span>
   );
@@ -195,6 +196,7 @@ function StaffChecklist({
       return next;
     });
   };
+  const answerInView = useAnswerInView();
   const setResult = (id: StaffId, result: SaveResult) =>
     setResults((current) => new Map(current).set(id, result));
 
@@ -299,7 +301,7 @@ function StaffChecklist({
           aria-busy={saving || undefined}
           className="portal-primary-btn"
           disabled={saving}
-          onClick={save}
+          onClick={({ currentTarget }) => answerInView(currentTarget, save)}
           type="button"
         >
           <SteadyLabel label="Save changes" saving={saving} />

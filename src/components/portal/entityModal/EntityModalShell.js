@@ -246,7 +246,7 @@ export function EntityModalShell({
       event.preventDefault();
       return;
     }
-    submit(event);
+    return submit(event);
   };
   const resolveInitialFocus = () => {
     const popup = formRef.current;

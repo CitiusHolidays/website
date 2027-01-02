@@ -6,6 +6,7 @@ import {
   findFieldProblems,
   type NamedProblems,
 } from "@/lib/portal/fieldProblems";
+import { bringIntoView, showFirstMessage } from "./useAnswerInView";
 
 interface Checks extends FieldProblems {
   /** Counts the saves that found something, so each one moves focus and is read out again. */
@@ -26,8 +27,7 @@ function focusField(root: HTMLElement | null, id: string | undefined) {
   const target = field.matches(FOCUSABLE)
     ? field
     : field.querySelector<HTMLElement>('[role="checkbox"], input');
-  target?.focus({ preventScroll: true });
-  (target ?? field).scrollIntoView?.({ block: "nearest" });
+  bringIntoView(target ?? field);
 }
 
 /** Opens the folded parts of a form that hold a message, so none is hidden. */
@@ -102,7 +102,11 @@ export function useFormChecks({
   const focusFirst = useEffectEvent(() => {
     const ids = Object.keys(checks.byId);
     openFoldedParts(ids);
-    focusField(rootRef.current, ids[0]);
+    if (ids.length > 0) {
+      focusField(rootRef.current, ids[0]);
+    } else if (rootRef.current) {
+      showFirstMessage(rootRef.current);
+    }
   });
   useEffect(() => {
     if (checks.attempt) {
