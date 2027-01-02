@@ -69,6 +69,7 @@ export const OTHER_ARGUMENTS: Given = {
   isOperationStalled: [0, 0],
   isPortalNavItemActive: ["/portal/queries"],
   isQueryCalendarOpen: ["month"],
+  isSameNumber: ["Z1000012"],
   parseVisitDate: [Date.UTC(2040, 0, 1)],
   readCashfreeLink: [{ amountMinor: 100, linkId: "cit_1" }],
   readField: ["name"],
