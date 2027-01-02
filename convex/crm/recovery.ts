@@ -465,16 +465,18 @@ async function leftUnfinished<Row extends StartedRow>(
   const read = async (
     place: LeftPlace | null,
     steps: number,
-    rows: readonly Row[]
+    sofar: readonly Row[]
   ): Promise<{ next: LeftPlace | null; rows: readonly Row[] }> => {
-    if (!place || steps === 0 || rows.length >= LEFT_ROWS) {
-      return { next: place, rows };
+    if (!place || steps === 0 || sofar.length >= LEFT_ROWS) {
+      return { next: place, rows: sofar };
     }
     if (place.upTo === null) {
-      return await read(await nextStarter(ctx, work, mine, place.starter), steps - 1, rows);
+      return await read(await nextStarter(ctx, work, mine, place.starter), steps - 1, sofar);
     }
-    const found = await rowsOfStarter(work, place, LEFT_ROWS - rows.length);
-    return found ? await read(found.place, steps, [...rows, ...found.rows]) : { next: place, rows };
+    const found = await rowsOfStarter(work, place, LEFT_ROWS - sofar.length);
+    return found
+      ? await read(found.place, steps, [...sofar, ...found.rows])
+      : { next: place, rows: sofar };
   };
   const { next, rows } = await read(from, LEFT_STARTERS, []);
   // One sign-in can have had two staff records, and only the work of a deleted one is left over.
