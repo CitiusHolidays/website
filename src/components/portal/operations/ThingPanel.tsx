@@ -4,9 +4,11 @@ import { ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
 import {
   type ComponentType,
+  type ReactNode,
   type RefObject,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -24,7 +26,7 @@ import { hasOwnKey } from "@/lib/runtimeValues";
 import { lookUp } from "./lookUp";
 import { OfflineNotice } from "./OfflineNotice";
 import { canGoBack, type Thing, tripHref } from "./operationsAddress";
-import { useOperations } from "./operationsContext";
+import { OperationsContext, type OperationsState, useOperations } from "./operationsContext";
 import { focusAfterPanel, rememberOpener } from "./panelOpener";
 import { AddPersonPanel } from "./panels/AddPersonPanel";
 import { BringInPanel } from "./panels/BringInPanel";
@@ -193,6 +195,27 @@ function TripThing({ thing, titleId, withClose }: ShownThingProps) {
 
 const ABOUT_MANAGERS = new Set(["manager", "tourManager"]);
 
+/**
+ * One opening of a panel. Somebody can leave it while it saves, open the same one again and type: the
+ * late answer to the first save then leaves the new words alone.
+ */
+function OneOpening({ children }: { children: ReactNode }) {
+  const operations = useOperations();
+  const { finish } = operations;
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
+  const value = useMemo<OperationsState>(() => {
+    const isLeft = () => !isHere.current;
+    return { ...operations, finish: (options) => finish(options, isLeft()), isLeft };
+  }, [finish, operations]);
+  return <OperationsContext value={value}>{children}</OperationsContext>;
+}
+
 /** One thing with its head, as the side panel holds it. */
 export function ShownThing(props: ShownThingProps) {
   const { reader } = useOperations();
@@ -200,9 +223,11 @@ export function ShownThing(props: ShownThingProps) {
     return <PanelMessage>This is not here any more, or you may not open it.</PanelMessage>;
   }
   return (
-    <PanelWork>
-      {props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />}
-    </PanelWork>
+    <OneOpening key={props.thing.key}>
+      <PanelWork>
+        {props.thing.kind in LOOSE_PANELS ? <LooseThing {...props} /> : <TripThing {...props} />}
+      </PanelWork>
+    </OneOpening>
   );
 }
 

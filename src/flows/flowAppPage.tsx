@@ -274,6 +274,8 @@ export function holdWrites({ client }: Pick<Backend, "client">, refused?: Error)
   const end = () => Object.assign(client, { action, mutation });
   return {
     asked: () => asked,
+    /** What comes from now on goes through. What waits already goes on waiting. */
+    holdNoMore: end,
     letGo: () => {
       end();
       answer.resolve();

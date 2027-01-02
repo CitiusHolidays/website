@@ -204,7 +204,7 @@ function useSeenPeople(people: readonly PersonLine[]) {
 
 /** One change for everybody who is ticked. */
 export function SeveralPanel({ id }: { id: string }) {
-  const { finish } = useOperations();
+  const { finish, isLeft } = useOperations();
   const { chosen } = usePeopleView(id);
   const people = useTableLines(id).lines.filter(({ person }) => chosen.has(person.id));
   const seen = useSeenPeople(people);
@@ -305,14 +305,19 @@ export function SeveralPanel({ id }: { id: string }) {
         });
         const more = left.length > NAMED ? ` and ${left.length - NAMED} more` : "";
         toldRef.current = Object.fromEntries(left.map(({ now, personId }) => [personId, now]));
-        changePeopleView(id, { chosen: new Set(left.map(({ personId }) => personId)) });
+        if (!isLeft()) {
+          changePeopleView(id, { chosen: new Set(left.map(({ personId }) => personId)) });
+        }
         throw new Error(
           `Someone else changed ${plural(left.length, "person", "people")} meanwhile, so nothing changed for them: ${kept.join(", ")}${more}. Check it, then press again to change them too.`
         );
       }
     });
     if (isSaved) {
-      changePeopleView(id, { chosen: new Set() });
+      // The same panel, opened again meanwhile, still needs the people it is about.
+      if (!isLeft()) {
+        changePeopleView(id, { chosen: new Set() });
+      }
       const hadIt = people.length - reached;
       const changed = plural(reached, "person", "people");
       finish({ message: `${changed} changed.${hadIt > 0 ? ` ${hadIt} had that already.` : ""}` });

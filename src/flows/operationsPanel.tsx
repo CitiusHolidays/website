@@ -131,6 +131,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     finish: () => {
       finished += 1;
     },
+    isLeft: () => false,
     mine: false,
     more: false,
     open: nothing,

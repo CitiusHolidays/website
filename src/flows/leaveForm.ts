@@ -244,32 +244,45 @@ export async function openForm(
     await onceStill(page.backend.idle, look);
   }
   const pressedOn: HTMLElement[] = [];
-  if (isLinked) {
-    const opener = await appears("A control on the page", () =>
-      [...document.querySelectorAll<HTMLElement>("main :is(a, button)")].find((one) => !isOff(one))
-    );
-    opener.focus();
-    pressedOn.push(...(thing ? [opener] : []));
+  const showThing = async () => {
     if (thing) {
       pushThing(thing);
     } else {
       window.history.pushState(null, "", form.address);
     }
     await onceStill(page.backend.idle, look);
+  };
+  if (isLinked) {
+    const opener = await appears("A control on the page", () =>
+      [...document.querySelectorAll<HTMLElement>("main :is(a, button)")].find((one) => !isOff(one))
+    );
+    opener.focus();
+    pressedOn.push(...(thing ? [opener] : []));
+    await showThing();
   }
-  for (const name of form.press) {
-    // biome-ignore lint/performance/noAwaitInLoops: one press opens what holds the next
-    const pressed = await page.button(name);
-    pressedOn.push(pressed);
-    pressed.focus();
-    press(pressed);
-    await onceStill(page.backend.idle, look);
-  }
+  const pressThrough = async () => {
+    for (const name of form.press) {
+      // biome-ignore lint/performance/noAwaitInLoops: one press opens what holds the next
+      const pressed = await page.button(name);
+      pressedOn.push(pressed);
+      pressed.focus();
+      press(pressed);
+      await onceStill(page.backend.idle, look);
+    }
+  };
+  await pressThrough();
   if (form.find) {
     await findInQuickSearch(form.find);
   }
   await onceStill(page.backend.idle, look);
-  return { page, pressedOn };
+  /** The same form once more on the same page, as somebody does who left it too soon. */
+  const openAgain = async () => {
+    if (isLinked) {
+      await showThing();
+    }
+    await pressThrough();
+  };
+  return { openAgain, page, pressedOn };
 }
 
 /** One form, left in every way: what went wrong, line by line. */
@@ -398,6 +411,15 @@ export async function leaveEveryWay(company: OpenCompany, form: LeftForm) {
         document.activeElement.blur();
       }
       await leave(second.pressedOn, "while it saves");
+      writes.holdNoMore();
+      await second.openAgain();
+      await workIn(form, true);
+      const typed = heldIn(placeOfForm());
+      writes.letGo();
+      await onceStill(second.page.backend.idle, () => [heldIn(placeOfForm())]);
+      if (heldIn(placeOfForm()) !== typed) {
+        faults.push("opened again after Leave, and the first save is answered: the words are gone");
+      }
     }
   } finally {
     answer.reject(new Error("The flow has no network"));
