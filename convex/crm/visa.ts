@@ -314,7 +314,7 @@ async function seenVisaFields(ctx: MutationCtx, record: Doc<"visaRecords">) {
       "Appointment Date",
       record.appointmentDate ?? traveller?.biometricAppointmentDate
     ),
-    notes: seenText("Notes", record.notes),
+    notes: seenText("Visa notes", record.notes),
     status: seenText("Visa Status", record.status),
   };
 }

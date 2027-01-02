@@ -34,6 +34,7 @@ const FIELDS_HERE = new Map([
   ["Early check-in", "Early check in"],
   ["Extension of Tour", "Stays longer"],
   ["Food Preference", "Food"],
+  ["Full Name", "Surname and given names"],
   ["Gender", "Man or woman"],
   ["Given Name", "Given names"],
   ["Guest cell number", "Phone, with country code"],

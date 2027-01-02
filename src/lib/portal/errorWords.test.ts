@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ConvexError } from "convex/values";
 import { errorAsSent, errorWords } from "./errorWords";
 import { mapMutationError } from "./runMutation";
 
+const THROWN_CODE = /ConvexError\("([A-Z_]+)"\)/g;
 const SENTENCE = /^[A-Z][a-z]+ .+\.$/;
 
 describe("What a person reads about a failure", () => {
@@ -36,6 +39,28 @@ describe("What a person reads about a failure", () => {
       expect(errorWords(new ConvexError(code))).toMatch(SENTENCE);
       expect(errorAsSent(new ConvexError(code))).toBe(code);
     }
+  });
+
+  test("is a sentence for every refusal of office check-in that staff can meet", () => {
+    // Each of these is worded where it is met, or reaches nobody.
+    const WORDED_ELSEWHERE = [
+      "ALREADY_CLOCKED_OUT",
+      "AWAY_REASON_NOT_NEEDED",
+      "ENFORCEMENT_CONFIRMATION_REQUIRED",
+      "GATEWAY_MISCONFIGURED",
+      "NOT_CLOCKED_IN",
+      "OFFICE_INACTIVE",
+      "SESSION_CLOSED",
+      "SESSION_LIMIT_REACHED",
+    ];
+    const folder = join(import.meta.dir, "../../../convex/crm");
+    const sources = ["officeCheckInAccess.ts", "officeCheckInAdmin.ts", "officeCheckIns.ts"].map(
+      (file) => readFileSync(join(folder, file), "utf8")
+    );
+    const thrown = [...sources.join("").matchAll(THROWN_CODE)].map(([, code]) => code);
+    expect(thrown).toContain("NO_OFFICE_ASSIGNED");
+    const silent = thrown.filter((code) => !errorWords(new ConvexError(code)));
+    expect(silent.filter((code) => !WORDED_ELSEWHERE.includes(code))).toEqual([]);
   });
 
   test.each([

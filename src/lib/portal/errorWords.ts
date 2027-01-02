@@ -41,8 +41,15 @@ const CODE = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
 const NEEDS_A_DEVELOPER =
   "Nothing was changed, because the saved setting of one of these features cannot be used. Ask a developer to repair it.";
 const CODE_WORDS = new Map([
+  ["ALREADY_REVIEWED", "Somebody decided on this check-in meanwhile. Close this and look again."],
+  ["CHECK_IN_NOT_FOUND", "This check-in was deleted meanwhile, so there is nothing to change."],
   ["CORRUPT_OPERATIONAL_CONTROL", NEEDS_A_DEVELOPER],
   ["FORBIDDEN", "You do not have access to change this. Ask Operations or an Admin."],
+  [
+    "NO_OFFICE_ASSIGNED",
+    "This person has no office yet, so their times cannot be saved. An Admin can choose one for them on this page, in Office setup under Staff. Then add the times again.",
+  ],
+  ["NO_STAFF_PROFILE", "Your staff profile is not active. Ask an Admin."],
   [
     "OPERATIONAL_CHANGE_SET_UNDO_UNAVAILABLE",
     "This change cannot be undone any more, because it was already undone or there is a newer change.",
