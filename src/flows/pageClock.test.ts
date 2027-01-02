@@ -137,3 +137,33 @@ test(
   },
   MINUTE_MS
 );
+
+/** It works outside this thread for a while, as a password's hash does, and nothing else tells of it. */
+const SCHEDULED = `
+  const { installHappyDom } = await import("./src/flows/browserGaps");
+  const { endOfWalk, installPageClock, settle } = await import("./src/flows/pageClock");
+  installHappyDom();
+  installPageClock();
+  const { convexTest } = await import("convex-test");
+  const { defineSchema, internalActionGeneric, makeFunctionReference, mutationGeneric } = await import("convex/server");
+  await import("./src/flows/flowBackend");
+  const done = [];
+  const slow = {
+    go: internalActionGeneric({ handler: async () => { await Bun.sleep(150); done.push("done"); } }),
+    start: mutationGeneric({ handler: async ({ scheduler }) => {
+      await scheduler.runAfter(0, makeFunctionReference("slow:go"));
+    } }),
+  };
+  const backend = convexTest({
+    modules: { "./_generated/api.js": async () => ({}), "./slow.ts": async () => slow },
+    schema: defineSchema({}),
+  });
+  await backend.mutation(makeFunctionReference("slow:start"), {});
+  await settle();
+  console.log(JSON.stringify([done, await endOfWalk()]));
+  process.exit(0);
+`;
+test("a page is not still while the backend goes on with something scheduled", async () => {
+  const { stderr, stdout } = await runChild("bun", ["-e", SCHEDULED], { cwd: ROOT });
+  expect(stdout.trim(), stderr).toBe(JSON.stringify([["done"], []]));
+});

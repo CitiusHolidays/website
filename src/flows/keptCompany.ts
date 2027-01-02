@@ -9,12 +9,15 @@ import { insideOf, keepDatabases } from "./browser/keptDatabase";
 export function kept<Made extends Pick<Company, "t">>(make: () => Promise<Made>) {
   const begin = async () => {
     const company = await make();
-    const { components, transactionManager } = await insideOf(company.t);
+    const { components, scheduler, transactionManager } = await insideOf(company.t);
     const databases = Object.values(components).map(({ db }) => db);
     const putBack = keepDatabases(databases);
     const { _lastCommitTs } = transactionManager;
     const moment = currentMoment();
     return () => {
+      if (scheduler.anyFunctionsRunning()) {
+        throw new Error("The last walk left a scheduled function running in this company");
+      }
       putBack();
       for (const db of databases) {
         // No walk is under way, so nobody reads on in a query of the last one.

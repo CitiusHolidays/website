@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { fromAny } from "@total-typescript/shoehorn";
 import { isRuntimeObject } from "@/lib/runtimeValues";
@@ -90,32 +91,62 @@ export function tellBackendApart(answer: () => boolean) {
 
 type Work = (...args: unknown[]) => void;
 
-/** A function that the backend scheduled goes on after its timer, until its promise is there. */
-function runScheduled(work: Work, args: readonly unknown[]) {
-  const end = begin("what the backend scheduled");
-  Promise.resolve(fromAny<(...given: unknown[]) => Promise<void>, Work>(work)(...args)).then(
-    end,
-    end
-  );
-}
-
 /**
  * What the backend sets for soon goes by the computer's clock: a function that waits for it holds up the
  * page, whose time stands still meanwhile. What it schedules for later comes when the page gets there.
  */
 function setBackendTimeout(work: Work, wait: number, args: readonly unknown[]) {
   if (wait > SOON_MS) {
-    return clockGlobals.setTimeout(() => runScheduled(work, args), wait);
+    return clockGlobals.setTimeout(work, wait, ...args);
   }
   const end = begin("a timer of the backend");
   const timer = setTimeout(() => {
-    runScheduled(work, args);
-    end();
+    try {
+      work(...args);
+    } finally {
+      end();
+    }
   }, wait);
   ends.set(timer, end);
   timer.unref();
   return timer;
 }
+interface Scheduler {
+  add: (running: Promise<void>) => void;
+}
+/**
+ * convex-test starts what was scheduled in a timer that says nothing of when it ends, and keeps its own
+ * list of what runs. Each backend is met here before it starts the first, and its list is counted.
+ */
+function countScheduledFunctions() {
+  const met = new WeakSet<Scheduler>();
+  const count = (scheduler: Scheduler) => {
+    met.add(scheduler);
+    const { add } = scheduler;
+    scheduler.add = (running) => {
+      add.call(scheduler, running);
+      // A fault of it goes on to whoever hears of those that nobody caught.
+      running.finally(begin("what the backend scheduled"));
+    };
+  };
+  const { run } = AsyncLocalStorage.prototype;
+  function counted<Store, Result, Args extends unknown[]>(
+    this: AsyncLocalStorage<Store>,
+    store: Store,
+    work: (...args: Args) => Result,
+    ...args: Args
+  ) {
+    if (isRuntimeObject(store) && "components" in store && "scheduler" in store) {
+      const scheduler = fromAny<Scheduler, unknown>(store.scheduler);
+      if (!met.has(scheduler)) {
+        count(scheduler);
+      }
+    }
+    return run.call(this, store, () => work(...args));
+  }
+  AsyncLocalStorage.prototype.run = fromAny<typeof run, unknown>(counted);
+}
+
 /** By what a timer or an immediate of the computer is known: what to do when it is called off. */
 const ends = new WeakMap<object, () => void>();
 type TimerLike = Parameters<typeof clearImmediate>[0] | Parameters<typeof clearTimeout>[0];
@@ -301,6 +332,7 @@ export function installPageClock() {
     globalThis.Worker = countedWorker(globalThis.Worker);
   }
   countLateCode();
+  countScheduledFunctions();
   noteListeners(globalThis.window);
   noteListeners(globalThis.document);
 }
