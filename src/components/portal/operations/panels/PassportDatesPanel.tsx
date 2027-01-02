@@ -351,6 +351,7 @@ function DatesForm({
         return send();
       }}
       problems={problems}
+      saving={isSaving}
     >
       <div className="ops-form-fields">
         <h3 className="ops-panel-say">{name}</h3>

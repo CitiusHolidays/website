@@ -63,7 +63,7 @@ async function office(queryType: (typeof QUERY_TYPES)[number]) {
 }
 
 type Office = Awaited<ReturnType<typeof office>>;
-type Assign = (office: Office, staffId: Id<"staffUsers">) => Promise<{ id: string }>;
+type Assign = (office: Office, staffId: Id<"staffUsers">) => Promise<object>;
 
 const ASSIGNMENTS: [modal: string, people: keyof ReturnType<typeof assigneeRoles>, Assign][] = [
   [
