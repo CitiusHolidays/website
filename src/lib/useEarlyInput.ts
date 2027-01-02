@@ -95,9 +95,8 @@ function filledBefore(root: HTMLElement, drawing: Drawing | null) {
  * else on the page changes at that moment, React draws the form again without a word, and the words and
  * the cursor are brought over from the one it replaced.
  *
- * Use it in every form that the server draws. The form carries `data-early-input={name}`, and a `<form>`
- * also `method="dialog"`: sent before its scripts are there, it then does nothing. Any other method
- * would put its fields in the address bar.
+ * Use it in every form that the server draws. The form carries `data-early-input={name}`; what it does
+ * when it is sent before its scripts are there is `PRIVATE_FORM`'s to say.
  */
 export function useEarlyInput(
   name: string,

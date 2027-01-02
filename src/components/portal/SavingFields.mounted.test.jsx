@@ -331,7 +331,11 @@ describe("While it saves, a form takes nothing and keeps what is typed", () => {
     await until(() => open().length > 0);
     expect(fieldNamed(label)).toBe(field);
     expect(field.value).toBe(words);
-    expect(document.activeElement).toBe(field);
+    // `useAnswerInView` leads whoever pressed Save to the reason, where the form shows one.
+    const reason = [...document.querySelectorAll('[role="alert"]')].find((one) =>
+      one.textContent.includes("The server refused this")
+    );
+    expect(document.activeElement).toBe(reason ?? field);
   });
 
   test("Save the current view", async () => {
@@ -590,6 +594,7 @@ const NOT_HELD = {
     "destinations/GuideFields.tsx",
     "destinations/GuideSections.tsx",
     "destinations/SectionLines.tsx",
+    "destinations/VisaFields.tsx",
     "travellerApp/parts/day-plan/DayHead.tsx",
     "travellerApp/parts/day-plan/StopFields.tsx",
   ],

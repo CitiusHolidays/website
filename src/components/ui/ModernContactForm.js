@@ -463,7 +463,6 @@ function ContactEnquiryForm({ form }) {
       className="space-y-7"
       data-early-input="contact"
       hidden={submitted}
-      method="dialog"
       noValidate
       onSubmit={onSubmit}
       ref={formRef}

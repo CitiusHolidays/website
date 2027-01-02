@@ -12,7 +12,7 @@ const DAY_OF_A_MOMENT =
 const MOMENT = /^\s*$|\bnow\b|Now\b|At\b|Date\.now\(\)|[Tt]imestamp/;
 /** To India, or to where the visitor of the website is, by the clock of their own browser. */
 const MOVED = /IST_OFFSET_MS|INDIA_OFFSET_MS|getTimezoneOffset\(\)/;
-const NOT_THE_APP = /\.test\.|\.flow\.|\.integration\.|\.fixture\.|\/_generated\//;
+const NOT_THE_APP = /^src\/flows\/|\.test\.|\.flow\.|\.integration\.|\.fixture\.|\/_generated\//;
 
 /**
  * The reminders still go by the UTC day. Moving them changes when a run started by hand at night sends

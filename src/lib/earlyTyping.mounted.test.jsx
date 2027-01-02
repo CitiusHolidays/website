@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act } from "react";
+import { EARLY_FORM_PATH } from "@/lib/privateForm";
 import { getContactIntentPrefill } from "@/lib/public/contactIntent";
 
 /** Every form that the server draws, typed in before React starts. */
@@ -250,6 +251,8 @@ test.each([
   ["Sign-in", () => <parts.AuthLogin variantId="guest" />],
 ])("%s sent before the scripts stays where it is, with nothing in the address", (_name, page) => {
   draw(page());
-  // A browser does nothing with such a form. With any other method it opens the address with its fields.
-  expect(document.querySelector("form").getAttribute("method")).toBe("dialog");
+  // `PRIVATE_FORM`: held until its scripts answer, and even then its fields never go in the address.
+  const form = document.querySelector("form");
+  expect(form.getAttribute("method")).toBe("post");
+  expect(form.getAttribute("action")).toBe(EARLY_FORM_PATH);
 });

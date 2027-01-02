@@ -827,6 +827,14 @@ describe("Flight spreadsheet imports", () => {
     );
   });
 
+  test("Keeps two flights whose number is not known yet, unless the rows say all the same", () => {
+    const unknown = DAY_ONE.with(2, "-");
+    const later = unknown.with(3, "18:00").with(5, "20:00");
+    const { groups, repeated } = flightSheet(unknown, later, unknown);
+    expect(groups[0].segments.map(({ departTime }) => departTime)).toEqual(["10:00", "18:00"]);
+    expect(repeated.map(({ sourceRowNumber }) => sourceRowNumber)).toEqual([4]);
+  });
+
   // Date, airline, number, departure, from, arrival, to, duration, transit.
   const DETAILS = [1, 3, 5, 7, 8];
 

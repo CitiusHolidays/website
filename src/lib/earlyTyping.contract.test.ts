@@ -7,7 +7,6 @@ const BROWSER_HOLDS_IT = /\sdefault(?:Value|Checked)\b/;
 /** A field whose value React holds. What is typed before React starts is lost to the form behind it. */
 const holdsAField = (source: string) =>
   (source.match(FIELD) ?? []).some((field) => VALUE.test(field) && !BROWSER_HOLDS_IT.test(field));
-const FORM = /<form\b(?:=>|[^>])*>/g;
 const HANDS_OVER = /\buseEarlyInput\(/;
 
 /** Fields the server never draws: nobody can type in them before the scripts are there. */
@@ -34,15 +33,6 @@ test("Every public form hears what was typed before its scripts, or is drawn aft
   // A new name here: call `useEarlyInput` in it. List it only when the server's HTML has no such field.
   expect(silent.filter((file) => !(file in DRAWN_LATER))).toEqual([]);
   expect(Object.keys(DRAWN_LATER).filter((file) => !files.has(file))).toEqual([]);
-});
-
-test("A form that the server draws does nothing when it is sent before its scripts", () => {
-  const forms = held
-    .filter(([, source]) => HANDS_OVER.test(source))
-    .flatMap(([file, source]) => (source.match(FORM) ?? []).map((form) => ({ file, form })));
-  expect(forms.length).toBeGreaterThan(1);
-  // Any other method opens the page again with the fields in its address, a password too.
-  expect(forms.filter(({ form }) => !form.includes('method="dialog"'))).toEqual([]);
 });
 
 test.each([

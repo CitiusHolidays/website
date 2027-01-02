@@ -2125,16 +2125,17 @@ const otherDetails = (left: ImportedFlightSegment, right: ImportedFlightSegment)
 
 /**
  * One flight number on one day between the same two places is one flight, however it is typed. Without
- * a day, only a row that says all the same is.
+ * a day or a number ("-" until it is known), only a row that says all the same is.
  */
 function isSameFlight(left: ImportedFlightSegment, right: ImportedFlightSegment) {
   const day = flightDay(left.dateLabel);
+  const number = flightCode(left.flightNumber);
   return (
-    flightCode(left.flightNumber) === flightCode(right.flightNumber) &&
+    number === flightCode(right.flightNumber) &&
     day === flightDay(right.dateLabel) &&
     flightCode(left.origin) === flightCode(right.origin) &&
     flightCode(left.destination) === flightCode(right.destination) &&
-    (day !== "" || otherDetails(left, right).length === 0)
+    ((day !== "" && number !== "") || otherDetails(left, right).length === 0)
   );
 }
 
