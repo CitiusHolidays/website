@@ -779,6 +779,6 @@ describe("the trip's pictures", () => {
       target: { kind: "existing", travellerId: guest._id },
     });
     expect((await look())?.noted).toBeNull();
-    expect((await h.all("travellers"))[0].visaDeskExpiryDate).toBeUndefined();
+    expect(await h.t.run((ctx) => ctx.db.query("passportVisaDeskChecks").collect())).toEqual([]);
   });
 });
