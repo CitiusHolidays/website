@@ -16,6 +16,7 @@ import { getContactIntentPrefill } from "@/lib/public/contactIntent";
 import { useEarlyInput, useFieldsOnBack } from "@/lib/useEarlyInput";
 import { formatContactSubmissionError, readJsonError } from "@/lib/userFacingErrors";
 import AnimatedSubmitButton from "./AnimatedSubmitButton";
+import { EarlyPress } from "./EarlyPress";
 import TurnstileWidget from "./TurnstileWidget";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -633,7 +634,10 @@ function ContactEnquiryForm({ form }) {
         />
       ) : null}
 
-      <AnimatedSubmitButton isSubmitting={buttonState === "processing"} state={buttonState} />
+      <div className="relative">
+        <AnimatedSubmitButton isSubmitting={buttonState === "processing"} state={buttonState} />
+        <EarlyPress className="mt-1 text-public-ink/85" />
+      </div>
     </form>
   );
 }

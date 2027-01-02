@@ -19,6 +19,7 @@ import { type SacredSite, SITES } from "@/data/sacredBharat/sites";
 import { getSite, sitePoints } from "@/lib/sacredBharat/catalogue";
 import { scorePassport } from "@/lib/sacredBharat/scoring";
 import { useEarlyInput } from "@/lib/useEarlyInput";
+import { EarlyPress } from "../../ui/EarlyPress";
 import SacredMap from "../map/SacredMap";
 import type { LampMapHandle } from "../map/types";
 import { changeFilter, readFilter, useFilter } from "./filter";
@@ -132,11 +133,14 @@ export function Filters({ found }: { found: number }) {
           </button>
         ))}
       </fieldset>
-      <p className={styles.found} role="status">
-        {found === PLACE_COUNT && `${PLACE_COUNT} places`}
-        {found === 0 && "No place found. Try a city or a state."}
-        {found > 0 && found < PLACE_COUNT && `${counted(found, "place")} found`}
-      </p>
+      <div className="relative">
+        <p className={styles.found} role="status">
+          {found === PLACE_COUNT && `${PLACE_COUNT} places`}
+          {found === 0 && "No place found. Try a city or a state."}
+          {found > 0 && found < PLACE_COUNT && `${counted(found, "place")} found`}
+        </p>
+        <EarlyPress className="text-left text-public-muted" />
+      </div>
     </search>
   );
 }

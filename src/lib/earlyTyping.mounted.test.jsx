@@ -247,6 +247,30 @@ test("The list of sacred places follows a search typed before the scripts", asyn
 });
 
 test.each([
+  ["Contact", "form", () => <parts.ContactForm initialValues={{ message: "", subject: "" }} />],
+  ["Sign-in", "form", () => <parts.AuthLogin variantId="guest" />],
+  ["Places", "search", () => <parts.Places />],
+])(
+  "%s has a hidden line for an early press, which is gone once it is ready",
+  async (_name, area, page) => {
+    const start = draw(page());
+    const lines = () => [...document.querySelectorAll("[data-early-press]")];
+    expect(document.querySelectorAll(`${area} [role="status"] > [data-early-press]`)).toHaveLength(
+      1
+    );
+    expect(lines().every(({ hidden }) => hidden)).toBe(true);
+    // As the script of the page does it.
+    for (const line of lines()) {
+      line.hidden = false;
+    }
+    await start();
+    expect(lines()).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(signIns).toEqual([]);
+  }
+);
+
+test.each([
   ["Contact", () => <parts.ContactForm initialValues={{ message: "", subject: "" }} />],
   ["Sign-in", () => <parts.AuthLogin variantId="guest" />],
 ])("%s sent before the scripts stays where it is, with nothing in the address", (_name, page) => {

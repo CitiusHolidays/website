@@ -7,6 +7,7 @@ import { useReducer, useRef, useState } from "react";
 import { Button } from "@/components/ui/application-button";
 import { isPhoneNumber, PHONE_NUMBER_MESSAGE } from "@/lib/contact/phoneNumber";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { PRIVATE_FORM } from "@/lib/privateForm";
 import { formatProfileUpdateError, readJsonError } from "@/lib/userFacingErrors";
 import { ACCOUNT_CONTAINER_VARIANTS, ProfileAlert, ProfileField, ProfileInput } from "./AccountUi";
 import { PhoneMessagesChoice } from "./PhoneMessagesChoice";
@@ -256,6 +257,7 @@ export function AccountProfilePanel({ phoneMessages = false, user }) {
 
   return (
     <m.form
+      {...PRIVATE_FORM}
       animate="visible"
       aria-busy={isSavingProfile}
       className="account-card overflow-hidden rounded-sm"

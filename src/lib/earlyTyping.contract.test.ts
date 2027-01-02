@@ -14,14 +14,14 @@ const DRAWN_LATER = {
   "app/(auth)/auth/forgot-password/page.client.js": "reads the address first, in the browser",
   "app/(auth)/auth/reset-password/page.client.js": "reads the address first, in the browser",
   "components/account/AccountDeletionSection.tsx": "opens with a press",
-  "components/account/AccountUi.js": "the account is read in the browser",
-  "components/account/PhoneMessagesChoice.tsx": "the account is read in the browser",
+  "components/account/AccountUi.js": "details, reminder and payment phone each open with a press",
+  "components/account/PhoneMessagesChoice.tsx": "stands in the details, which open with a press",
   "components/eventPhotoBooth/EventPhotoBooth.tsx": "the booth is read in the browser",
   "components/sacredBharat/passport/LeaderboardLive.tsx": "a late part",
   "components/sacredBharat/passport/PlaceRow.tsx": "opens with a press",
   "components/travelerFeedback/TravelerFeedbackForm.tsx": "its key is in the address's hash",
   "components/ui/application-field.tsx": "the field itself, its form decides",
-  "components/ui/ChatbotComposer.js": "a late part",
+  "components/ui/ChatbotComposer.js": "opens with a press",
   "components/ui/ConciergeContactHandoff.js": "opens with a press",
 };
 
