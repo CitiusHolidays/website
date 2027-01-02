@@ -1393,6 +1393,51 @@ tr:has([data-record-opener][aria-current="true"]) > td {
   );
 }
 
+/* Lengths with a unit, so that the headings below can reckon with them. */
+@property --window-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1280px;
+}
+
+@property --text-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
+}
+
+/* Enlarged text can make one word of a heading wider than its column. It is then parted with a hyphen.
+   The first number of the limit is how long a word has to be for that: 62 letters at the usual text size,
+   so nothing changes there, and 6 once the text is half as large again or fills a phone. */
+html:not(:has(.portal-shell)) {
+  --window-width: 100vw;
+  --text-size: 1rem;
+}
+
+html:not(:has(.portal-shell)) :is(h1, h2, h3, h4) {
+  overflow-wrap: break-word;
+  hyphenate-limit-chars: calc(
+      6 +
+      7 *
+      max(
+        0,
+        min(
+          2 *
+          (tan(atan2(var(--window-width), var(--text-size))) - 16),
+          24 -
+          tan(atan2(var(--text-size), 1px))
+        )
+      )
+    )
+    3 3;
+}
+
+@supports (hyphenate-limit-chars: 6) {
+  html:not(:has(.portal-shell)) :is(h1, h2, h3, h4) {
+    hyphens: auto;
+  }
+}
+
 /* In the text's size, as the bar it stands above: enlarged text shows that bar on a wider screen too. */
 @media (width < 48rem) {
   .safe-area-fixed-corner.mobile-bottom-bar-offset,

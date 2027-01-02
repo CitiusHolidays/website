@@ -62,11 +62,11 @@ export default function BoardingPass() {
         <div
           className={cn(
             sections.pass,
-            "relative grid rounded-[2rem] bg-public-surface shadow-[0_30px_80px_-40px_color-mix(in_oklch,var(--color-public-night)_45%,transparent),inset_0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_8%,transparent)] lg:grid-cols-12"
+            "relative grid grid-cols-1 rounded-[2rem] bg-public-surface shadow-[0_30px_80px_-40px_color-mix(in_oklch,var(--color-public-night)_45%,transparent),inset_0_0_0_1px_color-mix(in_oklch,var(--color-public-ink)_8%,transparent)] lg:grid-cols-12"
           )}
         >
           <Arrivals />
-          <div className="p-7 sm:p-10 lg:col-span-8 lg:p-14">
+          <div className="p-[min(1.75rem,8.75vw)] sm:p-10 lg:col-span-8 lg:p-14">
             <div aria-hidden="true" className="flex items-center gap-4 text-public-muted">
               <span className="font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
                 BOM CCU BLR
@@ -91,7 +91,7 @@ export default function BoardingPass() {
             </PublicContactCta>
           </div>
 
-          <div className="relative border-public-ink/15 border-t border-dashed p-7 sm:p-10 lg:col-span-4 lg:border-t-0 lg:border-l lg:p-12">
+          <div className="relative border-public-ink/15 border-t border-dashed p-[min(1.75rem,8.75vw)] sm:p-10 lg:col-span-4 lg:border-t-0 lg:border-l lg:p-12">
             <h3 className="font-heading font-semibold text-lg text-public-night">
               Or call the office nearest you
             </h3>

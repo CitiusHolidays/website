@@ -58,10 +58,11 @@ function pageLinkLabel(service) {
 
 /**
  * Number, title, toggle; from lg the one-line description sits between title and toggle. Below
- * 20rem (a phone at 200% zoom) the title takes a line of its own, clear of the toggle.
+ * 20rem (a phone at 200% zoom) the title takes a line of its own, clear of the toggle. The title never
+ * gets less room than its longest word, whatever the description beside it would like.
  */
 const ROW_GRID =
-  "grid grid-cols-[2.75rem_minmax(0,1fr)_1.5rem] gap-x-3 max-[19.99rem]:gap-y-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 lg:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,17rem)_1.5rem] lg:gap-x-6";
+  "grid grid-cols-[min(2.75rem,14vw)_minmax(0,1fr)_min(1.5rem,7.5vw)] gap-x-[min(0.75rem,3.75vw)] max-[19.99rem]:gap-y-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 lg:grid-cols-[4.5rem_minmax(min-content,1fr)_minmax(0,17rem)_1.5rem] lg:gap-x-6";
 
 const ROW_TYPE =
   "font-heading text-[clamp(1.4rem,3.1vw,2.6rem)] leading-[1.08] tracking-[-0.035em]";
@@ -99,7 +100,7 @@ function ServiceRow({ ink, isOpen, number, onToggle, service }) {
         </p>
         <Plus
           aria-hidden="true"
-          className={`mt-[0.1rem] size-6 text-public-night transition-transform duration-200 ease-out motion-reduce:transition-none max-[19.99rem]:col-start-3 lg:mt-2.5 ${isOpen ? "rotate-45" : ""}`}
+          className={`mt-[0.1rem] size-[min(1.5rem,7.5vw)] text-public-night transition-transform duration-200 ease-out motion-reduce:transition-none max-[19.99rem]:col-start-3 lg:mt-2.5 ${isOpen ? "rotate-45" : ""}`}
           strokeWidth={1.75}
         />
       </div>

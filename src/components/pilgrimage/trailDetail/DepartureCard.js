@@ -84,7 +84,7 @@ export default function DepartureCard({ trail }) {
       aria-labelledby="trail-departures-title"
       className="public-enter w-full max-w-[22rem] rounded-[1.5rem] bg-[#f7f0e1] p-5 text-[0.9rem] text-public-ink shadow-[0_40px_90px_-30px_rgb(4_12_48/0.6)] ring-1 ring-[#e6d9bd] [--public-enter-delay:120ms] sm:p-6"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2
           className="flex items-center gap-2 font-heading font-semibold text-public-night text-xl tracking-[-0.02em]"
           id="trail-departures-title"

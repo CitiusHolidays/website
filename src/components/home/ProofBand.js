@@ -84,7 +84,12 @@ export default function ProofBand() {
         aria-hidden="true"
         className="absolute inset-0 -z-10 bg-[radial-gradient(60%_70%_at_78%_45%,color-mix(in_oklch,var(--color-public-blue)_70%,transparent),transparent_70%),radial-gradient(40%_40%_at_10%_100%,color-mix(in_oklch,var(--color-public-blue)_35%,transparent),transparent_70%)]"
       />
-      <div className={cn(PUBLIC_FRAME, "grid gap-16 lg:grid-cols-12 lg:items-center lg:gap-10")}>
+      <div
+        className={cn(
+          PUBLIC_FRAME,
+          "grid grid-cols-1 gap-16 lg:grid-cols-12 lg:items-center lg:gap-10"
+        )}
+      >
         <div className="lg:col-span-5">
           <h2
             className="max-w-[15ch] text-balance font-heading font-semibold text-[clamp(2.1rem,4.4vw,4rem)] leading-[1.02] tracking-[-0.04em]"

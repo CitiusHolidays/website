@@ -71,7 +71,9 @@ export default function TrailBooking({ trail }) {
       id="trail-booking"
     >
       <div aria-hidden="true" className={`${PUBLIC_DOODLE_LAYER} -z-10 opacity-60`} />
-      <div className={`${PUBLIC_FRAME} grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-16`}>
+      <div
+        className={`${PUBLIC_FRAME} grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-center lg:gap-16`}
+      >
         <div className="lg:col-span-6">
           <h2
             className="text-balance font-heading font-semibold text-[clamp(2rem,4vw,3.5rem)] leading-[1.04] tracking-[-0.035em]"
