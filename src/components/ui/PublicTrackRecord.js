@@ -23,7 +23,7 @@ export default function PublicTrackRecord({ id, note }) {
         className={`${PUBLIC_FRAME} grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end lg:gap-12`}
       >
         <h2
-          className="wrap-break-word max-w-[24ch] text-balance font-heading font-semibold text-[clamp(1.85rem,3.6vw,3.2rem)] text-public-ink/42 leading-[1.1] tracking-[-0.03em] lg:col-span-8"
+          className="wrap-break-word max-w-[24ch] text-balance font-heading font-semibold text-[clamp(min(1.85rem,13vw),3.6vw,3.2rem)] text-public-ink/42 leading-[1.1] tracking-[-0.03em] lg:col-span-8"
           id={titleId}
         >
           Over <span className="text-public-night">{statValue("Years in Business")} years</span>,

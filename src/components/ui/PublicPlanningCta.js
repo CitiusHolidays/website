@@ -34,7 +34,7 @@ export default function PublicPlanningCta({
       <div className={`${PUBLIC_FRAME} grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start`}>
         <div className="lg:col-span-7">
           <h2
-            className="wrap-break-word max-w-[16ch] text-balance font-heading font-semibold text-[clamp(2.25rem,4.8vw,4.1rem)] text-public-night leading-[1.03] tracking-[-0.035em]"
+            className="wrap-break-word max-w-[16ch] text-balance font-heading font-semibold text-[clamp(min(2.25rem,13.3vw),4.8vw,4.1rem)] text-public-night leading-[1.03] tracking-[-0.035em]"
             id="planning-cta-title"
           >
             {title}

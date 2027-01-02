@@ -37,6 +37,11 @@ for (const [name, body, fault] of [
     "parted without a hyphen",
   ],
   [
+    "a word that is left to the browser's own hyphens",
+    '<h2 style="width:5ch;hyphens:auto;overflow-wrap:break-word">conferences</h2>',
+    "parted without a hyphen",
+  ],
+  [
     "a heading past the window",
     '<h1 style="white-space:nowrap">Conferences, meetings and incentives</h1>',
     "out of its box",
@@ -60,7 +65,7 @@ for (const [name, body, fault] of [
 
 test("@layout the large-text rules let sound words pass", async ({ page }) => {
   await page.setContent(
-    drawn(`<h2 style="width:7ch;hyphens:auto;overflow-wrap:break-word">Conferences</h2>
+    drawn(`<h2 style="width:12ch;overflow-wrap:break-word">Conferences</h2>
       <h2 style="width:7ch">Con&shy;ferences</h2><h3>Two words</h3>
       <div style="width:3ch;overflow:auto"><p>₹98,000</p></div><p style="background:#eee">₹98,000</p>`)
   );

@@ -236,7 +236,7 @@ export default function WindowStage() {
             <div className={PUBLIC_FRAME}>
               <div className="max-w-[36rem]">
                 <h1
-                  className="max-w-[16ch] text-balance font-heading font-semibold text-[clamp(1.9rem,3.9vw,3.5rem)] text-white leading-[1.02] tracking-[-0.04em]"
+                  className="max-w-[16ch] text-balance font-heading font-semibold text-[clamp(min(1.9rem,17.1vw),3.9vw,3.5rem)] text-white leading-[1.02] tracking-[-0.04em]"
                   id="home-title"
                 >
                   Wherever you&apos;re headed, we plan the whole trip.

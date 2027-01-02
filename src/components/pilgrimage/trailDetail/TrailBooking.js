@@ -76,7 +76,7 @@ export default function TrailBooking({ trail }) {
       >
         <div className="lg:col-span-6">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,4vw,3.5rem)] leading-[1.04] tracking-[-0.035em]"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),4vw,3.5rem)] leading-[1.04] tracking-[-0.035em]"
             id="trail-booking-title"
           >
             {copy.title}

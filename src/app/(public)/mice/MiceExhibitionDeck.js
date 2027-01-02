@@ -41,7 +41,7 @@ export default function MiceExhibitionDeck({ items }) {
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div className="max-w-[38rem]">
             <h2
-              className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
+              className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
               id="mice-exhibition-title"
             >
               Past trips and events
@@ -112,7 +112,7 @@ export default function MiceExhibitionDeck({ items }) {
           </button>
 
           <figure className="lg:col-span-8">
-            <div className="public-media-edge overflow-hidden border border-public-ink/10 bg-public-surface p-[min(0.625rem,2.6vw)] sm:p-3.5">
+            <div className="public-media-edge overflow-hidden border border-public-ink/10 bg-public-surface p-[min(0.625rem,3.125vw)] sm:p-3.5">
               <div className="relative aspect-[16/10] overflow-hidden rounded-[calc(var(--radius-public-media)-0.5rem)] bg-public-ink/5">
                 {items.map((item, idx) => (
                   <div
@@ -136,7 +136,7 @@ export default function MiceExhibitionDeck({ items }) {
                 ))}
               </div>
 
-              <figcaption className="flex flex-col justify-between gap-2 px-[min(0.5rem,2.1vw)] pt-4 pb-1 sm:flex-row sm:items-baseline">
+              <figcaption className="flex flex-col justify-between gap-2 px-[min(0.5rem,2.5vw)] pt-4 pb-1 sm:flex-row sm:items-baseline">
                 <div>
                   <p className="wrap-break-word font-heading font-semibold text-public-night text-xl tracking-[-0.02em]">
                     {current.location}
@@ -195,7 +195,7 @@ export default function MiceExhibitionDeck({ items }) {
                   onClick={() => setActiveIndex(idx)}
                   type="button"
                 >
-                  <span className="relative block size-[min(2.75rem,11.3vw)] shrink-0 overflow-hidden rounded-lg bg-public-ink/5">
+                  <span className="relative block size-[min(2.75rem,13.75vw)] shrink-0 overflow-hidden rounded-lg bg-public-ink/5">
                     <Image
                       alt=""
                       className={cn("object-cover", item.objectPosition)}

@@ -307,7 +307,7 @@ function MoreFromJournal({ posts }) {
       <div className={PUBLIC_FRAME}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em]"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em]"
             id="journal-more-title"
           >
             More stories
@@ -384,7 +384,7 @@ async function PostContent({ params }) {
               {JOURNAL_NAME}
             </Link>
           </nav>
-          <h1 className="public-enter mt-8 max-w-[20ch] text-balance font-heading font-semibold text-[clamp(2.5rem,6vw,5.25rem)] text-white leading-[1] tracking-[-0.045em]">
+          <h1 className="public-enter mt-8 max-w-[20ch] text-balance font-heading font-semibold text-[clamp(min(2.5rem,13vw),6vw,5.25rem)] text-white leading-[1] tracking-[-0.045em]">
             {post.title}
           </h1>
           {standfirst ? (

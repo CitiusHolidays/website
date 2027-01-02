@@ -12,7 +12,7 @@ import { kailashTestimonials } from "../../data/trails";
 
 function Testimonial({ testimonial }) {
   return (
-    <figure className="wrap-break-word flex h-full flex-col rounded-[1.75rem] bg-public-surface p-[min(1.75rem,7.2vw)] ring-1 ring-public-ink/10 sm:p-9">
+    <figure className="wrap-break-word flex h-full flex-col rounded-[1.75rem] bg-public-surface p-[min(1.75rem,8.75vw)] ring-1 ring-public-ink/10 sm:p-9">
       <div
         aria-label={`Rated ${testimonial.rating} out of 5`}
         className="flex gap-1 text-public-orange-ink"

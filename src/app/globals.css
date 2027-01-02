@@ -1393,49 +1393,18 @@ tr:has([data-record-opener][aria-current="true"]) > td {
   );
 }
 
-/* Lengths with a unit, so that the headings below can reckon with them. */
-@property --window-width {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 1280px;
-}
-
-@property --text-size {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 16px;
-}
-
-/* Enlarged text can make one word of a heading wider than its column. It is then parted with a hyphen.
-   The first number of the limit is how long a word has to be for that: 62 letters at the usual text size,
-   so nothing changes there, and 6 once the text is half as large again or fills a phone. */
-html:not(:has(.portal-shell)) {
-  --window-width: 100vw;
-  --text-size: 1rem;
-}
-
+/* Enlarged text can make one word of a heading wider than a phone, and no browser can be relied on to draw a
+   hyphen where it then parts the word. So a heading grows only until its longest word fills the column: these
+   are the sizes of `text-lg` to `text-4xl` inside one. The large titles have such a cap in their own class. At
+   the usual text size no cap is reached on a screen of 320px or more. */
 html:not(:has(.portal-shell)) :is(h1, h2, h3, h4) {
-  overflow-wrap: break-word;
-  hyphenate-limit-chars: calc(
-      6 +
-      7 *
-      max(
-        0,
-        min(
-          2 *
-          (tan(atan2(var(--window-width), var(--text-size))) - 16),
-          24 -
-          tan(atan2(var(--text-size), 1px))
-        )
-      )
-    )
-    3 3;
-}
+  --text-lg: min(1.125rem, 7.8vw);
+  --text-xl: min(1.25rem, 9vw);
+  --text-2xl: min(1.5rem, 10vw);
+  --text-3xl: min(1.875rem, 11.2vw);
+  --text-4xl: min(2.25rem, 18.5vw);
 
-@supports (hyphenate-limit-chars: 6) {
-  html:not(:has(.portal-shell)) :is(h1, h2, h3, h4) {
-    hyphens: auto;
-  }
+  overflow-wrap: break-word;
 }
 
 /* In the text's size, as the bar it stands above: enlarged text shows that bar on a wider screen too. */

@@ -142,7 +142,7 @@ export default function ContactPage({ form }) {
             </div>
           </div>
 
-          <div className="rounded-[1.75rem] bg-public-surface p-6 shadow-[0_30px_70px_-40px_rgb(15_23_42/0.35)] ring-1 ring-public-ink/8 sm:p-10 lg:col-span-7">
+          <div className="rounded-[1.75rem] bg-public-surface p-[min(1.5rem,7.5vw)] shadow-[0_30px_70px_-40px_rgb(15_23_42/0.35)] ring-1 ring-public-ink/8 sm:p-10 lg:col-span-7">
             {form}
           </div>
         </div>

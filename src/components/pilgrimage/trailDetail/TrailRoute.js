@@ -115,7 +115,7 @@ function RouteDay({ item, index, isLast }) {
       </div>
 
       <div className={cn("min-w-0 pt-1.5 lg:pb-20", hasPhoto ? "pb-6" : "pb-14")}>
-        <h3 className="text-balance font-heading font-semibold text-public-night text-xl leading-snug tracking-[-0.015em] md:text-2xl">
+        <h3 className="text-balance font-heading font-semibold text-[min(1.25rem,6.7vw)] text-public-night leading-snug tracking-[-0.015em] md:text-2xl">
           <span className="sr-only">{item.day || `Day ${index + 1}`}: </span>
           {item.title}
         </h3>

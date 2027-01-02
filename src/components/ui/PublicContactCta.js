@@ -18,13 +18,13 @@ const islandClasses = {
 };
 
 const sizeClasses = {
-  compact: "min-h-11 gap-2 py-1.5 ps-[min(1.25rem,5.2vw)] pe-1.5 text-sm",
-  large: "min-h-14 gap-3 py-2 ps-[min(1.75rem,7.2vw)] pe-2 text-sm sm:ps-8",
+  compact: "min-h-11 gap-2 py-1.5 ps-[min(1.25rem,6.25vw)] pe-1.5 text-sm",
+  large: "min-h-14 gap-3 py-2 ps-[min(1.75rem,8.75vw)] pe-2 text-sm sm:ps-8",
 };
 
 const islandSizeClasses = {
-  compact: "size-[min(2rem,8.3vw)]",
-  large: "size-[min(2.5rem,10.3vw)]",
+  compact: "size-[min(2rem,10vw)]",
+  large: "size-[min(2.5rem,12.5vw)]",
 };
 
 export default function PublicContactCta({

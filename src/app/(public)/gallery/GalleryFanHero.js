@@ -117,7 +117,7 @@ export default function GalleryFanHero({ images, onOpen }) {
 
       <div className={`${PUBLIC_FRAME} pt-28 text-center sm:pt-36 lg:pt-40`}>
         <h1
-          className="public-enter font-heading font-semibold text-[clamp(2.5rem,5.6vw,4.75rem)] leading-[1] tracking-[-0.04em]"
+          className="public-enter font-heading font-semibold text-[clamp(min(2.5rem,23.5vw),5.6vw,4.75rem)] leading-[1] tracking-[-0.04em]"
           id="gallery-title"
         >
           Gallery

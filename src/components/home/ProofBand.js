@@ -92,7 +92,7 @@ export default function ProofBand() {
       >
         <div className="lg:col-span-5">
           <h2
-            className="max-w-[15ch] text-balance font-heading font-semibold text-[clamp(2.1rem,4.4vw,4rem)] leading-[1.02] tracking-[-0.04em]"
+            className="max-w-[15ch] text-balance font-heading font-semibold text-[clamp(min(2.1rem,17.9vw),4.4vw,4rem)] leading-[1.02] tracking-[-0.04em]"
             id="home-proof-title"
           >
             <span className="text-public-orange">{travellers}</span> travellers have gone with us.

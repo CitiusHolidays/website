@@ -65,7 +65,7 @@ const ROW_GRID =
   "grid grid-cols-[min(2.75rem,14vw)_minmax(0,1fr)_min(1.5rem,7.5vw)] gap-x-[min(0.75rem,3.75vw)] max-[19.99rem]:gap-y-2 sm:grid-cols-[4.5rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 lg:grid-cols-[4.5rem_minmax(min-content,1fr)_minmax(0,17rem)_1.5rem] lg:gap-x-6";
 
 const ROW_TYPE =
-  "font-heading text-[clamp(1.4rem,3.1vw,2.6rem)] leading-[1.08] tracking-[-0.035em]";
+  "font-heading text-[clamp(min(1.4rem,7.5vw),3.1vw,2.6rem)] max-[19.99rem]:text-[min(1.4rem,11.8vw)] leading-[1.08] tracking-[-0.035em]";
 
 /**
  * One service. The whole header row is the disclosure button. The number and the title share one

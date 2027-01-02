@@ -27,9 +27,9 @@ import {
  */
 function ProcessStep({ index, isLast, step }) {
   return (
-    <li className="grid grid-cols-[min(2.75rem,11.3vw)_minmax(0,1fr)] gap-x-[min(1.25rem,5.2vw)] sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
+    <li className="grid grid-cols-[min(2.75rem,13.75vw)_minmax(0,1fr)] gap-x-[min(1.25rem,6.25vw)] sm:gap-x-7 xl:row-span-4 xl:grid-cols-1 xl:grid-rows-subgrid xl:gap-x-0">
       <div aria-hidden="true" className="flex flex-col items-center xl:mb-8 xl:flex-row">
-        <span className="grid size-[min(2.75rem,11.3vw)] shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
+        <span className="grid size-[min(2.75rem,13.75vw)] shrink-0 place-items-center rounded-full bg-citius-orange font-heading font-semibold text-base text-public-night">
           {index + 1}
         </span>
         {isLast ? null : (
@@ -64,7 +64,7 @@ function HowItWorks() {
       <div className={FRAME}>
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em] lg:col-span-6"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-white leading-[1.04] tracking-[-0.035em] lg:col-span-6"
             id="mice-process-title"
           >
             How it works

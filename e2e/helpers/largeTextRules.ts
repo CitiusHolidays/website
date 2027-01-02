@@ -27,23 +27,13 @@ export function findLargeTextFaults(): string[] {
         before = top;
       }
     }
-    return places.join();
+    return places;
   };
   /**
-   * Whether a parted word has a hyphen: one written in the word, or the browser's own. A browser without
-   * a dictionary, as the one of these checks, draws none of its own, so the page's side is looked at: the
-   * language, `hyphens: auto`, and a word long enough for it.
+   * Only a soft hyphen that is written in the word draws a sign in every browser. With `hyphens: auto`
+   * Safari draws none here, and Chrome leaves out every word with a capital letter.
    */
-  const hasHyphen = (part: Element, word: string) => {
-    const style = getComputedStyle(part);
-    const shortest = Number.parseInt(style.getPropertyValue("hyphenate-limit-chars"), 10) || 5;
-    return (
-      word.includes("\u00AD") ||
-      (style.hyphens === "auto" &&
-        Boolean(part.closest("[lang]")?.getAttribute("lang")) &&
-        word.length >= shortest)
-    );
-  };
+  const isAtSoftHyphen = (text: string, place: number) => text[place - 1] === "\u00AD";
   /** How far a word runs out of the box it stands on, the box that cuts it off, or the window. */
   const runsOut = (part: Element, box: DOMRect) => {
     for (
@@ -83,8 +73,8 @@ export function findLargeTextFaults(): string[] {
       if (box.width <= 1 || box.height <= 1) {
         continue;
       }
-      const isParted = partings(node, index, index + word.length) !== "";
-      if (isParted && !hasHyphen(part, word)) {
+      const places = partings(node, index, index + word.length);
+      if (places.some((place) => !isAtSoftHyphen(node.data, place))) {
         faults.add(`${name} is parted without a hyphen`);
       }
       const out = Math.round(runsOut(part, box));

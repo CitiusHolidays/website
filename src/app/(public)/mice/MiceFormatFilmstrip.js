@@ -51,7 +51,7 @@ export default function MiceFormatFilmstrip({ activeFormatId, onSelectFormat }) 
       <div className={`${FRAME} @container`}>
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <h2
-            className="text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
+            className="text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]"
             id="mice-formats-title"
           >
             What we plan
@@ -222,7 +222,7 @@ export default function MiceFormatFilmstrip({ activeFormatId, onSelectFormat }) 
                 src={current.image.src}
               />
             </div>
-            <div className="p-[min(1.5rem,6.2vw)]">
+            <div className="p-[min(1.5rem,7.5vw)]">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="wrap-break-word min-w-0 font-heading font-semibold text-2xl text-public-night tracking-[-0.02em]">
                   {current.title}
@@ -243,11 +243,11 @@ export default function MiceFormatFilmstrip({ activeFormatId, onSelectFormat }) 
                 ))}
               </ul>
               <Link
-                className="mt-6 inline-flex min-h-11 max-w-full items-center gap-[min(0.5rem,2.1vw)] rounded-full bg-public-night px-[min(1.25rem,5.2vw)] py-1 font-semibold text-sm text-white"
+                className="mt-6 inline-flex min-h-11 max-w-full items-center gap-[min(0.5rem,2.5vw)] rounded-full bg-public-night px-[min(1.25rem,6.25vw)] py-1 font-semibold text-sm text-white"
                 href={MICE_PROPOSAL_CONTACT_HREF}
               >
                 <span className="wrap-break-word min-w-0">{current.actionLabel}</span>
-                <ArrowUpRight aria-hidden="true" className="size-[min(1rem,4.2vw)] shrink-0" />
+                <ArrowUpRight aria-hidden="true" className="size-[min(1rem,5vw)] shrink-0" />
               </Link>
             </div>
           </div>

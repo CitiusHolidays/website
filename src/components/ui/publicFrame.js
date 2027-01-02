@@ -10,7 +10,7 @@ export const PUBLIC_PAPER_TEXTURE =
 
 /** Big editorial section heading on light ground. */
 export const PUBLIC_SECTION_TITLE =
-  "text-balance font-heading font-semibold text-[clamp(2rem,3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]";
+  "text-balance font-heading font-semibold text-[clamp(min(2rem,12.6vw),3.8vw,3.35rem)] text-public-night leading-[1.04] tracking-[-0.035em]";
 
 /** The customer app's Citius blue, used as a page ground (Services hero, Contact). */
 export const PUBLIC_APP_BLUE = "bg-[#102a83]";
