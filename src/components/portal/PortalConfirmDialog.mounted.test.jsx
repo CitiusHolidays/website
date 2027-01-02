@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, useRef, useState } from "react";
-import { questionIsIn, until } from "./portalTestWaits";
+import { aMoment, questionIsIn, until } from "./portalTestWaits";
 
 const REDUCED_MOTION_QUERY = /prefers-reduced-motion:\s*reduce/;
 const doNothing = () => undefined;
@@ -200,7 +200,89 @@ function NestedBaseDialogHarness({ onResult }) {
   );
 }
 
+/**
+ * A panel whose Save runs: the button with the focus is switched off, so the page as a whole has the
+ * focus. The search box is the first thing on the page.
+ */
+function SavingPanel({ onAsk, open }) {
+  const { confirm } = usePortalConfirm();
+  return (
+    <>
+      <input aria-label="Search" type="search" />
+      <main>
+        <button data-testid="the-name" type="button">
+          The name
+        </button>
+      </main>
+      {open ? (
+        <div aria-label="The panel" role="dialog">
+          <button data-testid="panel-first" type="button">
+            Back
+          </button>
+          <button
+            data-testid="panel-ask"
+            onClick={() =>
+              onAsk(confirm({ losesWork: true, message: "Not saved.", title: "Leave?" }))
+            }
+            type="button"
+          >
+            Close
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+async function askWhileSaving() {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const show = (open) =>
+    act(async () =>
+      root.render(
+        <PortalConfirmProvider>
+          <SavingPanel onAsk={doNothing} open={open} />
+        </PortalConfirmProvider>
+      )
+    );
+  await show(true);
+  document.activeElement.blur();
+  expect(document.activeElement).toBe(document.body);
+  await act(async () => container.querySelector('[data-testid="panel-ask"]').click());
+  await until(questionIsIn);
+  const answer = async (which) => {
+    await act(async () =>
+      document.querySelector(`[data-testid="portal-confirm-${which}"]`).click()
+    );
+    await until(() => !document.querySelector('[role="alertdialog"]'));
+    await aMoment();
+  };
+  const close = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+  return { answer, close, get: (id) => container.querySelector(`[data-testid="${id}"]`), show };
+}
+
 describe("Mounted portal confirmation", () => {
+  test.each(["cancel", "submit"])(
+    "Asked while nothing has the focus, the answer %s leaves it in the panel and not in the search box",
+    async (which) => {
+      const page = await askWhileSaving();
+      await page.answer(which);
+      expect(document.activeElement).toBe(page.get("panel-first"));
+      await page.close();
+    }
+  );
+
+  test("A panel that closes under its question keeps the focus where it put it", async () => {
+    const page = await askWhileSaving();
+    await page.show(false);
+    act(() => page.get("the-name").focus());
+    await page.answer("submit");
+    expect(document.activeElement).toBe(page.get("the-name"));
+    await page.close();
+  });
+
   test("Enters safely, traps focus, cancels with Cancel, and restores the nested trigger", async () => {
     const container = document.createElement("div");
     document.body.append(container);
