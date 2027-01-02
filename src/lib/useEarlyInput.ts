@@ -121,17 +121,36 @@ export function useEarlyInput(
  * Back to a page that was left brings its fields back, which the browser does by itself for every field
  * that differs from what the page was drawn with. React keeps those two the same, so the browser would
  * keep nothing. Not for a sign-in form.
+ *
+ * It also keeps nothing of a field with `autocomplete="off"`, so a field that must not be put among the
+ * browser's suggestions carries `data-no-suggestions` instead: it has that only while the page is in use.
  */
 export function useFieldsOnBack(rootRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
+    const unsuggested = () =>
+      rootRef.current?.querySelectorAll<HTMLInputElement>("[data-no-suggestions]") ?? [];
+    const stopSuggestions = () => {
+      for (const field of unsuggested()) {
+        field.setAttribute("autocomplete", "off");
+      }
+    };
     const letTheBrowserKeep = () => {
+      for (const field of unsuggested()) {
+        field.removeAttribute("autocomplete");
+      }
       for (const field of rootRef.current?.querySelectorAll("input") ?? []) {
         if (["email", "tel", "text"].includes(field.type)) {
           field.defaultValue = "";
         }
       }
     };
+    stopSuggestions();
     window.addEventListener("pagehide", letTheBrowserKeep);
-    return () => window.removeEventListener("pagehide", letTheBrowserKeep);
+    // The browser can also bring the page back whole.
+    window.addEventListener("pageshow", stopSuggestions);
+    return () => {
+      window.removeEventListener("pagehide", letTheBrowserKeep);
+      window.removeEventListener("pageshow", stopSuggestions);
+    };
   }, [rootRef]);
 }

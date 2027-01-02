@@ -68,3 +68,32 @@ for (const { height, name: size, width } of SIZES) {
     });
   }
 }
+
+test("@layout Contact has every field again after Back, when the page is loaded again", async ({
+  page,
+}) => {
+  const typed = {
+    email: TYPED,
+    message: "Two people",
+    name: "Asha Rao",
+    phone: "+91 98000 00000",
+    subject: "Kashmir in May",
+  };
+  const isReady = () =>
+    page.waitForFunction(
+      () => document.querySelector('[name="subject"]')?.getAttribute("autocomplete") === "off"
+    );
+  await page.goto("/contact");
+  await isReady();
+  for (const [name, text] of Object.entries(typed)) {
+    await page.locator(`form [name="${name}"]`).fill(text);
+  }
+  await page.locator('form [name="consent"]').check();
+  await page.goto("/policies");
+  await page.goBack();
+  await isReady();
+  for (const [name, text] of Object.entries(typed)) {
+    await expect(page.locator(`form [name="${name}"]`)).toHaveValue(text);
+  }
+  await expect(page.locator('form [name="consent"]')).toBeChecked();
+});

@@ -67,10 +67,10 @@ const INPUT_FIELDS = [
     type: "tel",
   },
   {
-    autoComplete: "off",
     icon: FileText,
     label: "Subject",
     name: "subject",
+    noSuggestions: true,
     required: "Subject is required.",
     type: "text",
   },
@@ -505,6 +505,7 @@ function ContactEnquiryForm({ form }) {
             aria-label={field.label}
             autoComplete={field.autoComplete}
             className={`${FIELD_CLASS} ${errors[field.name] ? FIELD_ERROR_CLASS : FIELD_IDLE_CLASS}`}
+            data-no-suggestions={field.noSuggestions ? "" : undefined}
             disabled={buttonState === "processing"}
             id={field.name}
             name={field.name}

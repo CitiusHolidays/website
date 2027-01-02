@@ -186,13 +186,19 @@ test("When React draws the form again, the words and the cursor are in the new o
 
 test("Leaving Contact lets the browser keep its fields for Back", async () => {
   const start = draw(<parts.ContactForm initialValues={{ message: "", subject: "" }} />);
+  // With "off" in the page that is loaded again, the browser would leave the subject empty.
+  expect(field("subject").hasAttribute("autocomplete")).toBe(false);
   await start();
+  expect(field("subject").getAttribute("autocomplete")).toBe("off");
   await typeNow("name", TYPED.name);
   // A browser keeps a field only when it differs from what the page was drawn with.
   expect(field("name").defaultValue).toBe(TYPED.name);
   dom.window.dispatchEvent(new dom.window.Event("pagehide"));
   expect(field("name").defaultValue).toBe("");
   expect(field("name").value).toBe(TYPED.name);
+  expect(field("subject").hasAttribute("autocomplete")).toBe(false);
+  dom.window.dispatchEvent(new dom.window.Event("pageshow"));
+  expect(field("subject").getAttribute("autocomplete")).toBe("off");
 });
 
 test("What the address asks for fills only the fields nobody wrote in", async () => {
