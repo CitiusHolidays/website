@@ -170,6 +170,20 @@ describe("NotificationTargets", () => {
     });
   });
 
+  test.each(["queryStatus", "salesDecision"])("A notice opens %s with its query named", (modal) => {
+    const open = (row) =>
+      buildModalInitial(
+        modal,
+        { entityId: "q1", queryId: null },
+        { queries: [{ id: "q1", ...row }] }
+      );
+
+    expect(open({ clientName: "Acme", queryCode: "Q-0007" })._subject).toBe("Q-0007 · Acme");
+    // The line is left out when there is nothing to say, so it is never half or "undefined".
+    expect(open({ clientName: " ", queryCode: "Q-0007" })._subject).toBe("Q-0007");
+    expect(open({})._subject).toBe("");
+  });
+
   test("Waits for required collections before opening deep links", () => {
     expect(isDeepLinkDataReady("ticket", { tickets: undefined })).toBe(false);
     expect(isDeepLinkDataReady("ticket", { tickets: [] })).toBe(true);

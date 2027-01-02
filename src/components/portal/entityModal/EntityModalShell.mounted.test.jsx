@@ -399,7 +399,7 @@ describe("Mounted entity modal shell", () => {
     const root = createRoot(container);
     const request = "APR-0216 · Transport expense · Asha · USD 14,990";
     await renderHarness(root, {
-      form: { _decidedRequest: request, approvalStatus: "Rejected", decisionNote: "" },
+      form: { _subject: request, approvalStatus: "Rejected", decisionNote: "" },
       modalType: "approvalDecide",
       onClose: doNothing,
       onSubmit: doNothing,

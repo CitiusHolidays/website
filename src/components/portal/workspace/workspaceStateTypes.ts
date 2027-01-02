@@ -8,8 +8,6 @@ export interface ListFiltersState {
 
 export type PortalWorkspaceForm = Partial<PortalFormState> & {
   _creationNotificationQueryId?: string;
-  /** The approval a decision window is about, in the words of its row. Only shown, never sent. */
-  _decidedRequest?: string;
   _confirmedOfferQueryId?: string;
   _confirmedOfferState?: "loading" | "missing" | "ready" | "unconfirmed" | "unreadable";
   _focusedDetailState?: "loading" | "missing" | "ready";
@@ -21,6 +19,8 @@ export type PortalWorkspaceForm = Partial<PortalFormState> & {
   _opened?: Record<string, JsonValue>;
   /** What the server said its fields hold now, after it refused a change. */
   _saved?: Record<string, JsonValue>;
+  /** The record a form is about, in the words of its row (`formSubject`). Only shown, never sent. */
+  _subject?: string;
   entryPoint?: "jobCard" | "proposal" | "query";
   focusedDetailType?: "jobCard" | "proposal" | "query";
   proposalRevision?: number;

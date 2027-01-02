@@ -1,8 +1,10 @@
 import { finalOrderOutcome } from "@convex/crm/contractingPipelinePolicy";
 import { PORTAL_PERMISSIONS as P } from "./constants.js";
+import { querySubject } from "./formSubject";
 
 export function buildQueryStatusInitial(row) {
   return {
+    _subject: querySubject(row),
     airfarePerPax: String(row.airfarePerPax ?? ""),
     approxMargin:
       row.approxMargin === null || row.approxMargin === undefined ? "" : String(row.approxMargin),

@@ -935,7 +935,7 @@ describe("Decisions on the spot", () => {
     await press(await menuEntry(container, "APR-0216", "Reject APR-0216"));
     await press(await menuEntry(container, "APR-0216", "Request Details for APR-0216"));
     const request = {
-      _decidedRequest: "APR-0216 · Transport expense · Asha · USD 14,990",
+      _subject: "APR-0216 · Transport expense · Asha · USD 14,990",
       approvalId: "approval-1",
       decisionNote: "",
     };

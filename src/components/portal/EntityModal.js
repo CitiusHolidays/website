@@ -213,7 +213,7 @@ export function EntityModal({
       modal={modal}
       primaryProps={primaryProps}
       secondaryProps={secondaryProps}
-      subject={form._decidedRequest}
+      subject={form._subject}
       submit={submit}
       title={title}
       unsaved={edited || hasPendingFiles}

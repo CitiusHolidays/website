@@ -129,6 +129,47 @@ describe("ExecuteModalCommand", () => {
     ]);
   });
 
+  test.each([
+    [
+      "salesDecision",
+      { lostReason: "Price", queryId: "query_1", salesDecision: "Order Lost" },
+      "applySalesDecision",
+    ],
+    [
+      "queryStatus",
+      { contractingStatus: "Proposal sent", queryId: "query_1" },
+      "updateContractingProgress",
+    ],
+    [
+      "expenseReject",
+      { decisionNote: "No bill", expenseId: "expense_1", rejectAs: "manager" },
+      "decideExpenseManager",
+    ],
+    [
+      "expenseReject",
+      { decisionNote: "No bill", expenseId: "expense_1", rejectAs: "finance" },
+      "decideExpenseFinance",
+    ],
+  ])("%s sends the same with its record named: %o", async (modal, form, command) => {
+    const sent = async (named) => {
+      const calls = [];
+      const keep = (name) => (args) => {
+        calls.push([name, args]);
+      };
+      const { calls: others, deps } = makeDeps({
+        decideExpenseFinance: keep("decideExpenseFinance"),
+        decideExpenseManager: keep("decideExpenseManager"),
+        has: () => true,
+      });
+      await executeModalCommand({ deps, form: { ...form, ...named }, modal });
+      return [...calls, ...others];
+    };
+    const plain = await sent({});
+
+    expect(plain.map(([name]) => name)).toEqual([command]);
+    expect(await sent({ _subject: "Q-0001 · Asked Mills" })).toEqual(plain);
+  });
+
   test("Rejects inverted travel dates before mutations run", async () => {
     const { deps, calls } = makeDeps();
 

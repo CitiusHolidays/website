@@ -1,4 +1,6 @@
+import { formatMoney } from "@convex/lib/money";
 import type { RecordWorkspace } from "@/components/portal/record/recordTypes";
+import { formSubject } from "@/lib/portal/formSubject";
 import type { ExpensesViewProps, PortalExpenseListRow } from "../../portalViewTypes";
 
 /** What a row and its open record put into the edit form. */
@@ -51,6 +53,21 @@ type ExpenseSaves = Pick<
 >;
 export type ExpenseCommands = ExpenseSaves & Pick<ExpensesViewProps, "openModal">;
 
+/** The claim in its row's own facts. The row does not hold who claimed it. */
+const rejectedClaim = ({
+  amount,
+  category,
+  currency,
+  jobCode,
+  particulars,
+}: PortalExpenseListRow) =>
+  formSubject(
+    `${category} expense`,
+    particulars,
+    jobCode,
+    amount ? formatMoney(amount, currency) : null
+  );
+
 /** The decisions this person may take now. The first of them is the main action. */
 export function expenseDecisions(
   row: PortalExpenseListRow,
@@ -59,7 +76,12 @@ export function expenseDecisions(
   const expenseId = String(row.id);
   const steps: (ExpenseReject | ExpenseStep)[] = [];
   const reject = (rejectAs: "finance" | "manager") => () =>
-    commands.openModal("expenseReject", { decisionNote: "", expenseId, rejectAs });
+    commands.openModal("expenseReject", {
+      _subject: rejectedClaim(row),
+      decisionNote: "",
+      expenseId,
+      rejectAs,
+    });
   if (row.canApproveManager) {
     steps.push(
       {

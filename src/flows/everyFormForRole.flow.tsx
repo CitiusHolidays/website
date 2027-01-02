@@ -16,6 +16,7 @@ import {
   sharedCompany,
 } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { FORM_NAMES } from "./formNames";
 import {
   type OperationsCompany,
   openOperationsCompany,
@@ -302,6 +303,28 @@ const OF_THE_FRAME = /^(?:Close\b.*|Back\b.*|Cancel|Next .*|Previous .*)$/;
 const openForm = () =>
   document.querySelector('[role="dialog"]') ? front() : document.querySelector("main form");
 
+/** Everything a person reads in the form, with what its fields hold. */
+const readIn = (open: Element) =>
+  [
+    nameOf(open),
+    oneLine(open.textContent),
+    // SAFETY: both have a value.
+    ...[...open.querySelectorAll<HTMLInputElement>("input, textarea")].map(({ value }) => value),
+  ].join("\n");
+
+const REFUSED = "This is not here any more, or you may not open it.";
+/** The record this form is about must be read in it: the panel covers the one it was opened over. */
+function saysWhose(name: string, open: Element) {
+  const entry = FORM_NAMES.get(name);
+  if (!entry) {
+    throw new Error(`Say in formNames.ts how the form for ${name} names its record`);
+  }
+  const said = readIn(open);
+  if (!(said.includes(REFUSED) || isRuntimeString(entry.names) || entry.names.test(said))) {
+    throw new Error(`The form for ${name} does not say whose it is (${entry.names}):\n${said}`);
+  }
+}
+
 async function whatItOffers(open: Element, idle: () => boolean) {
   const lines: string[] = [];
   for (const field of open.querySelectorAll<HTMLElement>(FIELDS)) {
@@ -342,7 +365,12 @@ const NOT_OFFERED = "not offered";
 const MOST_LOOKS = 50;
 
 /** Opens the form as this person would. One who finds no button for it on the way is not offered it. */
-async function offeredTo(company: Company, who: string, { press: steps = [], ...page }: Place) {
+async function offeredTo(
+  name: string,
+  company: Company,
+  who: string,
+  { press: steps = [], ...page }: Place
+) {
   if (!(await mayOpen(company, who, page.address))) {
     return [NOT_OFFERED];
   }
@@ -364,7 +392,11 @@ async function offeredTo(company: Company, who: string, { press: steps = [], ...
       await onceStill(backend.idle, look);
     }
     const open = openForm();
-    return open ? await whatItOffers(open, backend.idle) : [NOT_OFFERED];
+    if (!open) {
+      return [NOT_OFFERED];
+    }
+    saysWhose(name, open);
+    return await whatItOffers(open, backend.idle);
   } finally {
     close();
   }
@@ -377,7 +409,7 @@ function everyRoleOn(name: string, open: () => Promise<{ company: Company; place
       const groups = new Map<string, string[]>();
       for (const role of ALL_ROLES) {
         // biome-ignore lint/performance/noAwaitInLoops: one person after another
-        const offered = (await offeredTo(company, role, place)).join("\n    ");
+        const offered = (await offeredTo(name, company, role, place)).join("\n    ");
         groups.set(offered, [...(groups.get(offered) ?? []), role]);
       }
       if (groups.size === 1 && groups.has(NOT_OFFERED)) {

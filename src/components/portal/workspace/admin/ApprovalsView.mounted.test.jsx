@@ -246,7 +246,7 @@ describe("Approvals list", () => {
     await act(async () => reject.click());
     // The window covers the row, so it is told which request it is about.
     const request = {
-      _decidedRequest: "APR-0001 · Transport expense · Omkar Sawant · USD 500",
+      _subject: "APR-0001 · Transport expense · Omkar Sawant · USD 500",
       approvalId: "apr-1",
       decisionNote: "",
     };
