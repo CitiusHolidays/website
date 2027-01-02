@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { act, Fragment } from "react";
-import { dialogIsIn, until } from "../portalTestWaits";
+import { aMoment, dialogIsIn, until } from "../portalTestWaits";
 import { installPortalDom } from "../workspace/officeCheckIn/officeCheckInTestHarness";
 
 const PAGE = "https://citius.test/portal/operations/people";
@@ -116,4 +116,30 @@ test("After changing several people their button is gone, and the focus is in th
   await show(page);
   await openFrom(control("Change"), page);
   expect((await focusAfterClosing({ names: NAMES })).id).toBe("one");
+});
+
+test("A list that comes after the panel has gone still gets the focus, and no search box does", async () => {
+  const page = { names: NAMES };
+  await show(page);
+  await openFrom(document.querySelector("#three"), page);
+  await show({ names: [], open: true, round: 1 });
+  await until(dialogIsIn);
+  expect((await focusAfterClosing({ names: [], round: 1 })).tagName).toBe("MAIN");
+  await show({ names: NAMES, round: 1 });
+  await until(() => document.activeElement.id);
+  expect(document.activeElement.id).toBe("three");
+});
+
+test("Who went on elsewhere before the list came stays there", async () => {
+  const page = { names: NAMES };
+  await show(page);
+  await openFrom(document.querySelector("#two"), page);
+  await show({ names: [], open: true, round: 1 });
+  await until(dialogIsIn);
+  await focusAfterClosing({ names: [], round: 1 });
+  const link = document.querySelector("main a");
+  link.focus();
+  await show({ names: NAMES, round: 1 });
+  await aMoment();
+  expect(document.activeElement).toBe(document.querySelector("main a"));
 });

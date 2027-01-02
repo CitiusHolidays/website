@@ -46,15 +46,58 @@ const stepLeft = () =>
     (button) => button.checkVisibility?.() ?? true
   );
 
-/** The page itself takes the focus when it has no list. */
+/** What opened the panel, the same control on a page drawn afresh, the next step of To do, or the list. */
+function placeToGoOn() {
+  const again = opener && controlsReading(opener.words).at(Math.max(opener.index, 0));
+  return openerOfPanel() ?? again ?? stepLeft() ?? lineInView();
+}
+
+/** How long a page that was drawn afresh may take to have its list again. */
+const LIST_WITHIN_MS = 3000;
+let stopWaiting: () => void = () => undefined;
+
+/** The list can come after the panel has gone. Then the focus goes on to it, unless the person has moved. */
+function waitForList(page: HTMLElement) {
+  const isWaiting = () => [page, document.body].some((one) => one === document.activeElement);
+  const look = () => {
+    if (!isWaiting()) {
+      stopWaiting();
+      return;
+    }
+    const place = placeToGoOn();
+    if (place) {
+      stopWaiting();
+      place.focus({ preventScroll: true });
+    }
+  };
+  const observer = new MutationObserver(look);
+  const timer = setTimeout(() => stopWaiting(), LIST_WITHIN_MS);
+  stopWaiting = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+  };
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+
+/** The page itself takes the focus while it has no list. */
 function pageItself() {
   const page = document.querySelector<HTMLElement>("main");
-  page?.setAttribute("tabindex", "-1");
+  // The dialog gives the focus to the first stop inside of what is none itself: the search box here.
+  page?.setAttribute("tabindex", "0");
+  setTimeout(() => page?.setAttribute("tabindex", "-1"), 0);
   return page;
 }
 
-/** What opened the panel, the same control on a page drawn afresh, the next step of To do, or the list. */
+/** Where the person goes on once the panel is gone. */
 export function focusAfterPanel() {
-  const again = opener && controlsReading(opener.words).at(Math.max(opener.index, 0));
-  return openerOfPanel() ?? again ?? stepLeft() ?? lineInView() ?? pageItself();
+  stopWaiting();
+  const place = placeToGoOn();
+  if (place) {
+    return place;
+  }
+  const page = pageItself();
+  if (page) {
+    waitForList(page);
+  }
+  return page;
 }
