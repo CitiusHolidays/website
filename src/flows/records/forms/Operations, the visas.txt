@@ -1,0 +1,7 @@
+Operations, the visas
+  Admin, Directors, Operations, Operations Head, Director Cement
+    buttons: All applied for | Get the visa sheet | Ravi Rao | Granted, Ravi Rao | Nila Rao | Asha Rao | Tara Rao
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

@@ -1,0 +1,82 @@
+a Job Card, its files
+  Admin, Directors, Director Cement
+    list Upload source: Job Card JC/SA/001/26-27 [Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    list Upload team area: Accounts [Accounts, Operations, Ticketing]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Edit note for file.pdf | Delete file.pdf | Restore version | Done
+  Sales, Sales Head, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered
+  Contracting, Contracting Head
+    list Upload source: Proposal P-0004 [Proposal P-0004]
+    list Upload team area: Contracting [Contracting]
+    list Upload category: Working File [Working File, Proposal Doc (PDF)]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Edit note for file.pdf | Delete file.pdf | Restore version | Done
+  Accounts, Accounts Head
+    list Upload source: Job Card JC/SA/001/26-27 [Job Card JC/SA/001/26-27]
+    list Upload team area: Accounts [Accounts]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Done
+  Operations, Operations Head
+    list Upload source: Job Card JC/SA/001/26-27 [Job Card JC/SA/001/26-27]
+    list Upload team area: Operations [Operations]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Done
+  Ticketing
+    list Upload source: Job Card JC/SA/001/26-27 [Proposal P-0004, Job Card JC/SA/001/26-27]
+    list Upload team area: Ticketing [Ticketing]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Done
+  Head of Ticketing
+    list Upload source: Job Card JC/SA/001/26-27 [Job Card JC/SA/001/26-27]
+    list Upload team area: Ticketing [Ticketing]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Done
+  Finance
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0006, Proposal P-0004, Job Card JC/SA/001/26-27]
+    box Deleted files: empty
+    buttons: View file.pdf | Done

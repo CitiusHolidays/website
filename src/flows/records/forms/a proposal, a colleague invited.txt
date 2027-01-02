@@ -1,0 +1,7 @@
+a proposal, a colleague invited
+  Admin, Directors, Contracting, Contracting Head, Ticketing, Director Cement
+    list Proposal (needed): P-0002 - Offered Optics [Select proposal..., P-0002 - Offered Optics, P-0005 - Spare Spices, P-0004 - Journey Textiles, P-0003 - Waiting Weavers, P-0001 - Priced Paper]
+    list Collaborator (needed): Select team member... [Select team member..., Accounts, Accounts Head, Admin, Contracting, Contracting Cement, Contracting Head, Director Cement, Directors, Finance, Head of Ticketing, HR, 21 in all]
+    buttons: Save
+  Sales, Sales Head, Accounts, Accounts Head, Operations, Operations Head, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

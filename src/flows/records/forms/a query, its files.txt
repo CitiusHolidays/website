@@ -1,0 +1,41 @@
+a query, its files
+  Admin, Directors, Sales, Sales Head, Director Cement
+    list Upload source: Query Q-0001 [Query Q-0001]
+    list Upload team area: Sales [Sales]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0001]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | View file.pdf | Edit note for file.pdf | Delete file.pdf | Done
+  Contracting, Contracting Head, Accounts Head, Operations Head, Ticketing, Head of Ticketing
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0001]
+    box Deleted files: empty
+    buttons: View file.pdf | Done
+  Accounts, Operations, Tour Manager, Finance, HR, Operations Cement
+    not offered
+  Contracting Cement
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0004]
+    box Deleted files: empty
+    buttons: Done
+  Sales Cement
+    list Upload source: Query Q-0004 [Query Q-0004]
+    list Upload team area: Sales [Sales]
+    list Upload category: Working File [Working File]
+    text Upload note (optional): nothing yet
+    file Files: nothing yet
+    search Search Commercial Files: nothing yet
+    list File category: All categories [All categories, Working File, Proposal Doc]
+    list Team area: All teams [All teams, Sales, Contracting, Ticketing, Accounts, Operations, Tour Manager]
+    list File source: All sources [All sources, Query Q-0004]
+    box Deleted files: empty
+    buttons: Add files | Clear (off) | Upload files (off) | Done

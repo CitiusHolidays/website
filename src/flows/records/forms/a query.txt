@@ -1,0 +1,41 @@
+a query
+  Admin, Directors, Sales, Sales Head, Director Cement
+    text Client / Company (needed): Asked Mills
+    text Contact Person: nothing yet
+    text Mobile: nothing yet
+    list Source: Client [Website, WhatsApp, Email, Client, Referral, Citius Concierge, Sacred Bharat]
+    list Sales Rep: Sales [Current user, Sales, Sales Cement, Sales Head]
+    list Query Type: MICE [MICE, MICE Bidding, Cement, Cement Bidding, FIT, Family Group, B2B, Spiritual]
+    list Travel Type: International Travel [Domestic Travel, International Travel]
+    text Destination: Baku
+    number No. of Pax: 2
+    text Travel Date From: 10/12/2026
+    text Travel Date To: 15/12/2026
+    number Budget per Person (INR, pre-tax): nothing yet
+    textarea Contracting SPOC: Contracting
+    textarea Ticketing Scope: International
+    list Travel in Series: No [No, Yes]
+    textarea Notes: nothing yet
+    file Attachments: nothing yet
+    buttons: Save query
+  Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement
+    not offered
+  Sales Cement
+    text Client / Company (needed): Cement Works
+    text Contact Person: nothing yet
+    text Mobile: nothing yet
+    list Source: Client [Website, WhatsApp, Email, Client, Referral, Citius Concierge, Sacred Bharat]
+    list Sales Rep: Sales Cement [Current user, Sales, Sales Cement, Sales Head]
+    list Query Type: Cement [Cement, Cement Bidding]
+    list Travel Type: Domestic Travel [Domestic Travel, International Travel]
+    text Destination: Goa
+    number No. of Pax: 40
+    text Travel Date From: 10/12/2026
+    text Travel Date To: 15/12/2026
+    number Budget per Person (INR, pre-tax): nothing yet
+    textarea Contracting SPOC: Contracting Cement
+    textarea Ticketing Scope: Domestic
+    list Travel in Series: No [No, Yes]
+    textarea Notes: nothing yet
+    file Attachments: nothing yet
+    buttons: Save query

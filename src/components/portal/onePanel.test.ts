@@ -17,14 +17,38 @@ const WINDOWS = {
   "components/ui/application-dialog.tsx": "the frame the windows above are made with",
 };
 
+/** What else lies over the page, and why it is no window: nobody fills anything in there. */
+const OVER_THE_PAGE = {
+  "components/portal/PortalActionMenu.tsx": "a menu",
+  "components/portal/PortalContentPanel.tsx": "the edge of the page",
+  "components/portal/PortalLoadingShell.tsx": "the sidebar and bottom bar while they load",
+  "components/portal/PortalPopover.tsx": "a list beside its button",
+  "components/portal/shell/PortalBottomBar.tsx": "the bottom bar of a phone",
+  "components/portal/shell/PortalSidebar.tsx": "the sidebar",
+  "components/portal/usePortalOverlayFrame.js": "where quick search stands",
+};
+/** What is filled in beside its button. It changes what a list shows, and no record. */
+const FILLED_IN_BESIDE = {
+  "components/portal/dashboard/DashboardPeriodControls.js": "the days a dashboard counts",
+  "components/portal/PortalFilterMenu.js": "the filters of a list",
+};
+
 const COMMENTS = /\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm;
-const IMPORTS = /import\s+(?!type\b)([^;]*?)\s+from\s+["']([^"']+)["']/g;
+/** An `export … from` hands a frame on under another name, so it counts as well. */
+const IMPORTS = /(?:import|export)\s+(?!type\b)([^;]*?)\s+from\s+["']([^"']+)["']/g;
+const LOADED_LATER = /import\s*\(\s*["']([^"']+)["']/g;
 const LOADS = /(?:from\s*|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
 const FRAMES_FROM = /(?:application-dialog|foundation\/base|^@base-ui)/;
+/** Packages that draw windows, menus and lists. The app has one, behind `foundation/base`. */
+const OTHER_FRAMES =
+  /^(?:@radix-ui|radix-ui|@headlessui|@ark-ui|@chakra-ui|@mui|@floating-ui|@react-aria|react-aria|react-modal|vaul|sweetalert|antd)/;
+const PACKAGE_DOOR = "components/ui/foundation/base.ts";
 /** The frames themselves, whatever they are called afterwards. A title or close button draws nothing. */
 const FRAME_NAME = /^(?:Controlled(?:Alert)?Dialog|AlertDialog|Dialog|Drawer)\b/;
 const FRAME_MODULE = /\/(?:alert-dialog|dialog|drawer)$/;
 const LISTED = /\{([\s\S]*)\}/;
+/** Between two class names. A selector such as `.portal-menu-sheet` is no class name. */
+const BETWEEN_CLASSES = /\s+|^["'`]|["'`]$/;
 const TEXT = /`[^`]*`|"[^"\n]*"|'[^'\n]*'/g;
 const COVERS_SCREEN = /(?<![\w-])fixed(?![\w-])/;
 const IN_THE_MIDDLE =
@@ -33,7 +57,21 @@ const BY_HAND = [
   /<(?:m\.|motion\.)?dialog[\s>]/,
   /(?<!\[)\brole(?:=\{?|:\s*)["'](?:alert)?dialog["']/,
   /\.showModal\(/,
+  /(?<!\[)\baria-modal\b/,
+  /\bpopover=/i,
+  /\bwindow\.prompt\(/,
 ];
+const FIXED = /\bposition:\s*["']fixed["']/;
+/** The same in the stylesheet, by its class name. */
+const FIXED_RULE = /\.([\w-]+)\s*\{[^{}]*?\bposition:\s*fixed\b/g;
+const POPOVER =
+  /from\s+["'][^"']*\/PortalPopover["']|\bPopover\b[^;]*from\s+["'][^"']*foundation\/base["']/;
+/** Somewhere to write, or a whole form. A box to tick or a list to choose from is none. */
+const FILLED_IN =
+  /<(?:form|Portal(?:Modal)?Form|Input|StaffInput|Textarea|StaffTextarea|PortalDateInput|FullDateInput|PortalDateRangeFilter|textarea|input)\b|\bcontentEditable\b/;
+const IN_A_PANEL = /from\s+["'][^"']*\/(?:PortalPanel|SidePanelForm)["']/;
+const WORD = /\w+/g;
+const UI_KIT = /^components\/ui\//;
 const RECORD_DRAWER = /["'][^"']*\/RecordDrawer["']/;
 const KEYBOARD_RULE =
   /@media \(width < 1024px\) \{\s*\.portal-record-drawer \{\s*bottom: var\(--portal-panel-keyboard, 0\);/;
@@ -41,7 +79,14 @@ const CODE_FILE = /\.(?:jsx?|tsx?)$/;
 const TEST_FILE = /\.test\.(?:jsx?|tsx?)$/;
 
 function importsAFrame(source: string) {
+  const later = [...source.matchAll(LOADED_LATER)].map(([, from]) => from);
+  if (later.some((from) => FRAMES_FROM.test(from) || OTHER_FRAMES.test(from))) {
+    return true;
+  }
   return [...source.matchAll(IMPORTS)].some(([, names, from]) => {
+    if (OTHER_FRAMES.test(from)) {
+      return true;
+    }
     if (!FRAMES_FROM.test(from)) {
       return false;
     }
@@ -56,6 +101,27 @@ function importsAFrame(source: string) {
 /** A box laid over the whole page and centred with classes, all in one class list. */
 const centresABox = (source: string) =>
   (source.match(TEXT) ?? []).some((text) => COVERS_SCREEN.test(text) && IN_THE_MIDDLE.test(text));
+
+const fixedClasses = new Set(
+  [...readFileSync(join(SRC, "app/globals.css"), "utf8").matchAll(FIXED_RULE)].map(
+    ([, name]) => name
+  )
+);
+/**
+ * Lays something over the page, whatever its other classes are and wherever they stand: a box needs
+ * that first. One class list can be put together from pieces, so its middle is not always seen.
+ */
+const laysOverThePage = (written: string) => {
+  const source = written.replace(COMMENTS, "");
+  return (
+    FIXED.test(source) ||
+    (source.match(TEXT) ?? []).some(
+      (text) =>
+        COVERS_SCREEN.test(text) ||
+        text.split(BETWEEN_CLASSES).some((name) => fixedClasses.has(name))
+    )
+  );
+};
 
 function drawsAWindow(written: string) {
   const source = written.replace(COMMENTS, "");
@@ -97,13 +163,55 @@ function crmFiles() {
   return [...seen];
 }
 
+const nameIn = (file: string) => relative(SRC, file);
+
+/** Whether a popover of this file holds something to fill in, also in a part from another file. */
+function fillsInBeside(file: string) {
+  const seen = new Set([file]);
+  for (const part of seen) {
+    const source = readFileSync(part, "utf8").replace(COMMENTS, "");
+    // What opens the side panel from there is where it belongs.
+    if (IN_A_PANEL.test(source)) {
+      continue;
+    }
+    if (FILLED_IN.test(source)) {
+      return true;
+    }
+    for (const [, names, from] of source.matchAll(IMPORTS)) {
+      const isDrawn = (names.match(WORD) ?? []).some((name) => source.includes(`<${name}`));
+      const used = isDrawn ? resolveImport(part, from) : undefined;
+      if (used && nameIn(used).startsWith("components/") && !UI_KIT.test(nameIn(used))) {
+        seen.add(used);
+      }
+    }
+  }
+  return false;
+}
+
 describe("One side panel", () => {
   test("Nothing the CRM shows opens in a window of its own", () => {
     const found = crmFiles()
       .filter((file) => drawsAWindow(readFileSync(file, "utf8")))
-      .map((file) => relative(SRC, file));
+      .map((file) => relative(SRC, file))
+      .filter((file) => file !== PACKAGE_DOOR);
     // A new name here is a new centred window. Put its contents in PortalPanel instead.
     expect(new Set(found)).toEqual(new Set(Object.keys(WINDOWS)));
+  });
+
+  test("Nothing else lies over the page", () => {
+    const found = crmFiles()
+      .filter((file) => laysOverThePage(readFileSync(file, "utf8")))
+      .map(nameIn)
+      .filter((file) => !(file in WINDOWS));
+    // A new name here may be a box made by hand. Put a form in PortalPanel, and say what else it is.
+    expect(new Set(found)).toEqual(new Set(Object.keys(OVER_THE_PAGE)));
+  });
+
+  test("Nobody fills in a record in a small box beside its button", () => {
+    const found = crmFiles()
+      .filter((file) => POPOVER.test(readFileSync(file, "utf8")) && fillsInBeside(file))
+      .map(nameIn);
+    expect(new Set(found)).toEqual(new Set(Object.keys(FILLED_IN_BESIDE)));
   });
 
   test("Only a record opens in the record's own drawer; a form goes in PortalPanel", () => {
@@ -147,6 +255,11 @@ describe("One side panel", () => {
     'import { Dialog as Pane } from "@/components/ui/foundation/base";',
     'import * as Base from "@base-ui/react";',
     'import { Dialog } from "@base-ui/react/dialog";',
+    'export { ControlledDialog as Box } from "./application-dialog";',
+    'const Box = lazy(() => import("@/components/ui/application-dialog"));',
+    'import { Drawer } from "vaul";',
+    "<div aria-modal>",
+    '<div popover="auto">',
     "<dialog open>",
     '<div role="dialog">',
     'const props = { role: "dialog" };',
@@ -167,6 +280,23 @@ describe("One side panel", () => {
     '<div className="flex items-center">',
   ])("The check lets %s pass", (source) => {
     expect(drawsAWindow(source)).toBe(false);
+  });
+
+  test.each([
+    '<div className={cn("fixed inset-0", "grid", "place-items-center")}>',
+    '<div className={cn("fixed inset-x-0 top-20", "mx-auto max-w-md")}>',
+    '<div style={{ inset: 0, margin: "auto", position: "fixed" }}>',
+    '<div className="portal-menu-sheet">',
+  ])("The check sees what lies over the page in %s", (source) => {
+    expect(laysOverThePage(source)).toBe(true);
+  });
+
+  test.each([
+    'document.querySelector(".portal-menu-sheet")',
+    '<table className="w-full table-fixed">',
+    '<div className="absolute inset-0">',
+  ])("The check finds nothing over the page in %s", (source) => {
+    expect(laysOverThePage(source)).toBe(false);
   });
 
   test("Only a real test file is left out, whatever its name says", () => {

@@ -1,0 +1,35 @@
+Operations, a child
+  Admin, Directors, Operations, Operations Head, Director Cement
+    file Upload the passport: nothing yet
+    list Visa: Granted [No visa needed, Visa on arrival, Not started, Getting ready, list sent, Getting ready, papers to come, Getting ready, papers checked, Getting ready, appointment made, Applied, Applied, waiting for an answer, Applied again, Granted, Refused]
+    list Welcome call: Not called [Not called, Called, No answer]
+    list Food: Veg [Not recorded, Veg, Non-Veg, Jain, Vegan]
+    text Leaves from: Tara's travel hub
+    list Group: Group 1, 10 to 15 Dec [Group 1, 10 to 15 Dec, Group 2, 10 to 15 Dec]
+    list Adult or child: Child [Not recorded, Adult, Child]
+    textarea Special requests: Tara's special requests
+    textarea Visa notes: nothing yet
+    list Parent or guardian: Asha Rao [Nobody yet, Asha Rao, Nila Rao, Ravi Rao]
+    list Second parent or guardian: Nobody [Nobody, Asha Rao, Nila Rao, Ravi Rao]
+    list Parent's consent received: No [No, Yes]
+    text Note on the consent: nothing yet
+    tel Phone, with country code: +919800000012
+    email Email: tara@guests.test
+    list Offers by email: Not recorded [Not recorded, Said yes, Took it back]
+    text How we know: nothing yet
+    text Visa appointment: 14/08/2027
+    text Travels on another day: 12/08/2027
+    list Needs a flight inside India: No [No, Yes]
+    list Arrives early: No [No, Yes]
+    list Stays longer: No [No, Yes]
+    text Surname: Tara's surname
+    text Given names: Tara's given name
+    text Man or woman: Tara's gender
+    list Guest type: Client [Not recorded, Employee, Client, VIP]
+    list Who pays: Company Paid [Not recorded, Company Paid, Self Paid, Upgraded Self Paid]
+    text Travelling with: Tara's guest companions
+    buttons: Change | New picture | Not travelling | Delete from the trip | Save | Compare
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

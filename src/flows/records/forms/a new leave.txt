@@ -1,0 +1,10 @@
+a new leave
+  Admin, Directors, HR, Director Cement
+    list Employee (needed):  [Accounts (Accounts), Accounts Head (Accounts Head), Admin (Admin), Contracting (Contracting), Contracting Cement (Contracting Cement), Contracting Head (Contracting Head), Director Cement (Director Cement), Directors (Directors), Finance (Finance), Head of Ticketing (Head of Ticketing), HR (HR), Operations (Operations), 20 in all]
+    list Leave Type: Casual [Privilege, Casual, Sick, Maternity, Paternity, Bereavement, Marriage, Leave Without Pay]
+    text Start Date (needed): nothing yet
+    text End Date (needed): nothing yet
+    text Reason for Leave (needed): nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement
+    not offered

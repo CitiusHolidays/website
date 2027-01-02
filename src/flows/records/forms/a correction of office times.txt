@@ -1,0 +1,8 @@
+a correction of office times
+  Admin, Directors, Sales Head, HR, Director Cement
+    time Clock-in time: 11:30
+    time Clock-out time: nothing yet
+    textarea Reason: nothing yet
+    buttons: Save times
+  Sales, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement
+    not offered

@@ -1,0 +1,7 @@
+a Job Card, its contracting contact
+  Admin, Directors, Contracting Head, Operations Head, Director Cement
+    list Job Card (needed): JC/SA/001/26-27 - Journey Textiles [Select job card…, JC/SA/001/26-27 - Journey Textiles]
+    list Contracting SPOC (needed): Select team member… [Select team member…, Contracting, Contracting Cement, Contracting Head, Second Group Guide]
+    buttons: Save
+  Sales, Sales Head, Contracting, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

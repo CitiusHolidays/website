@@ -1,0 +1,14 @@
+a lead
+  Admin, Directors, Sales, Sales Head, Director Cement
+    text Client name: Website Visitor
+    text Destination: Leh
+    number Pax: 1
+    list Query type: FIT [FIT, Family Group, MICE, MICE Bidding, B2B, Spiritual]
+    list Travel type: International Travel [Domestic Travel, International Travel]
+    date Travel start: nothing yet
+    date Travel end: nothing yet
+    textarea Notes: nothing yet
+    list Reason: Not qualified [Not qualified, Duplicate enquiry, Unable to reach]
+    buttons: Convert to Query | Dismiss lead
+  Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

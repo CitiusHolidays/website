@@ -1,5 +1,6 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+import { givePassport } from "@convex/everyFunction/calls.fixture";
 import { openCompany } from "@convex/everyFunction/company.fixture";
 import { bringInPassports, connectDrive } from "@convex/everyFunction/operations.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
@@ -64,6 +65,10 @@ export async function openOperationsCompany() {
   await setVisa(ids.childId, "Approved");
   return { ...company, files };
 }
+
+/** Somebody's passport ended long before they were given it: a year typed wrong, for a person to mend. */
+export const typeAWrongYear = (company: Pick<OperationsCompany, "as" | "ids" | "t">) =>
+  givePassport(company, String(company.ids.companionId), "Z0000000", "1927-01-31");
 
 let shared: Promise<OperationsCompany> | null = null;
 /** One for all flows of this process, for those that leave it as they found it. */

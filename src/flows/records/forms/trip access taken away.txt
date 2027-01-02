@@ -1,0 +1,6 @@
+trip access taken away
+  Admin, Directors, Operations, Operations Head, Director Cement
+    textarea Reason (needed): nothing yet
+    buttons: Take access away
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

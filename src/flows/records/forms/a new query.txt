@@ -1,0 +1,41 @@
+a new query
+  Admin, Directors, Sales, Sales Head, Director Cement
+    text Client / Company (needed): nothing yet
+    text Contact Person: nothing yet
+    text Mobile: nothing yet
+    list Source: Client [Website, WhatsApp, Email, Client, Referral, Citius Concierge, Sacred Bharat]
+    list Sales Rep: Current user [Current user, Sales, Sales Cement, Sales Head]
+    list Query Type: MICE [MICE, MICE Bidding, Cement, Cement Bidding, FIT, Family Group, B2B, Spiritual]
+    list Travel Type: International Travel [Domestic Travel, International Travel]
+    text Destination: nothing yet
+    number No. of Pax: 1
+    text Travel Date From: nothing yet
+    text Travel Date To: nothing yet
+    number Budget per Person (INR, pre-tax): nothing yet
+    list Contracting SPOC: Select Contracting SPOC... [Select Contracting SPOC..., Contracting, Contracting Cement, Contracting Head, Second Group Guide]
+    list Ticketing Scope: Select Ticketing Scope... [Select Ticketing Scope..., Domestic, International, Both, Not required]
+    list Travel in Series: No [No, Yes]
+    textarea Notes: nothing yet
+    file Attachments: nothing yet
+    buttons: Save query
+  Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement
+    not offered
+  Sales Cement
+    text Client / Company (needed): nothing yet
+    text Contact Person: nothing yet
+    text Mobile: nothing yet
+    list Source: Client [Website, WhatsApp, Email, Client, Referral, Citius Concierge, Sacred Bharat]
+    list Sales Rep: Current user [Current user, Sales, Sales Cement, Sales Head]
+    list Query Type: Cement [Cement, Cement Bidding]
+    list Travel Type: International Travel [Domestic Travel, International Travel]
+    text Destination: nothing yet
+    number No. of Pax: 1
+    text Travel Date From: nothing yet
+    text Travel Date To: nothing yet
+    number Budget per Person (INR, pre-tax): nothing yet
+    list Contracting SPOC: Select Contracting SPOC... [Select Contracting SPOC..., Contracting, Contracting Cement, Contracting Head, Second Group Guide]
+    list Ticketing Scope: Select Ticketing Scope... [Select Ticketing Scope..., Domestic, International, Both, Not required]
+    list Travel in Series: No [No, Yes]
+    textarea Notes: nothing yet
+    file Attachments: nothing yet
+    buttons: Save query

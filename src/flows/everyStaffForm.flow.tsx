@@ -4,7 +4,7 @@ import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
 import { sharedCompany } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
-import { type OperationsCompany, openOperationsCompany } from "./operationsCompany";
+import { type OperationsCompany, openOperationsCompany, typeAWrongYear } from "./operationsCompany";
 import { operationsPage, spareTripPage, tripPage } from "./operationsPage";
 import { fillInAndSave, type StaffForm } from "./staffForm";
 
@@ -144,6 +144,9 @@ const PASSPORT = {
   "Place of birth": "PUNE",
   "Place of issue": "MUMBAI",
 };
+/** Issued after the old one, which ends soon. */
+const NEW_DATES = { "Expiry date": "21/10/2036", "Issue date": "22/10/2026" };
+const NEW_PASSPORT = { ...NEW_DATES, "Passport number": "Z8765432" };
 const readPassport = ({ as }: Company, travellerId: string | undefined) =>
   as("Operations").mutation(api.crm.passportCheck.openPassportCheck, {
     travellerId: String(travellerId),
@@ -196,6 +199,24 @@ const OPERATIONS_FORMS = {
     press: [],
     save: "Save",
     typed: HOTEL,
+  }),
+  "operations/panels/PassportDatesPanel.tsx": (company) => ({
+    ...tripPage(company, "Operations", "expiry", `new.${company.ids.companionId}`),
+    press: [],
+    readBack: (opened) => readPassport(opened, company.ids.companionId),
+    save: "Save the new passport",
+    typed: NEW_PASSPORT,
+  }),
+  "operations/panels/PassportDatesPanel.tsx, the dates alone": (company) => ({
+    ...tripPage(company, "Operations", "expiry", `wrong.${company.ids.companionId}`),
+    first: async (opened) => {
+      await typeAWrongYear(opened);
+      return null;
+    },
+    press: [],
+    readBack: (opened) => readPassport(opened, company.ids.companionId),
+    save: "Save the dates",
+    typed: NEW_DATES,
   }),
   "operations/panels/PersonPanel.tsx, a child": (company) => ({
     ...tripPage(company, "Operations", "person", company.ids.childId),

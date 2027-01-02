@@ -1,0 +1,6 @@
+a query, the Sales Decision
+  Admin, Directors, Sales, Sales Head, Sales Cement, Director Cement
+    list Sales Decision: Under Discussion [Under Discussion, Date/Destination Change Required, Order Confirmed, Order Lost]
+    buttons: Save
+  Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement
+    not offered

@@ -962,11 +962,12 @@ const PDF = {
 export async function givePassport(
   { as, t }: Pick<Company, "as" | "t">,
   travellerId: string,
-  number: string
+  number: string,
+  expiryDate = "2027-01-31"
 ) {
   await as("Operations").action(api.crm.passportActions.encryptAndStorePassport, {
     dateOfBirth: "1988-04-05",
-    expiryDate: "2027-01-31",
+    expiryDate,
     fileName: "passport.pdf",
     mimeType: "application/pdf",
     nationality: "Indian",

@@ -1,0 +1,11 @@
+a new seat
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    list Job Card (needed): Select job card… [Select job card…, JC/SA/002/26-27 - Spare Spices, JC/SA/001/26-27 - Journey Textiles]
+    list Traveller: Select job card first… [Select job card first…, Tara Rao - JC/SA/001/26-27, Nila Rao - JC/SA/001/26-27, Ravi Rao - JC/SA/001/26-27, Asha Rao - JC/SA/001/26-27]
+    list PNR: Select job card first… [Select job card first…, BACK01 - GYD-BOM, JRNY01 - BOM-GYD]
+    text Seat Number (needed): nothing yet
+    list Status: Assigned [Available, Held, Assigned, Blocked]
+    textarea Notes: nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

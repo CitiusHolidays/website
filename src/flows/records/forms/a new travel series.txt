@@ -1,0 +1,16 @@
+a new travel series
+  Admin, Directors, Operations, Operations Head, Director Cement
+    list Job Card (needed): JC/SA/001/26-27 - Journey Textiles [Select job card…, JC/SA/001/26-27 - Journey Textiles]
+    text Destination: Baku
+    number Confirmed Pax: 2
+    number Room Count: 0
+    text Travel Start: 10/12/2026
+    text Travel End: 15/12/2026
+    list Contracting SPOC: Contracting [Unassigned, Contracting, Contracting Cement, Contracting Head, Second Group Guide]
+    list Operations SPOC: Operations [Unassigned, Operations, Operations Cement, Operations Head, Second Group Guide]
+    list Ticketing SPOC: Ticketing [Unassigned, Head of Ticketing, Second Group Guide, Ticketing]
+    text Tour Manager: Outside Manager
+    list Status: Open [Open, In Operations, Ready for Departure, On Tour, Closed]
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

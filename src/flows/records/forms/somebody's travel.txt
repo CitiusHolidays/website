@@ -1,0 +1,15 @@
+somebody's travel
+  Admin, Directors, Operations Head, Director Cement
+    text Destination (needed): Baku
+    text From (needed): 18/11/2026
+    text Through (needed): 20/11/2026
+    list Job Card, optional: No Job Card [No Job Card, JC/SA/002/26-27 · Baku, JC/SA/001/26-27 · Baku]
+    buttons: Save travel
+  Sales, HR
+    text Destination (needed): Baku
+    text From (needed): 18/11/2026
+    text Through (needed): 20/11/2026
+    list Job Card, optional: No Job Card [No Job Card]
+    buttons: Save travel
+  Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, Contracting Cement, Operations Cement, Sales Cement
+    not offered

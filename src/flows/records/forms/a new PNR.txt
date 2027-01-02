@@ -1,0 +1,12 @@
+a new PNR
+  Admin, Directors, Ticketing, Head of Ticketing, Director Cement
+    list Job Card (needed): Select job card… [Select job card…, JC/SA/002/26-27 - Spare Spices, JC/SA/001/26-27 - Journey Textiles]
+    text PNR (needed): nothing yet
+    list Flight: Select job card first… [Select job card first…]
+    text Airline: nothing yet
+    text Route: nothing yet
+    text Fare Type: nothing yet
+    number Total Seats: 1
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

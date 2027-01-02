@@ -149,7 +149,6 @@
   "backend, inside customerAppAuth:reopenableSignInSession",
   "backend, inside customerPhoneContactActions:remove",
   "backend, inside customerPhoneContactActions:sync",
-  "backend, inside customerPhoneContacts:applyKeyword",
   "backend, inside customerPhoneContacts:forSync",
   "backend, inside customerPhoneContacts:getRemoval",
   "backend, inside customerPhoneContacts:recordRemoval",

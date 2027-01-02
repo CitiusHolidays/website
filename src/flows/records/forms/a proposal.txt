@@ -1,0 +1,30 @@
+a proposal
+  Admin, Directors, Contracting Head, Director Cement
+    search Find in Linked Queries: nothing yet
+    box Q-0004 - Cement Works: empty
+    box Q-0003 - Offered Optics: ticked
+    box Q-0002 - Priced Paper: empty
+    box Q-0001 - Asked Mills: empty
+    text Client Name: Offered Optics
+    number Land Cost/Pax: 1000
+    number Airfare/Pax: 500
+    number Visa Cost/Pax: 100
+    number Selling Price per Person (pre-tax): 2500
+    number Tax (%): nothing yet
+    textarea Itinerary Summary: Four nights in Baku
+    buttons: Save
+  Sales, Sales Head, Accounts, Accounts Head, Operations, Operations Head, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered
+  Contracting, Ticketing
+    search Find in Linked Queries: nothing yet
+    box Q-0003 - Offered Optics: ticked
+    box Q-0002 - Priced Paper: empty
+    box Q-0001 - Asked Mills: empty
+    text Client Name: Offered Optics
+    number Land Cost/Pax: 1000
+    number Airfare/Pax: 500
+    number Visa Cost/Pax: 100
+    number Selling Price per Person (pre-tax): 2500
+    number Tax (%): nothing yet
+    textarea Itinerary Summary: Four nights in Baku
+    buttons: Save

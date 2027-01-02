@@ -1,0 +1,17 @@
+an expense
+  Admin, Directors, Finance, Director Cement
+    textarea Expense Type: Job Card
+    textarea Job Card: JC/SA/001/26-27 - Journey Textiles
+    text Tour Manager: Admin
+    text Expense Date: 09/11/2026
+    list Category (needed): Transport [Select category…, F&B, Transport, Hotel, Activity, Visa, Tips, Miscellaneous]
+    list Currency: INR [INR, USD, AED, EUR, THB, SGD]
+    number Card Amount: 100
+    number Cash Amount: 20
+    number E-Pay Amount: 3
+    text Paid By (needed): Company card
+    textarea Particulars: nothing yet
+    file Attachments: nothing yet
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

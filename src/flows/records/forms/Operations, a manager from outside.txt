@@ -1,0 +1,18 @@
+Operations, a manager from outside
+  Admin, Directors, Operations Head, Director Cement
+    text Full name (needed): Outside Manager
+    email Email: outside@guides.test
+    tel Phone: Own phone
+    text Destinations handled: Baku
+    number Years of experience, optional: nothing yet
+    textarea Tour experience: Own experience summary
+    number Past tours, optional: nothing yet
+    select-one History source: self_reported
+    textarea Source and context: Own reported past tours note
+    select-one Assign to a Job Card: nothing yet
+    select-one Unlinked assignment: nothing yet
+    buttons: Save profile | App and CRM access | Resend setup email | Add assignment | Link assignment
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Operations, Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

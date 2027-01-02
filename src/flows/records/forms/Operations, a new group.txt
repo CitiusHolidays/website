@@ -1,0 +1,11 @@
+Operations, a new group
+  Admin, Directors, Operations, Operations Head, Director Cement
+    text Leaves on (needed): 10/12/2026
+    text Comes back on (needed): 15/12/2026
+    number Number of people (needed): nothing yet
+    text Where to: Baku
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Ticketing, Head of Ticketing, Tour Manager, Operations Cement
+    buttons: none

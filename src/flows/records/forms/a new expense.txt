@@ -1,0 +1,43 @@
+a new expense
+  Admin, Directors, Contracting, Contracting Head, Accounts, Accounts Head, Operations Head, Ticketing, Head of Ticketing, Finance, Director Cement
+    list Expense Type: Job Card [Job Card, Office / General]
+    list Job Card (needed): Select job card… [Select job card…, JC/SA/002/26-27 - Spare Spices, JC/SA/001/26-27 - Journey Textiles]
+    text Tour Manager: nothing yet
+    text Expense Date: nothing yet
+    list Category (needed): Select category… [Select category…, F&B, Transport, Hotel, Activity, Visa, Tips, Miscellaneous]
+    list Currency: INR [INR, USD, AED, EUR, THB, SGD]
+    number Card Amount: nothing yet
+    number Cash Amount: nothing yet
+    number E-Pay Amount: nothing yet
+    text Paid By (needed): nothing yet
+    textarea Particulars: nothing yet
+    file Attachments: nothing yet
+    buttons: Save
+  Sales, Sales Head, HR, Contracting Cement, Operations Cement, Sales Cement
+    list Expense Type: Job Card [Job Card, Office / General]
+    list Job Card (needed): Select job card… [Select job card…]
+    text Tour Manager: nothing yet
+    text Expense Date: nothing yet
+    list Category (needed): Select category… [Select category…, F&B, Transport, Hotel, Activity, Visa, Tips, Miscellaneous]
+    list Currency: INR [INR, USD, AED, EUR, THB, SGD]
+    number Card Amount: nothing yet
+    number Cash Amount: nothing yet
+    number E-Pay Amount: nothing yet
+    text Paid By (needed): nothing yet
+    textarea Particulars: nothing yet
+    file Attachments: nothing yet
+    buttons: Save
+  Operations, Tour Manager
+    list Expense Type: Job Card [Job Card, Office / General]
+    list Job Card (needed): JC/SA/001/26-27 - Journey Textiles [Select job card…, JC/SA/001/26-27 - Journey Textiles]
+    text Tour Manager: Outside Manager
+    text Expense Date: nothing yet
+    list Category (needed): Select category… [Select category…, F&B, Transport, Hotel, Activity, Visa, Tips, Miscellaneous]
+    list Currency: INR [INR, USD, AED, EUR, THB, SGD]
+    number Card Amount: nothing yet
+    number Cash Amount: nothing yet
+    number E-Pay Amount: nothing yet
+    text Paid By (needed): nothing yet
+    textarea Particulars: nothing yet
+    file Attachments: nothing yet
+    buttons: Save

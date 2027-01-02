@@ -1,0 +1,11 @@
+an office
+  Admin, Directors
+    text Address 1: 203.0.113.0/24
+    text Name: Pune
+    text Accuracy limit (metres): 75
+    text Time zone: Asia/Kolkata
+    list Pune: Office only [Office only, Office, shared with VPN, VPN or proxy]
+    text Reason for the change: Updated Pune settings
+    buttons: Remove address 1 | Add address | Use this connection | Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement, Director Cement
+    not offered

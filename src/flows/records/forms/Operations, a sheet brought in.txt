@@ -1,0 +1,14 @@
+Operations, a sheet brought in
+  Admin, Directors, Operations Head, Director Cement
+    list Which trip is it for?: Choose a trip [Choose a trip, Journey Textiles, JC/SA/001/26-27, Spare Spices, JC/SA/002/26-27]
+    buttons: none
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Finance, HR, Contracting Cement, Sales Cement
+    not offered
+  Operations
+    list Which trip is it for?: Choose a trip [Choose a trip, Journey Textiles, JC/SA/001/26-27]
+    buttons: none
+  Ticketing, Head of Ticketing, Tour Manager
+    buttons: none
+  Operations Cement
+    list Which trip is it for?: Choose a trip [Choose a trip]
+    buttons: none

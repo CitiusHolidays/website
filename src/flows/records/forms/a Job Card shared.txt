@@ -1,0 +1,7 @@
+a Job Card shared
+  Admin, Directors, Operations Head, Director Cement
+    list Job Card (needed): JC/SA/001/26-27 - Journey Textiles [Select job card…, JC/SA/001/26-27 - Journey Textiles]
+    list Collaborator (needed): Select team member... [Select team member..., Accounts, Accounts Head, Admin, Contracting, Contracting Cement, Contracting Head, Director Cement, Directors, Finance, Head of Ticketing, HR, 21 in all]
+    buttons: Save
+  Sales, Sales Head, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

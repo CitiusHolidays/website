@@ -1,0 +1,11 @@
+a new payment link
+  Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+    text Amount (INR) (needed): 1,500
+    list Link stays open for: 7 days [1 day, 3 days, 7 days, 14 days, 30 days]
+    text Customer name (needed): Journey Textiles
+    tel Mobile number (needed): nothing yet
+    text Email: nothing yet
+    text What the payment is for (needed): Invoice INV-1
+    buttons: More actions for INV-1 | Edit invoice | Create and send link | Copy link | Check status | Cancel link
+  Sales, Sales Head, Contracting, Contracting Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered

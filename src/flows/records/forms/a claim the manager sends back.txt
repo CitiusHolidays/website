@@ -1,0 +1,6 @@
+a claim the manager sends back
+  Admin, Directors, Sales Head, Director Cement
+    textarea Reason (needed): nothing yet
+    buttons: Reject
+  Sales, Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Finance, HR, Contracting Cement, Operations Cement, Sales Cement
+    not offered
