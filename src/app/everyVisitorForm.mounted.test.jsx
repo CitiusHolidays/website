@@ -12,6 +12,7 @@ const SRC = join(import.meta.dir, "..");
 const CODE = /\.[jt]sx?$/;
 const ELSEWHERE = /\.test\.|portal|flows\//;
 const A_FORM = /<form\b/;
+const COMMENTS = /\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm;
 const FEEDBACK_TOKEN = "f".repeat(43);
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -252,7 +253,7 @@ const press = (form) => act(() => form.querySelector('button[type="submit"]').cl
 const files = readdirSync(SRC, { recursive: true })
   .map(String)
   .filter((file) => CODE.test(file) && !ELSEWHERE.test(file))
-  .filter((file) => A_FORM.test(readFileSync(join(SRC, file), "utf8")))
+  .filter((file) => A_FORM.test(readFileSync(join(SRC, file), "utf8").replace(COMMENTS, "")))
   .sort();
 
 describe("every form outside the Staff Workspace", () => {

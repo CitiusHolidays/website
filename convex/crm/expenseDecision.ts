@@ -22,22 +22,15 @@ import { patchWithE2eOwnership } from "./lib/e2eOwnership";
  */
 type FinanceStatus = "Approved" | "Needs Info" | "Rejected";
 
-/** Each page refuses a decision on something that changed in the words it always had. */
+/** Both pages refuse a decision on something that changed in the same words. */
 const REFUSALS = {
-  approval: {
-    changed: "Expense changed after manager approval; resubmit it for manager approval",
-    outdated: "The Finance approval request is stale; resubmit the expense",
-  },
-  expense: {
-    changed:
-      "This expense changed after the manager approved it, so you cannot decide on it. Ask the person who claimed it to submit it again.",
-    outdated:
-      "You cannot decide on this expense, because what was sent to Finance is out of date. Ask the person who claimed it to open it, change what is needed and submit it again.",
-  },
+  changed:
+    "This expense changed after the manager approved it, so you cannot decide on it. Ask the person who claimed it to submit it again.",
+  outdated:
+    "You cannot decide on this expense, because what was sent to Finance is out of date. Ask the person who claimed it to open it, change what is needed and submit it again.",
 } as const;
 
 interface FinanceDecision {
-  from: keyof typeof REFUSALS;
   note?: string;
   reimbursementStatus?: ExpenseReimbursementStatus;
   /** The requests this decision answers. Those still open are closed with it. */
@@ -100,13 +93,12 @@ export async function decideForFinance(
     throw new ConvexError("Manager approval is required before Finance approval");
   }
   await assertMayDecideExpense(ctx, access, expense);
-  const refusals = REFUSALS[decision.from];
   if (!matchesManagerApprovedSnapshot(expense)) {
-    throw new ConvexError(refusals.changed);
+    throw new ConvexError(REFUSALS.changed);
   }
   const open = decision.requests.filter(({ status }) => status === "Pending");
   if (!open.some((request) => matchesExpenseApprovalRequest(expense, request))) {
-    throw new ConvexError(refusals.outdated);
+    throw new ConvexError(REFUSALS.outdated);
   }
   const patch = decisionPatch(access, expense, decision);
   await patchWithE2eOwnership(ctx, "expenseEntries", expense._id, patch);
@@ -160,7 +152,6 @@ export async function handleDecideExpenseFinance(
     .withIndex("by_entity", (q) => q.eq("entityType", "expense").eq("entityId", expense._id))
     .collect();
   await decideForFinance(ctx, access, expense, {
-    from: "expense",
     note: args.decisionNote,
     reimbursementStatus: args.reimbursementStatus,
     requests,

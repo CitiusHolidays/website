@@ -170,7 +170,6 @@ export const decide = mutation({
         throw new ConvexError("Expense not found");
       }
       await decideForFinance(ctx, access, expense, {
-        from: "approval",
         note,
         requests: [approval],
         status: args.status,

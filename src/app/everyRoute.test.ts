@@ -35,6 +35,8 @@ const asked: string[] = [];
 const FOR_OTHERS = new Map([
   ["/api/contact", 410],
   ["/api/csp-report", 415],
+  // Reads nothing of what it gets, and leads back to a page of ours.
+  ["/api/early-form", 303],
   ["/api/revalidate", 503],
   ["/api/tour-feedback/[operation]", 404],
   ["/api/webhooks/cashfree", 401],
@@ -143,7 +145,8 @@ describe("every web address for visitors", () => {
     test(`${route.address} does nothing with an order that has nothing in it`, async () => {
       const from = { origin: SITE, "sec-fetch-site": "same-origin" };
       const found = await answers(route, from, METHODS.slice(1));
-      expect(found.filter(({ status }) => status < 400)).toEqual([]);
+      const no = FOR_OTHERS.get(route.address);
+      expect(found.filter(({ status }) => status < 400 && status !== no)).toEqual([]);
       expect(asked).toEqual([]);
     });
 
