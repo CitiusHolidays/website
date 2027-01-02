@@ -128,7 +128,7 @@ export function useRecordEdit({
       stop();
       return;
     }
-    const { error = "", fieldErrors = {}, now = {}, told = edit.told } = result;
+    const { error = "", fieldErrors = {}, now = {}, told } = result;
     // The whole form is checked, so the problem may be in a field that is not open here.
     const elsewhere = Object.keys(fieldErrors).find((name) => !(name in edit.draft));
     // Someone else saved another value meanwhile: only fields that are open here can take it.
@@ -140,7 +140,7 @@ export function useRecordEdit({
       fieldErrors,
       saving: false,
       start: from.opened,
-      told,
+      told: told ?? edit.told,
     });
   };
 
