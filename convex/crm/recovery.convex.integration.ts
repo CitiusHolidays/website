@@ -1,8 +1,11 @@
+import { fromAny } from "@total-typescript/shoehorn";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import { type Actor, actor, harness, NOW, seed } from "./appTrip.fixture";
 import { ALL_ROLES, ROLE_PERMISSIONS } from "./lib/rolePolicy";
+import { counts as readCounts, list as readList } from "./recovery";
 import { recoveryKindsFor } from "./recoveryKinds";
 
 // Work that got stuck, by kind (F118, F119). Synthetic data only.
@@ -492,6 +495,9 @@ const STARTERS = [
   "signInChanged",
   "signInChangedBeforeRecords",
   "addedAgain",
+  // One sign-in that two staff records had, one after the other: the later one is deleted.
+  "deletedOfTwo",
+  "presentOfTwo",
 ] as const;
 type Starter = (typeof STARTERS)[number];
 /** Older work has no staff record on it, and the oldest has the sign-in in its short form. */
@@ -500,12 +506,15 @@ const NO_RECORD: readonly Starter[] = [
   "deletedOldSignIn",
   "signInChangedBeforeRecords",
 ];
-const SHOWN_AS_LEFT = ["deleted", "deletedBeforeRecords", "deletedOldSignIn"];
+const SHOWN_AS_LEFT = ["deleted", "deletedBeforeRecords", "deletedOldSignIn", "deletedOfTwo"];
 const LATER = LONG_AGO + 1000;
 
 const startedByOf = (starter: Starter) => {
   if (starter === "own") {
     return `${ISSUER}|sales`;
+  }
+  if (starter === "deletedOfTwo" || starter === "presentOfTwo") {
+    return `${ISSUER}|two-records`;
   }
   return starter === "deletedOldSignIn" ? "gone-old" : `${ISSUER}|${starter}`;
 };
@@ -580,6 +589,7 @@ async function seedStarters(t: Harness) {
   for (const kind of LEFT_KINDS) {
     for (const starter of STARTERS) {
       await startedWork(t, kind, {
+        at: starter === "presentOfTwo" ? LONG_AGO - 1000 : LONG_AGO,
         initiatedBy: startedByOf(starter),
         initiatedByStaffId: NO_RECORD.includes(starter) ? undefined : ids.get(starter),
         jobCardId,
@@ -605,10 +615,12 @@ async function hireStarters(t: Harness) {
     const ids = new Map<Starter, Id<"staffUsers">>([["own", viewer._id]]);
     for (const starter of STARTERS.slice(1)) {
       const changed = starter.startsWith("signInChanged");
+      // Nothing links the sign-in of this one to their work: only the staff record on it does.
+      const isNewSignIn = changed || starter.endsWith("OfTwo");
       const email = `${starter.toLowerCase()}@day-plans.test`;
       const fields = {
         active: starter !== "switchedOff",
-        authUserId: `${ISSUER}|${starter}${changed ? "-new" : ""}`,
+        authUserId: `${ISSUER}|${starter}${isNewSignIn ? "-new" : ""}`,
         createdAt: NOW,
         email,
         emailNormalized: email,
@@ -662,15 +674,19 @@ const nextPage = (t: Harness, kind: LeftKind, cursor: string | null, numItems: n
 /** Whose work each row is, by its id. */
 async function startersOf(t: Harness, rows: readonly { id: string }[]) {
   return await t.run(async (ctx) => {
-    const all = [
-      ...(await ctx.db.query("passengerImportOperations").collect()),
-      ...(await ctx.db.query("passengerExportOperations").collect()),
-      ...(await ctx.db.query("jobCardDeletionOperations").collect()),
-    ];
-    const byId = new Map(all.map((row) => [String(row._id), row.initiatedBy]));
-    const starters = rows.map(({ id }) =>
-      STARTERS.find((starter) => startedByOf(starter) === byId.get(id))
-    );
+    // Each piece of work carries the name of its starter: two of them share one sign-in.
+    const names = new Map([
+      ...(await ctx.db.query("passengerImportOperations").collect()).map(
+        ({ _id, sourceDigest }): [string, string] => [_id, sourceDigest]
+      ),
+      ...(await ctx.db.query("passengerExportOperations").collect()).map(
+        ({ _id, commandId }): [string, string] => [_id, commandId]
+      ),
+      ...(await ctx.db.query("jobCardDeletionOperations").collect()).map(
+        ({ _id, jobCode }): [string, string] => [_id, jobCode.replace("JC-", "")]
+      ),
+    ]);
+    const starters = rows.map(({ id }) => names.get(id));
     return starters.map(String).sort();
   });
 }
@@ -750,8 +766,107 @@ test("a line that a deleted colleague left goes once the work is done by somebod
   } as const;
   await startedWork(t, "imports", { ...mine, name: "deleted" });
   expect(await startersOf(t, await everyPage(t, "imports"))).toEqual(
-    ["own", "deletedBeforeRecords", "deletedOldSignIn"].sort()
+    ["own", ...SHOWN_AS_LEFT.filter((starter) => starter !== "deleted")].sort()
   );
   await startedWork(t, "exports", { ...mine, name: "made-since" });
   expect(await startersOf(t, await everyPage(t, "exports"))).toEqual(["own"]);
 });
+
+interface ReadArgs {
+  kind?: LeftKind;
+  paginationOpts?: { cursor: string | null; numItems: number };
+  referenceNow: number;
+}
+type Handler = (ctx: QueryCtx, args: ReadArgs) => Promise<object>;
+/** The function itself, so that what it read can be asked in the same call. */
+const handlerOf = (fn: typeof readCounts | typeof readList) =>
+  fromAny<{ _handler: Handler }, object>(fn)._handler;
+
+/** What one call may use, from Convex's own limits (docs/production/state/limits). */
+const MOST = { bytesRead: 16 * 1024 * 1024, databaseQueries: 4096, documentsRead: 32_000 };
+
+test("the numbers of every kind, and a page of each, stay well inside what one call may read", async () => {
+  const t = harness();
+  const { viewerId } = await seedStarters(t);
+  await t.run((ctx) => ctx.db.patch("staffUsers", viewerId, { roles: ["Admin"] }));
+  // More of everything than one read looks at: each piece of work on a trip of its own, with a long
+  // history of the same sheet, and more starters than one read passes, most of them deleted.
+  const long = "Made-up remark. ".repeat(60);
+  for (let index = 0; index < 220; index += 1) {
+    const jobCardId = await t.run((ctx) =>
+      ctx.db.insert("jobCards", {
+        clientName: `Synthetic ${index}`,
+        confirmedPax: 1,
+        createdAt: NOW,
+        createdBy: "synthetic",
+        destination: long,
+        jobCode: `JC-${index}`,
+        status: "Open",
+        updatedAt: NOW,
+      })
+    );
+    for (const kind of LEFT_KINDS) {
+      const name = `many-${index}`;
+      await startedWork(t, kind, { initiatedBy: startedByOf("own"), jobCardId, name });
+      await startedWork(t, kind, { initiatedBy: `${ISSUER}|gone-${index}`, jobCardId, name });
+    }
+    await t.run(async (ctx) => {
+      const eventId = await ctx.db.insert("notifications", {
+        body: long,
+        createdAt: LONG_AGO,
+        recipientRole: "Admin",
+        title: "Synthetic update",
+      });
+      await ctx.db.insert("notificationEmailEventSummaries", {
+        eventId,
+        exhausted: 1,
+        queued: 0,
+        retrying: 0,
+        sending: 0,
+        sent: 0,
+        skipped: 0,
+        total: 1,
+        updatedAt: LONG_AGO,
+      });
+      await ctx.db.insert("notificationEmailOutbox", {
+        attempts: 1,
+        body: long,
+        createdAt: LONG_AGO,
+        eventId,
+        failureCode: "provider_error",
+        idempotencyKey: `crm-notification/${eventId}/synthetic`,
+        nextAttemptAt: 0,
+        status: "failed",
+        title: "Synthetic update",
+        updatedAt: LONG_AGO,
+      });
+    });
+  }
+  const used = async (read: (ctx: QueryCtx) => Promise<object>) =>
+    await actor(t, "sales").run(async (ctx) => {
+      await read(ctx);
+      const { bytesRead, databaseQueries, documentsRead } = await ctx.meta.getTransactionMetrics();
+      return {
+        bytesRead: bytesRead.used,
+        databaseQueries: databaseQueries.used,
+        documentsRead: documentsRead.used,
+      };
+    });
+  const reads = new Map([
+    ["counts", await used((ctx) => handlerOf(readCounts)(ctx, { referenceNow: NOW }))],
+  ]);
+  for (const kind of LEFT_KINDS) {
+    // The largest page of one's own, and the first look at what others left.
+    for (const cursor of [null, "left::"]) {
+      const args = { kind, paginationOpts: { cursor, numItems: 100 }, referenceNow: NOW };
+      reads.set(`${kind} ${cursor ?? "own"}`, await used((ctx) => handlerOf(readList)(ctx, args)));
+    }
+  }
+  const tooMuch = [...reads].filter(
+    ([, use]) =>
+      use.bytesRead > MOST.bytesRead / 4 ||
+      use.databaseQueries > MOST.databaseQueries * 0.75 ||
+      use.documentsRead > MOST.documentsRead / 4
+  );
+  expect(tooMuch).toEqual([]);
+}, 120_000);

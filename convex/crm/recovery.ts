@@ -87,8 +87,6 @@ async function requireKind(ctx: QueryCtx, kind: RecoveryKind) {
 const jobHref = (jobCardId: string) => `/portal/job-cards/${encodeURIComponent(jobCardId)}`;
 const startedBy = (access: PortalAccess) => access.authUserId ?? access.email;
 
-const IMPORTS_LOOKED_AT = 200;
-
 /** Nothing is left and nothing was refused. A refused row is not in, though nobody works on it any more. */
 const isWholeIn = ({
   failed,
@@ -96,34 +94,20 @@ const isWholeIn = ({
 }: Pick<Doc<"passengerImportOperations">, "failed" | "remaining">) =>
   remaining === 0 && failed === 0;
 
-/** Read once per request, however many imports of one trip are looked at. */
-type ImportsByTrip = Map<Id<"jobCards">, Promise<Doc<"passengerImportOperations">[]>>;
-const tripImports = new WeakMap<QueryCtx, ImportsByTrip>();
-function importsOfTrip(ctx: QueryCtx, jobCardId: Id<"jobCards">) {
-  const read: ImportsByTrip = tripImports.get(ctx) ?? new Map();
-  tripImports.set(ctx, read);
-  const rows =
-    read.get(jobCardId) ??
-    ctx.db
-      .query("passengerImportOperations")
-      .withIndex("by_jobCardId", (q) => q.eq("jobCardId", jobCardId))
-      .order("desc")
-      .take(IMPORTS_LOOKED_AT);
-  read.set(jobCardId, rows);
-  return rows;
-}
-
 /** Every row is in, by this import or by another of the same sheet on the same trip. */
 async function isSheetIn(ctx: QueryCtx, operation: Doc<"passengerImportOperations">) {
-  if (isWholeIn(operation)) {
-    return true;
-  }
-  const ofTrip = await importsOfTrip(ctx, operation.jobCardId);
-  return ofTrip.some(
-    (other) =>
-      other._id !== operation._id &&
-      other.sourceDigest === operation.sourceDigest &&
-      isWholeIn(other)
+  return (
+    isWholeIn(operation) ||
+    (await ctx.db
+      .query("passengerImportOperations")
+      .withIndex("by_jobCardId_and_sourceDigest_and_remaining_and_failed", (q) =>
+        q
+          .eq("jobCardId", operation.jobCardId)
+          .eq("sourceDigest", operation.sourceDigest)
+          .eq("remaining", 0)
+          .eq("failed", 0)
+      )
+      .first()) !== null
   );
 }
 
@@ -312,25 +296,40 @@ const startedExports = (
   ctx: QueryCtx,
   access: PortalAccess,
   now: number
-): StartedWork<Doc<"passengerExportOperations">> => ({
-  after: (starter) =>
-    ctx.db
-      .query("passengerExportOperations")
-      .withIndex("by_initiatedBy_updatedAt", (q) => q.gt("initiatedBy", starter))
-      .first(),
-  stuck: async (row) => {
-    const item = await stuckExport(ctx, access, row, now);
-    return item && !(await madeSince(ctx, startedBy(access), row)) ? item : null;
-  },
-  timeOf: (row) => row.updatedAt,
-  upTo: (starter, time) =>
-    ctx.db
-      .query("passengerExportOperations")
-      .withIndex("by_initiatedBy_updatedAt", (q) =>
-        q.eq("initiatedBy", starter).lte("updatedAt", time)
-      )
-      .order("desc"),
-});
+): StartedWork<Doc<"passengerExportOperations">> => {
+  let own: ReturnType<typeof ownExports> | undefined;
+  return {
+    after: (starter) =>
+      ctx.db
+        .query("passengerExportOperations")
+        .withIndex("by_initiatedBy_updatedAt", (q) => q.gt("initiatedBy", starter))
+        .first(),
+    stuck: async (row) => {
+      const item = await stuckExport(ctx, access, row, now);
+      if (!item) {
+        return null;
+      }
+      own ??= ownExports(ctx, startedBy(access));
+      // The caller made the same sheet for the trip since. Nothing else would end the line.
+      const isMade = (await own).some(
+        (one) =>
+          one.exportKind === row.exportKind &&
+          one.jobCardId === row.jobCardId &&
+          one.completedAt !== undefined &&
+          one.startedAt > row.updatedAt
+      );
+      return isMade ? null : item;
+    },
+    timeOf: (row) => row.updatedAt,
+    upTo: (starter, time) =>
+      ctx.db
+        .query("passengerExportOperations")
+        .withIndex("by_initiatedBy_updatedAt", (q) =>
+          q.eq("initiatedBy", starter).lte("updatedAt", time)
+        )
+        .order("desc"),
+  };
+};
 
 const startedDeletions = (
   ctx: QueryCtx,
@@ -352,24 +351,22 @@ const startedDeletions = (
       .order("desc"),
 });
 
-/** One read looks through this much of deleted colleagues' work, and at this many starters. */
-const LEFT_ROWS = 200;
-const LEFT_STARTERS = 200;
+/**
+ * One read looks through this much of deleted colleagues' work, and at this many starters. The numbers
+ * in the picker read every kind in one query, and a query may ask the database 4,096 times: a test
+ * holds the most it can ask, so raise these only with that test.
+ */
+const LEFT_ROWS = 50;
+const LEFT_STARTERS = 40;
 const LATEST = Number.MAX_SAFE_INTEGER;
 
-/** The caller made the same sheet for the trip since. Nothing else would end the line. */
-async function madeSince(ctx: QueryCtx, mine: string, operation: Doc<"passengerExportOperations">) {
-  const own = await ctx.db
+/** The caller's own newest exports, read once: which sheets they made themselves, and when. */
+const ownExports = (ctx: QueryCtx, mine: string) =>
+  ctx.db
     .query("passengerExportOperations")
-    .withIndex("by_initiatedBy_exportKind_jobCardId_commandId", (q) =>
-      q
-        .eq("initiatedBy", mine)
-        .eq("exportKind", operation.exportKind)
-        .eq("jobCardId", operation.jobCardId)
-    )
-    .take(LEFT_ROWS);
-  return own.some((one) => one.completedAt !== undefined && one.startedAt > operation.updatedAt);
-}
+    .withIndex("by_initiatedBy_updatedAt", (q) => q.eq("initiatedBy", mine))
+    .order("desc")
+    .take(COUNT_FROM);
 
 const isOnStaffList = async (ctx: QueryCtx, { initiatedByStaffId }: StartedRow) =>
   initiatedByStaffId !== undefined && (await ctx.db.get("staffUsers", initiatedByStaffId)) !== null;
