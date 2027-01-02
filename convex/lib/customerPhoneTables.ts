@@ -139,6 +139,15 @@ export const customerPhoneTables = {
     .index("by_reminderId_and_planId", ["reminderId", "planId"])
     .index("by_travellerId", ["travellerId"]),
 
+  /**
+   * The STOP of a number nobody here has any more, since its Traveller was deleted
+   * (`customerPhoneStops`). It holds no number: only the keyed hash that finds it again.
+   */
+  customerPhoneStops: defineTable({
+    phoneHash: v.string(),
+    stoppedAt: v.number(),
+  }).index("by_phoneHash", ["phoneHash"]),
+
   /** A customer's choice, per trip in their Travel Account, to hear of a new day plan by phone. */
   customerTripReminders: defineTable({
     /** The latest yes, for `channel` on `contactId`. */

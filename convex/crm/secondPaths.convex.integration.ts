@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { endHarness, passportPage, tripHarness } from "../../test-helpers/tripPassportHarness";
 import { api } from "../_generated/api";
+import { encryptPassportFields } from "../lib/encryption";
 import { world } from "./groupWrites.fixture";
 
 /**
@@ -13,8 +14,8 @@ const PHONE = "+919810012345";
 
 afterEach(endHarness);
 
-/** A traveller who agreed to WhatsApp messages on a number nobody else has. */
-async function agreedToMessages() {
+/** A traveller who agreed to WhatsApp messages on a number nobody else has, and may have said STOP since. */
+async function agreedToMessages({ stoppedAt }: { stoppedAt?: number } = {}) {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   const w = await world("admin", {});
   const { travellerId } = w.mine;
@@ -25,6 +26,7 @@ async function agreedToMessages() {
       channel: "whatsapp",
       createdAt: 1,
       phone: PHONE,
+      stoppedAt,
       updatedAt: 1,
     });
     await ctx.db.insert("customerPhoneConsents", {
@@ -47,13 +49,14 @@ async function agreedToMessages() {
           ({ _id }) => _id === travellerId
         ).length,
         numbers: (await ctx.db.query("customerPhoneContacts").collect()).length,
+        stops: (await ctx.db.query("customerPhoneStops").collect()).map((row) => row.stoppedAt),
       }));
     },
     travellerId,
     w,
   };
 }
-const NOTHING_KEPT = { agreements: 0, guests: 0, numbers: 0 };
+const NOTHING_KEPT = { agreements: 0, guests: 0, numbers: 0, stops: [] };
 
 describe("somebody who is deleted", () => {
   test("is gone from the list after either delete", async () => {
@@ -65,39 +68,51 @@ describe("somebody who is deleted", () => {
     expect(await all.afterCleanup()).toMatchObject({ guests: 0 });
   });
 
-  test.fails("leaves their phone number behind when the traveller is deleted", async () => {
-    const { afterCleanup, travellerId, w } = await agreedToMessages();
-    await w.actor.mutation(travellers.remove, { travellerId });
-    expect(await afterCleanup()).toEqual(NOTHING_KEPT);
-  });
+  // Their number goes either way. A STOP they said stays, without the number.
+  const BEFORE = [
+    ["who agreed", {}, NOTHING_KEPT],
+    ["who said STOP", { stoppedAt: 2 }, { ...NOTHING_KEPT, stops: [2] }],
+  ] as const;
 
-  test.fails("leaves their phone number behind when the Job Card is deleted", async () => {
-    const { afterCleanup, w } = await agreedToMessages();
-    await w.actor.mutation(jobCards.remove, { jobCardId: w.jobCardId });
-    expect(await afterCleanup()).toEqual(NOTHING_KEPT);
-  });
+  test.each(BEFORE)(
+    "%s leaves no number when the traveller is deleted",
+    async (_who, said, left) => {
+      const { afterCleanup, travellerId, w } = await agreedToMessages(said);
+      await w.actor.mutation(travellers.remove, { travellerId });
+      expect(await afterCleanup()).toEqual(left);
+    }
+  );
+
+  test.each(BEFORE)(
+    "%s leaves no number when the Job Card is deleted",
+    async (_who, said, left) => {
+      const { afterCleanup, w } = await agreedToMessages(said);
+      await w.actor.mutation(jobCards.remove, { jobCardId: w.jobCardId });
+      expect(await afterCleanup()).toEqual(left);
+    }
+  );
 });
 
-/** A child whose age came from a passport, with a parent and their consent added by staff. */
-async function childWithConsent() {
+/** A child whose age came from a passport, with a parent and their consent added by staff, or without. */
+async function childWithConsent({ isStaffSure = true } = {}) {
   const h = await tripHarness();
   const trip = await h.jobCard();
-  const parent = await h.traveller(trip, { fullName: "Meena Menon", isMinor: false });
-  const child = await h.traveller(trip, {
-    fullName: "RIA MENON",
-    givenName: "RIA",
-    surname: "MENON",
-  });
+  const [parent, child] = await Promise.all([
+    h.traveller(trip, { fullName: "Meena Menon", isMinor: false }),
+    h.traveller(trip, { fullName: "RIA MENON", givenName: "RIA", surname: "MENON" }),
+  ]);
   await h.drop(trip, [
     passportPage({ birth: "2018-05-05", given: "RIA", number: "Z7000001", surname: "MENON" }),
   ]);
   const edit = (fields: { isMinor?: boolean | null }) =>
     h.as("operations").mutation(travellers.update, { travellerId: child, ...fields });
-  await h.as("operations").mutation(travellers.update, {
-    guardianTravellerIds: [parent],
-    parentalConsentReceived: true,
-    travellerId: child,
-  });
+  if (isStaffSure) {
+    await h.as("operations").mutation(travellers.update, {
+      guardianTravellerIds: [parent],
+      parentalConsentReceived: true,
+      travellerId: child,
+    });
+  }
   const marks = async () => {
     const row = await h.t.run((ctx) => ctx.db.get("travellers", child));
     return {
@@ -106,8 +121,9 @@ async function childWithConsent() {
       parent: row?.firstGuardianTravellerId !== undefined,
     };
   };
-  expect(await marks()).toEqual({ consent: true, isMinor: true, parent: true });
-  return { edit, h, marks };
+  const marked = { consent: isStaffSure, isMinor: true, parent: isStaffSure };
+  expect(await marks()).toEqual(marked);
+  return { child, edit, h, marked, marks };
 }
 const NOT_A_MINOR = { consent: false, isMinor: undefined, parent: false };
 
@@ -118,15 +134,47 @@ describe("a child whose age is taken back", () => {
     expect(await marks()).toEqual(NOT_A_MINOR);
   });
 
-  test.fails("keeps a parental consent after the passport is undone", async () => {
-    const { h, marks } = await childWithConsent();
+  test("is of unknown age again after the passport is undone", async () => {
+    const { h, marks } = await childWithConsent({ isStaffSure: false });
     const [file] = await h.all("tripPassportFiles");
     await h.undo(file._id);
     expect(await marks()).toEqual(NOT_A_MINOR);
   });
+
+  // No passport sets a parent or a consent. Who has one is a minor by staff's own word.
+  test("stays a minor after the undo with the parent and the consent staff recorded", async () => {
+    const { h, marked, marks } = await childWithConsent();
+    const [file] = await h.all("tripPassportFiles");
+    await h.undo(file._id);
+    expect(await marks()).toEqual(marked);
+  });
+
+  test("loses all three when the undo brings an adult's birth date back", async () => {
+    const { child, h, marks } = await childWithConsent();
+    const [file] = await h.all("tripPassportFiles");
+    await h.t.run(async (ctx) => {
+      const { undo } = (await ctx.db.get("tripPassportFiles", file._id)) ?? {};
+      if (undo) {
+        // As when staff had typed these details, and settled the child's passport over them.
+        const encryptedPayload = encryptPassportFields({ dateOfBirth: "1990-05-05" });
+        await ctx.db.patch("tripPassportFiles", file._id, {
+          undo: { ...undo, detailsBefore: { encryptedPayload } },
+        });
+      }
+    });
+    await h.undo(file._id);
+    expect(await marks()).toEqual(NOT_A_MINOR);
+    const logged = await h.t.run((ctx) => ctx.db.query("activityLogs").collect());
+    expect(
+      logged.filter(
+        ({ action, entityId }) => action === "parental_consent_cleared" && entityId === child
+      )
+    ).toHaveLength(1);
+  });
 });
 
-test.fails("a note on a seat puts the old seat back on the ticket", async () => {
+/** A seat on a traveller's ticket, which the ticket desk changed on the ticket since. */
+async function seatChangedOnTicket() {
   const { actor, jobCardId, mine, t } = await world("admin");
   const { id: seatAllocationId } = await actor.mutation(ticketing.saveSeatAllocation, {
     jobCardId,
@@ -136,9 +184,38 @@ test.fails("a note on a seat puts the old seat back on the ticket", async () => 
     travellerId: mine.travellerId,
   });
   await actor.mutation(ticketing.updateTicket, { seatNumber: "20A", ticketId: mine.ticketId });
-  await actor.mutation(ticketing.updateSeatAllocation, { notes: "Window", seatAllocationId });
-  const ticket = await t.run((ctx) => ctx.db.get("tickets", mine.ticketId));
-  expect(ticket?.seatNumber).toBe("20A");
+  return {
+    edit: async (fields: {
+      notes?: string;
+      pnrId?: string;
+      seatNumber?: string;
+      status?: "Assigned" | "Held";
+      travellerId?: string;
+    }) => {
+      await actor.mutation(ticketing.updateSeatAllocation, { seatAllocationId, ...fields });
+      return (await t.run((ctx) => ctx.db.get("tickets", mine.ticketId)))?.seatNumber;
+    },
+    mine,
+  };
+}
+
+describe("a seat changed on the ticket", () => {
+  test("stays through every edit of the seat row that does not say the seat", async () => {
+    const { edit, mine } = await seatChangedOnTicket();
+    expect(await edit({ notes: "Window" })).toBe("20A");
+    expect(await edit({ notes: "Window", status: "Assigned" })).toBe("20A");
+    expect(await edit({ travellerId: mine.travellerId })).toBe("20A");
+    expect(await edit({ pnrId: mine.pnrId })).toBe("20A");
+    expect(await edit({ pnrId: "" })).toBe("20A");
+  });
+
+  test("gives way when somebody says the seat, or assigns the row anew", async () => {
+    const said = await seatChangedOnTicket();
+    expect(await said.edit({ seatNumber: "15D" })).toBe("15D");
+    const anew = await seatChangedOnTicket();
+    expect(await anew.edit({ status: "Held" })).toBe("20A");
+    expect(await anew.edit({ status: "Assigned" })).toBe("14C");
+  });
 });
 
 describe("an expense is for more than nothing", () => {

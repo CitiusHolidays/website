@@ -280,6 +280,15 @@ export function usesSalesInitialAssignmentForm(access) {
   return isSalesQueryAssigner(access) && !canHeadAssignQueryTeams(access);
 }
 
+/** Which people the Assign teams form lets this person choose. The server takes no others from them. */
+export function queryTeamChoices(access) {
+  const isSales = usesSalesInitialAssignmentForm(access);
+  return {
+    contracting: isSales || canAssignContracting(access),
+    ticketing: !isSales && canHeadAssignQueryTeams(access),
+  };
+}
+
 function queryHasTeamAssignment(query) {
   return Boolean(
     query?.contractingOwnerId ||

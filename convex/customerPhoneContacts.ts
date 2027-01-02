@@ -6,6 +6,7 @@ import {
   optOutForSent,
   recordPhoneAgreement,
   recordPhoneStop,
+  recordStopByPhone,
   renewAgreementByPhone,
   scheduleContactSync,
   scheduleSentRemoval,
@@ -70,7 +71,7 @@ export const applyKeyword = internalMutation({
   handler: async (ctx, { channel, kind, ...said }) => {
     const given = { ...said, place: KEYWORD_PLACE, wording: KEYWORD_WORDING };
     if (kind === "stopped") {
-      await recordPhoneStop(ctx, { ...given, channel });
+      await recordStopByPhone(ctx, { ...given, channel });
     } else if (channel === "rcs" || channel === "whatsapp") {
       await renewAgreementByPhone(ctx, { ...given, channel });
     }

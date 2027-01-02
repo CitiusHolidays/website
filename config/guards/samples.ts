@@ -246,10 +246,28 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     guard: "invoice-money",
     names: "hides its fields",
   },
+  "a kept STOP deleted elsewhere": {
+    code: `export const drop = async (ctx, id) => { await ctx.db.delete("customerPhoneStops", id); };`,
+    guard: "record-deletes",
+    names: "customerPhoneStops.ts",
+  },
+  "a kept STOP written elsewhere": {
+    code: `export const keep = async (ctx, phoneHash, stoppedAt) => { await ctx.db.insert("customerPhoneStops", { phoneHash, stoppedAt }); };`,
+    guard: "kept-stop",
+    names: "customerPhoneStops.ts",
+  },
   "a look switched off through a class helper": {
     code: `export const Save = ({ busy }) => <button className={cx("btn", busy && "cursor-not-allowed opacity-60")} onClick={() => saveTrip({})} type="button">Save</button>;`,
     guard: "dead-look",
     path: "src/components/portal/ClassHelper.tsx",
+  },
+  "a name held against a pattern that lets one part go on without end": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}[a-z]*$/.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+    guard: "bounded-text",
+  },
+  "a name held against a pattern that reads one line of it": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}$/m.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+    guard: "bounded-text",
   },
   "a name kept under another name": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { const wanted = args.templateName.trim(); await ctx.db.insert("offices", { name: wanted }); } });`,
@@ -325,6 +343,11 @@ export const call = async (ctx, id, contactNo) => { await step(ctx, id, { contac
     code: `export const words = (row) => "₹" + row.amount;`,
     guard: "row-currency",
     path: "src/lib/portal/joinedRupee.ts",
+  },
+  "a STOP written down elsewhere": {
+    code: `export const stop = async (ctx, contactId, at) => { await ctx.db.patch("customerPhoneContacts", contactId, { stoppedAt: at }); };`,
+    guard: "traveller-phones",
+    names: "customerPhoneConsent.ts",
   },
   "a sign-in id renamed on the way": {
     code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
@@ -503,6 +526,9 @@ export const CORRECT_CODE = {
     code: "export const pick = (picker, day) => { picker.setDate(day); };",
     path: "src/lib/portal/pickerDay.ts",
   },
+  "a day a helper of ours made, read at its start in India": {
+    code: `import { assertReferenceDate, indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const starts = (now: number, day: string) => [Date.parse(\`${D}{indiaCalendarDate(now)}T00:00:00+05:30\`), Date.parse(\`${D}{shiftCalendarDate(indiaCalendarDate(now), 1)}T00:00:00+05:30\`), new Date(\`${D}{assertReferenceDate(day)}T00:00:00+05:30\`)];`,
+  },
   "a day counted in India": {
     code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
   },
@@ -592,6 +618,12 @@ export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "A
   },
   "a name asked of an object": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = { a: 1 }; export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => Object.hasOwn(KNOWN, args.templateName) });`,
+  },
+  "a name held against a pattern with a longest length": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}$/.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+  },
+  "a name held against a pattern with a longest length, kept in a constant": {
+    code: String.raw`import { mutation } from "../_generated/server"; import { v } from "convex/values"; const NAME = /^\p{L}[\p{L}+*. -]{0,79}$/u; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!NAME.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
   "a name in a function only the server calls": {
     code: `import { internalMutation } from "../_generated/server"; import { v } from "convex/values";

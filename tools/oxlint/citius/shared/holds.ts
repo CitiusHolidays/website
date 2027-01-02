@@ -89,6 +89,8 @@ export function holdsAt(sourceCode: SourceCode, place: AstNode, proof: Proof) {
 
 /** These answer with a real day, or refuse what is none. */
 const REAL_DAY_HELPERS = new Set(["assertReferenceDate", "indiaCalendarDate", "shiftCalendarDate"]);
+const isRealDayCall = (node: AstNode) =>
+  node.type === "CallExpression" && REAL_DAY_HELPERS.has(calleeName(node) ?? "");
 const MAY_BE_MISSING = /\s*\?\?\s*""$/;
 
 /** `row?.date ?? ""` and `row.date` are the same day to a check. */
@@ -128,14 +130,16 @@ function isWrittenBack(sourceCode: SourceCode, place: AstNode, day: string) {
  */
 export function isCheckedDay(sourceCode: SourceCode, text: AstNode, place: AstNode) {
   const day = dayAtStart(text);
+  if (day && isRealDayCall(day)) {
+    return true;
+  }
   if (!(day && isFixed(sourceCode, day))) {
     return false;
   }
   const made = day.type === "Identifier" ? initializerOf(resolveVariable(sourceCode, day)) : null;
-  const call = made ? unwrap(made) : null;
   const name = dayText(sourceCode, day);
   return (
-    (call?.type === "CallExpression" && REAL_DAY_HELPERS.has(calleeName(call) ?? "")) ||
+    (made && isRealDayCall(unwrap(made))) ||
     isWrittenBack(sourceCode, place, name) ||
     holdsAt(
       sourceCode,

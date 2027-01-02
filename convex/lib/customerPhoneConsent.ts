@@ -2,6 +2,7 @@ import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { keepStop, keptStopAt, takeKeptStop } from "./customerPhoneStops";
 import type { PhoneChannel } from "./phoneCountries";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 
@@ -29,11 +30,33 @@ const removeRef = makeFunctionReference<
 const REMOVAL_DELAY_MS = 60_000;
 const MAX_ROWS = 500;
 
-export async function phoneContact(ctx: Ctx, phone: string) {
-  return await ctx.db
+const storedContact = (ctx: Ctx, phone: string) =>
+  ctx.db
     .query("customerPhoneContacts")
     .withIndex("by_phone", (q) => q.eq("phone", phone))
     .unique();
+
+export async function phoneContact(ctx: Ctx, phone: string) {
+  const contact = await storedContact(ctx, phone);
+  return contact && (await withKeptStop(ctx, contact));
+}
+
+const laterStop = (left: number | undefined, right: number | undefined) =>
+  left === undefined || right === undefined ? (left ?? right) : Math.max(left, right);
+
+/**
+ * The contact with its latest stop. One is kept beside a contact only when a version that did not know
+ * kept stops made the contact.
+ */
+export async function withKeptStop(ctx: Ctx, contact: Contact): Promise<Contact> {
+  const stoppedAt = laterStop(contact.stoppedAt, await keptStopAt(ctx, contact.phone));
+  return { ...contact, stoppedAt };
+}
+
+/** When this number last said STOP, also when nothing else is held for it. */
+export async function phoneStoppedAt(ctx: Ctx, phone: string) {
+  const contact = await phoneContact(ctx, phone);
+  return contact ? contact.stoppedAt : await keptStopAt(ctx, phone);
 }
 
 const SECOND_MS = 1000;
@@ -102,14 +125,23 @@ export async function openContact(
   channel: PhoneChannel,
   now: number
 ) {
-  const existing = await phoneContact(ctx, phone);
-  if (existing) {
+  const [existing, keptStop] = await Promise.all([
+    storedContact(ctx, phone),
+    takeKeptStop(ctx, phone),
+  ]);
+  if (existing && keptStop === undefined) {
     return existing;
+  }
+  if (existing) {
+    const joined = { stoppedAt: laterStop(existing.stoppedAt, keptStop), updatedAt: now };
+    await ctx.db.patch("customerPhoneContacts", existing._id, joined);
+    return { ...existing, ...joined };
   }
   const id = await ctx.db.insert("customerPhoneContacts", {
     channel,
     createdAt: now,
     phone,
+    stoppedAt: keptStop,
     updatedAt: now,
   });
   const contact = await ctx.db.get("customerPhoneContacts", id);
@@ -256,6 +288,22 @@ export async function recordPhoneStop(
   return contact._id;
 }
 
+/**
+ * Someone answered STOP. A number we hold nothing for is not written down again: it can be the one of a
+ * Traveller who was deleted since the message. Its stop is kept without it.
+ */
+export async function recordStopByPhone(
+  ctx: MutationCtx,
+  given: PhoneConsentInput & { channel: string; phone: string }
+) {
+  const phone = reachableNumber(given.phone);
+  if (await phoneContact(ctx, phone)) {
+    await recordPhoneStop(ctx, given);
+  } else {
+    await keepStop(ctx, phone, Math.min(given.at, Date.now()));
+  }
+}
+
 /** Asks Sent to remove a contact, and keeps asking until it has. */
 export async function scheduleSentRemoval(ctx: MutationCtx, phone: string) {
   const removalId = await ctx.db.insert("customerPhoneContactRemovals", {
@@ -339,12 +387,18 @@ interface PersonOnPhones {
 /**
  * Takes one person off a number. It stays, with any stop, for another account that proved it and for a
  * Traveller without an account who said yes on it, and so do their agreements and messages. Without
- * anyone else, everything held for the number goes.
+ * anyone else, everything held for the number goes, but for its stop where `keepsStop` says so.
  */
 export async function leavePhoneContact(
   ctx: MutationCtx,
   contact: Contact,
-  { accountIds, codeIds, reminderIds, travellerIds }: PersonOnPhones
+  {
+    accountIds,
+    codeIds,
+    keepsStop = false,
+    reminderIds,
+    travellerIds,
+  }: PersonOnPhones & { keepsStop?: boolean }
 ) {
   const [proved, consents, messages] = await Promise.all([
     ctx.db
@@ -370,6 +424,9 @@ export async function leavePhoneContact(
     (row) => row.action === "agreed" && (row.reminderId || row.travellerId) && !isTheirs(row)
   );
   if (agreed.length === 0 && proved.every((row) => accountIds.has(row.authUserId))) {
+    if (keepsStop && contact.stoppedAt !== undefined) {
+      await keepStop(ctx, contact.phone, contact.stoppedAt);
+    }
     await forgetPhoneContact(ctx, contact);
     return;
   }
@@ -383,22 +440,69 @@ export async function leavePhoneContact(
   });
 }
 
-/** What is held for numbers as people typed them. */
-export async function contactsOfPhones(ctx: Ctx, phones: readonly (string | undefined)[]) {
-  const numbers = new Set(
+/** The numbers in what people typed, each once. */
+const numbersIn = (phones: readonly (string | undefined)[]) => [
+  ...new Set(
     phones.flatMap((phone) => {
       const reading = readPhoneNumber(phone ?? "");
       return reading.kind === "international" ? [reading.number] : [];
     })
-  );
-  const contacts = await Promise.all([...numbers].map((phone) => phoneContact(ctx, phone)));
+  ),
+];
+
+/** What is held for numbers as people typed them. */
+export async function contactsOfPhones(ctx: Ctx, phones: readonly (string | undefined)[]) {
+  const contacts = await Promise.all(numbersIn(phones).map((phone) => phoneContact(ctx, phone)));
   return contacts.filter((contact) => contact !== null);
 }
 
-/** Forgets numbers as people typed them. One nobody was messaged on has nothing to remove. */
+/**
+ * For a Traveller who is deleted, and every way to delete one goes through here: what they agreed to,
+ * their waiting messages, and every number that nobody else agreed on or proved. A STOP stays for the
+ * number, without the number. Two people can share one, so call it for one after the other.
+ */
+export async function forgetTravellerPhones(
+  ctx: MutationCtx,
+  { _id: travellerId, contactNo }: Pick<Doc<"travellers">, "_id" | "contactNo">
+) {
+  const [agreements, messages, typed] = await Promise.all([
+    ctx.db
+      .query("customerPhoneConsents")
+      .withIndex("by_travellerId_and_contactId_and_channel_and_at", (q) =>
+        q.eq("travellerId", travellerId)
+      )
+      .take(MAX_ROWS),
+    ctx.db
+      .query("customerPhoneMessages")
+      .withIndex("by_travellerId", (q) => q.eq("travellerId", travellerId))
+      .take(MAX_ROWS),
+    contactsOfPhones(ctx, [contactNo]),
+  ]);
+  // A number since corrected on the Traveller was still agreed on, or messaged.
+  const contactIds = new Set([
+    ...typed.map(({ _id }) => _id),
+    ...[...agreements, ...messages].flatMap((row) => row.contactId ?? []),
+  ]);
+  const contacts = await Promise.all(
+    [...contactIds].map((contactId) => ctx.db.get("customerPhoneContacts", contactId))
+  );
+  const person = {
+    accountIds: new Set<string>(),
+    codeIds: new Set<Id<"customerPhoneCodes">>(),
+    keepsStop: true,
+    reminderIds: new Set<Id<"customerTripReminders">>(),
+    travellerIds: new Set([travellerId]),
+  };
+  await Promise.all(
+    contacts.flatMap((contact) => (contact ? [leavePhoneContact(ctx, contact, person)] : []))
+  );
+}
+
+/** Forgets numbers as people typed them, with any stop. One nobody was messaged on has nothing to remove. */
 export async function forgetPhones(ctx: MutationCtx, phones: readonly (string | undefined)[]) {
   const contacts = await contactsOfPhones(ctx, phones);
   await Promise.all(contacts.map((contact) => forgetPhoneContact(ctx, contact)));
+  await Promise.all(numbersIn(phones).map((phone) => takeKeptStop(ctx, phone)));
 }
 
 /**

@@ -115,6 +115,28 @@ it: deleting an account takes only its own proof, agreements and messages. The n
 goes with the last of them. START does not count on a number that
 an Account agreed for; the reminder is switched on again in the Account.
 
+## When a traveller is deleted
+
+Deleting a traveller, alone, among several, with their Job Card or by taking back the passport that made
+them, goes through `forgetTravellerPhones`. Their agreements go and their waiting messages are dropped. The
+number goes too, unless somebody else agreed on it or an account proved it.
+
+**A STOP stays with the number** (owner, 1 Jan 2027). `customerPhoneStops` keeps when it was said and a
+keyed hash of the number, and no name, traveller, trip, message or readable number. Whoever adds the number
+again, however it is written, finds it stopped until a person says yes later. Then the stop moves to the
+number's own row. A STOP that arrives for a number we hold nothing for is kept the same way.
+
+- The hash uses `ENCRYPTION_KEY`, as the one of passport numbers does. Without the key, a traveller whose
+  number said STOP is not deleted, a Job Card's deletion shows as failed with its travellers still there,
+  and a number without a row of its own cannot be checked or opened once any stop is kept.
+- With another key the kept stops are never found again. Nobody is messaged because of it, since every
+  message needs a yes of its own, but a yes from before the STOP would no longer be refused.
+- Code from before this table runs on these rows, and does not know them. There, too, a deleted traveller's
+  number gets no message without a new yes. It reads "no agreement" instead of "stopped", and a yes dated
+  before the STOP would count.
+
+Deleting an account, and retention, still let the STOP go with the number.
+
 ## The switches and the settings
 
 The switch is **Customer phone messages** (`messages.customer_phone`) in Live Feature Controls, off by

@@ -118,6 +118,24 @@ export const WRITE_GUARDS: readonly WriteGuard[] = [
     what: "a passport's number and dates, or the note that the visa desk checked them",
   },
   {
+    id: "traveller-phones",
+    instead:
+      "recordPhoneAgreement, recordPhoneStop or recordStopByPhone, and forgetTravellerPhones where a traveller goes",
+    owner: "convex/lib/customerPhoneConsent.ts",
+    tables: {
+      customerPhoneConsents: ["action", "at", "contactId", "travellerId"],
+      customerPhoneContacts: ["agreedAt", "phone", "stoppedAt"],
+    },
+    what: "who agreed to phone messages, or the STOP of a number",
+  },
+  {
+    id: "kept-stop",
+    instead: "recordStopByPhone or forgetTravellerPhones, which keep a STOP without its number",
+    owner: "convex/lib/customerPhoneStops.ts",
+    tables: { customerPhoneStops: ["phoneHash", "stoppedAt"] },
+    what: "the STOP of a number nobody here has any more",
+  },
+  {
     id: "staff-sign-in",
     instead: "linkAuthUserId or upsertStaff, which check who else holds the sign-in",
     owner: "convex/crm/staff.ts",
@@ -134,6 +152,9 @@ export const ANY_TABLE_WRITERS = new Set([
 
 /** Deleting one of these also clears what hangs off it, which only the named module does. */
 export const DELETE_OWNERS = new Map([
+  ["customerPhoneConsents", "convex/lib/customerPhoneConsent.ts"],
+  ["customerPhoneContacts", "convex/lib/customerPhoneConsent.ts"],
+  ["customerPhoneStops", "convex/lib/customerPhoneStops.ts"],
   ["invoices", "convex/crm/invoiceCommands.ts"],
   ["jobCards", "convex/crm/lib/presentation.ts"],
   ["paymentLinks", "convex/crm/paymentLinks.ts"],

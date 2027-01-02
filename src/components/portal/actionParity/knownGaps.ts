@@ -56,9 +56,14 @@ export const KNOWN_GAPS: KnownGap[] = [
     why: "An open request is decided first, and can be deleted after that.",
   },
   {
-    count: 38,
-    gap: "query.assign: allowed, but hidden",
-    why: "Heads are shown it once Sales has handed the query over (18). Sales and Sales Head are shown it only before that, while the server still takes a first team from them afterwards (20).",
+    count: 35,
+    gap: "query.assign-contracting: allowed, but hidden",
+    why: "Heads are shown it once Sales has handed the query over (15). Sales and Sales Head are shown it only before that, while the server still takes a first team from them afterwards (20).",
+  },
+  {
+    count: 18,
+    gap: "query.assign-ticketing: allowed, but hidden",
+    why: "Heads are shown it once Sales has handed the query over.",
   },
   {
     count: 49,

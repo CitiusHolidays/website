@@ -7,6 +7,7 @@ import {
   recordPhoneStop,
   refusedForKnownStop,
   scheduleContactSync,
+  withKeptStop,
 } from "./lib/customerPhoneConsent";
 import { phoneMessageContent } from "./lib/customerPhoneMessageContent";
 import {
@@ -71,7 +72,7 @@ async function readyToSend(ctx: MutationCtx, message: Message, now: number) {
   if (!contact) {
     return { failure: "contact_deleted" };
   }
-  const content = await phoneMessageContent(ctx, message, contact);
+  const content = await phoneMessageContent(ctx, message, await withKeptStop(ctx, contact));
   return content.failure === null ? { ...content, contact } : content;
 }
 

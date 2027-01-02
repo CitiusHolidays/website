@@ -420,10 +420,6 @@
       "count": 6,
       "reason": "Leave days read at local noon, the same in both copies of the policy. Change them together."
     },
-    "src/lib/portal/passportExpiry.js": {
-      "count": 1,
-      "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."
-    },
     "src/lib/portal/paymentLinkPresentation.ts": {
       "count": 2,
       "reason": "Old: reads a day or a stored time without calendarDayMs or instantMs. No wrong day proven."

@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { forgetTravellerPhones } from "../lib/customerPhoneConsent";
 import { discardExpensePartUploads } from "../lib/partUploads";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
@@ -11,6 +12,7 @@ import {
   flushDeferredNotificationCleanup,
   type NotificationEntityIdentity,
 } from "./lib";
+import { mapInBoundedBatches } from "./paginationPolicy";
 import { forgetKeptOf } from "./personalHashKept";
 
 const JOB_CARD_CASCADE_PAGE_SIZE = 32;
@@ -360,6 +362,16 @@ export const continueJobCardCascade = internalMutation({
       const rows = await nextCascadeRows(ctx, tableName, jobCardId);
       const notifications: NotificationEntityIdentity[] = [];
       const metricSource = metricSourceForCascadeStage(args.stage);
+      if (args.stage === "travellers") {
+        // Before the travellers go: without the key that keeps a STOP, this stops with all of them there.
+        // One at a time, because two of them can share a number.
+        await mapInBoundedBatches(
+          // SAFETY: this stage only loads travellers rows.
+          rows as Doc<"travellers">[],
+          async (traveller) => await forgetTravellerPhones(ctx, traveller),
+          1
+        );
+      }
       await Promise.all(
         rows.map(async (row) => {
           if (PHOTO_STAGES.has(args.stage) && "storageId" in row) {

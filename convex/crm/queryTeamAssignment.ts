@@ -86,12 +86,12 @@ function normalizedTicketingScope(scope: string | undefined): TicketingScope | u
   return TICKETING_SCOPES.find((candidate) => candidate === value);
 }
 
-function isHeadAssignmentAccess(access: PortalAccess) {
+/** Who may choose the contracting person of any query, as `canAssignContracting` on the screen. */
+function isContractingAssignmentAccess(access: PortalAccess) {
   return (
     isDirectorOrAdmin(access) ||
     hasRole(access, "Contracting Head") ||
-    hasRole(access, "Operations Head") ||
-    hasRole(access, "Head of Ticketing")
+    hasRole(access, "Operations Head")
   );
 }
 
@@ -118,16 +118,23 @@ function assertAssignmentAccess(
     ticketingStaffId?: string;
   }
 ) {
-  if (isHeadAssignmentAccess(access)) {
+  if (isContractingAssignmentAccess(access)) {
     return;
   }
+  const isTicketingHead = hasRole(access, "Head of Ticketing");
+  if (isTicketingHead && !options.contractingStaffId) {
+    return;
+  }
+  // A contracting person from a Head of Ticketing counts only as far as they are in Sales too.
   if (!(isSalesAssignmentAccess(access) && access.permissions.includes("manage:queries"))) {
-    throw new ConvexError("FORBIDDEN");
+    throw new ConvexError(
+      isTicketingHead ? "You can assign ticketing only, not a Contracting SPOC." : "FORBIDDEN"
+    );
   }
   if (hasExistingAssignment(current)) {
     throw new ConvexError("Only heads can reassign query teams.");
   }
-  if (options.ticketingStaffId) {
+  if (options.ticketingStaffId && !isTicketingHead) {
     throw new ConvexError("Only heads can assign ticketing SPOCs.");
   }
   if (!options.contractingStaffId) {

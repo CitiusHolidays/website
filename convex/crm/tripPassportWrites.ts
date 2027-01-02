@@ -32,8 +32,9 @@ import {
 import { forgetKeptOf } from "./personalHashKept";
 import { rebuiltNumber } from "./personalHashRebuild";
 import { indiaCalendarDate } from "./referenceTimePolicy";
+import { logParentalConsentChange, NO_MINOR_STATUS } from "./travellerGuardianConsent";
 import { minorReferenceDate, resolveMinorStatus } from "./travellerGuardianPolicy";
-import { minorsCoveredBy } from "./travellerGuardians";
+import { guardianIdsOf, minorsCoveredBy } from "./travellerGuardians";
 import {
   addTravellerFromPassport,
   deleteTravellerRecord,
@@ -549,27 +550,61 @@ function isOnlyThisPassport(details: Doc<"passportDetails">, undo: NonNullable<F
   );
 }
 
-/** Gives a traveller back the name, gender and age they had, where nobody changed it since. */
+/** A guardian or a parental consent on record. No passport sets one, so staff or their sheet did. */
+const hasParentOnRecord = (traveller: Doc<"travellers">) =>
+  traveller.parentalConsent !== undefined ||
+  guardianIdsOf(traveller).length > 0 ||
+  (traveller.guardianImportReferences ?? []).length > 0;
+
+/** Whether the birth date a traveller had before this passport, and has again now, is an adult's. */
+async function wasAdultBefore(
+  ctx: MutationCtx,
+  job: Doc<"jobCards">,
+  traveller: Doc<"travellers">,
+  { detailsBefore }: NonNullable<File["undo"]>
+) {
+  const fields = detailsBefore && (await readPassportPayload(detailsBefore.encryptedPayload));
+  return (await minorStatus(ctx, job, traveller.travelBatchId, fields?.dateOfBirth)) === false;
+}
+
+/**
+ * Gives a traveller back the name, gender and age they had, where nobody changed it since. Who has a
+ * guardian or a consent on record stays a minor with them: that is staff's own word for it, and both
+ * exist only on a minor (ADR 0018). When their birth date from before is an adult's, all three go.
+ */
 async function nameAsBefore(
   ctx: MutationCtx,
+  access: PortalAccess,
   travellerId: Id<"travellers">,
   job: Doc<"jobCards">,
-  { after, before }: NonNullable<File["undo"]>
+  undo: NonNullable<File["undo"]>
 ) {
   const current = await ctx.db.get("travellers", travellerId);
-  if (current) {
-    const restored = (["gender", "givenName", "isMinor", "surname"] as const).filter(
-      (field) => current[field] === after[field] && before[field] !== after[field]
-    );
-    if (restored.length > 0) {
-      await fillTravellerFromPassport(
-        ctx,
-        current,
-        job,
-        Object.fromEntries(restored.map((field) => [field, before[field]]))
-      );
-    }
+  if (!current) {
+    return;
   }
+  const { after, before } = undo;
+  const staysMinor = hasParentOnRecord(current) && !(await wasAdultBefore(ctx, job, current, undo));
+  const restored = (["gender", "givenName", "isMinor", "surname"] as const).filter(
+    (field) =>
+      current[field] === after[field] &&
+      before[field] !== after[field] &&
+      !(field === "isMinor" && staysMinor)
+  );
+  if (restored.length === 0) {
+    return;
+  }
+  const endsMinor = current.isMinor === true && restored.includes("isMinor");
+  await fillTravellerFromPassport(ctx, current, job, {
+    ...propertiesWhen(endsMinor, () => NO_MINOR_STATUS),
+    ...Object.fromEntries(restored.map((field) => [field, before[field]])),
+  });
+  await logParentalConsentChange(
+    ctx,
+    access,
+    { fullName: current.fullName, id: travellerId },
+    endsMinor && current.parentalConsent ? "cleared_not_minor" : null
+  );
 }
 
 /** Takes a file's passport back from its traveller, who is then as they were before it. */
@@ -655,6 +690,6 @@ export async function undoPassport(
   if (file.outcome === "created") {
     return "kept_traveller";
   }
-  await nameAsBefore(ctx, traveller._id, job, undo);
+  await nameAsBefore(ctx, access, traveller._id, job, undo);
   return "undone";
 }

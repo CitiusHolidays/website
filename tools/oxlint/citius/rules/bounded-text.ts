@@ -57,6 +57,24 @@ function isLimitedInLoop(text: string, field: string) {
   });
 }
 
+const WHOLE_PATTERN = String.raw`/\^((?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[\n])*)\$/([a-z]*)`;
+
+/** `/^[a-z ]{1,80}$/`: the whole text, and no part of it may be repeated without end. */
+function hasLongest(pattern: string, flags: string) {
+  const bare = pattern.replaceAll(/\\./g, "x").replaceAll(/\[[^\]]*\]/g, "x");
+  return !(/[*+|]|\{\d+,\}/.test(bare) || flags.includes("m"));
+}
+
+/** The name is held against such a pattern, written there or kept in a constant of the file. */
+function isLimitedByPattern(text: string, field: string) {
+  const tested = `\\.test\\((?:\\w+[?!]?\\.)*${field}\\b`;
+  const inPlace = text.matchAll(new RegExp(`${WHOLE_PATTERN}${tested}`, "g"));
+  const named = Array.from(text.matchAll(new RegExp(`\\b(\\w+)${tested}`, "g"))).flatMap(([, name]) =>
+    Array.from(text.matchAll(new RegExp(`\\bconst ${name} = ${WHOLE_PATTERN}`, "g")))
+  );
+  return [...inPlace, ...named].some(([, pattern, flags]) => hasLongest(pattern, flags));
+}
+
 /** Whether a file compares this argument's length, or hands it to a function that does. */
 function limitsLength(path: string, field: string) {
   const text = readModule(path);
@@ -68,7 +86,11 @@ function limitsLength(path: string, field: string) {
     // `LONGEST < args.name.length` is the same check, written the other way round.
     `[<>]=?\\s*(?:\\w+[?!]?\\.)*${value}\\.length\\b`,
   ];
-  if (isLimitedInLoop(text, field) || comparisons.some((limit) => new RegExp(limit).test(text))) {
+  if (
+    isLimitedInLoop(text, field) ||
+    isLimitedByPattern(text, field) ||
+    comparisons.some((limit) => new RegExp(limit).test(text))
+  ) {
     return true;
   }
   const calls = text.matchAll(new RegExp(`\\b(\\w+)\\((?:\\w+\\.)*${field}\\b`, "g"));

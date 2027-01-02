@@ -6,9 +6,8 @@ import { assignTeamsQueryPatch } from "@/lib/portal/assignTeamsForm";
 import { TICKETING_SCOPE_OPTIONS } from "@/lib/portal/constants";
 import { jobCardSelectOptions } from "@/lib/portal/entityModalLinks";
 import {
-  canAssignContracting,
   canAssignTicketing,
-  canHeadAssignQueryTeams,
+  queryTeamChoices,
   usesSalesInitialAssignmentForm,
 } from "@/lib/portal/permissions";
 
@@ -133,6 +132,7 @@ export function AssignQueryTeamsFields({
   ticketingTeamOptions,
 }) {
   const salesInitial = usesSalesInitialAssignmentForm(access);
+  const choices = queryTeamChoices(access);
   const saved = queries.find((query) => query.id === form.queryId);
   const handleQueryChange = queryChangeHandler({ patchForm, queries, updateForm });
 
@@ -146,7 +146,7 @@ export function AssignQueryTeamsFields({
         required
         value={form.queryId}
       />
-      {(salesInitial || canAssignContracting(access)) && (
+      {choices.contracting ? (
         <Select
           formField="staffId"
           label="Contracting SPOC"
@@ -161,8 +161,8 @@ export function AssignQueryTeamsFields({
           required={salesInitial}
           value={form.staffId}
         />
-      )}
-      {!salesInitial && canHeadAssignQueryTeams(access) && (
+      ) : null}
+      {choices.ticketing ? (
         <Select
           formField="ticketingStaffId"
           label="Ticketing SPOC"
@@ -176,7 +176,7 @@ export function AssignQueryTeamsFields({
           ]}
           value={form.ticketingStaffId}
         />
-      )}
+      ) : null}
       <Select
         formField="ticketingScope"
         label="Ticketing Scope"

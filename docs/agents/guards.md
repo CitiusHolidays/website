@@ -29,6 +29,8 @@ Code, always on product code only (`src/`, `convex/`), never on tests.
 | `payment-link-money` | Writing a payment link's amount or status | `convex/crm/paymentLinkLedger.ts` |
 | `unbooked-payment` | Writing a payment that no booking has | `convex/unbookedPayments.ts` |
 | `staff-sign-in` | Writing which sign-in or email a staff member has | `convex/crm/staff.ts` |
+| `traveller-phones` | Writing who agreed to phone messages, or the STOP of a number | `convex/lib/customerPhoneConsent.ts` |
+| `kept-stop` | Writing the STOP that stays when a traveller is deleted | `convex/lib/customerPhoneStops.ts` |
 | `record-deletes` | Deleting a record away from the code that clears what hangs off it | The file the message names |
 | `unnamed-table` | A write whose table no guard can see | Name the table in the call |
 | `raw-date-parse` | Reading a date without checking it (2030-02-31 becomes 3 March) | `calendarDayMs`, `instantMs` |
@@ -61,6 +63,7 @@ for each file. The counts only go down. One hit more and the guard shows every h
 - `bun run guards` compares the list with the code. The full test run does too.
 - `bun run guards -- --write` lowers the list after you fixed something. It never raises a count.
 - A file you rename takes its entry along at the commit, with the same count.
+- Amending the last commit with a rename by naming its files leaves the list out: `git add tools/oxlint/citius/allowances.json` too.
 - An entry that starts with KNOWN FAULT is real and reported. Fixing it is welcome.
 
 ## What a guard cannot see
