@@ -1,4 +1,5 @@
 import createDOMPurify from "dompurify";
+import { withSignsAsText } from "./ai/plainAnswer";
 
 /** Sanitize assistant HTML to AGENTS.md allowlist before render. */
 const ALLOWED_TAGS = ["p", "h3", "ul", "ol", "li", "strong", "b", "em", "i", "br"];
@@ -34,5 +35,5 @@ export function sanitizeAssistantHtml(html) {
   if (!purifier) {
     return "";
   }
-  return purifier.sanitize(text, SANITIZE_OPTIONS);
+  return purifier.sanitize(withSignsAsText(text), SANITIZE_OPTIONS);
 }

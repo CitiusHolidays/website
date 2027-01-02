@@ -27,6 +27,34 @@ describe("SanitizeAssistantHtml", () => {
     expect(clean.toLowerCase()).not.toContain("img");
   });
 
+  test.each([
+    [
+      "Keep luggage <ten kg per person. Day 2: Leh",
+      "Keep luggage &lt;ten kg per person. Day 2: Leh",
+    ],
+    ["Keep luggage <ten", "Keep luggage &lt;ten"],
+    ["For <ten people", "For &lt;ten people"],
+    ["Under <a hundred kg. Day 2: Leh", "Under &lt;a hundred kg. Day 2: Leh"],
+    ["<ten kg\n<p>Day 2: <b>Leh</b></p>", "&lt;ten kg\n<p>Day 2: <b>Leh</b></p>"],
+    // Still being written, so it is not shown for a moment.
+    ["Arrive <stro", "Arrive "],
+  ])("Keeps every word around a lone sign: %s", (answer, clean) => {
+    expect(sanitizeAssistantHtml(answer)).toBe(clean);
+  });
+
+  test.each([
+    "<ten <img src=x onerror=alert(1)>",
+    "<made-up onclick=alert(1)>Leh</made-up>",
+    "<ten<script>alert(1)</script>",
+    "<img src=x onerror=alert(1)//",
+    "<math><style><img src=x onerror=alert(1)></style></math>",
+  ])("Lets nothing run from %s", (answer) => {
+    const page = dom.window.document.createElement("div");
+    page.innerHTML = sanitizeAssistantHtml(answer);
+    expect([...page.querySelectorAll("*")].flatMap((part) => [...part.attributes])).toEqual([]);
+    expect(page.querySelector("script, img, style, made-up")).toBeNull();
+  });
+
   test("Keeps allowlisted formatting tags", () => {
     const html = "<h3>Title</h3><ul><li><strong>One</strong></li></ul>";
     expect(sanitizeAssistantHtml(html)).toBe(html);

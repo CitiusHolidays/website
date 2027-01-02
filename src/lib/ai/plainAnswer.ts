@@ -11,6 +11,28 @@ const TAG_WITH_MORE = new RegExp(
 );
 const NAME_AT_END = /<\/?([a-z][a-z0-9]*)?$/i;
 
+/** A tag whose name is still being written, as "<str" of "<strong>". */
+const withoutNameBegun = (text: string) =>
+  text.replace(NAME_AT_END, (begun, name = "") =>
+    TAGS.some((tag) => tag.startsWith(name.toLowerCase())) ? "" : begun
+  );
+
+const SIGN_BEFORE_A_WORD = /<(?=\/?[a-z])/gi;
+const TAG_WITH_MORE_ONLY = new RegExp(`^(?:${TAG_WITH_MORE.source})`, "i");
+const COMPLETE_TAG = new RegExp(`^(?:${TAG.source})`, "i");
+
+/**
+ * An answer whose lone "<" is written as HTML writes a sign. Read as HTML without this, "under <ten kg"
+ * opens a tag that nobody closes, and the words after it are gone. Real tags stay for the cleaning.
+ */
+export const withSignsAsText = (answer: string) =>
+  answer.replace(SIGN_BEFORE_A_WORD, (sign, at: number) => {
+    const rest = answer.slice(at);
+    const isTag =
+      COMPLETE_TAG.test(rest) || TAG_WITH_MORE_ONLY.test(rest) || withoutNameBegun(rest) === "";
+    return isTag ? sign : "&lt;";
+  });
+
 const MARKS: readonly [mark: RegExp, text: string][] = [
   [/<br\s*\/?>/gi, "\n"],
   [TAG, ""],
@@ -21,12 +43,6 @@ const MARKS: readonly [mark: RegExp, text: string][] = [
   [/\*\*|__|`/g, ""],
   [/\*(\S(?:[^*\n]*\S)?)\*/g, "$1"],
 ];
-
-/** A tag whose name is still being written, as "<str" of "<strong>". */
-const withoutNameBegun = (text: string) =>
-  text.replace(NAME_AT_END, (begun, name = "") =>
-    TAGS.some((tag) => tag.startsWith(name.toLowerCase())) ? "" : begun
-  );
 
 /** An answer of the AI as words to read, for when the part that draws its Markdown did not come. */
 export function plainAnswer(markdown: string) {
