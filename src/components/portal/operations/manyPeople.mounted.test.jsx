@@ -261,6 +261,7 @@ const render = (what = "table") =>
             <parts.OperationsContext
               value={{
                 finish: ({ message }) => finished.push(message),
+                isLeft: () => false,
                 open: nothing,
                 reader: { canEdit: true, readsPassports: true, seesVisas: true },
                 today: "2027-01-04",

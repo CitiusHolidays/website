@@ -8,6 +8,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useSyncExternalStore,
@@ -203,7 +204,8 @@ function OneOpening({ children }: { children: ReactNode }) {
   const operations = useOperations();
   const { finish } = operations;
   const isHere = useRef(false);
-  useEffect(() => {
+  // Before the effects of the panel itself: an old link finishes as soon as it opens.
+  useLayoutEffect(() => {
     isHere.current = true;
     return () => {
       isHere.current = false;
