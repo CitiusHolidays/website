@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { formatCliHelp, parseCliArguments } from "../config/commands/cli";
 import { stepAside, waitForTurn, workersFor, writesRecords } from "../config/test/run-share";
@@ -112,6 +112,15 @@ function discoverFlowFiles(directory: string): string[] {
   }
   return found.sort((left, right) => left.localeCompare(right));
 }
+
+/**
+ * The walks that can be drawn in another browser: those that open their pages with `openOffice`. The
+ * others read the screen in this process, where that browser leaves no `window`.
+ */
+export const drawnFlowFiles = (directory = FLOWS_DIR) =>
+  discoverFlowFiles(directory).filter((file) =>
+    readFileSync(file, "utf8").includes('from "./flowOffice"')
+  );
 
 function parsePositiveInt(raw: string | undefined, label: string): number | undefined {
   if (raw === undefined) {
@@ -543,7 +552,13 @@ if (import.meta.main) {
         await stepAside();
       }
       const summary = useBrowser
-        ? await runTier2BloodBrowser(files, filter, repeat, bloodBrowserBin, screenshotDir)
+        ? await runTier2BloodBrowser(
+            drawnFlowFiles(),
+            filter,
+            repeat,
+            bloodBrowserBin,
+            screenshotDir
+          )
         : await runTier1Pool(files, filter, repeat, workers, parsed.values.slow === true);
 
       console.log(jsonOutput ? JSON.stringify(summary) : formatSummary(summary));

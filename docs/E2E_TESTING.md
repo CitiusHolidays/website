@@ -65,7 +65,7 @@ against the real React Staff Workspace screens wired to the real Convex function
 - **Tier 2 (real layout + PNG screenshots):** `bun run test:flows -- --browser` (or
   `FLOW_BROWSER=blood bun run test:flows`) bundles `<PortalShell><PortalWorkspace /></PortalShell>`
   in memory, binds an ephemeral loopback `convex-test` RPC bridge on `127.0.0.1` (OS-assigned port),
-  and drives the exact same flows in `blood-browser` over CDP with real PNG screenshot capture at
+  and drives the flows that open their pages with `openOffice` in `blood-browser` over CDP with real PNG screenshot capture at
   every `page.frame()` call (`--screenshots-dir <dir>` to persist PNGs). If `blood-browser` is not
   installed, the command exits with an install hint; CI `quality:target-neutral` never requires it.
 

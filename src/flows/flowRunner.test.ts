@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { drawnFlowFiles } from "../../scripts/run-flows";
 import { runChild } from "../../test-helpers/runChild";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -101,3 +102,10 @@ test(
   },
   2 * MINUTE_MS
 );
+
+test("the other browser draws the walks it can, and none that read the screen in this process", () => {
+  expect(drawnFlowFiles().map((file) => basename(file))).toEqual([
+    "jobCard.flow.tsx",
+    "twoStaffOnePanel.flow.tsx",
+  ]);
+});
