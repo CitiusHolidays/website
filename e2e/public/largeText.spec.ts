@@ -71,3 +71,23 @@ test("@layout the large-text rules let sound words pass", async ({ page }) => {
   );
   expect(await page.evaluate(findLargeTextFaults)).toEqual([]);
 });
+
+/** Wide scrollbars take room from the page, and the window still counts as that wide. */
+const SCROLLBAR = 15;
+for (const width of [768, 1024, 1440]) {
+  test(`@layout the values on /about stand four across at the usual text size, ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ height: 844, width });
+    await page.goto("/about", { waitUntil: "networkidle" });
+    const values = page.locator("ul", {
+      has: page.getByRole("heading", { name: "Sustainability" }),
+    });
+    for (const room of [width, width - SCROLLBAR]) {
+      await page.addStyleTag({ content: `body { width: ${room}px }` });
+      await page.waitForFunction((px) => document.body.clientWidth === px, room);
+      const columns = await values.evaluate((list) => getComputedStyle(list).gridTemplateColumns);
+      expect(columns.split(" ")).toHaveLength(4);
+    }
+  });
+}
