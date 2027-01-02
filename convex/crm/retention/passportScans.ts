@@ -30,7 +30,6 @@ import { tripEndLookup } from "../lib/retentionTrips";
 import { forgetPassportCopies } from "../passportDetailsWrite";
 import { forgetScannedDetails } from "../passportScanRowDetails";
 import { forgetKeptOf } from "../personalHashKept";
-import { syncTravellerCounts } from "../tripCounts";
 import { eraseTrip, nextToErase } from "../tripPassportCleanup";
 import { forgetTripPassports, lastTouched } from "../tripPassportErase";
 
@@ -77,7 +76,6 @@ async function deletePassport(
   await forgetTripPassports(ctx, traveller._id, noticeCutoff(asOf));
   await deleteStorageWhenUnreferenced(ctx, passport.storageId);
   await forgetPassportCopies(ctx, passport.travellerId);
-  await syncTravellerCounts(ctx, passport.travellerId);
   await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
 }
 

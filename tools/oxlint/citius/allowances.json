@@ -498,6 +498,10 @@
       "count": 2,
       "reason": "Second path: the passenger import writes a guest's phone. The message branch ends old invites here."
     },
+    "convex/crm/passportDetailsWrite.ts": {
+      "count": 1,
+      "reason": "Takes any traveller field, and both callers send passport fields only."
+    },
     "convex/crm/retention/travellers.ts": {
       "count": 1,
       "reason": "Erases the phone and email when the keeping time is over."

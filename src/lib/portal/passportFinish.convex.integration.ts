@@ -308,6 +308,8 @@ describe("on a trip of the office", () => {
       placeOfIssue: "ELSEWHERE",
       sex: "M",
     } satisfies PassportFields;
+    const STATUSES = [undefined, "verified", "correction_required"] as const;
+    // SAFETY: a literal object, so its keys are exactly these fields.
     const NAMES = Object.keys(FIELD_CHANGES) as (keyof typeof FIELD_CHANGES)[];
     // Every set of changed fields, by every kind of decision: 256 of them.
     test("every write that changes the number or a date, and no other one", async () => {
@@ -315,9 +317,7 @@ describe("on a trip of the office", () => {
       const wrong: string[] = [];
       for (let set = 0; set < 2 ** NAMES.length; set += 1) {
         const changed = NAMES.filter((_, index) => Math.floor(set / 2 ** index) % 2 === 1);
-        const status = [undefined, "verified", "correction_required"][set % 3] as
-          | Exclude<PassportCheckStatus, "pending">
-          | undefined;
+        const status = STATUSES[set % STATUSES.length];
         // biome-ignore lint/performance/noAwaitInLoops: one record, changed again and again.
         await savePassport(o.t, o.meera, OLD);
         await tick(o);

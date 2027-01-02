@@ -20,7 +20,6 @@ import { normalizePassportExpiryDate } from "./passportExpiry";
 import { canReadPassportInStaffWorkspace } from "./passportPolicy";
 import { forgetScannedDetails } from "./passportScanRowDetails";
 import { forgetKeptOf } from "./personalHashKept";
-import { syncTravellerCounts } from "./tripCounts";
 import { copyUploadToTrip, forgetTripPassports } from "./tripPassportErase";
 
 /** The traveller, its Job Card and its passport details, once the caller may read them. */
@@ -210,7 +209,6 @@ export const backfillPassportExpiryDate = internalMutation({
     const expiryDate = normalizePassportExpiryDate(args.expiryDate);
     if (passport) {
       await saveReadExpiryDate(ctx, passport, expiryDate);
-      await syncTravellerCounts(ctx, passport.travellerId);
       await scheduleCrmMetricSync(ctx, "travellers", String(passport.travellerId));
     }
     return null;

@@ -40,6 +40,7 @@ import { withoutIdleTime } from "./lib/unchangedRow";
 import { buildTravellerListSearchText, markListSearchDirty } from "./listSearch";
 import { normalizePassportExpiryDate } from "./passportExpiry";
 import { keepOldValue, oldValue } from "./personalHashKept";
+import { syncTravellerCounts } from "./tripCounts";
 
 /**
  * The writes to a traveller's `passportDetails` and the copies of them on the traveller row. A
@@ -113,7 +114,19 @@ export async function payloadNumberHash(ciphertext: string) {
 async function patchPassportTraveller(
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
-  patch: Partial<Doc<"travellers">>
+  patch: Partial<
+    Pick<
+      Doc<"travellers">,
+      | "hasPassportScan"
+      | "passportCheckStatus"
+      | "passportDetailsOnly"
+      | "passportExpiryDate"
+      | "passportPictureMissing"
+      | "passportStatus"
+      | "updatedAt"
+      | "visaDeskExpiryDate"
+    >
+  >
 ) {
   const traveller = await ctx.db.get("travellers", travellerId);
   if (!traveller) {
@@ -374,11 +387,13 @@ const NO_PASSPORT = {
   visaDeskExpiryDate: undefined,
 } satisfies Partial<Doc<"travellers">>;
 
-/** Takes the copies of a deleted passport off the traveller, and nothing else. The caller counts again. */
-export const forgetPassportCopies = (ctx: MutationCtx, travellerId: Id<"travellers">) =>
-  ctx.db.patch("travellers", travellerId, NO_PASSPORT);
+/** Takes the copies of a deleted passport off the traveller, and them out of the trip's numbers. */
+export async function forgetPassportCopies(ctx: MutationCtx, travellerId: Id<"travellers">) {
+  await ctx.db.patch("travellers", travellerId, NO_PASSPORT);
+  await syncTravellerCounts(ctx, travellerId);
+}
 
-/** The same with the word staff read, the list's search and the counts. */
+/** The same with the word staff read and the list's search. */
 export const travellerWithoutPassport = (
   ctx: MutationCtx,
   travellerId: Id<"travellers">,
@@ -405,6 +420,7 @@ export async function saveReadExpiryDate(
     passportExpiryDate: expiryDate,
     visaDeskExpiryDate: undefined,
   });
+  await syncTravellerCounts(ctx, travellerId);
 }
 
 /**
