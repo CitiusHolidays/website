@@ -18,5 +18,5 @@ export const PRIVATE_FORM = { action: EARLY_FORM_PATH, method: "post" } as const
 export const HOLD_UNANSWERED_FORMS = `(()=>{
 const line="[data-early-press]",show=(e)=>{e&&(e.hidden=false)};
 addEventListener("submit",(e)=>{e.defaultPrevented||(e.preventDefault(),show(e.target.querySelector("[type=submit]~* "+line)))});
-addEventListener("click",(e)=>{const b=e.target.closest?.("button[type=button]");b&&show(b.parentElement.querySelector(":scope>[role=status]>"+line)||b.closest("form,search")?.querySelector(line))});
+addEventListener("click",(e)=>{const b=e.target.closest?.("button[type=button]");b&&show(b.parentElement?.querySelector(":scope>[role=status]>"+line)||b.closest("form,search")?.querySelector(line))});
 })()`;

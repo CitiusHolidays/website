@@ -94,3 +94,15 @@ test("Every page has the script before its first form", () => {
   expect(script).toBeGreaterThan(layout.indexOf("<body"));
   expect(script).toBeLessThan(layout.indexOf("{children}", layout.indexOf("<body")));
 });
+
+test("A button that its own press takes off the page is no fault", () => {
+  const faults: string[] = [];
+  dom.window.addEventListener("error", (event) => {
+    faults.push(event.message);
+  });
+  const eye = dom.window.document.querySelector<HTMLElement>("#eye");
+  eye?.addEventListener("click", () => eye.remove());
+  eye?.click();
+  expect(faults).toEqual([]);
+  expect(line()?.hidden).toBe(true);
+});
