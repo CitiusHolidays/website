@@ -60,10 +60,12 @@ crm/rooms:takeBackRoomEach by Operations
   then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Nila Rao>"]}
   then crm/metricAggregates:processDirtyUnit {}
   + activityLogs {"action":"rooms_each_undone","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","message":"JC/SA/001/26-27: a room each taken back for 1 person"}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
   - <roomingListEntries #1>
-  ~ <travellers Nila Rao> hotelAllocation: "Room 1" -> ""; lastChanges: {"room":[{"at":"now","gave":"staff|Double|room 1","had":"","press":"<roomFillRuns #1>"}],"roomType":[{"at":"now","gave":"Double","had":"Double","press":"<roomFillRuns #1>"}]} -> none; listSearchText: "Nila Rao JC/SA/001/26-27 Pending Room 1 Double JC/SA/001/26-27 / B01" -> "Nila Rao JC/SA/001/26-27 Pending Double JC/SA/001/26-27 / B01"
+  ~ <travellers Nila Rao> hotelAllocation: "Room 1" -> ""; lastChanges: {"room":[{"at":"now","gave":"staff|Double|room 1","had":"","press":"<roomFillRuns #1>"}],"roomType":[{"at":"now","gave":"Double","had":"Double","press":"<roomFillRuns #1>"}]} -> none; listSearchText: "Nila Rao JC/SA/001/26-27 Received Room 1 Double JC/SA/001/26-27 / B01" -> "Nila Rao JC/SA/001/26-27 Received Double JC/SA/001/26-27 / B01"
   ~ <tripCounts #1> withRoom: 2 -> 1
-  ~ <travellerCountMarks #3> counted: ["everAdded","active","withoutTicket","visasNeeded","withRoom"] -> ["everAdded","active","withoutTicket","visasNeeded"]; roomFacts: "mynpxa" -> "eu4s8p"
+  ~ <travellerCountMarks #3> counted: ["everAdded","active","withoutTicket","passportsAdded","visasNeeded","withRoom"] -> ["everAdded","active","withoutTicket","passportsAdded","visasNeeded"]; roomFacts: "mynpxa" -> "eu4s8p"
   ~ <roomFillRuns #1> undoneAt: none -> "now"; undoneByName: none -> "Operations"; undonePeople: none -> 1
 crm/rooms:undoMove by Operations
   answers {"note":null,"room":null}

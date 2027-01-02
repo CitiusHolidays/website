@@ -8,9 +8,10 @@ crm/queries:assignJobCardCreator (mutation)
   yes done: Admin, Directors, Accounts Head, Director Cement
   no  FORBIDDEN: everyone else
 crm/queries:assignQueryTeams (mutation)
-  yes done: Admin, Directors, Contracting Head, Operations Head, Head of Ticketing, Director Cement
+  yes done: Admin, Directors, Contracting Head, Operations Head, Director Cement
   no  Only heads can reassign query teams.: Sales, Sales Head
   no  FORBIDDEN: everyone else
+  no  You can assign ticketing only, not a Contracting SPOC.: Head of Ticketing
 crm/queries:assignQueryTicketing (mutation)
   yes done: Admin, Directors, Contracting Head, Operations Head, Head of Ticketing, Director Cement
   no  FORBIDDEN: everyone else

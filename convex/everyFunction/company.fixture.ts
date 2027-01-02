@@ -10,7 +10,7 @@ import betterAuthSchema from "../betterAuth/schema";
 import { ALL_ROLES, type StaffRole } from "../crm/lib/rolePolicy";
 import schema from "../schema";
 import { modules } from "../test.setup";
-import { ENVIRONMENT, FLIGHTS, RELEASE, REPORT, SECRET } from "./calls.fixture";
+import { ENVIRONMENT, FLIGHTS, givePassport, RELEASE, REPORT, SECRET } from "./calls.fixture";
 import { commandId, NOW, stopTheWorld, TRIP } from "./moment.fixture";
 import { fileOutsiders } from "./outsiders.fixture";
 
@@ -275,18 +275,7 @@ export async function openCompany() {
       seenByTravellerIds: [],
       sharedAt: NOW,
     });
-    await operations.action(api.crm.passportActions.encryptAndStorePassport, {
-      dateOfBirth: "1988-04-05",
-      expiryDate: "2027-01-31",
-      fileName: "passport.pdf",
-      mimeType: "application/pdf",
-      nationality: "Indian",
-      number: "Z0000000",
-      tempStorageId: await t.run((ctx) =>
-        ctx.storage.store(new Blob(["passport"], { type: "application/pdf" }))
-      ),
-      travellerId: trip.companionId,
-    });
+    await givePassport({ as, t }, trip.companionId, "Z0000000");
     const customer = as(CUSTOMER);
     await customer.mutation(api.sacredBharat.upsertMyPassportProfile, {
       displayName: "Temple Traveller",
@@ -621,6 +610,7 @@ export async function openCompany() {
       approvedExpenseId,
       expenseId,
       invoiceId,
+      paidExpenseId,
       plainInvoiceId,
       sentExpenseId,
       splitExpenseId,

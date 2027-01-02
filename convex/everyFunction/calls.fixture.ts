@@ -1,4 +1,6 @@
 import type { Value } from "convex/values";
+import { api } from "../_generated/api";
+import { passportCheckRevision } from "../crm/lib/passportCheckRules";
 import { PHONE_MESSAGE_WORDING } from "../lib/phoneMessageWording";
 import type { PostTourReportContent } from "../lib/postTourReportContent";
 import type { Company } from "./company.fixture";
@@ -171,6 +173,7 @@ function operationsInputs(
     changeSetId,
     dropId,
     files,
+    notedAt,
     rooms: { eachRunId, moved, place, turned },
     runId,
     sheetId,
@@ -183,6 +186,10 @@ function operationsInputs(
   const picture = { of: { fileId: files.stranger, kind: "file" } };
   return {
     "crm/openImports:finishSheetAsItIs": { operationId: sheetId },
+    "crm/passportCheck:removeVisaDeskCheck": {
+      at: notedAt,
+      travellerId: ids.plainTravellerId,
+    },
     "crm/putBack:putBack": { field: "foodPreference", press: commandId(73), travellerIds },
     "crm/rooms:confirmRoom": inRoom,
     "crm/rooms:letAutomatic": { seenRoom: place.room, travellerId: ids.travellerId },
@@ -359,6 +366,8 @@ export function specialInputs(company: Company & Partial<CompanyAtWork>) {
       seenByTravellerIds: [],
       sharedAt: NOW,
     },
+    // Without an amount there is nothing to claim, and that is refused.
+    "crm/finance:createExpense": { cardAmount: 700 },
     "crm/finance:decideExpenseFinance": {
       decisionNote: "Paid",
       expenseId: ids.approvedExpenseId,
@@ -366,12 +375,9 @@ export function specialInputs(company: Company & Partial<CompanyAtWork>) {
     },
     "crm/finance:decideExpenseManager": { expenseId: ids.sentExpenseId, status: "Approved" },
     "crm/finance:removeInvoice": { invoiceId: ids.plainInvoiceId },
+    // A manager and Finance said yes to this one, and the money is still to come.
+    "crm/finance:setExpensePaidBack": { expenseId: ids.paidExpenseId, paidBack: true },
     "crm/finance:updateExpense": { cardAmount: 450, notes: "Two visas" },
-    "crm/finance:updateExpenseStatus": {
-      approvalStatus: "Approved",
-      expenseId: ids.approvedExpenseId,
-      reimbursementStatus: "Reimbursed",
-    },
     "crm/finance:updateInvoice": { receivedAmount: 5000 },
     "crm/importActions:commitPassengerImport": { rows: [passenger] },
     "crm/importActions:previewPassengerImport": { rows: [passenger] },
@@ -461,6 +467,19 @@ export function specialInputs(company: Company & Partial<CompanyAtWork>) {
     },
     "crm/passportActions:getPassportDocument": { travellerId: ids.companionId },
     "crm/passportActions:getPassportFile": { travellerId: ids.companionId },
+    "crm/passportCheck:getPassportChoices": { travellerId: ids.companionId },
+    "crm/passportCheck:noteVisaDeskCheck": { travellerId: ids.companionId },
+    "crm/passportCheckActions:saveNewPassport": {
+      expiryDate: "2036-10-31",
+      issueDate: "2026-11-01",
+      number: "Z0000009",
+      travellerId: ids.companionId,
+    },
+    "crm/passportCheckActions:savePassportDates": {
+      expiryDate: "2027-02-28",
+      issueDate: "2017-03-01",
+      travellerId: ids.companionId,
+    },
     "crm/passportNameScans:startScan": {
       folder: "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
     },
@@ -939,15 +958,50 @@ const PDF = {
   mimeType: "application/pdf",
 };
 
+/** A passport that ends soon after the trip, with its scan, as Operations upload it. */
+export async function givePassport(
+  { as, t }: Pick<Company, "as" | "t">,
+  travellerId: string,
+  number: string
+) {
+  await as("Operations").action(api.crm.passportActions.encryptAndStorePassport, {
+    dateOfBirth: "1988-04-05",
+    expiryDate: "2027-01-31",
+    fileName: "passport.pdf",
+    mimeType: "application/pdf",
+    nationality: "Indian",
+    number,
+    tempStorageId: await t.run((ctx) =>
+      ctx.storage.store(new Blob(["passport"], { type: "application/pdf" }))
+    ),
+    travellerId,
+  });
+}
+
+/** What the page read with the passport on screen. A save of anything older is refused. */
+const PASSPORT_ON_SCREEN = new Set([
+  "crm/passportCheck:noteVisaDeskCheck",
+  "crm/passportCheckActions:saveNewPassport",
+  "crm/passportCheckActions:savePassportDates",
+]);
+export const passportOnScreen = ({ t }: Company, travellerId: Value | undefined) =>
+  t.run(async ({ db }) => {
+    const all = await db.query("passportDetails").collect();
+    return passportCheckRevision(all.find((each) => each.travellerId === travellerId) ?? null);
+  });
+
 /**
  * Files for the calls that delete one. An action is not undone, so without a file of their own
  * everybody after the first would only learn that it is gone, and not whether they may.
  */
-export async function ownFile(
-  { ids, orders, t }: Company,
-  called: BackendFunction
-): Promise<Inputs> {
+export async function ownFile(company: Company, called: BackendFunction): Promise<Inputs> {
+  const { ids, orders, t } = company;
   const { proposalId, queryId } = orders.ordered;
+  if (called.kind === "action" && PASSPORT_ON_SCREEN.has(called.id)) {
+    // The old passport again, for the next person who types its dates or the new one.
+    await givePassport(company, String(ids.companionId), "Z0000000");
+    return { revision: await passportOnScreen(company, ids.companionId) };
+  }
   return await t.run(async ({ db, storage }) => {
     const store = () => storage.store(new Blob(["own"], { type: PDF.mimeType }));
     switch (called.id) {
@@ -1023,7 +1077,9 @@ export async function freshInputs(company: Company, called: BackendFunction) {
       ctx.storage.store(new Blob(["loose"], { type: "application/pdf" }))
     );
   }
-  return args;
+  return PASSPORT_ON_SCREEN.has(called.id)
+    ? { ...args, revision: await passportOnScreen(company, args.travellerId) }
+    : args;
 }
 
 const DRIVE =

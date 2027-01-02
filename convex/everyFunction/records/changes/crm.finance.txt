@@ -4,7 +4,7 @@ crm/finance:createExpense by Sales
   then crm/metricAggregates:processDirtyUnit {}
   + activityLogs {"action":"created","actorId":"https://auth.citius.test|Sales","actorName":"Sales","createdAt":"now","entityId":"<new expenseEntries>","entityType":"expense","message":"Visa expense submitted","metadata":null}
   * crmMetricProjections follows
-  + expenseEntries {"amount":0,"approvalStatus":"Pending","approvalVersion":1,"cardAmount":0,"cashAmount":0,"category":"Visa","createdAt":"now","createdBy":"https://auth.citius.test|Sales","currency":"INR","epayAmount":0,"expenseDate":"2026-11-12","notes":"","paidBy":"Company card","particulars":"","proofDigest":"","reimbursementStatus":"Not Submitted","tourManagerName":"Sales","updatedAt":"now"}
+  + expenseEntries {"amount":700,"approvalStatus":"Pending","approvalVersion":1,"cardAmount":700,"cashAmount":0,"category":"Visa","createdAt":"now","createdBy":"https://auth.citius.test|Sales","currency":"INR","epayAmount":0,"expenseDate":"2026-11-12","notes":"","paidBy":"Company card","particulars":"","proofDigest":"","reimbursementStatus":"Not Submitted","tourManagerName":"Sales","updatedAt":"now"}
 crm/finance:createInvoice by Accounts
   answers {"id":"<new invoices>"}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<new invoices>"],"sourceType":"invoices"}
@@ -71,6 +71,14 @@ crm/finance:removeInvoice by Accounts
   * crmMetricBuckets follows
   * crmMetricProjections follows
   - <invoices INV-0>
+crm/finance:setExpensePaidBack by Accounts
+  answers {"id":"<expenseEntries Tips>"}
+  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Tips>"],"sourceType":"expenseEntries"}
+  then crm/metricAggregates:processDirtyUnit {}
+  + activityLogs {"action":"paid_back","actorId":"https://auth.citius.test|Accounts","actorName":"Accounts","createdAt":"now","entityId":"<expenseEntries Tips>","entityType":"expense","message":"Tips expense marked as paid back","metadata":null}
+  * crmMetricBuckets follows
+  * crmMetricProjections follows
+  ~ <expenseEntries Tips> reimbursementStatus: "Pending" -> "Reimbursed"
 crm/finance:submitExpenseForApproval by Director Cement
   answers {"id":"<expenseEntries Visa>"}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Visa>"],"sourceType":"expenseEntries"}
@@ -98,16 +106,6 @@ crm/finance:updateExpense by Finance
   then crm/metricAggregates:processDirtyUnit {}
   + activityLogs {"action":"updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Visa>","entityType":"expense","message":"Visa expense updated","metadata":null}
   ~ <expenseEntries Visa> amount: 300 -> 450; cardAmount: 300 -> 450; notes: "" -> "Two visas"
-crm/finance:updateExpenseStatus by Finance
-  answers {"id":"<expenseEntries Hotel>"}
-  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<expenseEntries Hotel>"],"sourceType":"expenseEntries"}
-  then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<approvalRequests #2>"],"sourceType":"approvalRequests"}
-  then crm/metricAggregates:processDirtyUnit {}
-  + activityLogs {"action":"status_updated","actorId":"https://auth.citius.test|Finance","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Hotel>","entityType":"expense","message":"Expense approved","metadata":null}
-  ~ <approvalRequests #2> decidedAt: none -> "now"; decidedBy: none -> "https://auth.citius.test|Finance"; decidedByName: none -> "Finance"; status: "Pending" -> "Approved"
-  * crmMetricBuckets follows
-  * crmMetricProjections follows
-  ~ <expenseEntries Hotel> approvalStatus: "Pending" -> "Approved"; financeReviewStatus: "Pending" -> "Approved"; financeReviewedAt: none -> "now"; financeReviewedBy: none -> "https://auth.citius.test|Finance"; financeReviewedByName: none -> "Finance"; reimbursementStatus: "Pending" -> "Reimbursed"
 crm/finance:updateInvoice by Accounts
   answers {"id":"<invoices INV-1>"}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<invoices INV-1>"],"sourceType":"invoices"}

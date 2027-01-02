@@ -16,9 +16,10 @@ crm/jobCards:getCommandCenter for Admin
   query: {"clientName":"Journey Textiles","contractingStatus":"Order Confirmed","destination":"Baku","id":"<queries Journey Textiles>","queryCode":"Q-0006","salesStatus":"Order Confirmed"}
   rooming: [{"id":"<roomingListEntries #1>"},{"id":"<roomingListEntries #2>"}]
   tickets: [{"ticketStatus":"Issued"},{"ticketStatus":"Issued"}]
-  travellers: [{"passportStatus":"Pending"},{"passportStatus":"Received"},{"passportStatus":"Pending"},{"passportStatus":"Pending"}]
+  travellers: [{"passportStatus":"Pending"},{"passportStatus":"Received"},{"passportStatus":"Received"},{"passportStatus":"Pending"}]
   visaRecords: [{"status":"Not Started"},{"status":"Not Started"},{"status":"Not Started"}]
   wholeTrip: true
+  withRoom: 2
 crm/jobCards:getDetail for Admin
   clientName: "Journey Textiles"
   collaboratorStaffIds: []

@@ -1,7 +1,8 @@
 crm/activity:listActivity for Admin
-  - {"action":"room_kind_set","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #76>","message":"JC/SA/001/26-27: Room 2 is a Single room"}
-  - {"action":"room_set","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","id":"<activityLogs #75>","message":"Asha Rao: put in Room 2"}
-  - {"action":"rooms_given_each","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #74>","message":"JC/SA/001/26-27: a room each for 1 person"}
+  - {"action":"room_kind_set","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #77>","message":"JC/SA/001/26-27: Room 2 is a Single room"}
+  - {"action":"room_set","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","id":"<activityLogs #76>","message":"Asha Rao: put in Room 2"}
+  - {"action":"rooms_given_each","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #75>","message":"JC/SA/001/26-27: a room each for 1 person"}
+  - {"action":"visa_desk_checked","actorName":"Operations","createdAt":"now","entityId":"<travellers Nila Rao>","entityType":"passport","id":"<activityLogs #74>","message":"Visa desk checked the passport"}
   - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #73>","message":"Announcement sent to 1 traveller"}
   - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #72>","message":"Announcement sent to 4 travellers"}
   - {"action":"draft_saved","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","id":"<activityLogs #71>","message":"JC/SA/001/26-27 internal tour report draft saved"}
@@ -23,7 +24,6 @@ crm/activity:listActivity for Admin
   - {"action":"finance_approved","actorName":"Finance","createdAt":"now","entityId":"<expenseEntries Tips>","entityType":"expense","id":"<activityLogs #55>","message":"Expense finance review approved"}
   - {"action":"submitted_for_approval","actorName":"Admin","createdAt":"now","entityId":"<expenseEntries Tips>","entityType":"expense","id":"<activityLogs #54>","message":"Tips expense submitted for manager approval"}
   - {"action":"created","actorName":"Admin","createdAt":"now","entityId":"<expenseEntries Tips>","entityType":"expense","id":"<activityLogs #53>","message":"Tips expense submitted"}
-  - {"action":"created","actorName":"Admin","createdAt":"now","entityId":"<expenseEntries Transport>","entityType":"expense","id":"<activityLogs #52>","message":"Transport expense submitted"}
   isDone: false
   pageStatus: null
   splitCursor: null

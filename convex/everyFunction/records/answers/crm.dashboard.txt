@@ -26,14 +26,14 @@ crm/dashboard:getHomeTrend for Admin
   points: [{"confirmed":0,"month":"2026-06"},{"confirmed":0,"month":"2026-07"},{"confirmed":0,"month":"2026-08"},{"confirmed":0,"month":"2026-09"},{"confirmed":0,"month":"2026-10"},{"confirmed":3,"month":"2026-11"}]
   undated: 0
 crm/dashboard:getPortalDashboardActivity for Admin
-  - {"action":"room_kind_set","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #76>","message":"JC/SA/001/26-27: Room 2 is a Single room"}
-  - {"action":"room_set","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","id":"<activityLogs #75>","message":"Asha Rao: put in Room 2"}
-  - {"action":"rooms_given_each","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #74>","message":"JC/SA/001/26-27: a room each for 1 person"}
+  - {"action":"room_kind_set","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #77>","message":"JC/SA/001/26-27: Room 2 is a Single room"}
+  - {"action":"room_set","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","id":"<activityLogs #76>","message":"Asha Rao: put in Room 2"}
+  - {"action":"rooms_given_each","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #75>","message":"JC/SA/001/26-27: a room each for 1 person"}
+  - {"action":"visa_desk_checked","actorName":"Operations","createdAt":"now","entityId":"<travellers Nila Rao>","entityType":"passport","id":"<activityLogs #74>","message":"Visa desk checked the passport"}
   - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #73>","message":"Announcement sent to 1 traveller"}
   - {"action":"created","actorName":"Operations","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"jobCard","id":"<activityLogs #72>","message":"Announcement sent to 4 travellers"}
   - {"action":"draft_saved","actorName":"Tour Manager","createdAt":"now","entityId":"<postTourReports #1>","entityType":"postTourReport","id":"<activityLogs #71>","message":"JC/SA/001/26-27 internal tour report draft saved"}
   - {"action":"imported","actorName":"Ticketing","createdAt":"now","entityId":"<jobCards Journey Textiles>","entityType":"flightGroup","id":"<activityLogs #70>","message":"1 flight segments imported for JC/SA/001/26-27"}
-  - {"action":"created","actorName":"Admin","createdAt":"now","entityId":"<tourManagerAssignments Outside Manager>","entityType":"tourManager","id":"<activityLogs #69>","message":"Outside Manager added as Tour Manager"}
 crm/dashboard:getPortalDashboardCapacity for Admin
   capacity: [{"averageLoad":3,"load":3,"role":"Sales","severity":"normal","staffCount":1},{"averageLoad":3,"load":5,"role":"Contracting","severity":"normal","staffCount":2},{"averageLoad":1,"load":1,"role":"Operations","severity":"normal","staffCount":2},{"averageLoad":1,"load":2,"role":"Ticketing","severity":"normal","staffCount":2},{"averageLoad":1,"load":1,"role":"Contracting Cement","severity":"normal","staffCount":1},{"averageLoad":1,"load":1,"role":"Sales Cement","severity":"normal","staffCount":1},{"averageLoad":0,"load":0,"role":"Admin","severity":"normal","staffCount":1},{"averageLoad":0,"load":0,"role":"Directors","severity":"normal","staffCount":1}]
   myTeam: [{"department":"Admin","email":"admin@citius.test","function":"Admin","id":"<staffUsers Admin>","location":"","name":"Admin"}]

@@ -28,7 +28,8 @@ crm/finance:listExpenses (query)
   yes 5 rows (b): Directors, Director Cement
   yes 3 rows (a): Sales
   yes 3 rows (b): Sales Head
-  yes 2 rows: Contracting, Contracting Head, Accounts, Accounts Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Second Group Guide
+  yes 2 rows (a): Contracting, Contracting Head, Operations, Operations Head, Ticketing, Head of Ticketing, Tour Manager, Second Group Guide
+  yes 2 rows (b): Accounts, Accounts Head
   yes 5 rows (c): Finance
   yes 0 rows: HR, Contracting Cement, Operations Cement, Sales Cement, Outside Manager
   no  FORBIDDEN: everyone else
@@ -47,14 +48,14 @@ crm/finance:removeExpense (mutation)
 crm/finance:removeInvoice (mutation)
   yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
   no  FORBIDDEN: everyone else
+crm/finance:setExpensePaidBack (mutation)
+  yes done: Admin, Directors, Accounts, Accounts Head, Finance, Director Cement
+  no  FORBIDDEN: everyone else
 crm/finance:submitExpenseForApproval (mutation)
   yes done: Admin, Directors, Director Cement
   no  FORBIDDEN: everyone else
   no  Ask an Admin or Director to set your reporting manager first: Finance
 crm/finance:updateExpense (mutation)
-  yes done: Admin, Directors, Finance, Director Cement
-  no  FORBIDDEN: everyone else
-crm/finance:updateExpenseStatus (mutation)
   yes done: Admin, Directors, Finance, Director Cement
   no  FORBIDDEN: everyone else
 crm/finance:updateInvoice (mutation)

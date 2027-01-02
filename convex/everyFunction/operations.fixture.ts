@@ -3,7 +3,7 @@ import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { PassportFields } from "../crm/lib/passportFields";
 import { encryptBuffer, encryptPassportFields } from "../lib/encryption";
-import { RELEASE } from "./calls.fixture";
+import { givePassport, passportOnScreen, RELEASE } from "./calls.fixture";
 import { type Company, openCompany } from "./company.fixture";
 import { commandId, currentMoment } from "./moment.fixture";
 
@@ -213,6 +213,16 @@ async function stopSheet({ ids, t }: Company) {
   );
 }
 
+/** The visa desk looked at a passport that ends soon, and Operations noted it. */
+async function checkAtVisaDesk(company: Company) {
+  const travellerId = String(company.ids.plainTravellerId);
+  await givePassport(company, travellerId, "Z3000003");
+  return await company.as("Operations").mutation(api.crm.passportCheck.noteVisaDeskCheck, {
+    revision: await passportOnScreen(company, travellerId),
+    travellerId,
+  });
+}
+
 /** What the calls of Operations need to name. */
 type AtWork = Awaited<ReturnType<typeof goToWork>>;
 const MOST_ROUNDS = 40;
@@ -234,6 +244,8 @@ async function catchUp({ t }: Company) {
 }
 
 async function goToWork(company: Company) {
+  // First, so that this passport is not also on its way to a folder.
+  const { at: notedAt } = await checkAtVisaDesk(company);
   // Without Google Drive, so that an Admin can still connect it here.
   await switchOnPassports(company);
   const files = await bringInPassports(company);
@@ -248,6 +260,7 @@ async function goToWork(company: Company) {
       changeSetId: change?._id ?? "",
       dropId: (await db.query("tripPassportDrops").first())?._id,
       files,
+      notedAt,
       rooms,
       runId: runs.find(({ _id }) => _id !== rooms.eachRunId)?._id ?? "",
       sheetId,

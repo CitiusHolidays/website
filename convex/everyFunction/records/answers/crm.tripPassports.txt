@@ -8,9 +8,9 @@ crm/tripPassports:getDeparture for Admin
   minorsWithoutGuardian: 0
   notRecorded: 0
   passportsExpired: 0
-  passportsExpiringSoon: 1
-  passportsMissing: 3
-  passportsNotChecked: 1
+  passportsExpiringSoon: 2
+  passportsMissing: 2
+  passportsNotChecked: 2
   passportsWithoutPicture: 0
   roomsMissing: 2
   tourManagerMissing: false
@@ -27,7 +27,7 @@ crm/tripPassports:getProgress for Admin
   isOn: true
   jobCardId: "<jobCards Journey Textiles>"
   made: 0
-  missing: {"counting":false,"passports":3,"pictures":0,"rooms":2,"tourManager":false,"travellers":4,"visas":4}
+  missing: {"counting":false,"passports":2,"pictures":0,"rooms":2,"tourManager":false,"travellers":4,"visas":4}
   notPassports: 1
   processing: 0
   read: 3

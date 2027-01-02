@@ -1,3 +1,9 @@
 crm/passportCheckActions:decidePassportCheck (action)
   no  Add the passport number, nationality, date of birth, sex, issue date, expiry date and place of issue before marking this passport verified.: Admin, Directors, Operations, Operations Head, Operations Cement, Director Cement, Second Group Guide
   no  FORBIDDEN: everyone else
+crm/passportCheckActions:saveNewPassport (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
+crm/passportCheckActions:savePassportDates (action)
+  yes done: Admin, Directors, Operations, Operations Head, Director Cement
+  no  FORBIDDEN: everyone else
