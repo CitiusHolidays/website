@@ -384,14 +384,7 @@ describe("Opening a record from its row", () => {
     expect(lines).toHaveLength(ROWS.length);
     expect(cards.some((node) => node.textContent.includes("Q-0001"))).toBe(true);
     const looks = [...lines, ...cards]
-      // The room around a tick box is pressed for the tick, and opens nothing.
-      .filter(
-        (node) =>
-          !(
-            node.closest("button, a, input, label") ||
-            node.querySelector(':scope > [role="checkbox"], :scope > input')
-          )
-      )
+      .filter((node) => !node.closest('button, a, input, label, [role="checkbox"]'))
       .flatMap((node) => [...node.classList]);
     expect(
       looks.filter(
