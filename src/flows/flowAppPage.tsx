@@ -14,7 +14,7 @@ import { type ComponentType, type ReactNode, useMemo, useSyncExternalStore } fro
 import { createRoot } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import { isReturningToPage } from "@/lib/portal/pageLeave";
-import { connectFlowBackend } from "./flowBackend";
+import { connectFlowBackend, type FlowConnections } from "./flowBackend";
 import { startAt } from "./flowPortalRouting";
 import { BETWEEN_LOOKS_MS, pause } from "./stillness";
 
@@ -104,11 +104,18 @@ export async function appears<Found>(
 const labelOf = (field: HTMLInputElement | HTMLTextAreaElement) =>
   field.getAttribute("aria-label") ?? nameOf(field.labels?.[0] ?? field);
 
+/** What somebody else types in the same fields. */
+const OTHER_WORDS = new Map([
+  ["email", "other@guides.test"],
+  ["number", "8"],
+  ["tel", "+919800000078"],
+]);
+
 /** Types in every field of the form that takes words, and says which. */
 export function typeEverywhere(
   typed: Record<string, string>,
   within: Element = front(),
-  fields = FIELDS
+  { fields = FIELDS, isOther = false } = {}
 ) {
   const words: string[] = [];
   for (const field of within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(fields)) {
@@ -121,7 +128,10 @@ export function typeEverywhere(
       continue;
     }
     const own = Object.keys(typed).find((each) => label.startsWith(each));
-    const word = own ? typed[own] : (WORDS.get(field.type) ?? `Typed ${label.slice(0, 24).trim()}`);
+    const usual = (isOther ? OTHER_WORDS : WORDS).get(field.type);
+    const word = own
+      ? typed[own]
+      : (usual ?? `${isOther ? "Other" : "Typed"} ${label.slice(0, 24).trim()}`);
     const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
     set?.call(field, word);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -191,9 +201,9 @@ export const isOff = (part: Element) =>
 
 /**
  * Takes another option in every list of choices the form in front has, and names those that go on
- * showing the old one.
+ * showing the old one. Somebody else takes the last one and not the first.
  */
-export async function deadChoices() {
+export async function deadChoices(isOther = false) {
   const dead: string[] = [];
   const lists = () => [...front().querySelectorAll<HTMLElement>(CHOICES)];
   for (let index = 0; index < Math.min(lists().length, MOST_CHOICES); index += 1) {
@@ -206,9 +216,9 @@ export async function deadChoices() {
     const open = () => document.getElementById(list.getAttribute("aria-controls") ?? "");
     // biome-ignore lint/performance/noAwaitInLoops: one list is open at a time
     await appears("The choices", () => open()?.querySelector('[role="option"]') ?? undefined);
-    const other = [...(open()?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find(
-      (each) => !(isOff(each) || NO_CHOICE.test(nameOf(each)) || nameOf(each) === shown)
-    );
+    const other = [...(open()?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])]
+      .filter((each) => !(isOff(each) || NO_CHOICE.test(nameOf(each)) || nameOf(each) === shown))
+      .at(isOther ? -1 : 0);
     press(other ?? list);
     if (other) {
       const isTaken = () => textOf(lists()[index]) !== shown || undefined;
@@ -318,10 +328,11 @@ async function lastPageIsDone(deadline = performance.now() + PATIENCE_MS): Promi
 
 export async function openAppPage(
   opened: Pick<Company, "as">,
-  { address, behind, page, params = {}, who }: AppPage
+  { address, behind, page, params = {}, who }: AppPage,
+  connections?: FlowConnections
 ) {
   const person = opened.as(who);
-  const backend = connectFlowBackend(asTheClientSends(person));
+  const backend = connectFlowBackend(asTheClientSends(person), { connections });
   const access = await person.query(api.crm.staff.getMyPortalAccess, {});
   const { default: Shown } = await page();
   await lastPageIsDone();

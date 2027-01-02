@@ -1344,9 +1344,11 @@ describe("Office check-in: team today", () => {
     await press(findButton(dialog, "Save review"));
 
     expect(review).toHaveBeenCalledWith({
+      answersClash: true,
       checkInId: "officeCheckIns_staff_vikram",
       decision: "accepted",
       reason: "Confirmed with the branch manager",
+      seen: { decision: "", reason: "" },
     });
     expect(toastSuccess).toHaveBeenCalledWith("Review saved for Vikram Shah.");
     await view.unmount();
@@ -1369,10 +1371,13 @@ describe("Office check-in: team today", () => {
     await act(async () => typeInto(dom, dialog.querySelector("textarea"), "Badge time was late"));
     await press(findButton(dialog, "Save times"));
     expect(correctTimes).toHaveBeenCalledWith({
+      answersClash: true,
       checkInId: "officeCheckIns_staff_asha",
       clockInAt: Date.UTC(2026, 10, 5, 3, 35),
       clockOutAt: null,
       reason: "Badge time was late",
+      // Only the time that was typed is compared.
+      seen: { clockInAt: 1_793_850_300_000 },
     });
     await view.unmount();
   });
@@ -1508,7 +1513,10 @@ describe("Office check-in: several sessions a day", () => {
     expect(remove.querySelector("[data-label]").dataset.label).toBe("Deleting…");
     // The reason is optional for Admin.
     await press(remove);
-    expect(deleteCheckIn).toHaveBeenCalledWith({ checkInId: "officeCheckIns_morning" });
+    expect(deleteCheckIn).toHaveBeenCalledWith({
+      checkInId: "officeCheckIns_morning",
+      seenVersion: "1",
+    });
     expect(toastSuccess).toHaveBeenCalledWith("Session deleted.");
     await view.unmount();
   });
@@ -1577,6 +1585,7 @@ describe("Office check-in: several sessions a day", () => {
     expect(deleteCheckIn).toHaveBeenCalledWith({
       checkInId: "officeCheckIns_morning",
       reason: "Duplicate from a test",
+      seenVersion: "1",
     });
     expect(toastSuccess).toHaveBeenCalledWith("Session deleted for Asha Rao.");
     await view.unmount();
@@ -1590,7 +1599,10 @@ describe("Office check-in: several sessions a day", () => {
     await press(findButton(view.container, "Delete session 09:15 → 13:00"));
     const dialog = dialogEl();
     await press(findButton(dialog, "Delete session"));
-    expect(deleteCheckIn).toHaveBeenCalledWith({ checkInId: "officeCheckIns_morning" });
+    expect(deleteCheckIn).toHaveBeenCalledWith({
+      checkInId: "officeCheckIns_morning",
+      seenVersion: "1",
+    });
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(dialogEl()).toBe(dialog);
     expect(dialog.textContent).toContain("Network down");

@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useMutation } from "convex/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Input, Select } from "@/components/portal/PortalModalForm";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { Button } from "@/components/ui/application-button";
@@ -10,10 +10,10 @@ import { Checkbox } from "@/components/ui/application-checkbox";
 import { dayRange, groupName, personName, plural } from "@/lib/portal/tripNeeds";
 import { partsInTurn } from "../inTurn";
 import { lookUp } from "../lookUp";
-import { hasValue, type ManyField, noteManyChange } from "../manyChange";
+import { hasValue, type ManyField, noteManyChange, valuesSeen } from "../manyChange";
 import { useOperations } from "../operationsContext";
 import { PanelForm, PanelMessage, Progress, useSave } from "../panels/panelParts";
-import { useSetVisas } from "../panels/useSetVisas";
+import { useSetVisas, visasSeen } from "../panels/useSetVisas";
 import { useAskMany } from "../useAskMany";
 import { useStaffId } from "../useStaffId";
 import { useTripGroups } from "../useTrip";
@@ -192,11 +192,24 @@ function useGroupsOf(people: readonly PersonLine[]) {
   );
 }
 
+/** Everybody as they were when they came in this panel, whoever changed them since. */
+function useSeenPeople(people: readonly PersonLine[]) {
+  const [seen, setSeen] = useState<ReadonlyMap<string, PersonLine["person"]>>(new Map());
+  const isNew = people.filter(({ person }) => !seen.has(person.id));
+  if (isNew.length > 0) {
+    setSeen(new Map([...seen, ...isNew.map(({ person }) => [person.id, person] as const)]));
+  }
+  return seen;
+}
+
 /** One change for everybody who is ticked. */
 export function SeveralPanel({ id }: { id: string }) {
   const { finish } = useOperations();
   const { chosen } = usePeopleView(id);
   const people = useTableLines(id).lines.filter(({ person }) => chosen.has(person.id));
+  const seen = useSeenPeople(people);
+  /** What the server said somebody has by now, so that the next press may change that. */
+  const toldRef = useRef<Readonly<Record<string, string>>>({});
   const updateMany = useMutation(api.crm.travellers.updateMany);
   const setVisas = useSetVisas();
   const save = useSave(plural(people.length, "person", "people"));
@@ -240,6 +253,8 @@ export function SeveralPanel({ id }: { id: string }) {
       return;
     }
     let reached = 0;
+    const left: { now: string; personId: string }[] = [];
+    const seenPeople = turned.map((person) => seen.get(person.id) ?? person);
     const isSaved = await save.run(async (onStep) => {
       reached = await noteManyChange(
         {
@@ -251,26 +266,56 @@ export function SeveralPanel({ id }: { id: string }) {
         },
         async (press, onReached) => {
           if (what === "visa" && visa) {
-            await setVisas(ids, visa, { onReached, onStep, press });
+            const kept = await setVisas(ids, visa, {
+              onReached,
+              onStep,
+              press,
+              seen: new Map([...visasSeen(seenPeople), ...Object.entries(toldRef.current)]),
+            });
+            left.push(...kept.map((one) => ({ now: one.status, personId: one.travellerId })));
             return;
           }
           await partsInTurn(
             ids,
             PEOPLE_AT_ONCE,
             async (travellerIds) => {
-              const answer = await updateMany({ ...changeTo(what, wanted), press, travellerIds });
+              const answer = await updateMany({
+                ...changeTo(what, wanted),
+                press,
+                seenValues: { ...valuesSeen(seenPeople, field, travellerIds), ...toldRef.current },
+                travellerIds,
+              });
               onReached(answer.changedIds);
+              // A server from before this page left nobody out.
+              left.push(
+                ...(answer.left ?? []).map((one) => ({ now: one.value, personId: one.travellerId }))
+              );
             },
             onStep
           );
         }
       );
+      if (left.length > 0) {
+        const nameOf = new Map(
+          turned.map((person) => [String(person.id), personName(person.fullName)])
+        );
+        const kept = left.slice(0, NAMED).map(({ now, personId }) => {
+          const inWords = (choices ?? []).find((one) => one.value === now)?.label ?? now;
+          return `${nameOf.get(personId)}${inWords ? ` (${inWords})` : ""}`;
+        });
+        const more = left.length > NAMED ? ` and ${left.length - NAMED} more` : "";
+        toldRef.current = Object.fromEntries(left.map(({ now, personId }) => [personId, now]));
+        changePeopleView(id, { chosen: new Set(left.map(({ personId }) => personId)) });
+        throw new Error(
+          `Someone else changed ${plural(left.length, "person", "people")} meanwhile, so nothing changed for them: ${kept.join(", ")}${more}. Check it, then press again to change them too.`
+        );
+      }
     });
     if (isSaved) {
       changePeopleView(id, { chosen: new Set() });
-      const left = people.length - reached;
+      const hadIt = people.length - reached;
       const changed = plural(reached, "person", "people");
-      finish({ message: `${changed} changed.${left > 0 ? ` ${left} had that already.` : ""}` });
+      finish({ message: `${changed} changed.${hadIt > 0 ? ` ${hadIt} had that already.` : ""}` });
     }
   };
   const names = people.slice(0, NAMED).map(({ person }) => personName(person.fullName));
@@ -287,6 +332,7 @@ export function SeveralPanel({ id }: { id: string }) {
           label="What to change"
           onChange={(next: string) => {
             setWhat(next);
+            toldRef.current = {};
             setValue("");
           }}
           options={groups.length > 0 ? [...CHANGES, GROUP] : CHANGES}

@@ -281,7 +281,7 @@ export const removeManyPnrs = mutation({
   returns: deletedCountResultValidator,
 });
 
-export const assignTicketingOwner = mutation({
+export const assignTicketingOwner = seenMutation({
   args: {
     jobCardId: v.string(),
     staffId: v.string(),

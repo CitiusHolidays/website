@@ -97,6 +97,7 @@ export const FORMS = {
         jobCardId: String(ids.jobCardId),
         note: "",
       }),
+    goOn: "Keep mine",
     press: [],
     save: "Save the note",
   }),
@@ -121,6 +122,7 @@ export const FORMS = {
   }),
   "workspace/officeCheckIn/TeamRecordDialogs.tsx": () => ({
     address: "/portal/office-check-in",
+    otherwise: { "Clock-in time": "09:17", "Clock-out time": "10:18" },
     page: office,
     press: ["Open Sales", "Correct times"],
     save: "Save times",
@@ -142,6 +144,7 @@ const PASSPORT = {
 };
 /** The two dates that are typed again when they look wrong, or for the next passport. */
 const PASSPORT_DATES = { "Expiry date": "20/11/2031", "Issue date": "21/11/2021" };
+const OTHER_PASSPORT_DATES = { "Expiry date": "18/11/2031", "Issue date": "19/11/2021" };
 const readPassport = ({ as }: Company, travellerId: string | undefined) =>
   as("Operations").mutation(api.crm.passportCheck.openPassportCheck, {
     travellerId: String(travellerId),
@@ -206,6 +209,7 @@ export const OPERATIONS_FORMS = {
       );
       return null;
     },
+    otherwise: OTHER_PASSPORT_DATES,
     press: [],
     readBack: (opened) => readPassport(opened, company.ids.companionId),
     save: "Save the dates",
@@ -213,6 +217,7 @@ export const OPERATIONS_FORMS = {
   }),
   "operations/panels/PassportDatesPanel.tsx, a new passport": (company) => ({
     ...tripPage(company, "Operations", "expiry", `new.${company.ids.companionId}`),
+    otherwise: { ...OTHER_PASSPORT_DATES, "Passport number": "Z7654323" },
     press: [],
     readBack: (opened) => readPassport(opened, company.ids.companionId),
     save: "Save the new passport",
@@ -252,6 +257,8 @@ export const OPERATIONS_FORMS = {
   "workspace/operations/PassportCheckForm.tsx": (company) => ({
     ...tripPage(company, "Operations", "compare", company.ids.companionId),
     choose: { Sex: "M (male)" },
+    goOn: "Open it again",
+    otherwise: { ...PASSPORT, "Place of birth": "NAGPUR" },
     press: [],
     readBack: (opened) => readPassport(opened, company.ids.companionId),
     save: "It matches",
@@ -283,6 +290,13 @@ const onJobCards = (press: readonly string[], save = "Save"): LeftForm => ({
 /** No screen opens it any more: "Assign teams" and the Job Card creators took its place. */
 type UnopenedModal = "assignJobCardCreator";
 
+/** The list with the SPOC, and not the one with the record: that stays. */
+const spoc = (label: string, mine: string, other: string) => ({
+  choicesStay: true,
+  choose: { [label]: mine },
+  chooseOtherwise: { [label]: other },
+});
+
 /** Every form of `EntityModalShell.js`. A new one in MODAL_COMMAND_IDS has to have its line here. */
 export const MODAL_FORMS = {
   addJobCardCollaborator: () => onJobCards([JOB_MENU, "Share"]),
@@ -302,16 +316,29 @@ export const MODAL_FORMS = {
   }),
   assignContracting: ({ orders }) => ({
     ...onQueries([]),
+    ...spoc("Contracting SPOC", "Contracting Head", "Contracting Cement"),
     address: `/portal/queries?open=assignContracting&id=${orders.asked.queryId}`,
   }),
-  assignContractingOwner: () => onJobCards([JOB_MENU, "Assign Contracting"]),
+  assignContractingOwner: () => ({
+    ...onJobCards([JOB_MENU, "Assign Contracting"]),
+    ...spoc("Contracting SPOC", "Contracting Head", "Second Group Guide"),
+  }),
   assignOperationsOwner: () => onJobCards([JOB_MENU, "Assign Ops"]),
-  assignQueryTeams: () => onQueries([QUERY_MENU, "Assign teams"]),
+  assignQueryTeams: () => ({
+    ...onQueries([QUERY_MENU, "Assign teams"]),
+    choicesStay: true,
+    choose: { "Contracting SPOC": "Contracting Head" },
+    chooseOtherwise: { "Contracting SPOC": "Contracting Cement" },
+  }),
   assignQueryTicketing: ({ orders }) => ({
     ...onQueries([]),
+    ...spoc("Ticketing SPOC", "Head of Ticketing", "Second Group Guide"),
     address: `/portal/queries?open=assignQueryTicketing&id=${orders.asked.queryId}`,
   }),
-  assignTicketingOwner: () => onJobCards([JOB_MENU, "Assign Ticketing"]),
+  assignTicketingOwner: () => ({
+    ...onJobCards([JOB_MENU, "Assign Ticketing"]),
+    ...spoc("Ticketing SPOC", "Head of Ticketing", "Second Group Guide"),
+  }),
   expense: () => ({
     address: "/portal/expenses",
     page: expenses,
@@ -361,6 +388,7 @@ export const MODAL_FORMS = {
   query: () => onQueries([QUERY_MENU, "Edit query"], "Save query"),
   queryStatus: () => ({
     address: "/portal/contracting",
+    choicesStay: true,
     page: () => import("@/app/portal/contracting/page"),
     press: ["Q-0001: Status"],
     save: "Save",
@@ -421,6 +449,49 @@ const GUESTS = [
   ["Made Upname", "Female"],
 ];
 
+/** Records that are saved already, where the lists above open the same form for a new one. */
+export const SAVED_RECORDS = {
+  "a contact of the trip": ({ ids }) => ({
+    ...app(ids, "contacts"),
+    goOn: "Keep mine",
+    press: ["More actions for Baku desk", "Edit"],
+    save: "Save",
+  }),
+  "a leave": () => ({
+    address: "/portal/employees-on-leave",
+    otherwise: { "End Date": "20/12/2026", "Start Date": "19/12/2026" },
+    page: () => import("@/app/portal/employees-on-leave/page"),
+    press: ["More actions for leave for Sales", "Edit leave for Sales"],
+    save: "Save",
+    typed: { "End Date": "18/12/2026", "Start Date": "17/12/2026" },
+    who: "Admin",
+  }),
+  "a PNR": ({ ids }) => ({
+    address: `/portal/ticketing?open=pnr&id=${ids.pnrId}`,
+    page: () => import("@/app/portal/ticketing/page"),
+    press: ["Edit PNR"],
+    save: "Save",
+    who: "Admin",
+  }),
+  "a trip on the travel schedule": ({ ids }) => ({
+    address: `/portal/travel-schedule?open=trip&id=${ids.travelId}`,
+    otherwise: { From: "19/12/2026", Through: "20/12/2026" },
+    page: () => import("@/app/portal/travel-schedule/page"),
+    press: ["Edit trip"],
+    save: "Save travel",
+    typed: { From: "17/12/2026", Through: "18/12/2026" },
+    who: "Admin",
+  }),
+  "an expense": () => ({
+    address: "/portal/expenses",
+    page: expenses,
+    press: ["F&B: Edit"],
+    save: "Save",
+    typed: { "Expense Date": "09/11/2026" },
+    who: "Sales",
+  }),
+} satisfies Record<string, (company: Company) => LeftForm>;
+
 /** Panels that hold words and that no list above has: by file, and what is open in it. */
 export const MORE_PANELS = {
   "destinations/AddDestinationDialog.tsx": () => ({
@@ -473,6 +544,7 @@ export const MORE_PANELS = {
       return null;
     },
     press: ["Choose another page"],
+    save: "Use this page",
     tick: ["Goa"],
   }),
   "travellerApp/parts/destination/SacredPlaces.tsx": ({ ids }) => ({
@@ -557,12 +629,21 @@ export const MORE_OPERATIONS_PANELS = {
   "operations/panels/TourManagerPanel.tsx": (company) => ({
     ...tripPage(company, "Admin", "tourManager"),
     press: [],
+    save: "Save the note for Tour Manager",
   }),
   "operations/people/PeoplePanels.tsx": (company) => ({
     ...operationsPage("people", "Operations"),
-    choose: { "Change it to": "Called" },
+    choicesStay: true,
+    choose: { "Change it to": "Granted" },
+    chooseOtherwise: { "Change it to": "Refused" },
     press: ["Change"],
     save: "Change 1 person",
     tickFirst: company.ids.travellerId,
+  }),
+  "travel/externalTourManagers/ProfileForm.tsx, a saved one": ({ ids }) => ({
+    ...operationsPage("managers", "Admin", `manager.profile.${ids.externalProfileId}`),
+    besideAnother: true,
+    press: [],
+    save: "Save profile",
   }),
 } satisfies Record<string, (company: OperationsCompany) => LeftForm>;

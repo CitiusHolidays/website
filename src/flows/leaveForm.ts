@@ -14,6 +14,7 @@ import {
   tickBox,
   typeEverywhere,
 } from "./flowAppPage";
+import type { FlowConnections } from "./flowBackend";
 import type { StaffForm } from "./staffForm";
 import { onceStill, pause } from "./stillness";
 
@@ -24,10 +25,16 @@ import { onceStill, pause } from "./stillness";
 export interface LeftForm extends Omit<StaffForm, "readBack" | "save" | "stored"> {
   /** One list empties another here, so only what `choose` says is chosen. */
   choicesStay?: boolean;
+  /** What somebody else chooses in those lists, when two have the form open. */
+  chooseOtherwise?: Record<string, string>;
   /** What to choose in quick search once it is open. */
   find?: string;
+  /** What to press after a colleague's save was told, before the form saves again. */
+  goOn?: string;
   /** Words that stay as they were typed while the tab is open, so that only closing it asks: why. */
   kept?: string;
+  /** What somebody else types in the fields that `typed` names, when two have the form open. */
+  otherwise?: Record<string, string>;
   /** The button that saves, when the walk can also leave while that runs. */
   save?: string;
   /** The lines of a workbook that is chosen and not uploaded yet: as good as typed. */
@@ -42,8 +49,8 @@ export interface LeftForm extends Omit<StaffForm, "readBack" | "save" | "stored"
 const QUESTION_MS = 700;
 /** A panel that holds still while it saves asks nothing. */
 const HELD_MS = 250;
-const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
-const answerButton = (which: "cancel" | "submit") =>
+export const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+export const answerButton = (which: "cancel" | "submit") =>
   question()?.querySelector<HTMLElement>(`[data-testid="portal-confirm-${which}"]`) ?? undefined;
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 
@@ -52,7 +59,7 @@ const TYPED = 'input:not([type="search"], [aria-label^="Find"]), textarea';
 const HELD = "input, textarea, select, [role='combobox'], [role='checkbox'], [role='radio']";
 /** What every field of the panel holds. The browser's own copy of a list is left out: it has no name. */
 const SHEET = "made-up.xlsx";
-const heldIn = (panel: Element) =>
+export const heldIn = (panel: Element) =>
   `${panel.textContent?.includes(SHEET)}\n${[...panel.querySelectorAll<HTMLElement>(HELD)]
     .filter((field) => !field.matches('[type="search"], [type="file"]'))
     .map((field) => {
@@ -131,7 +138,7 @@ async function isAsked(within = QUESTION_MS) {
 const questionGone = () => appears("The question going", () => (question() ? undefined : true));
 
 /** The panel in front, or the page where the form stands on it. */
-const placeOfForm = () =>
+export const placeOfForm = () =>
   dialogs().at(-1) ?? document.querySelector<HTMLElement>("main") ?? document.body;
 
 async function chooseSheet(lines: readonly (readonly string[])[]) {
@@ -153,7 +160,7 @@ async function chooseSheet(lines: readonly (readonly string[])[]) {
 }
 
 /** Every field of the form gets other words, or another choice. */
-async function workIn(form: LeftForm) {
+export async function workIn(form: LeftForm, isOther = false) {
   await appears("The form", () => placeOfForm().querySelector(HELD) ?? undefined);
   const before = heldIn(placeOfForm());
   if (form.sheet) {
@@ -161,10 +168,16 @@ async function workIn(form: LeftForm) {
     return;
   }
   if (!form.choicesStay) {
-    await deadChoices();
+    await deadChoices(isOther);
   }
-  typeEverywhere(form.typed ?? {}, placeOfForm(), TYPED);
-  for (const [label, option] of Object.entries(form.choose ?? {})) {
+  const typed = isOther ? { ...form.typed, ...form.otherwise } : { ...form.typed };
+  typeEverywhere(typed, placeOfForm(), {
+    fields: TYPED,
+    isOther,
+  });
+  for (const [label, option] of Object.entries(
+    (isOther && form.chooseOtherwise) || form.choose || {}
+  )) {
     // biome-ignore lint/performance/noAwaitInLoops: one choice can bring the next list
     await chooseFrom(label, option);
   }
@@ -202,7 +215,11 @@ async function findInQuickSearch(words: string) {
 const FROM = "/portal/activity";
 
 /** Opens the form from a control that has the focus, as a person does, and gives that control back. */
-async function openForm(company: OpenCompany, form: LeftForm) {
+export async function openForm(
+  company: OpenCompany,
+  form: LeftForm,
+  connections?: FlowConnections
+) {
   const address = new URL(form.address, window.location.origin);
   const thing = address.searchParams.get("thing");
   const isLinked = thing !== null || address.searchParams.has("open");
@@ -211,11 +228,15 @@ async function openForm(company: OpenCompany, form: LeftForm) {
     address.searchParams.delete(isLinked ? name : "");
   }
   await form.first?.(company);
-  const page = await openAppPage(company, {
-    ...form,
-    address: `${address.pathname}${address.search}`,
-    behind: FROM,
-  });
+  const page = await openAppPage(
+    company,
+    {
+      ...form,
+      address: `${address.pathname}${address.search}`,
+      behind: FROM,
+    },
+    connections
+  );
   const look = () => [nameOf(document.body)];
   await onceStill(page.backend.idle, look);
   if (form.tickFirst) {

@@ -259,6 +259,19 @@ export const hasValue = (person: Person, field: ManyField, value: string) =>
   valueNow(person, field) === value &&
   !(isGuessed(field) && person.notRecordedFields.includes(GUESSED[field]));
 
+/** What a screen shows of a field for some of these people, empty where nobody recorded it. */
+export const valuesSeen = (people: readonly Person[], field: ManyField, ids: readonly string[]) => {
+  const wanted = new Set(ids);
+  return Object.fromEntries(
+    people
+      .filter(({ id }) => wanted.has(id))
+      .map((person) => [
+        person.id,
+        hasValue(person, field, valueNow(person, field)) ? valueNow(person, field) : "",
+      ])
+  );
+};
+
 /** Who has now what a change gives, whoever gave it. */
 export const whoIsLikeIt = (people: readonly Person[], { field, value }: ManyChange) =>
   people.filter((person) => hasValue(person, field, value ?? valueNow(person, field)));

@@ -9,6 +9,7 @@ import {
   reconcileLinkedSelections,
   withoutLastLink,
 } from "@/lib/portal/entityModalLinks";
+import { ownerOfChosen } from "@/lib/portal/ownersSeen";
 
 export function useEntityModalLinking({
   modal,
@@ -70,6 +71,7 @@ export function useEntityModalLinking({
       withoutLastLink(form, applyJobCardLink({}, jobWith(form.jobCardId), modal), {
         ...applyJobCardLink(form, jobWith(jobCardId), modal),
         jobCardId: jobCardId || "",
+        ...ownerOfChosen(modal, jobWith(jobCardId), form._owners),
       })
     );
   };

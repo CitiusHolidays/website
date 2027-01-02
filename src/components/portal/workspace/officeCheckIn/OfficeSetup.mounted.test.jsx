@@ -400,18 +400,24 @@ describe("Office setup", () => {
     expect(assignStaffOffice).toHaveBeenCalledTimes(3);
     expect(assignStaffOffice.mock.calls.map(([args]) => args)).toEqual([
       {
+        answersClash: true,
         officeId: "offices_pune",
         reason: "Assigned to Pune office in office setup",
+        seen: { officeId: null },
         staffId: "staff_dev",
       },
       {
+        answersClash: true,
         officeId: null,
         reason: "Removed from Pune office in office setup",
+        seen: { officeId: "offices_pune" },
         staffId: "staff_meera",
       },
       {
+        answersClash: true,
         officeId: "offices_pune",
         reason: "Assigned to Pune office in office setup",
+        seen: { officeId: "offices_thane" },
         staffId: "staff_sam",
       },
     ]);

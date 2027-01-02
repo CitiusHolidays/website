@@ -1623,6 +1623,17 @@ function isNewFor(
   );
 }
 
+/** What a traveller has of what is being changed. Empty for a value that nobody recorded. */
+function recordedValue(
+  traveller: Doc<"travellers">,
+  values: Partial<Record<(typeof MANY_FIELDS)[number]["arg"] | "callingStatus", string>>
+) {
+  const stored = new Map(Object.entries(traveller));
+  const field = Object.entries(values).find(([, value]) => value !== undefined)?.[0] ?? "";
+  const isGuess = traveller.notRecordedFields?.some((name) => name === field);
+  return isGuess ? "" : String(stored.get(field) ?? "");
+}
+
 /** The same value for several travellers, each checked and recorded like an edit of that one alone. */
 export const updateMany = mutation({
   args: {
@@ -1633,11 +1644,16 @@ export const updateMany = mutation({
     /** The press this part belongs to, for its way back (`putBack`). */
     press: v.optional(v.string()),
     roomType: v.optional(roomTypeValidator),
+    /**
+     * What the screen showed of the field for each of them, empty for a value nobody had recorded. Who has
+     * another one by now keeps it and is in `left`. A page that sends none writes over it, as before.
+     */
+    seenValues: v.optional(v.record(v.string(), v.string())),
     travelBatchId: v.optional(v.string()),
     travelHub: v.optional(v.string()),
     travellerIds: v.array(v.string()),
   },
-  handler: async (ctx, { callingStatus, press, travellerIds, ...typed }) => {
+  handler: async (ctx, { callingStatus, press, seenValues, travellerIds, ...typed }) => {
     const access = await requireStaff(ctx, PERMISSIONS.MANAGE_TRAVELLERS);
     const ids = [...new Set(travellerIds)];
     if (ids.length === 0 || ids.length > TRAVELLERS_AT_ONCE) {
@@ -1650,15 +1666,25 @@ export const updateMany = mutation({
     const chose = MANY_FIELDS.filter(({ arg }) => fields[arg] !== undefined).map(
       ({ field }) => field
     );
+    const left: { travellerId: Id<"travellers">; value: string }[] = [];
+    const wanted = Object.values({ ...fields, callingStatus }).find(isDefined);
     // In turn: the people of one trip share its rooms and its saved counts.
     const changed = await mapInBoundedBatches(
       ids,
       async (travellerId) => {
         const id = ctx.db.normalizeId("travellers", travellerId);
-        const isNew = isNewFor(id && (await ctx.db.get("travellers", id)), {
-          ...fields,
-          callingStatus,
-        });
+        const traveller = id && (await ctx.db.get("travellers", id));
+        const seen = seenValues?.[travellerId];
+        if (traveller && seen !== undefined) {
+          const { scope } = await requireWritableJob(ctx, access, traveller.jobCardId);
+          assertInGroup(scope, traveller);
+          const now = recordedValue(traveller, { ...fields, callingStatus });
+          if (now !== seen && now !== wanted) {
+            left.push({ travellerId: traveller._id, value: now });
+            return [];
+          }
+        }
+        const isNew = isNewFor(traveller, { ...fields, callingStatus });
         // Who has it already got it from somebody else: it is chosen again, and no part of this press.
         startPress(ctx, isNew ? press : undefined);
         if (hasFields) {
@@ -1671,12 +1697,14 @@ export const updateMany = mutation({
       },
       1
     );
-    return { changed: ids.length, changedIds: changed.flat() };
+    return { changed: ids.length - left.length, changedIds: changed.flat(), left };
   },
   returns: v.object({
     changed: v.number(),
     /** Those who had something else, or a value nobody had recorded. The others got it from somebody else. */
     changedIds: v.array(v.id("travellers")),
+    /** Whom somebody else gave another value since the screen showed them. Nothing changed for them. */
+    left: v.array(v.object({ travellerId: v.id("travellers"), value: v.string() })),
   }),
 });
 

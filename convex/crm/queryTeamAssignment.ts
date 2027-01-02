@@ -71,6 +71,8 @@ export interface ApplyQueryTeamAssignmentsInput {
   contractingStaffId?: string;
   queryId: string;
   seen?: SeenValues;
+  /** A form with this one choice calls it `staffId`, and so does what it saw of it. */
+  seenAsStaffId?: "contractingStaffId" | "ticketingStaffId";
   ticketingScope?: string;
   ticketingStaffId?: string;
 }
@@ -206,6 +208,30 @@ function applyAssignmentOwners(
   }
 }
 
+/** Refuses a SPOC or a scope that somebody else changed since this person's form opened. */
+function assertTeamsAsSeen(args: ApplyQueryTeamAssignmentsInput, current: Doc<"queries">) {
+  const fields = {
+    contractingStaffId: seenLink(
+      "Contracting SPOC",
+      current.contractingOwnerId,
+      current.contractingOwnerName
+    ),
+    ticketingScope: seenText("Ticketing Scope", current.ticketingScope),
+    ticketingStaffId: seenLink(
+      "Ticketing SPOC",
+      current.ticketingOwnerId,
+      current.ticketingOwnerName
+    ),
+  };
+  const { seen, seenAsStaffId } = args;
+  if (seenAsStaffId) {
+    const sent = { seen, staffId: args[seenAsStaffId] };
+    assertStillAsSeen(sent, { staffId: fields[seenAsStaffId] });
+  } else {
+    assertStillAsSeen(args, fields);
+  }
+}
+
 export async function applyQueryTeamAssignments(
   ctx: MutationCtx,
   access: PortalAccess,
@@ -229,19 +255,7 @@ export async function applyQueryTeamAssignments(
     ticketingScope,
     ticketingStaffId,
   });
-  assertStillAsSeen(args, {
-    contractingStaffId: seenLink(
-      "Contracting SPOC",
-      current.contractingOwnerId,
-      current.contractingOwnerName
-    ),
-    ticketingScope: seenText("Ticketing Scope", current.ticketingScope),
-    ticketingStaffId: seenLink(
-      "Ticketing SPOC",
-      current.ticketingOwnerId,
-      current.ticketingOwnerName
-    ),
-  });
+  assertTeamsAsSeen(args, current);
 
   const contracting = contractingStaffId
     ? await loadAssignableStaff(ctx, contractingStaffId, "contracting")

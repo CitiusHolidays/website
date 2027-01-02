@@ -35,6 +35,7 @@ import {
   formatCoordinates,
   mapLinkFor,
   type NetworkDraft,
+  overNewerRule,
   parseCoordinates,
   type RuleDraft,
   type RuleSubmission,
@@ -459,10 +460,17 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
   const toast = usePortalToast();
   const { confirm } = usePortalConfirm();
   const saveRule = useMutation(api.crm.officeCheckInAdmin.saveRule);
-  const [startingDraft] = useState(() => initialDraft(office));
-  const [draft, setDraft] = useState(startingDraft);
-  useReportUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(startingDraft));
+  const version = office.rule?.version ?? null;
+  /** What the form started from. */
+  const [opened] = useState(() => ({ draft: initialDraft(office), version }));
+  const [typed, setDraft] = useState(opened.draft);
+  useReportUnsavedChanges(JSON.stringify(typed) !== JSON.stringify(opened.draft));
   const [serverError, setServerError] = useState("");
+  /** A save that came after a colleague's was refused once, so this person has read of it. */
+  const [isTold, setTold] = useState(false);
+  const newer =
+    version === opened.version ? null : overNewerRule(typed, opened.draft, initialDraft(office));
+  const draft = newer?.draft ?? typed;
   const [saving, setSaving] = useState(false);
   const savedMode = office.rule?.enforcementMode ?? null;
 
@@ -494,12 +502,13 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
       await saveRule({
         ...submission,
         confirmEnforcement: enforce,
-        expectedVersion: office.rule?.version ?? null,
+        expectedVersion: version,
         officeId: office.id,
       });
       toast.success(`${office.name} saved.`);
       onDone();
     } catch (error) {
+      setTold(true);
       setServerError(formatConvexError(error, "Couldn't save these settings. Try again."));
     }
     setSaving(false);
@@ -511,6 +520,10 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
       return;
     }
     setServerError("");
+    if (newer?.told && !isTold) {
+      setTold(true);
+      return;
+    }
     await save(submission);
   };
 
@@ -520,7 +533,7 @@ function useOfficeSettings(office: OverviewOffice, onDone: () => void) {
     removeAddress,
     savedMode,
     saving,
-    serverError,
+    serverError: (isTold && !saving && newer?.told) || serverError,
     submit,
     update,
     updateAddress,
@@ -715,7 +728,7 @@ function OfficeSettingsForm({
   );
 }
 
-/** Edits one office's check in a focused dialog. Remounts per office and saved version. */
+/** Edits one office's check in the side panel. What is typed stays when a colleague saves meanwhile. */
 export function OfficeSettingsDialog({
   office,
   onClose,
@@ -728,7 +741,7 @@ export function OfficeSettingsDialog({
     <OfficeDialog busy={busy} onClose={onClose} open={Boolean(office)}>
       {office ? (
         <OfficeSettingsForm
-          key={`${office.id}:${office.rule?.version ?? 0}`}
+          key={office.id}
           office={office}
           onBusyChange={setBusy}
           onDone={onClose}

@@ -2,13 +2,14 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { useMutation } from "convex/react";
 import { Check, Loader2, Search } from "lucide-react";
 import { type ChangeEvent, useId, useState } from "react";
+import { useSaveAgain } from "@/components/portal/operations/panels/useSaveAgain";
 import { PanelHead } from "@/components/portal/PortalPanel";
 import { usePortalToast } from "@/components/portal/PortalToast";
 import { useReportUnsavedChanges } from "@/components/portal/PortalUnsavedChanges";
 import { SteadyLabel } from "@/components/portal/SteadyLabel";
+import { useClashMutation } from "@/components/portal/useClashMutation";
 import { ControlledDialogClose } from "@/components/ui/application-dialog";
 import { formatConvexError } from "../portalWorkspaceListHelpers";
 import { DialogBody, DialogFooter, FIELD_HINT, OfficeDialog } from "./OfficeCheckInParts";
@@ -18,28 +19,36 @@ type StaffMember = OfficeCheckInOverview["staff"][number];
 type StaffId = Id<"staffUsers">;
 type SaveResult = { error: string; kind: "failed" } | { kind: "done" } | { kind: "saving" };
 
+/** What this person ticked or unticked, and the office they saw for that person then. */
+interface Press {
+  isHere: boolean;
+  seen: Id<"offices"> | null;
+}
 interface Change {
   member: StaffMember;
   officeId: Id<"offices"> | null;
+  seen: Press["seen"];
 }
 
 function pluralPeople(count: number) {
   return count === 1 ? "1 person" : `${count} people`;
 }
 
-/** The people whose ticked state differs from their current office, in list order. */
+/**
+ * The people whose tick differs from their current office, in list order. Only those this person pressed:
+ * a colleague can move somebody else meanwhile, and that is theirs to say.
+ */
 function staffChanges(
   staff: readonly StaffMember[],
   officeId: Id<"offices">,
-  ticked: ReadonlySet<StaffId>
+  pressed: ReadonlyMap<StaffId, Press>
 ): Change[] {
   return staff.flatMap((member) => {
-    const here = member.officeId === officeId;
-    const wanted = ticked.has(member.id);
-    if (here === wanted) {
+    const press = pressed.get(member.id);
+    if (!press || press.isHere === (member.officeId === officeId)) {
       return [];
     }
-    return [{ member, officeId: wanted ? officeId : null }];
+    return [{ member, officeId: press.isHere ? officeId : null, seen: press.seen }];
   });
 }
 
@@ -138,18 +147,24 @@ function StaffChecklist({
   staff: readonly StaffMember[];
 }) {
   const toast = usePortalToast();
-  const assign = useMutation(api.crm.officeCheckInAdmin.assignStaffOffice);
+  const assign = useSaveAgain(
+    useClashMutation(api.crm.officeCheckInAdmin.assignStaffOffice),
+    ({ staffId }) => staffId
+  );
   const searchId = useId();
   const [query, setQuery] = useState("");
-  const [ticked, setTicked] = useState<ReadonlySet<StaffId>>(
-    () => new Set(staff.flatMap((member) => (member.officeId === office.id ? [member.id] : [])))
+  const [pressed, setPressed] = useState<ReadonlyMap<StaffId, Press>>(new Map());
+  const ticked = new Set(
+    staff.flatMap(({ id, officeId }) =>
+      (pressed.get(id)?.isHere ?? officeId === office.id) ? [id] : []
+    )
   );
   const [results, setResults] = useState<ReadonlyMap<StaffId, SaveResult>>(new Map());
   const [saving, setSaving] = useState(false);
   const officeNames = new Map<string, string>(offices.map((entry) => [entry.id, entry.name]));
 
   // Someone already saved is no longer pending, even before the live list catches up.
-  const pending = staffChanges(staff, office.id, ticked).filter(
+  const pending = staffChanges(staff, office.id, pressed).filter(
     (change) => results.get(change.member.id)?.kind !== "done"
   );
   useReportUnsavedChanges(pending.length > 0);
@@ -170,15 +185,10 @@ function StaffChecklist({
     : staff;
 
   const toggle = (id: StaffId, checked: boolean) => {
-    setTicked((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
+    const officeId = staff.find((member) => member.id === id)?.officeId ?? null;
+    setPressed((current) =>
+      new Map(current).set(id, { isHere: checked, seen: current.get(id)?.seen ?? officeId })
+    );
     setResults((current) => {
       const next = new Map(current);
       next.delete(id);
@@ -197,7 +207,7 @@ function StaffChecklist({
     setSaving(true);
     onBusyChange(true);
     let failures = 0;
-    for (const { member, officeId } of pending) {
+    for (const { member, officeId, seen } of pending) {
       const staffId = member.id;
       setResult(staffId, { kind: "saving" });
       const reason = officeId
@@ -205,7 +215,7 @@ function StaffChecklist({
         : `Removed from ${office.name} in office setup`;
       try {
         // biome-ignore lint/performance/noAwaitInLoops: sequential on purpose; see above.
-        await assign({ officeId, reason, staffId });
+        await assign({ officeId, reason, seen: { officeId: seen }, staffId });
         setResult(staffId, { kind: "done" });
       } catch (error) {
         failures += 1;

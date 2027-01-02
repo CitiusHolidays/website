@@ -5,6 +5,7 @@ import {
   useReportUnsavedChanges,
   useUnsavedChangesGuard,
 } from "@/components/portal/PortalUnsavedChanges";
+import type { CommandValues } from "@/lib/portal/recordChanges";
 import { startFromSaved } from "@/lib/portal/recordChanges";
 import { useReportRecordBusy } from "./recordDrawerContext";
 import type { RecordSave, RecordValues } from "./recordSave";
@@ -15,6 +16,8 @@ interface RecordEditState {
   fieldErrors: Record<string, string>;
   saving: boolean;
   start: RecordValues;
+  /** What the record holds by now, as a refused save said. */
+  told: CommandValues;
 }
 
 function withoutError(fieldErrors: Record<string, string>, name: string) {
@@ -118,13 +121,14 @@ export function useRecordEdit({
     setEdit({ ...edit, error: "", fieldErrors: {}, saving: true });
     const result = await save(
       Object.fromEntries(changed.map((name) => [name, edit.draft[name]])),
-      edit.start
+      edit.start,
+      edit.told
     );
     if (result.ok) {
       stop();
       return;
     }
-    const { error = "", fieldErrors = {}, now = {} } = result;
+    const { error = "", fieldErrors = {}, now = {}, told = edit.told } = result;
     // The whole form is checked, so the problem may be in a field that is not open here.
     const elsewhere = Object.keys(fieldErrors).find((name) => !(name in edit.draft));
     // Someone else saved another value meanwhile: only fields that are open here can take it.
@@ -136,12 +140,20 @@ export function useRecordEdit({
       fieldErrors,
       saving: false,
       start: from.opened,
+      told,
     });
   };
 
   return {
     begin: () =>
-      setEdit({ draft: values, error: "", fieldErrors: {}, saving: false, start: values }),
+      setEdit({
+        draft: values,
+        error: "",
+        fieldErrors: {},
+        saving: false,
+        start: values,
+        told: {},
+      }),
     cancel,
     draft: edit?.draft ?? values,
     editing,

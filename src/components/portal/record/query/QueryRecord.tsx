@@ -77,13 +77,14 @@ function stageBadge(leadStage: string | undefined) {
 function QueryDocument({ query, workspace }: { query: QueryDetail; workspace: RecordWorkspace }) {
   const { assign, canManage, files, main, menu } = queryActions(query, workspace);
   const values = queryFormValues(query);
-  const save: RecordSave = (patch, opened) =>
+  const save: RecordSave = (patch, opened, told) =>
     saveRecord({
       commands: { commercial: { updateQuery: workspace.updateQuery } },
       form: values,
       modal: "query",
       opened,
       patch: patch.travelInBatches === "No" ? { ...patch, batchingNotes: "" } : patch,
+      told,
       workspace,
     });
   const editing = (fields: typeof CLIENT_FIELDS) =>

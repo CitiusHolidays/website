@@ -342,13 +342,18 @@ export function InboundLeadTriage({
     run(
       "convert",
       async () => {
-        const { queryCode } = await convert({
+        const { queryCode, replayed } = await convert({
           ...form,
           intentId: lead._id,
           paxCount: Number(paxCount),
           queryType: QUERY_TYPES.find((type) => type === queryType) ?? "FIT",
           travelType: TRAVEL_TYPES.find((type) => type === travelType) ?? "International Travel",
         });
+        if (replayed) {
+          throw new Error(
+            `Somebody else made ${queryCode} from this lead already, so what you typed here is not in it. It is still here. Open ${queryCode} to add it there.`
+          );
+        }
         return `${queryCode} created and linked to this inbound lead.`;
       },
       "Unable to convert this lead."

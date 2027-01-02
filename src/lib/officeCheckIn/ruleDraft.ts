@@ -9,7 +9,12 @@ import {
   requiresNetwork,
   validateBranchRule,
 } from "@convex/crm/officeCheckInVerification";
-import { reasonProblem } from "./presentation";
+import {
+  ENFORCEMENT_LABELS,
+  NETWORK_KIND_LABELS,
+  REQUIREMENT_CHOICES,
+  reasonProblem,
+} from "./presentation";
 
 /**
  * The office settings form as plain text, and the checks that turn it into a
@@ -118,6 +123,64 @@ export function draftFromRule(rule: SavedRule | null, officeName: string): RuleD
     timeZone: rule?.timeZone ?? DEFAULT_OFFICE_TIME_ZONE,
   };
 }
+
+/** What the form calls each part that two people can both change. The reason is each one's own. */
+const PART_LABELS = {
+  accuracy: "Accuracy limit (metres)",
+  location: "Office location",
+  mode: "Mode",
+  networks: "Office internet addresses",
+  radius: "Radius (metres)",
+  requirement: "What should we check?",
+  timeZone: "Time zone",
+} satisfies Partial<Record<keyof RuleDraft, string>>;
+type Part = keyof typeof PART_LABELS;
+// SAFETY: the keys of an object written out above.
+const PARTS = Object.keys(PART_LABELS) as Part[];
+
+const addressText = (networks: readonly NetworkDraft[]) =>
+  networks
+    .flatMap(({ cidr, kind, label }) =>
+      cidr.trim() || label.trim() ? [`${label} ${cidr} (${NETWORK_KIND_LABELS[kind]})`.trim()] : []
+    )
+    .join(", ");
+
+function partInWords(draft: RuleDraft, part: Part) {
+  switch (part) {
+    case "mode":
+      return ENFORCEMENT_LABELS[draft.mode];
+    case "networks":
+      return addressText(draft.networks);
+    case "requirement":
+      return REQUIREMENT_CHOICES.find(({ value }) => value === draft.requirement)?.label ?? "";
+    default:
+      return draft[part];
+  }
+}
+
+/**
+ * A colleague saved the settings while this form was open. A part this person left alone takes what is
+ * saved now, and a part they changed keeps what they typed. `told` says what changed under their hands,
+ * or nothing when nobody changed the same part.
+ */
+export function overNewerRule(draft: RuleDraft, opened: RuleDraft, now: RuleDraft) {
+  const isSame = (one: RuleDraft, other: RuleDraft, part: Part) =>
+    partInWords(one, part).trim() === partInWords(other, part).trim();
+  const untouched = PARTS.filter((part) => isSame(draft, opened, part));
+  const clashes = PARTS.filter(
+    (part) =>
+      !(isSame(draft, opened, part) || isSame(now, opened, part) || isSame(now, draft, part))
+  ).map((part) => {
+    const words = partInWords(now, part).trim();
+    return words ? `“${PART_LABELS[part]}” is now ${words}` : `“${PART_LABELS[part]}” is now empty`;
+  });
+  return {
+    draft: { ...draft, ...Object.fromEntries(untouched.map((part) => [part, now[part]])) },
+    told: clashes.length > 0 ? `${clashes.join(". ")}. ${SAVED_MEANWHILE}` : "",
+  };
+}
+const SAVED_MEANWHILE =
+  "Someone else saved that while this form was open, so your change is not saved yet. What you typed is still here. Check it, then save again to keep it.";
 
 function wholeNumber(text: string) {
   const trimmed = text.trim();

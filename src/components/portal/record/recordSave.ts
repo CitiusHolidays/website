@@ -5,7 +5,11 @@ import {
 } from "@/lib/portal/modalCommandAdapter";
 import { executeModalCommand } from "@/lib/portal/modalCommandExecutor";
 import { JOB_CARD_MODALS } from "@/lib/portal/modalLifecycle";
-import { UnfinishedSaveError } from "@/lib/portal/recordChanges";
+import {
+  ChangedMeanwhileError,
+  type CommandValues,
+  UnfinishedSaveError,
+} from "@/lib/portal/recordChanges";
 import { mapMutationError, runMutation } from "@/lib/portal/runMutation";
 import type { RecordWorkspace } from "./recordTypes";
 
@@ -20,10 +24,19 @@ type RecordSaveResult =
       /** What fields that someone else changed hold now: editing goes on from these. */
       now?: RecordValues;
       ok: false;
+      /** The same as the server holds them, for the next save to name. */
+      told?: CommandValues;
     };
 
-/** Gets only the fields that changed, and what the open fields held when editing began. */
-export type RecordSave = (patch: RecordValues, opened: RecordValues) => Promise<RecordSaveResult>;
+/**
+ * Gets only the fields that changed, and what the open fields held when editing began. `told` is what a
+ * refusal before this said that the record holds: a field the form works out from others is in it too.
+ */
+export type RecordSave = (
+  patch: RecordValues,
+  opened: RecordValues,
+  told?: CommandValues
+) => Promise<RecordSaveResult>;
 
 /**
  * What each form's command calls when a saved record is changed in place. The commands are
@@ -41,6 +54,7 @@ interface SaveRecordInput<Modal extends keyof RecordCommands> {
   modal: Modal;
   opened: RecordValues;
   patch: RecordValues;
+  told?: CommandValues;
   workspace: Pick<RecordWorkspace, "access" | "has" | "toast">;
 }
 
@@ -51,11 +65,12 @@ export async function saveRecord<Modal extends keyof RecordCommands>({
   modal,
   opened,
   patch,
+  told = {},
   workspace,
 }: SaveRecordInput<Modal>): Promise<RecordSaveResult> {
   const { access, has, toast } = workspace;
   const policy = { access: access ?? undefined, has, jobCardModals: JOB_CARD_MODALS };
-  const nextForm = { ...form, ...opened, ...patch, _opened: opened };
+  const nextForm = { ...form, ...opened, ...patch, _opened: opened, _saved: told };
   try {
     validateModalForm(modal, nextForm, policy);
   } catch (error) {
@@ -81,11 +96,14 @@ export async function saveRecord<Modal extends keyof RecordCommands>({
     );
     return { ok: true };
   } catch (error) {
-    const now = error instanceof UnfinishedSaveError ? error.now : {};
+    const unfinished = error instanceof UnfinishedSaveError ? error : null;
+    const now = unfinished?.now ?? {};
+    const cause = unfinished?.cause;
     return {
       error: mapMutationError(error, "Unable to save."),
       now: Object.fromEntries(Object.entries(now).map(([name, value]) => [name, String(value)])),
       ok: false,
+      told: cause instanceof ChangedMeanwhileError ? { ...told, ...cause.now } : told,
     };
   }
 }

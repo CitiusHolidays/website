@@ -6,6 +6,7 @@ import {
 } from "@/lib/portal/entityModalLinks";
 import { isCementScopedUser } from "@/lib/portal/permissions";
 import { proposalLinkedQueryIds } from "@/lib/portal/proposalLinks";
+import { ownersSeen } from "./ownersSeen";
 
 export const JOB_CARD_MODALS = new Set([
   "traveller",
@@ -270,7 +271,15 @@ export function createInitialModalForm({
   pnrs = [],
   access,
 }) {
-  const next = { ...initialForm, ...initial };
+  const next = {
+    ...initialForm,
+    ...initial,
+    ...ownersSeen(
+      type,
+      type.startsWith("assignQuery") || type === "assignContracting" ? queries : jobCards,
+      initial._owners
+    ),
+  };
   initializeProposalSelection(next, type);
   // A saved record's blanks are its own. Filling them here would store the filled value on Save.
   if (!next.entityId) {
