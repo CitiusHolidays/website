@@ -2564,24 +2564,28 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     travellerId: v.id("travellers"),
     updatedAt: v.number(),
-    /**
-     * Somebody noted that the visa desk checked this passport, which ends soon after the trip. It counts
-     * only for the `revision` it names: a write that leaves number and dates alone takes it along, and
-     * every other one ends it. It says nothing of the staff check above.
-     */
-    visaDesk: v.optional(
-      v.object({
-        at: v.number(),
-        by: v.id("staffUsers"),
-        byName: v.string(),
-        revision: v.number(),
-      })
-    ),
   })
     .index("by_travellerId", ["travellerId"])
     .index("by_passportNumberHash", ["passportNumberHash"])
     .index("by_lastFour", ["lastFour"])
     .index("by_storageId", ["storageId"]),
+
+  /**
+   * The visa desk checked this passport, which ends soon after the trip: one row for a traveller at most. It
+   * counts only for the `revision` of `passportDetails` it names. A table of its own, because the version
+   * before does not know it: Convex lets that version come back, and it ends a note by moving the revision.
+   */
+  passportVisaDeskChecks: defineTable({
+    at: v.number(),
+    by: v.id("staffUsers"),
+    // Their name then, for when their staff record is gone.
+    byName: v.string(),
+    jobCardId: v.id("jobCards"),
+    revision: v.number(),
+    travellerId: v.id("travellers"),
+  })
+    .index("by_jobCardId", ["jobCardId"])
+    .index("by_travellerId", ["travellerId"]),
 
   // Passport Name Scan (ADR 0021, ADR 0022): names read from a Drive folder, and the other
   // passport fields as ciphertext until staff review the row. Purged 90 days after the
@@ -3954,8 +3958,6 @@ export default defineSchema({
     travelDate: v.optional(v.string()),
     travelHub: v.optional(v.string()),
     updatedAt: v.number(),
-    /** The end of the passport the visa desk checked. It counts while `passportExpiryDate` is that day. */
-    visaDeskExpiryDate: v.optional(v.string()),
     visaRequired: v.boolean(),
     visaStatus,
   })
@@ -4072,8 +4074,6 @@ export default defineSchema({
     nearExpiries: v.optional(v.array(v.string())),
     travelBatchId: v.optional(v.id("travelBatches")),
     updatedAt: v.number(),
-    /** Those of `nearExpiries` that the visa desk checked. */
-    visaDeskExpiries: v.optional(v.array(v.string())),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_jobCardId_and_travelBatchId", ["jobCardId", "travelBatchId"]),
@@ -4090,8 +4090,6 @@ export default defineSchema({
     textBeforeRoom: v.optional(v.string()),
     travelBatchId: v.optional(v.id("travelBatches")),
     travellerId: v.id("travellers"),
-    /** Their `nearExpiry`, when the visa desk checked that passport. */
-    visaDeskExpiry: v.optional(v.string()),
   })
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId", ["travellerId"]),

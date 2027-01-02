@@ -77,6 +77,7 @@ const DELETED_WORDS = {
   passportNameScanApplications: "passport name scans",
   passportNameScanResults: "passport name scans",
   passportNameScanRuns: "passport name scans",
+  passportVisaDeskChecks: "travellers",
   pnrs: "PNRs",
   postTourFeedback: "post-tour feedback",
   postTourFeedbackPhotos: "feedback photos",

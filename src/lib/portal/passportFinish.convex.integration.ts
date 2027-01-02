@@ -9,6 +9,7 @@ import {
   batch,
   NOW,
   type Staff,
+  settle,
   staff,
   type TestDb,
   TODAY,
@@ -16,6 +17,7 @@ import {
   trip,
 } from "../../../convex/crm/operations.fixture";
 import {
+  forgetPassportCopies,
   passportDetailsOf,
   savePassportDetails,
   storedDetailsOf,
@@ -159,6 +161,9 @@ describe("on a trip of the office", () => {
       travellerId: o.meera,
     });
   const refusalOf = (work: Promise<object>) => work.then(String, String);
+  /** The notes of the visa desk there are, of whatever passport and whether or not they count. */
+  const notes = (o: Pick<Office, "t">) =>
+    o.t.run((ctx) => ctx.db.query("passportVisaDeskChecks").collect());
   const history = (o: Office) => o.t.run((ctx) => ctx.db.query("activityLogs").collect());
   const LATER = { expiryDate: "2027-04-02", issueDate: OLD.issueDate };
 
@@ -175,12 +180,8 @@ describe("on a trip of the office", () => {
         canTakeOff: true,
         noted: { at, byName: "Head", day: TODAY },
       });
-      const after = await stored(o);
-      // No visa, no check and no reminder moves with it.
-      const { visaDesk: _note, ...details } = after.details ?? {};
-      expect(details).toEqual(before.details);
-      const { visaDeskExpiryDate: _day, ...row } = after.person ?? {};
-      expect(row).toEqual(before.person);
+      // No visa, no check and no reminder moves with it: neither row knows of it.
+      expect(await stored(o)).toEqual(before);
       await o.colleague.as.mutation(api.crm.passportCheck.removeVisaDeskCheck, {
         at,
         travellerId: o.meera,
@@ -329,8 +330,7 @@ describe("on a trip of the office", () => {
         );
         const stays = !changed.some((name) => ["expiryDate", "issueDate", "number"].includes(name));
         const isNoted = Boolean((await look(o.head, o.meera))?.noted);
-        const { person: row } = await stored(o);
-        if (isNoted !== stays || Boolean(row?.visaDeskExpiryDate) !== stays) {
+        if (isNoted !== stays || (await notes(o)).length !== Number(stays)) {
           wrong.push(`${changed.join("+")} ${status}`);
         }
       }
@@ -418,15 +418,15 @@ describe("on a trip of the office", () => {
       const o = await office();
       await tick(o);
       await o.head.as.action(api.crm.passportActions.removePassport, { travellerId: o.meera });
-      expect((await stored(o)).person?.visaDeskExpiryDate).toBeUndefined();
+      expect(await notes(o)).toEqual([]);
       await savePassport(o.t, o.meera, OLD);
       expect(await ending(o)).toEqual(LISTED);
     });
 
-    test("details the code of before replaced: the note is not read, and a recount puts it right", async () => {
+    test("details the version before replaced: the note does not count, with no recount", async () => {
       const o = await office();
       await tick(o);
-      // That code writes every field it knows and leaves the new ones alone.
+      // That version moves the revision with every change, and knows nothing of notes.
       await o.t.run(async (ctx) => {
         const details = await passportDetailsOf(ctx, o.meera);
         if (details) {
@@ -437,8 +437,61 @@ describe("on a trip of the office", () => {
         }
       });
       expect((await look(o.head, o.meera))?.noted).toBeNull();
-      await o.t.mutation(internal.crm.tripCounts.rebuildAll, {});
       expect(await ending(o)).toEqual(LISTED);
+      // It can be noted anew, and one note is all there is.
+      expect((await tick(o)).changed).toBe(true);
+      expect(await notes(o)).toHaveLength(1);
+      expect(await ending(o)).toEqual(GONE);
+    });
+
+    test("whoever goes takes their note along: a guest, their passport, the Job Card, the keeping time", async () => {
+      const gone = {
+        "the guest": (o: Office) =>
+          o.head.as.mutation(api.crm.travellers.remove, { travellerId: o.meera }),
+        "the Job Card": async (o: Office) => {
+          await o.colleague.as.mutation(api.crm.jobCards.remove, { jobCardId: o.jobCardId });
+          await settle(o.t);
+        },
+        "the keeping time": (o: Office) => o.t.run((ctx) => forgetPassportCopies(ctx, o.meera)),
+        "the passport": (o: Office) =>
+          o.head.as.action(api.crm.passportActions.removePassport, { travellerId: o.meera }),
+      };
+      for (const [what, go] of Object.entries(gone)) {
+        // biome-ignore lint/performance/noAwaitInLoops: each way on a trip of its own.
+        const o = await office();
+        await tick(o);
+        await go(o);
+        expect([what, await notes(o)]).toEqual([what, []]);
+      }
+    });
+
+    test("on a trip in series a note moves the numbers of its own group alone", async () => {
+      const o = await office();
+      const [first, second] = [
+        await batch(o.t, o.jobCardId, "B01", { travelStartDate: "2027-01-05" }),
+        await batch(o.t, o.jobCardId, "B02", { travelStartDate: "2027-01-05" }),
+      ];
+      const ravi = await addPerson(o.head, o.jobCardId, "Ravi Shah", { travelBatchId: second });
+      // The very same day, so a note that is taken for the other one shows.
+      await savePassport(o.t, ravi, { ...OLD, number: "Y1111111" });
+      await o.head.as.mutation(api.crm.travellers.update, {
+        travelBatchId: first,
+        travellerId: o.meera,
+      });
+      await tick(o);
+      const groups = await o.head.as.query(api.crm.tripSteps.getTrip, {
+        jobCardId: o.jobCardId,
+        today: TODAY,
+      });
+      const totals = (groups ?? []).map((group) => [
+        group.batchCode,
+        group.passportsRunningOutTotal,
+        group.passportsRunningOut.map(({ fullName }) => fullName),
+      ]);
+      expect(totals.sort()).toEqual([
+        ["B01", 0, []],
+        ["B02", 1, ["Ravi Shah"]],
+      ]);
     });
   });
 

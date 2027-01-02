@@ -158,7 +158,7 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
     names: "queryCommands.ts",
   },
   "the visa desk's note set from another file": {
-    code: `export const tick = async (ctx, id, staffId) => { await ctx.db.patch("passportDetails", id, { visaDesk: { at: 1, by: staffId, byName: "", revision: 1 } }); };`,
+    code: `export const tick = async (ctx, id, staffId) => { await ctx.db.insert("passportVisaDeskChecks", { at: 1, by: staffId, revision: 1, travellerId: id }); };`,
     guard: "passport-details",
   },
 } satisfies Record<string, Sample>;

@@ -16,7 +16,7 @@ import { isAdminDirectorOrRole } from "./lib/staffAccess";
 import {
   countsOfTraveller,
   isTravelling,
-  isVisaDeskChecked,
+  nearExpiryOf,
   noCounts,
   type TripCountKey,
   type TripCountValues,
@@ -34,6 +34,7 @@ import {
 } from "./lib/tripSteps";
 import { type OpenSheet, openSheetsByTrip, openSheetsOf } from "./openImports";
 import { mapInBoundedBatches } from "./paginationPolicy";
+import { visaDeskChecked } from "./passportDetailsWrite";
 import {
   blocksDeparture,
   PASSPORT_DATE_STATES,
@@ -244,6 +245,7 @@ async function issueDateOf(ctx: QueryCtx, travellerId: Id<"travellers">) {
  * Whoever the visa desk checked is passed over, so that they take nobody's place among the first, unless
  * their passport ends before the last group is home: then their own group decides. Saved details are
  * opened only where the end alone does not decide: one that ended long ago is wrong whenever it was issued.
+ * `checked`: everybody of the trip whom the visa desk checked. Nobody asks where no passport ends soon.
  */
 async function passportsEndingSoon(
   ctx: QueryCtx,
@@ -251,6 +253,8 @@ async function passportsEndingSoon(
   { lastDay, today }: { lastDay: string; today: string }
 ) {
   const travellers: Doc<"travellers">[] = [];
+  const checked: Doc<"travellers">[] = [];
+  let noted: Set<Id<"travellers">> | undefined;
   const soonest = ctx.db.query("travellers").withIndex("by_jobCardId_and_passportExpiryDate", (q) =>
     q
       .eq("jobCardId", job._id)
@@ -258,8 +262,14 @@ async function passportsEndingSoon(
       .lt("passportExpiryDate", shiftCalendarDate(lastDay || today, SIX_MONTHS_AND_A_DAY))
   );
   for await (const traveller of lastDay ? soonest : []) {
+    // Read once, and only where some passport ends soon.
+    noted ??= await visaDeskChecked(ctx, job._id);
+    const isNoted = noted.delete(traveller._id);
+    if (isNoted) {
+      checked.push(traveller);
+    }
     const isSettled =
-      isVisaDeskChecked(traveller) &&
+      isNoted &&
       passportDateState({ expiryDate: traveller.passportExpiryDate, lastDay, today }) ===
         "endingSoon";
     if (!isSettled) {
@@ -269,7 +279,12 @@ async function passportsEndingSoon(
       break;
     }
   }
-  return await Promise.all(
+  // Whoever of them comes after the last one named here counts as well.
+  const others = await Promise.all(
+    [...(noted ?? [])].map(async (id) => (await ctx.db.get("travellers", id)) ?? undefined)
+  );
+  checked.push(...others.filter(isDefined).filter(({ jobCardId }) => jobCardId === job._id));
+  const people = await Promise.all(
     travellers.filter(isTravelling).map(async (traveller) => ({
       issueDate: looksWrong({ expiryDate: traveller.passportExpiryDate }, today)
         ? ""
@@ -277,6 +292,7 @@ async function passportsEndingSoon(
       traveller,
     }))
   );
+  return { checked: checked.filter(isTravelling), people };
 }
 type EndingSoon = Awaited<ReturnType<typeof passportsEndingSoon>>;
 
@@ -322,18 +338,27 @@ function namesMissing(
   return isNameable(count) && names.length === count ? names : [];
 }
 
-type SavedExpiries = Pick<Doc<"tripCounts">, "nearExpiries" | "visaDeskExpiries">;
+/** A departing group with its days. */
+interface Group {
+  batch: Doc<"travelBatches"> | null;
+  endDate: string | null;
+  startDate: string | null;
+}
 
 /** The saved days that still need somebody, of passports that end before `travelDate` and six months. */
 function expiriesLeft(
-  { nearExpiries = [], visaDeskExpiries = [] }: SavedExpiries,
-  { endDate, startDate }: { endDate: string | null; startDate: string | null },
-  travelDate: string | null,
-  today: string
+  nearExpiries: readonly string[],
+  checked: EndingSoon["checked"],
+  { batch, endDate, startDate }: Group,
+  { today, travelDate }: { today: string; travelDate: string | null }
 ) {
   const lastDay = endDate ?? startDate;
+  const ofGroup = checked.filter(({ travelBatchId }) => travelBatchId === batch?._id);
   const left = lastDay
-    ? withoutVisaDeskChecked(nearExpiries, visaDeskExpiries, { lastDay, today })
+    ? withoutVisaDeskChecked(nearExpiries, ofGroup.map(nearExpiryOf).filter(isDefined), {
+        lastDay,
+        today,
+      })
     : nearExpiries;
   return left.filter((expiryDate) =>
     blocksDeparture({ expiryDate, referenceDate: today, travelDate })
@@ -342,20 +367,18 @@ function expiriesLeft(
 
 /** People of one group whose passport ends within six months of the way home, or has wrong dates. */
 function runningOut(
-  endingSoon: EndingSoon,
-  {
-    batch,
-    endDate,
-    startDate,
-  }: { batch: Doc<"travelBatches"> | null; endDate: string | null; startDate: string | null },
-  saved: SavedExpiries,
+  { checked, people }: EndingSoon,
+  group: Group,
+  nearExpiries: readonly string[] | undefined,
   { seesPassports, today }: { seesPassports: boolean; today: string }
 ) {
+  const { batch, endDate, startDate } = group;
   const lastDay = startDate && (endDate ?? startDate);
   if (!(seesPassports && lastDay)) {
     return { passportsRunningOut: [], passportsRunningOutTotal: 0 };
   }
-  const named = endingSoon.flatMap(({ issueDate, traveller }) => {
+  const noted = new Set(checked.map(({ _id }) => _id));
+  const named = people.flatMap(({ issueDate, traveller }) => {
     if (traveller.travelBatchId !== batch?._id) {
       return [];
     }
@@ -365,12 +388,12 @@ function runningOut(
       lastDay,
       today,
     });
-    return state === "fine" || (state === "endingSoon" && isVisaDeskChecked(traveller))
+    return state === "fine" || (state === "endingSoon" && noted.has(traveller._id))
       ? []
       : [{ fullName: traveller.fullName, id: traveller._id, state }];
   });
   // The saved numbers know of more people than one answer names.
-  const counted = expiriesLeft(saved, { endDate, startDate }, lastDay, today);
+  const counted = expiriesLeft(nearExpiries ?? [], checked, group, { today, travelDate: lastDay });
   return {
     passportsRunningOut: named,
     passportsRunningOutTotal: Math.max(named.length, counted.length),
@@ -438,7 +461,7 @@ async function peopleToName(
   { lastDay, seesPassports, today }: { lastDay: string; seesPassports: boolean; today: string }
 ) {
   const [endingSoon, noPassport, noRoom] = await Promise.all([
-    seesPassports ? passportsEndingSoon(ctx, job, { lastDay, today }) : [],
+    seesPassports ? passportsEndingSoon(ctx, job, { lastDay, today }) : { checked: [], people: [] },
     seesPassports && counts.some((saved) => isNameable(withoutPassport(saved)))
       ? travellersWithout(ctx, job, "passportExpiryDate")
       : [],
@@ -472,7 +495,9 @@ async function departuresOf(
     tourManagerNameFor(ctx, job, batches),
   ]);
   const isCounting = counts === null;
-  const countsOf = (batchId?: Id<"travelBatches">): TripCountValues & SavedExpiries =>
+  const countsOf = (
+    batchId?: Id<"travelBatches">
+  ): TripCountValues & Pick<Doc<"tripCounts">, "nearExpiries"> =>
     counts?.find(({ travelBatchId }) => travelBatchId === batchId) ?? noCounts();
   const groups: (Doc<"travelBatches"> | null)[] = [...batches];
   // On a trip in series, people without a batch are a group of their own as long as there are any.
@@ -554,7 +579,10 @@ async function departuresOf(
       passportFilesFailed: own.failed,
       passportsAdded: saved.passportsAdded,
       passportsCompared: saved.passportsCompared,
-      passportsExpiring: expiriesLeft(saved, departure, startDate, today).length,
+      passportsExpiring: expiriesLeft(saved.nearExpiries ?? [], endingSoon.checked, departure, {
+        today,
+        travelDate: startDate,
+      }).length,
       passportsToCorrect: saved.passportsToCorrect,
       passportsWithoutPicture: saved.passportsWithoutPicture,
       roomToLookAt: saved.roomToLookAt,
@@ -580,7 +608,7 @@ async function departuresOf(
       endDate: departure.endDate,
       extraBeds: saved.extraBeds,
       isPostponed,
-      ...runningOut(endingSoon, departure, saved, {
+      ...runningOut(endingSoon, departure, saved.nearExpiries, {
         seesPassports: steps.has("passports"),
         today,
       }),

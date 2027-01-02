@@ -613,10 +613,6 @@
     "convex/crm/travellers.ts": {
       "count": 1,
       "reason": "The traveller edit takes its own form's fields, and none of them is of the passport's dates."
-    },
-    "convex/crm/tripCounts.ts": {
-      "count": 1,
-      "reason": "The recount sets the copy on the traveller by the note on the passport itself, and never the note."
     }
   }
 }

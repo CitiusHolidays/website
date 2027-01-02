@@ -101,13 +101,6 @@ export function pendingPassportCheck(record: RevisedRecord | null, now: number) 
   };
 }
 
-/** The note that the visa desk checked a passport, while it is about the passport as it is now. */
-export function currentVisaDeskNote<Note extends { revision: number }>(
-  record: (RevisedRecord & { visaDesk?: Note }) | null
-) {
-  return record?.visaDesk?.revision === passportCheckRevision(record) ? record.visaDesk : undefined;
-}
-
 /** Whether both are one passport for the visa desk: the same number, issue date and expiry date. */
 export const isSamePassport = (left: PassportFields, right: PassportFields) =>
   normalizePassportNumber(left.number ?? "") === normalizePassportNumber(right.number ?? "") &&

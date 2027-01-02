@@ -8,7 +8,6 @@ import { currentNumberHash } from "./earlierImportValues";
 import { createActivity, PERMISSIONS } from "./lib";
 import {
   assertPassportDatesExist,
-  currentVisaDeskNote,
   NOT_ONLY_DATES,
   nextPassportCheckRevision,
   type PassportCheckStatus,
@@ -34,11 +33,13 @@ import { isTravelling } from "./lib/travellerCounting";
 import { sameTravellerName } from "./lib/travellerNames";
 import { requirePassportTraveller } from "./passport";
 import {
+  forgetVisaDeskNote,
   passportDetailsOf,
   readPassportPayload,
   savePassportDetails,
-  setVisaDeskNote,
+  saveVisaDeskNote,
   storedDetailsOf,
+  visaDeskNoteOf,
 } from "./passportDetailsWrite";
 import { PASSPORT_DATE_STATES, passportDateState } from "./passportExpiry";
 import { passportDetailWarningValidator } from "./passportNameScanValidators";
@@ -478,16 +479,19 @@ export const noteVisaDeskCheck = mutation({
     if (!isForVisaDesk(await stateOnTrip(ctx, traveller, fields, today))) {
       throw new ConvexError(NOT_FOR_VISA_DESK);
     }
-    const noted = currentVisaDeskNote(details);
+    const noted = await visaDeskNoteOf(ctx, details);
     if (noted) {
       return { at: noted.at, changed: false };
     }
     const at = Date.now();
-    await setVisaDeskNote(ctx, details, {
+    // Neither the person nor the passport gets a new `updatedAt`: they are as they were.
+    await saveVisaDeskNote(ctx, {
       at,
       by: access.staffId,
       byName: access.name,
+      jobCardId: traveller.jobCardId,
       revision: args.revision,
+      travellerId: traveller._id,
     });
     await createActivity(ctx, access, {
       action: "visa_desk_checked",
@@ -505,10 +509,10 @@ export const removeVisaDeskCheck = mutation({
   args: { at: v.number(), travellerId: v.string() },
   handler: async (ctx, args) => {
     const { access, details, traveller } = await requireDatesEditor(ctx, args.travellerId);
-    if (details?.visaDesk?.at !== args.at) {
+    if (!details || (await visaDeskNoteOf(ctx, details))?.at !== args.at) {
       return { changed: false };
     }
-    await setVisaDeskNote(ctx, details, undefined);
+    await forgetVisaDeskNote(ctx, traveller._id);
     await createActivity(ctx, access, {
       action: "visa_desk_check_removed",
       entityId: traveller._id,
@@ -545,12 +549,12 @@ export const getPassportChoices = query({
     const fields = await readPassportPayload(details.encryptedPayload);
     const state = await stateOnTrip(ctx, traveller, fields ?? {}, today);
     const mayChange = Boolean(access.staffId) && mayDecide(caller);
-    const noted = currentVisaDeskNote(details);
+    const noted = await visaDeskNoteOf(ctx, details);
     const by = noted && (await ctx.db.get("staffUsers", noted.by));
     return {
       canNote: mayChange && fields !== null && !noted && isForVisaDesk(state),
       canReplace: mayChange && fields !== null && needsNewPassport(state),
-      canTakeOff: mayChange && noted !== undefined,
+      canTakeOff: mayChange && noted !== null,
       noted: noted
         ? { at: noted.at, byName: by?.name ?? noted.byName, day: indiaCalendarDate(noted.at) }
         : null,

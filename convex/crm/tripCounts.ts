@@ -6,13 +6,11 @@ import { internalMutation, internalQuery } from "../_generated/server";
 import { propertiesWhen } from "../lib/runtimeValues";
 import { areTextsRight, moveRoomText, repairTexts } from "./hotelTexts";
 import { hotelCandidate } from "./lib/hotelText";
-import { currentVisaDeskNote } from "./lib/passportCheckRules";
 import { passportCopies } from "./lib/passportThere";
 import { isDefined } from "./lib/staffAccess";
 import {
   countsOfTraveller,
   isTravelling,
-  isVisaDeskChecked,
   nearExpiryOf,
   noCounts,
   roomFactsMark,
@@ -97,7 +95,7 @@ async function addToGroup(
   ctx: MutationCtx,
   { jobCardId, travelBatchId }: Pick<Counted, "jobCardId" | "travelBatchId">,
   difference: Partial<TripCountValues>,
-  { from, to }: { from?: Counted; to?: Counted }
+  expiry: { gone?: string; new?: string } = {}
 ) {
   const row = await groupRow(ctx, jobCardId, travelBatchId);
   const isComplete = row ? row.isComplete : await startsComplete(ctx, jobCardId);
@@ -105,14 +103,7 @@ async function addToGroup(
   for (const key of TRIP_COUNT_KEYS) {
     next[key] = Math.max(0, (row?.[key] ?? 0) + (difference[key] ?? 0));
   }
-  const nearExpiries = expiriesAfter(row?.nearExpiries ?? [], {
-    gone: from?.nearExpiry,
-    new: to?.nearExpiry,
-  });
-  const visaDeskExpiries = expiriesAfter(row?.visaDeskExpiries ?? [], {
-    gone: from?.visaDeskExpiry,
-    new: to?.visaDeskExpiry,
-  });
+  const nearExpiries = expiriesAfter(row?.nearExpiries ?? [], expiry);
   if (!row) {
     await ctx.db.insert("tripCounts", {
       ...next,
@@ -121,7 +112,6 @@ async function addToGroup(
       nearExpiries,
       travelBatchId,
       updatedAt: Date.now(),
-      visaDeskExpiries,
     });
   } else if (next.everAdded === 0) {
     await ctx.db.delete("tripCounts", row._id);
@@ -130,7 +120,6 @@ async function addToGroup(
       ...next,
       nearExpiries,
       updatedAt: Date.now(),
-      visaDeskExpiries,
     });
   }
 }
@@ -142,27 +131,17 @@ function sameKeys(left: readonly TripCountKey[], right: readonly TripCountKey[])
 
 type Counted = Pick<
   Doc<"travellerCountMarks">,
-  | "counted"
-  | "jobCardId"
-  | "nearExpiry"
-  | "roomFacts"
-  | "roomText"
-  | "travelBatchId"
-  | "visaDeskExpiry"
+  "counted" | "jobCardId" | "nearExpiry" | "roomFacts" | "roomText" | "travelBatchId"
 >;
 
-function countedNow(traveller: Doc<"travellers">): Counted {
-  const nearExpiry = isTravelling(traveller) ? nearExpiryOf(traveller) : undefined;
-  return {
-    counted: countsOfTraveller(traveller),
-    jobCardId: traveller.jobCardId,
-    nearExpiry,
-    roomFacts: roomFactsMark(traveller),
-    roomText: isTravelling(traveller) ? hotelCandidate(traveller) : undefined,
-    travelBatchId: traveller.travelBatchId,
-    visaDeskExpiry: isVisaDeskChecked(traveller) ? nearExpiry : undefined,
-  };
-}
+const countedNow = (traveller: Doc<"travellers">): Counted => ({
+  counted: countsOfTraveller(traveller),
+  jobCardId: traveller.jobCardId,
+  nearExpiry: isTravelling(traveller) ? nearExpiryOf(traveller) : undefined,
+  roomFacts: roomFactsMark(traveller),
+  roomText: isTravelling(traveller) ? hotelCandidate(traveller) : undefined,
+  travelBatchId: traveller.travelBatchId,
+});
 
 /** Takes a traveller out of the numbers they were in, and into those they belong to now. */
 async function moveCounts(ctx: MutationCtx, from: Counted | null, to: Counted | null) {
@@ -171,20 +150,23 @@ async function moveCounts(ctx: MutationCtx, from: Counted | null, to: Counted | 
     for (const key of TRIP_COUNT_KEYS) {
       difference[key] = Number(to.counted.includes(key)) - Number(from.counted.includes(key));
     }
-    if (
-      !sameKeys(from.counted, to.counted) ||
-      from.nearExpiry !== to.nearExpiry ||
-      from.visaDeskExpiry !== to.visaDeskExpiry
-    ) {
-      await addToGroup(ctx, to, difference, { from, to });
+    if (!sameKeys(from.counted, to.counted) || from.nearExpiry !== to.nearExpiry) {
+      await addToGroup(ctx, to, difference, {
+        gone: from.nearExpiry,
+        new: to.nearExpiry,
+      });
     }
     return;
   }
   if (from) {
-    await addToGroup(ctx, from, Object.fromEntries(from.counted.map((key) => [key, -1])), { from });
+    await addToGroup(ctx, from, Object.fromEntries(from.counted.map((key) => [key, -1])), {
+      gone: from.nearExpiry,
+    });
   }
   if (to) {
-    await addToGroup(ctx, to, Object.fromEntries(to.counted.map((key) => [key, 1])), { to });
+    await addToGroup(ctx, to, Object.fromEntries(to.counted.map((key) => [key, 1])), {
+      new: to.nearExpiry,
+    });
   }
 }
 
@@ -194,7 +176,6 @@ const isSameMark = (left: Counted, right: Counted) =>
   left.roomFacts === right.roomFacts &&
   left.roomText === right.roomText &&
   left.nearExpiry === right.nearExpiry &&
-  left.visaDeskExpiry === right.visaDeskExpiry &&
   sameKeys(left.counted, right.counted);
 
 async function countTraveller(ctx: MutationCtx, travellerId: Id<"travellers">) {
@@ -261,30 +242,21 @@ export async function loadCompleteCounts(ctx: QueryCtx, jobCardId: Id<"jobCards"
 }
 
 /** The numbers of a trip by group, from what each of its people counts as. */
-function recount(
-  people: readonly Pick<Counted, "counted" | "nearExpiry" | "travelBatchId" | "visaDeskExpiry">[]
-) {
+function recount(people: readonly Pick<Counted, "counted" | "nearExpiry" | "travelBatchId">[]) {
   const groups = new Map<
     string,
-    {
-      expiries: string[];
-      travelBatchId?: Id<"travelBatches">;
-      values: TripCountValues;
-      visaDesk: string[];
-    }
+    { expiries: string[]; travelBatchId?: Id<"travelBatches">; values: TripCountValues }
   >();
-  for (const { counted, nearExpiry, travelBatchId, visaDeskExpiry } of people) {
+  for (const { counted, nearExpiry, travelBatchId } of people) {
     const group = groups.get(travelBatchId ?? "") ?? {
       expiries: [],
       travelBatchId,
       values: noCounts(),
-      visaDesk: [],
     };
     for (const key of counted) {
       group.values[key] += 1;
     }
     group.expiries.push(...[nearExpiry].filter(isDefined));
-    group.visaDesk.push(...[visaDeskExpiry].filter(isDefined));
     groups.set(travelBatchId ?? "", group);
   }
   return groups;
@@ -299,7 +271,7 @@ async function replaceCounts(
 ) {
   await Promise.all([
     ...saved.map(({ _id }) => ctx.db.delete("tripCounts", _id)),
-    ...[...counted.values()].map(({ expiries, travelBatchId, values, visaDesk }) =>
+    ...[...counted.values()].map(({ expiries, travelBatchId, values }) =>
       ctx.db.insert("tripCounts", {
         ...values,
         isComplete: true,
@@ -307,7 +279,6 @@ async function replaceCounts(
         nearExpiries: sortedExpiries(expiries),
         travelBatchId,
         updatedAt: Date.now(),
-        visaDeskExpiries: sortedExpiries(visaDesk),
       })
     ),
   ]);
@@ -333,8 +304,7 @@ function countsMatch(
       return (
         group !== undefined &&
         TRIP_COUNT_KEYS.every((key) => group.values[key] === row[key]) &&
-        String(sortedExpiries([...group.expiries])) === String(row.nearExpiries) &&
-        String(sortedExpiries([...group.visaDesk])) === String(row.visaDeskExpiries)
+        String(sortedExpiries([...group.expiries])) === String(row.nearExpiries)
       );
     })
   );
@@ -373,14 +343,12 @@ async function passportMarksOf(ctx: QueryCtx, traveller: Doc<"travellers">) {
       passportCheckStatus,
       passportDetailsOnly: isOnlyADate ? true : undefined,
       passportPictureMissing: undefined,
-      visaDeskExpiryDate: undefined,
     };
   }
   const { marks } = await passportCopies(details);
   return {
     passportCheckStatus: traveller.passportCheckStatus ?? details.checkStatus ?? "pending",
     ...marks,
-    visaDeskExpiryDate: currentVisaDeskNote(details) && details.expiryDate,
   };
 }
 
@@ -396,8 +364,7 @@ async function repairPassportCopies(ctx: MutationCtx, travellers: Doc<"traveller
       if (
         marks.passportCheckStatus === traveller.passportCheckStatus &&
         marks.passportDetailsOnly === traveller.passportDetailsOnly &&
-        marks.passportPictureMissing === traveller.passportPictureMissing &&
-        marks.visaDeskExpiryDate === traveller.visaDeskExpiryDate
+        marks.passportPictureMissing === traveller.passportPictureMissing
       ) {
         return false;
       }
@@ -473,7 +440,6 @@ async function rebuildTrip(ctx: MutationCtx, jobCardId: Id<"jobCards">) {
       mark &&
       mark.travelBatchId === traveller.travelBatchId &&
       mark.nearExpiry === countedNow(traveller).nearExpiry &&
-      mark.visaDeskExpiry === countedNow(traveller).visaDeskExpiry &&
       mark.roomText === countedNow(traveller).roomText &&
       sameKeys(mark.counted, countsOfTraveller(traveller))
     );

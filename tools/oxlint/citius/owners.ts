@@ -111,8 +111,9 @@ export const WRITE_GUARDS: readonly WriteGuard[] = [
       "savePassportDetails or saveImportedDetails, which end the staff check and the visa desk's note when the number or a date changes, and forgetPassportCopies where a passport goes",
     owner: "convex/crm/passportDetailsWrite.ts",
     tables: {
-      passportDetails: ["encryptedPayload", "expiryDate", "visaDesk"],
-      travellers: ["passportExpiryDate", "visaDeskExpiryDate"],
+      passportDetails: ["encryptedPayload", "expiryDate"],
+      passportVisaDeskChecks: ["at", "by", "byName", "jobCardId", "revision", "travellerId"],
+      travellers: ["passportExpiryDate"],
     },
     what: "a passport's number and dates, or the note that the visa desk checked them",
   },
