@@ -381,6 +381,22 @@ describe("A form of Operations takes nothing while it saves, and keeps what is t
   });
 });
 
+test("A passport in doubt whose address names no group asks which one, in words", async () => {
+  const groups = ["B01", "B02"].map((label) => ({ id: `travelBatches_${label}`, label }));
+  const own = DOUBTFUL.travelBatches;
+  DOUBTFUL.travelBatches = groups;
+  try {
+    await show(<parts.DoubtPanel id="tripPassportFiles_1" pressed trip={TRIP} />);
+    await until(() => field("dateOfBirth"));
+    expect(container.textContent).not.toContain("new:");
+    await act(async () => container.querySelector('button[type="submit"]').click());
+    expect(listOf("Whose passport is this?").getAttribute("aria-invalid")).toBe("true");
+    expect(saves).toEqual([]);
+  } finally {
+    DOUBTFUL.travelBatches = own;
+  }
+});
+
 test("A passport in doubt takes no date with a two-figure year: whoever types it sees the year", async () => {
   await show(<parts.DoubtPanel id="tripPassportFiles_1" pressed trip={TRIP} />);
   await until(() => field("dateOfBirth"));
