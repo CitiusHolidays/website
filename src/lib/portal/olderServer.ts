@@ -24,7 +24,8 @@ function asBefore(name: string, args: Args) {
   const known = without(args, ADDED_ARGUMENTS.get(name));
   const { seen } = known;
   return isRuntimeObject(seen) && ADDED_SEEN.has(name)
-    ? { ...known, seen: without(seen, ADDED_SEEN.get(name)) }
+    ? // SAFETY: `seen` holds fields by their names in every command that takes it.
+      { ...known, seen: without(seen as Args, ADDED_SEEN.get(name)) }
     : known;
 }
 
