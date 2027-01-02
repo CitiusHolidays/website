@@ -3,9 +3,11 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import {
+  clearPhoneRows,
   optOutForSent,
   recordPhoneAgreement,
   recordPhoneStop,
+  recordStopByPhone,
   renewAgreementByPhone,
   scheduleContactSync,
   scheduleSentRemoval,
@@ -56,6 +58,16 @@ export const recordStop = internalMutation({
   returns: v.null(),
 });
 
+/** Goes on clearing what hung off a number that was forgotten, until nothing does. */
+export const clearForgotten = internalMutation({
+  args: { contactId: v.id("customerPhoneContacts") },
+  handler: async (ctx, { contactId }) => {
+    await clearPhoneRows(ctx, contactId);
+    return null;
+  },
+  returns: v.null(),
+});
+
 const KEYWORD_PLACE = "phone_reply";
 const KEYWORD_WORDING = "keyword";
 
@@ -70,7 +82,7 @@ export const applyKeyword = internalMutation({
   handler: async (ctx, { channel, kind, ...said }) => {
     const given = { ...said, place: KEYWORD_PLACE, wording: KEYWORD_WORDING };
     if (kind === "stopped") {
-      await recordPhoneStop(ctx, { ...given, channel });
+      await recordStopByPhone(ctx, { ...given, channel });
     } else if (channel === "rcs" || channel === "whatsapp") {
       await renewAgreementByPhone(ctx, { ...given, channel });
     }

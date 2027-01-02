@@ -7,11 +7,18 @@ export interface Sample {
   guard?: string;
   /** What the message must say, so that the reader knows the fix. */
   names?: string;
+  /** What it must not say, because somebody would do just that. */
+  neverSays?: string;
   path?: string;
 }
 
 /** The dollar sign of a template inside a piece of code. */
 const D = "$";
+/** A project's colors, for the guard that knows them. */
+const THEME = {
+  "src/app/globals.css":
+    '@import "tailwindcss";\n@theme { --color-brand-dark: #1a2c4e; --color-brand-light: #f8fafc; --color-public-night: #0b1026; }\n',
+};
 const INVITES = "export const endInviteOnEmailChange = async () => {};";
 
 export const PAST_FAULTS = {
@@ -25,17 +32,44 @@ export const PAST_FAULTS = {
     guard: "dead-look",
     path: "src/components/portal/Next.tsx",
   },
+  "a button that jumps when pressed": {
+    code: `export const Next = ({ go }) => <button className="transition-[background-color,transform] duration-200 active:scale-95" onClick={go} type="button">Next</button>;`,
+    guard: "jumpy-press",
+    names: "transition-[background-color,scale]",
+    path: "src/components/ui/Gallery.tsx",
+  },
   "a button that looks off and still saves": {
     code: `export const Save = ({ busy }) => { const save = async () => { await saveTrip({}); }; return <button className={busy ? "btn cursor-not-allowed" : "btn"} onClick={save} type="button">Save</button>; };`,
     guard: "dead-look",
     names: "Set `disabled`",
     path: "src/components/portal/Save.tsx",
   },
+  "a button that shrinks while it is switched off": {
+    code: `export const Send = ({ busy }) => <button className="transition-transform active:scale-[0.99]" disabled={busy} type="submit">Send</button>;`,
+    guard: "press-when-off",
+    names: "not-disabled:active:scale-[0.99]",
+    path: "src/components/auth/Send.tsx",
+  },
+  "a color with two letters swapped": {
+    beside: THEME,
+    code: `export const Slip = () => <p className="text-brand-drak">Slip</p>;`,
+    guard: "unknown-color",
+    names: "If you meant text-brand-dark, write that.",
+    path: "src/components/portal/Slip.tsx",
+  },
   "a customer sign-in looked up without its linked ids, staffPasswordSetup R370-R2-1": {
     code: `const owns = (ctx, authUserId) => ctx.db.query("bookings").withIndex("by_authUserId", (q) => q.eq("authUserId", authUserId)).first();
 export const check = async (ctx, staff) => await owns(ctx, staff.authUserId);`,
     guard: "linked-identities",
     names: "linkedIdentities(ctx, id)",
+  },
+  "a dark surface whose name is one letter away from a nearly white one": {
+    beside: THEME,
+    code: `export const Night = () => <p className="bg-brand-night text-white">Night</p>;`,
+    guard: "unknown-color",
+    names: "brand-dark, brand-light, public-night. Then check that the text can be read",
+    neverSays: "bg-brand-light",
+    path: "src/components/portal/Night.tsx",
   },
   "a date rolled over, 357 F4": {
     code: `export const expiry = (day: string) => new Date(\`${D}{day}T00:00:00Z\`).getTime();`,
@@ -59,6 +93,13 @@ export const Cell = ({ row }) => <td>{formatMoney(row.amount)}</td>;`,
     guard: "row-currency",
     names: "row.currency",
     path: "src/components/portal/ExpenseCell.tsx",
+  },
+  "a leave list in a color the theme does not have": {
+    beside: THEME,
+    code: `export const Days = ({ days }) => <p className="text-brand-text text-sm">{days}</p>;`,
+    guard: "unknown-color",
+    names: "text-brand-text",
+    path: "src/components/portal/LeaveDays.tsx",
   },
   "a local clock hid the clock-out button, 361 F1": {
     code: `export const today = (now: Date) => \`${D}{now.getFullYear()}-${D}{now.getMonth() + 1}-${D}{now.getDate()}\`;`,
@@ -133,6 +174,12 @@ export const ping = action({ args: {}, handler: async () => { await fetch("https
     code: `export const line = (expense) => \`Expense of ₹${D}{expense.amount.toLocaleString()} needs approval\`;`,
     guard: "row-currency",
   },
+  "an expense marked as paid back past Finance's rules": {
+    code: `export const pay = async (ctx, id) => { await ctx.db.patch("expenseEntries", id, { reimbursementStatus: "Reimbursed" }); };`,
+    guard: "expense-decision",
+    names: "`handleSetExpensePaidBack` for an expense",
+    path: "convex/crm/expenseCommands.ts",
+  },
   "bytes kept with Buffer in the default runtime": {
     code: `import { mutation } from "../_generated/server";
 export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").toString("base64") });`,
@@ -147,10 +194,21 @@ export const keep = mutation({ args: {}, handler: async () => Buffer.from("a").t
     code: `export const move = async (ctx, id, date) => { await ctx.db.patch("travelBatches", id, { travelEndDate: date }); };`,
     guard: "batch-dates",
   },
+  "photos that never stood two in a row": {
+    code: `export const Photos = ({ rows }) => <section><ul className="@container grid @md:grid-cols-2 gap-3">{rows}</ul></section>;`,
+    guard: "own-container",
+    names: "@md:grid-cols-2",
+    path: "src/components/portal/Photos.tsx",
+  },
   "points kept under one sign-in id, game F6": {
     code: `export const visits = async (ctx, identity) => await ctx.db.query("sacredBharatVisits").withIndex("by_authUserId", (q) => q.eq("authUserId", identity.subject)).collect();`,
     guard: "linked-identities",
     names: "authorizedCustomerIdentityIds",
+  },
+  "somebody's phone number deleted elsewhere": {
+    code: `export const drop = async (ctx, id) => { await ctx.db.delete("customerPhoneContacts", id); };`,
+    guard: "record-deletes",
+    names: "`forgetTravellerPhones` for a traveller who goes",
   },
   "status changed on a decided order, REPORT-wave F11": {
     code: `export const setStatus = async (ctx, id, status) => { await ctx.db.patch("queries", id, { contractingStatus: status }); };`,
@@ -217,10 +275,28 @@ export const steps = { step }; export const approve = async (ctx, id) => { await
     guard: "invoice-money",
     names: "hides its fields",
   },
+  "a kept STOP deleted elsewhere": {
+    code: `export const drop = async (ctx, id) => { await ctx.db.delete("customerPhoneStops", id); };`,
+    guard: "record-deletes",
+    names: "`openContact` for a number that is used again",
+  },
+  "a kept STOP written elsewhere": {
+    code: `export const keep = async (ctx, phoneHash, stoppedAt) => { await ctx.db.insert("customerPhoneStops", { phoneHash, stoppedAt }); };`,
+    guard: "kept-stop",
+    names: "customerPhoneStops.ts",
+  },
   "a look switched off through a class helper": {
     code: `export const Save = ({ busy }) => <button className={cx("btn", busy && "cursor-not-allowed opacity-60")} onClick={() => saveTrip({})} type="button">Save</button>;`,
     guard: "dead-look",
     path: "src/components/portal/ClassHelper.tsx",
+  },
+  "a name held against a pattern that lets one part go on without end": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}[a-z]*$/.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+    guard: "bounded-text",
+  },
+  "a name held against a pattern that reads one line of it": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}$/m.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+    guard: "bounded-text",
   },
   "a name kept under another name": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; export const pick = mutation({ args: { templateName: v.string() }, handler: async (ctx, args) => { const wanted = args.templateName.trim(); await ctx.db.insert("offices", { name: wanted }); } });`,
@@ -296,6 +372,11 @@ export const call = async (ctx, id, contactNo) => { await step(ctx, id, { contac
     code: `export const words = (row) => "₹" + row.amount;`,
     guard: "row-currency",
     path: "src/lib/portal/joinedRupee.ts",
+  },
+  "a STOP written down elsewhere": {
+    code: `export const stop = async (ctx, contactId, at) => { await ctx.db.patch("customerPhoneContacts", contactId, { stoppedAt: at }); };`,
+    guard: "traveller-phones",
+    names: "customerPhoneConsent.ts",
   },
   "a sign-in id renamed on the way": {
     code: `export const mine = async (ctx, identity) => { const me = identity.subject; return await ctx.db.query("bookings").withIndex("by_userId", (q) => q.eq("userId", me)).collect(); };`,
@@ -413,6 +494,10 @@ export const CORRECT_CODE = {
     code: `export const Save = ({ busy, save }) => <button className={busy ? "cursor-not-allowed" : ""} disabled={busy} onClick={() => save()} type="button">Save</button>;`,
     path: "src/components/portal/OffByAttribute.tsx",
   },
+  "a button that is off and stays still": {
+    code: `export const Send = ({ busy }) => <button className="transition-[background-color,scale] not-disabled:active:scale-95" disabled={busy} type="submit">Send</button>;`,
+    path: "src/components/auth/StaysStill.tsx",
+  },
   "a button that is off for two reasons its press knows": {
     code: `export const Save = ({ busy, rows, save }) => { const off = busy || rows.length === 0; const press = () => { if (busy || rows.length === 0) { return; } save(); }; return <button aria-disabled={off || undefined} onClick={press} type="button">Save</button>; };`,
     path: "src/components/portal/OffTwice.tsx",
@@ -453,9 +538,25 @@ export const CORRECT_CODE = {
   "a checked day with its own time": {
     code: `import { assertReferenceDate, isCalendarDate } from "./referenceTimePolicy"; export const at = (day: string, time: string) => isCalendarDate(day) && /^\\d\\d:\\d\\d$/.test(time) ? Date.parse(\`${D}{day}T${D}{time}:00+05:30\`) : null;`,
   },
+  "a color of the theme, and Tailwind's own": {
+    beside: THEME,
+    code: `export const Days = ({ days }) => <p className="bg-slate-50 text-brand-dark text-balance">{days}</p>;`,
+    path: "src/components/portal/KnownColors.tsx",
+  },
+  "a container that asks for the one around it": {
+    code: `export const Trip = ({ rows }) => <div className="@container"><section className="@container @lg:p-6"><ul className="grid @md:grid-cols-2">{rows}</ul></section></div>;`,
+    path: "src/components/portal/TripParts.tsx",
+  },
+  "a container whose children ask for its width": {
+    code: `export const Trip = ({ rows }) => <div className="@container *:@md:p-2">{rows}</div>;`,
+    path: "src/components/portal/TripChildren.tsx",
+  },
   "a date picker told its day": {
     code: "export const pick = (picker, day) => { picker.setDate(day); };",
     path: "src/lib/portal/pickerDay.ts",
+  },
+  "a day a helper of ours made, read at its start in India": {
+    code: `import { assertReferenceDate, indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const starts = (now: number, day: string) => [Date.parse(\`${D}{indiaCalendarDate(now)}T00:00:00+05:30\`), Date.parse(\`${D}{shiftCalendarDate(indiaCalendarDate(now), 1)}T00:00:00+05:30\`), new Date(\`${D}{assertReferenceDate(day)}T00:00:00+05:30\`)];`,
   },
   "a day counted in India": {
     code: `import { indiaCalendarDate, shiftCalendarDate } from "./referenceTimePolicy"; export const nextWeek = (now: number) => shiftCalendarDate(indiaCalendarDate(now), 7);`,
@@ -546,6 +647,12 @@ export const approve = async (ctx, id) => { await step(ctx, id, { visaStatus: "A
   },
   "a name asked of an object": {
     code: `import { mutation, query } from "../_generated/server"; import { v } from "convex/values"; const KNOWN = { a: 1 }; export const pick = mutation({ args: { templateName: v.string() }, handler: async (_ctx, args) => Object.hasOwn(KNOWN, args.templateName) });`,
+  },
+  "a name held against a pattern with a longest length": {
+    code: `import { mutation } from "../_generated/server"; import { v } from "convex/values"; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!/^[a-z ]{1,80}$/.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
+  },
+  "a name held against a pattern with a longest length, kept in a constant": {
+    code: String.raw`import { mutation } from "../_generated/server"; import { v } from "convex/values"; const NAME = /^\p{L}[\p{L}+*. -]{0,79}$/u; export const make = mutation({ args: { name: v.string() }, handler: async (ctx, args) => { if (!NAME.test(args.name)) { throw new Error("Not a name"); } return await ctx.db.insert("offices", { name: args.name }); } });`,
   },
   "a name in a function only the server calls": {
     code: `import { internalMutation } from "../_generated/server"; import { v } from "convex/values";

@@ -23,6 +23,7 @@ import { actor, addTraveller, NOW, harness as plainHarness, seed } from "./crm/a
 import { everyValueOf } from "./crm/importSavedValues";
 import { forgetPhones } from "./lib/customerPhoneConsent";
 import { reachablePhone } from "./lib/customerPhoneOutbox";
+import { keepStop } from "./lib/customerPhoneStops";
 import schema from "./schema";
 
 /**
@@ -742,6 +743,15 @@ describe("agreeing and stopping", () => {
     const { press, stop, stored, t } = await trip();
     await press("s1");
     await stop();
+    await pass(t, 180_000);
+    expect(sent.requests).toHaveLength(0);
+    expect(await stored()).toMatchObject([{ failureCode: "stopped", status: "skipped" }]);
+  });
+
+  test("a STOP kept beside the number, as an older version leaves it: nothing is sent", async () => {
+    const { press, stored, t } = await trip();
+    await press("s1");
+    await t.run((ctx) => keepStop(ctx, PHONE, Date.now() + 1000));
     await pass(t, 180_000);
     expect(sent.requests).toHaveLength(0);
     expect(await stored()).toMatchObject([{ failureCode: "stopped", status: "skipped" }]);

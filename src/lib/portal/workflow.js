@@ -1,3 +1,4 @@
+import { changedParts, hasParts } from "@convex/lib/expenseForm";
 import {
   CONTRACTING_STATUSES,
   PAYMENT_TERMS_BY_QUERY_TYPE,
@@ -88,4 +89,20 @@ export function getExpenseSplitTotal({ cardAmount = 0, cashAmount = 0, epayAmoun
     return Number.isFinite(parsed) ? parsed : 0;
   });
   return parts.reduce((sum, value) => sum + value, 0);
+}
+
+/**
+ * The total an expense form shows: the saved one until a part of it is changed, because a claim can
+ * be saved with a total that its parts do not say. `isSavedAlone` is true where the two differ.
+ */
+export function expenseFormTotal(form) {
+  const sum = getExpenseSplitTotal(form);
+  const saved = Number(form.amount);
+  // After a clash `_saved` holds a colleague's parts, and the total they saved is their sum.
+  const isUntouched =
+    Boolean(form.entityId && form._opened) &&
+    !hasParts(form._saved ?? {}) &&
+    changedParts(form, { ...form, ...form._opened }).length === 0;
+  const isSavedAlone = isUntouched && saved > 0 && saved !== sum;
+  return { isSavedAlone, total: isSavedAlone ? saved : sum };
 }

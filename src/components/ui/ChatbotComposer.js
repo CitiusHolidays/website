@@ -61,7 +61,7 @@ export function ChatbotComposer({
             </button>
           ) : (
             <button
-              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-public-blue text-white transition-[background-color,transform] duration-150 ease-out fine-hover:hover:bg-public-night focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-public-ink/8 disabled:text-public-muted/70 disabled:active:scale-100 motion-reduce:active:scale-100"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-public-blue text-white transition-[background-color,scale] duration-150 ease-out fine-hover:hover:bg-public-night focus-visible:outline-2 focus-visible:outline-public-blue focus-visible:outline-offset-2 active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-public-ink/8 disabled:text-public-muted/70 disabled:active:scale-100 motion-reduce:active:scale-100"
               disabled={!input.trim()}
               type="submit"
               {...sendIconTrigger}

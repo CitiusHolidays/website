@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CHILD_TEST_TIMEOUT_MS, runChild } from "../../test-helpers/runChild";
-import { WRITE_GUARDS } from "../../tools/oxlint/citius/owners";
+import { DELETE_OWNERS, WRITE_GUARDS } from "../../tools/oxlint/citius/owners";
 import {
   CORRECT_CODE,
   KNOWN_ESCAPES,
@@ -31,12 +31,16 @@ const RULES = [
   "calendar-dates",
   "convex-runtime",
   "dead-look",
+  "jumpy-press",
   "linked-identities",
   "one-owner-writes",
+  "own-container",
+  "press-when-off",
   "query-clock",
   "row-currency",
   "silent-failure",
   "trip-end",
+  "unknown-color",
 ];
 const GUARD_NAME = /See docs\/agents\/guards\.md, `([a-z-]+)`\.$/;
 /** The same two reads, on one line and on two. A count must not move when a line is broken. */
@@ -77,6 +81,8 @@ beforeAll(async () => {
       write(path, text);
     }
   }
+  // `jumpy-press` and `press-when-off` ask which Tailwind a project has.
+  write("package.json", JSON.stringify({ devDependencies: { tailwindcss: "4.3.5" } }));
   const plugin = join(ROOT, "tools/oxlint/citius/index.ts");
   const rules = Object.fromEntries(RULES.map((rule) => [`citius/${rule}`, "error"]));
   const settings = {
@@ -111,6 +117,9 @@ describe("Guards stop the faults this project has had", () => {
     if (sample.names) {
       expect(said.join("\n")).toContain(sample.names);
     }
+    if (sample.neverSays) {
+      expect(said.join("\n")).not.toContain(sample.neverSays);
+    }
   });
 });
 
@@ -139,18 +148,66 @@ test("Breaking a line in two does not change how many hits it has", () => {
   expect(heard("two lines", TWO_LINES)).toHaveLength(2);
 });
 
-const FUNCTION_NAME = /\b[a-z]+[A-Z]\w*\b(?!\.ts)/g;
-test("Every function a guard tells somebody to use is there", () => {
-  const folder = join(ROOT, "convex");
-  const code = readdirSync(folder, { recursive: true })
-    .map(String)
-    .filter((path) => path.endsWith(".ts") && !path.includes("_generated"))
-    .map((path) => readFileSync(join(folder, path), "utf8"))
-    .join("\n");
-  const missing = WRITE_GUARDS.flatMap(({ id, instead }) =>
-    (instead.match(FUNCTION_NAME) ?? [])
-      .filter((name) => !new RegExp(`(?:function|const) ${name}\\b`).test(code))
-      .map((name) => `${id}: ${name}`)
+const REGISTERED = /^(?:seen|internal)?(?:Mutation|Query|Action|mutation|query|action)$/;
+
+/** Why a caller in another file could not do as it is told, or null when it can. */
+function callProblem({ file, name }: { file: string; name: string }) {
+  const [root, ...path] = name.split(".");
+  const isReference = path.length > 0;
+  const own = path.at(-1) ?? name;
+  if (isReference && `convex/${path.slice(0, -1).join("/")}.ts` !== file) {
+    return "is not in the file the message names";
+  }
+  const code = existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8") : "";
+  const [, made, asConst] =
+    new RegExp(
+      `^export (?:(async function|function) ${own}\\b|const ${own} = (\\w+|\\())`,
+      "m"
+    ).exec(code) ?? [];
+  if (!(made || asConst)) {
+    return "is not exported from the file the message names";
+  }
+  const isRegistered = REGISTERED.test(asConst ?? "");
+  if (isReference) {
+    const isInternal = asConst?.startsWith("internal") ?? false;
+    return isRegistered && isInternal === (root === "internal") ? null : "has another reference";
+  }
+  return isRegistered ? "is registered with Convex and has to be named by its reference" : null;
+}
+
+const INSTEAD = [
+  ...WRITE_GUARDS.map((guard) => ({ ...guard, of: guard.id })),
+  ...[...DELETE_OWNERS].map(([table, owner]) => ({ ...owner, of: `delete ${table}` })),
+];
+
+test("Every function a guard tells somebody to call can be called from the file it names", () => {
+  const problems = INSTEAD.flatMap(({ calls, of, owner }) =>
+    calls.flatMap(({ file = owner, name }) => {
+      const problem = callProblem({ file, name });
+      return problem ? [`${of}: ${name} ${problem} (${file})`] : [];
+    })
   );
-  expect(missing).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("A function that is not there, not exported or only Convex can call is noticed", () => {
+  const decision = "convex/crm/expenseDecision.ts";
+  const staff = "convex/crm/staff.ts";
+  const wrong = [
+    { file: decision, name: "setExpensePaidBack" },
+    { file: decision, name: "decisionPatch" },
+    { file: staff, name: "linkAuthUserId" },
+    { file: staff, name: "api.crm.staff.linkAuthUserId" },
+    { file: decision, name: "internal.crm.staff.linkAuthUserId" },
+  ];
+  expect(wrong.map((call) => callProblem(call) !== null)).toEqual(wrong.map(() => true));
+});
+
+const FUNCTION_NAME = /\b[a-z]+[A-Z]\w*\b/;
+test("Every guard says what to call, and names no function in passing", () => {
+  for (const { also = "", calls, of } of INSTEAD) {
+    expect([of, calls.length > 0 || also.length > 40]).toEqual([of, true]);
+    const prose = [also, ...calls.map(({ when }) => when)].join(" ");
+    expect([of, FUNCTION_NAME.exec(prose)?.[0]]).toEqual([of, undefined]);
+  }
 });

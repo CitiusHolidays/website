@@ -347,6 +347,15 @@ describe("proving a number", () => {
     expect(sent.messages).toHaveLength(0);
   });
 
+  test("nor to one whose STOP is all that is kept, which is not written down for it", async () => {
+    const { askCode, t } = await trip();
+    await stopFromPhone(t);
+    expect(await askCode()).toEqual({ reason: "number_stopped", status: "refused" });
+    await pass(t);
+    expect(sent.messages).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("customerPhoneContacts").collect())).toEqual([]);
+  });
+
   test("a number nobody proved is forgotten a day after its code", async () => {
     const { askCode, t } = await trip();
     await askCode();

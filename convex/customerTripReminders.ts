@@ -26,6 +26,7 @@ import {
   forgetPhoneContact,
   openContact,
   phoneConsentFailure,
+  phoneStoppedAt,
   recordAccountAgreement,
 } from "./lib/customerPhoneConsent";
 import {
@@ -176,10 +177,10 @@ export const requestCode = mutation({
     if (!dayHasRoom) {
       return refused("too_many");
     }
-    const contact = await openContact(ctx, reading.number, route.channel, now);
-    if (contact.stoppedAt !== undefined) {
+    if ((await phoneStoppedAt(ctx, reading.number)) !== undefined) {
       return refused("number_stopped");
     }
+    const contact = await openContact(ctx, reading.number, route.channel, now);
     const { ok: numberMay } = await limiter.limit(ctx, "phoneCodesPerNumber", {
       key: contact._id,
     });

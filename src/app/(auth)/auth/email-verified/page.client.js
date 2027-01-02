@@ -8,7 +8,7 @@ import AuthShell, { BRAND_NAME } from "@/components/auth/AuthShell";
 import citiusConnectLogo from "@/static/logos/citiusconnect.png";
 
 const PRIMARY_ACTION_CLASS =
-  "group flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0B1026] px-4 py-3 font-medium text-lg text-white transition-[background-color,transform] duration-150 hover:bg-[#1a2c4e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2 active:scale-[0.99]";
+  "group flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0B1026] px-4 py-3 font-medium text-lg text-white transition-[background-color,scale] duration-150 hover:bg-[#1a2c4e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-auth-accent-ink focus-visible:outline-offset-2 active:scale-[0.99]";
 
 // Verification emails carry `?from=`: staff invitations use Citius Connect copy (also the default,
 // for links sent before `from` existed); traveller verification uses Travel Account copy.

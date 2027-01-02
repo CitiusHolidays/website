@@ -4,17 +4,9 @@ import type { MutationCtx } from "../_generated/server";
 import { formatMoney } from "../lib/money";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { firstReviewOf, staffByAuthUserId } from "./expenseApprovers";
-import { assertValidExpenseLifecycle, expenseRejectionReason } from "./expenseLifecycle";
-import {
-  getExpenseApprovalSnapshot,
-  matchesExpenseApprovalRequest,
-  matchesManagerApprovedSnapshot,
-} from "./expensePolicy";
-import {
-  assertExpenseAccess,
-  assertMayDecideExpense,
-  canApproveExpenseAsManager,
-} from "./expenseScope";
+import { expenseRejectionReason } from "./expenseLifecycle";
+import { getExpenseApprovalSnapshot, matchesExpenseApprovalRequest } from "./expensePolicy";
+import { assertExpenseAccess, canApproveExpenseAsManager } from "./expenseScope";
 import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
 import {
   createActivity,
@@ -28,7 +20,7 @@ import {
 } from "./lib";
 import { insertWithE2eOwnership, patchWithE2eOwnership } from "./lib/e2eOwnership";
 
-async function notifyExpenseSubmitter(
+export async function notifyExpenseSubmitter(
   ctx: MutationCtx,
   expense: Doc<"expenseEntries">,
   input: WorkflowNotificationPlan["content"]
@@ -90,33 +82,6 @@ async function createFinanceExpenseApproval(
     emailTargets: { kind: "roles", roles: recipientRoles },
   });
   return { id: expenseId };
-}
-
-async function requireCurrentExpenseApprovalRequest(
-  ctx: MutationCtx,
-  expenseId: Id<"expenseEntries">,
-  expense: Doc<"expenseEntries">
-) {
-  if (!matchesManagerApprovedSnapshot(expense)) {
-    throw new ConvexError(
-      "This expense changed after the manager approved it, so you cannot decide on it. Ask the person who claimed it to submit it again."
-    );
-  }
-  const approvalRows = await ctx.db
-    .query("approvalRequests")
-    .withIndex("by_entity", (q) => q.eq("entityType", "expense").eq("entityId", expenseId))
-    .collect();
-  if (
-    !approvalRows.some(
-      (approval) =>
-        approval.status === "Pending" && matchesExpenseApprovalRequest(expense, approval)
-    )
-  ) {
-    throw new ConvexError(
-      "You cannot decide on this expense, because what was sent to Finance is out of date. Ask the person who claimed it to open it, change what is needed and submit it again."
-    );
-  }
-  return approvalRows;
 }
 
 export async function handleSubmitExpenseForApproval(
@@ -272,157 +237,4 @@ export async function handleDecideExpenseManager(
     });
   }
   return { id: expenseId };
-}
-
-export async function handleDecideExpenseFinance(
-  ctx: MutationCtx,
-  args: {
-    decisionNote?: string;
-    expenseId: string;
-    reimbursementStatus?: "Not Submitted" | "Pending" | "Reimbursed";
-    status: "Approved" | "Rejected";
-  }
-) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.APPROVE_EXPENSES,
-    PERMISSIONS.MANAGE_FINANCE,
-  ]);
-  const expenseId = ctx.db.normalizeId("expenseEntries", args.expenseId);
-  if (!expenseId) {
-    throw new ConvexError("Invalid expense id");
-  }
-  const expense = await ctx.db.get("expenseEntries", expenseId);
-  if (!expense) {
-    throw new ConvexError("Expense not found");
-  }
-  if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
-    throw new ConvexError("Manager approval is required before Finance approval");
-  }
-  await assertMayDecideExpense(ctx, access, expense);
-  const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, expenseId, expense);
-  const rejectionReason = expenseRejectionReason(args.status, args.decisionNote);
-  const now = Date.now();
-  const reimbursementStatus =
-    args.reimbursementStatus ?? (args.status === "Approved" ? "Pending" : "Not Submitted");
-  assertValidExpenseLifecycle(args.status, reimbursementStatus);
-  await patchWithE2eOwnership(ctx, "expenseEntries", expenseId, {
-    approvalStatus: args.status,
-    financeReviewedAt: now,
-    financeReviewedBy: access.authUserId ?? "unknown",
-    financeReviewedByName: access.name,
-    financeReviewStatus: args.status,
-    reimbursementStatus,
-    rejectionReason,
-    updatedAt: now,
-  });
-  await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseId);
-  await Promise.all(
-    approvalRows.flatMap((approval) =>
-      approval.status === "Pending"
-        ? [
-            patchWithE2eOwnership(ctx, "approvalRequests", approval._id, {
-              decidedAt: now,
-              decidedBy: access.authUserId ?? "unknown",
-              decidedByName: access.name,
-              decisionNote: args.decisionNote?.trim() || "",
-              status: args.status,
-              updatedAt: now,
-            }),
-          ]
-        : []
-    )
-  );
-  await Promise.all(
-    approvalRows.flatMap((approval) =>
-      approval.status === "Pending"
-        ? [scheduleCrmMetricSync(ctx, "approvalRequests", String(approval._id))]
-        : []
-    )
-  );
-  await createActivity(ctx, access, {
-    action: `finance_${args.status.toLowerCase()}`,
-    entityId: expenseId,
-    entityType: "expense",
-    message: `Expense finance review ${args.status.toLowerCase()}`,
-  });
-  await notifyExpenseSubmitter(ctx, expense, {
-    body: `${expense.category} expense was ${args.status.toLowerCase()} by Finance.${rejectionReason ? ` Reason: ${rejectionReason}` : ""}`,
-    entityId: expenseId,
-    entityType: "expense",
-    title: `Expense ${args.status.toLowerCase()}`,
-  });
-  return { id: expenseId };
-}
-
-export async function handleUpdateExpenseStatus(
-  ctx: MutationCtx,
-  args: {
-    approvalStatus: "Pending" | "Approved" | "Rejected";
-    expenseId: string;
-    reimbursementStatus: "Not Submitted" | "Pending" | "Reimbursed";
-  }
-) {
-  const access = await requireAnyPermission(ctx, [
-    PERMISSIONS.APPROVE_EXPENSES,
-    PERMISSIONS.MANAGE_FINANCE,
-  ]);
-  const id = ctx.db.normalizeId("expenseEntries", args.expenseId);
-  if (!id) {
-    throw new ConvexError("Invalid expense id");
-  }
-  const expense = await ctx.db.get("expenseEntries", id);
-  if (!expense) {
-    throw new ConvexError("Expense not found");
-  }
-  if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
-    throw new ConvexError("Manager approval is required before Finance approval");
-  }
-  await assertMayDecideExpense(ctx, access, expense);
-  const approvalRows = await requireCurrentExpenseApprovalRequest(ctx, id, expense);
-  assertValidExpenseLifecycle(args.approvalStatus, args.reimbursementStatus);
-  const now = Date.now();
-  const expensePatch: RuntimeObject = {
-    approvalStatus: args.approvalStatus,
-    financeReviewStatus: args.approvalStatus === "Pending" ? "Pending" : args.approvalStatus,
-    reimbursementStatus: args.reimbursementStatus,
-    updatedAt: now,
-  };
-  if (args.approvalStatus !== "Pending") {
-    expensePatch.financeReviewedBy = access.authUserId;
-    expensePatch.financeReviewedByName = access.name;
-    expensePatch.financeReviewedAt = now;
-  }
-  await patchWithE2eOwnership(ctx, "expenseEntries", id, expensePatch);
-  await scheduleFinanceMetricSync(ctx, "expenseEntries", id);
-  await Promise.all(
-    approvalRows.flatMap((approval) => {
-      if (approval.status !== "Pending") {
-        return [];
-      }
-      const approvalPatch: RuntimeObject = {
-        status: args.approvalStatus === "Pending" ? "Pending" : args.approvalStatus,
-        updatedAt: now,
-      };
-      if (args.approvalStatus !== "Pending") {
-        approvalPatch.decidedBy = access.authUserId;
-        approvalPatch.decidedByName = access.name;
-        approvalPatch.decidedAt = now;
-      }
-      return [patchWithE2eOwnership(ctx, "approvalRequests", approval._id, approvalPatch)];
-    })
-  );
-  await Promise.all(
-    approvalRows.flatMap((approval) =>
-      approval.status === "Pending"
-        ? [scheduleCrmMetricSync(ctx, "approvalRequests", String(approval._id))]
-        : []
-    )
-  );
-  await createActivity(ctx, access, {
-    action: "status_updated",
-    entityId: id,
-    entityType: "expense",
-    message: `Expense ${args.approvalStatus.toLowerCase()}`,
-  });
-  return { id };
 }

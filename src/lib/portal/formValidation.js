@@ -1,4 +1,5 @@
 import { PARENTAL_CONSENT_NOTE_MAX_LENGTH } from "@convex/crm/travellerGuardianPolicy";
+import { expenseProblems } from "@convex/lib/expenseForm";
 import { PORTAL_PERMISSIONS as P, TICKETING_SCOPE_OPTIONS } from "@/lib/portal/constants";
 import { getDateRangeError } from "@/lib/portal/dateValidation";
 import { canHeadAssignQueryTeams, isSalesQueryAssigner } from "@/lib/portal/permissions";
@@ -6,7 +7,6 @@ import {
   isProposalPricingComplete,
   PROPOSAL_HANDOFF_TO_SALES_ERROR,
 } from "@/lib/portal/proposalPricing";
-import { getExpenseSplitTotal } from "@/lib/portal/workflow";
 
 /**
  * @typedef {{ access?: unknown, has?: (permission: string) => boolean, jobCardModals?: ReadonlySet<string> }} ModalFormDeps
@@ -298,20 +298,11 @@ function validateExpense(form, problems) {
   if (form.expenseType === "jobCard") {
     requireText(problems, form, "jobCardId", "Select Job Card.");
   }
-  requireText(problems, form, "expenseDate", "Enter Expense Date.");
-  requireText(problems, form, "category", "Select Category.");
-  requireText(problems, form, "paidBy", "Enter Paid By.");
-  refuseNegative(problems, form, "cardAmount", "Card Amount");
-  refuseNegative(problems, form, "cashAmount", "Cash Amount");
-  refuseNegative(problems, form, "epayAmount", "E-Pay Amount");
-  const total = getExpenseSplitTotal({
-    cardAmount: form.cardAmount,
-    cashAmount: form.cashAmount,
-    epayAmount: form.epayAmount,
-  });
-  const negative = ["cardAmount", "cashAmount", "epayAmount"].some((name) => problems.fields[name]);
-  if (total <= 0 && !negative) {
-    problems.field("cardAmount", "Enter at least one expense amount greater than zero.");
+  // A saved claim is checked where it was changed. The total is worked out from the parts.
+  const saved =
+    form.entityId && form._opened ? { ...form, ...form._opened, ...form._saved } : undefined;
+  for (const { field, message } of expenseProblems({ ...form, amount: undefined }, saved)) {
+    problems.field(field, message);
   }
 }
 

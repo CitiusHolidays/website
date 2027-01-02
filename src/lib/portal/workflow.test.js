@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  expenseFormTotal,
   getExpenseSplitTotal,
   getPaymentTermForQueryType,
   getPipelineBuckets,
@@ -59,5 +60,27 @@ describe("Portal workflow helpers", () => {
     expect(getExpenseSplitTotal({ cardAmount: "", cashAmount: null, epayAmount: undefined })).toBe(
       0
     );
+  });
+
+  test("An open expense shows its saved total until a part of it is changed", () => {
+    const none = { cardAmount: "0", cashAmount: "0", epayAmount: "0" };
+    const open = (now, opened = {}) =>
+      expenseFormTotal({ ...none, amount: "500", entityId: "e", ...now, _opened: opened });
+    const saved = { isSavedAlone: true, total: 500 };
+    expect(open({})).toEqual(saved);
+    expect(open({ currency: "USD" }, { currency: "INR" })).toEqual(saved);
+    expect(open({ cashAmount: "" }, { cashAmount: "0" })).toEqual(saved);
+    expect(open({ cashAmount: "200" })).toEqual(saved);
+    expect(open({ cashAmount: "200" }, { cashAmount: "0" })).toEqual({
+      isSavedAlone: false,
+      total: 200,
+    });
+    // A colleague saved a part meanwhile.
+    expect(open({ _saved: { cashAmount: 70 }, cashAmount: "70" })).toEqual({
+      isSavedAlone: false,
+      total: 70,
+    });
+    expect(open({ amount: "0" })).toEqual({ isSavedAlone: false, total: 0 });
+    expect(expenseFormTotal({ amount: "500", cashAmount: "20" }).total).toBe(20);
   });
 });

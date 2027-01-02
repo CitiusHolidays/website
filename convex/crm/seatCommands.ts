@@ -34,6 +34,8 @@ export async function updateTravellerTicketSeats(
   ctx: MutationCtx,
   args: {
     jobCardId: Id<"jobCards">;
+    /** A ticket that keeps the seat it has. */
+    keeps?: (ticket: Doc<"tickets">) => boolean;
     pnrId?: Id<"pnrs">;
     seatNumber: string;
     travellerId: Id<"travellers">;
@@ -52,7 +54,9 @@ export async function updateTravellerTicketSeats(
   if (held.some((ticket) => ticket.jobCardId !== args.jobCardId)) {
     throw new ConvexError("Traveller ticket relation crosses the selected Job Card");
   }
-  const tickets = held.filter(({ pnrId }) => onSamePnr(pnrId, args.pnrId));
+  const tickets = held.filter(
+    (ticket) => onSamePnr(ticket.pnrId, args.pnrId) && !args.keeps?.(ticket)
+  );
   await Promise.all(
     tickets.map(async (ticket) => {
       await ctx.db.patch("tickets", ticket._id, {
@@ -101,11 +105,19 @@ async function releaseTicketSeat(ctx: MutationCtx, seat: Doc<"seatAllocations">,
   );
 }
 
-/** Brings the tickets in line with a seat row that was just written, and keeps the PNR's seats apart. */
+/**
+ * Brings the tickets in line with a seat row that was just written, and keeps the PNR's seats apart.
+ * An edit that does not say the seat (`saysSeat`) leaves the tickets that had it from this row alone:
+ * another seat on them was typed there since.
+ */
 async function applySeatToTickets(
   ctx: MutationCtx,
   id: Id<"seatAllocations">,
-  { now, previous }: { now: number; previous?: Doc<"seatAllocations"> }
+  {
+    now,
+    previous,
+    saysSeat = true,
+  }: { now: number; previous?: Doc<"seatAllocations">; saysSeat?: boolean }
 ) {
   if (previous) {
     await releaseTicketSeat(ctx, previous, now);
@@ -119,6 +131,11 @@ async function applySeatToTickets(
     travellerId && seat.status === "Assigned"
       ? await updateTravellerTicketSeats(ctx, {
           jobCardId,
+          keeps: (ticket) =>
+            !saysSeat &&
+            previous?.status === "Assigned" &&
+            previous.travellerId === travellerId &&
+            onSamePnr(ticket.pnrId, previous.pnrId),
           pnrId,
           seatNumber,
           travellerId,
@@ -251,7 +268,8 @@ export async function handleUpdateSeatAllocation(
   }
 
   await ctx.db.patch("seatAllocations", id, patch);
-  await applySeatToTickets(ctx, id, { now, previous: seat });
+  const saysSeat = args.seatNumber !== undefined;
+  await applySeatToTickets(ctx, id, { now, previous: seat, saysSeat });
 
   await createActivity(ctx, access, {
     action: "updated",

@@ -318,10 +318,11 @@ describe("deciding an expense", () => {
       reimbursementStatus: "Not Submitted" | "Pending" | "Reimbursed"
     ) =>
       outcome(
-        finance.actor.mutation(api.crm.finance.updateExpenseStatus, {
-          approvalStatus,
+        finance.actor.mutation(api.crm.finance.decideExpenseFinance, {
+          decisionNote: "Synthetic reason",
           expenseId,
           reimbursementStatus,
+          status: approvalStatus,
         })
       );
     const managerApproves = () =>

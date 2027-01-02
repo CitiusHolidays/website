@@ -10,6 +10,7 @@ import {
   endTravellerAppAccess,
 } from "../customerTripInvites";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { forgetTravellerPhones } from "../lib/customerPhoneConsent";
 import { forgetHeldTraveller } from "../lib/customerTripAccessHolds";
 import { guestContactArgs, guestContactPatch } from "../lib/guestContacts";
 import { resolveRoomCategory } from "../lib/roomTypes";
@@ -1732,6 +1733,7 @@ export async function deleteTravellerRecord(
     forgetConsentTurns(ctx, traveller.jobCardId, [travellerId]),
     forgetKeptOf(ctx, [travellerId]),
     forgetScannedDetails(ctx, { guestLeaves: true, passports, traveller }),
+    forgetTravellerPhones(ctx, traveller),
     forgetTripPassports(ctx, travellerId),
     forgetVisaDeskNote(ctx, travellerId),
     ctx.scheduler.runAfter(0, internal.crm.travellers.continueTravellerCleanup, {

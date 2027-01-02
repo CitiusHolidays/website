@@ -116,3 +116,35 @@ export async function hasExpenseApprovalHistory(
     .first();
   return Boolean(approval);
 }
+
+/** How the history names it. */
+export const PAID_BACK_ACTION = "paid_back";
+
+/**
+ * Why this expense cannot be marked as paid back, or that taken back, or null. It says what the
+ * expense is now, for somebody who still looks at an older screen.
+ */
+export function paidBackRefusal(
+  expense: Pick<
+    Doc<"expenseEntries">,
+    "approvalStatus" | "managerReviewStatus" | "reimbursementStatus"
+  >,
+  paidBack: boolean
+) {
+  const isPaidBack = expense.reimbursementStatus === "Reimbursed";
+  if (expense.approvalStatus === "Rejected") {
+    return "This expense was rejected, so it cannot be paid back.";
+  }
+  if (expense.approvalStatus !== "Approved") {
+    return "This expense is not approved yet, so it cannot be paid back.";
+  }
+  if (expense.managerReviewStatus !== "Approved") {
+    return "This expense was never approved by a manager, so it cannot be paid back.";
+  }
+  if (isPaidBack === paidBack) {
+    return paidBack
+      ? "This expense is already marked as paid back."
+      : "This expense is not marked as paid back.";
+  }
+  return null;
+}

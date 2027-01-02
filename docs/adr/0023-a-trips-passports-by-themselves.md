@@ -100,7 +100,9 @@ what was read, and the traveller made from it unless staff worked on them. It ne
 adds passports, and is logged. A file somebody put into the folder themselves is never deleted by it.
 
 Undo gives back what was there before. It is refused once somebody changed or checked the details,
-and it keeps a traveller on whom more hangs than the passport.
+and it keeps a traveller on whom more hangs than the passport. The minor mark it set goes, unless staff
+recorded a guardian or a parental consent since: then all three stay. When the birth date from before is an
+adult's, all three go.
 
 ### Told once
 

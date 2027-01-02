@@ -57,6 +57,7 @@ async function project() {
   await git("init", "-q");
   write("convex/old.ts", "export const day = (at: number) => at;\n".repeat(5));
   write("public/logo.png", "picture");
+  write("src/app/globals.css", "@theme { --color-brand-dark: #1a2c4e; }\n");
   write(
     LIST,
     `${JSON.stringify({ "utc-day": { "convex/old.ts": { count: 2, reason: "Old" } } }, null, 2)}\n`
@@ -79,6 +80,8 @@ test(
     expect(readFileSync(join(copy, "convex/new.ts"), "utf8")).toBe("staged\n");
     expect(() => readFileSync(join(copy, "convex/unknown.ts"))).toThrow();
     expect(() => readFileSync(join(copy, "public/logo.png"))).toThrow();
+    // Without the theme no color is unknown, and that guard says nothing at a commit.
+    expect(readFileSync(join(copy, "src/app/globals.css"), "utf8")).toContain("--color-brand-dark");
   },
   CHILD_TEST_TIMEOUT_MS
 );

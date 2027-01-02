@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { fromPartial } from "@total-typescript/shoehorn";
+import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import type { PortalExpenseListRow } from "../../portalViewTypes";
-import { type ExpenseCommands, expenseDecisions } from "./expenseSteps";
+import { type ExpenseCommands, expenseDecisions, paidBackStep } from "./expenseSteps";
 
 const steps = (row: Partial<PortalExpenseListRow>) =>
   expenseDecisions(fromPartial({ id: "expense", ...row }), fromPartial<ExpenseCommands>({})).map(
@@ -24,4 +24,29 @@ test("A draft keeps Submit for its claimant only, and one under approval has non
   expect(steps({ approvalStatus: "Pending", canSubmit: false })).toEqual([]);
   expect(steps({ approvalStatus: "Pending", submittedForApprovalAt })).toEqual([]);
   expect(steps({ approvalStatus: "Approved", submittedForApprovalAt })).toEqual([]);
+});
+
+interface Sent {
+  expenseId: string;
+  paidBack: boolean;
+}
+
+test("Only who the server lets is offered to say it was paid back, and then to take it back", async () => {
+  const sent: Sent[] = [];
+  const commands = fromAny<Parameters<typeof paidBackStep>[1], object>({
+    setExpensePaidBack: (args: Sent) => Promise.resolve(sent.push(args)),
+  });
+  const step = (row: Partial<PortalExpenseListRow>) =>
+    paidBackStep(fromPartial({ id: "expense", ...row }), commands);
+  const approved = { approvalStatus: "Approved", reimbursementStatus: "Pending" };
+  expect(step(approved)).toBeNull();
+  const mark = step({ ...approved, canSetPaidBack: true });
+  const takeBack = step({ canSetPaidBack: true, reimbursementStatus: "Reimbursed" });
+  expect([mark?.label, takeBack?.label]).toEqual(["Mark as paid back", "Not paid back yet"]);
+  await mark?.save();
+  await takeBack?.save();
+  expect(sent).toEqual([
+    { expenseId: "expense", paidBack: true },
+    { expenseId: "expense", paidBack: false },
+  ]);
 });

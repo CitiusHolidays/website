@@ -1596,12 +1596,12 @@ describe("Money of the trip names no group", () => {
         actor.mutation(f.decideExpenseFinance, { expenseId, status: "Approved" }),
     ],
     [
-      "finance.updateExpenseStatus",
+      "finance.decideExpenseFinance, paid back at once",
       ({ actor, expenseId }) =>
-        actor.mutation(f.updateExpenseStatus, {
-          approvalStatus: "Approved",
+        actor.mutation(f.decideExpenseFinance, {
           expenseId,
-          reimbursementStatus: "Pending",
+          reimbursementStatus: "Reimbursed",
+          status: "Approved",
         }),
     ],
     [
@@ -1634,6 +1634,19 @@ describe("Money of the trip names no group", () => {
     expect(await actor.query(f.getExpenseListRow, { expenseId })).toMatchObject({
       canApproveFinance: offered,
     });
+  });
+
+  test.each([
+    ["oneGroup", false],
+    ["wholeTrip", true],
+  ] as const)("that it was paid back is offered as it is accepted: %s", async (who, offered) => {
+    const { actor, expenseId, t } = await accounts(who);
+    await t.run((ctx) => ctx.db.patch("expenseEntries", expenseId, { approvalStatus: "Approved" }));
+    const row = await actor.query(f.getExpenseListRow, { expenseId });
+    expect(row?.canSetPaidBack).toBe(offered);
+    expect(await outcome(actor.mutation(f.setExpensePaidBack, { expenseId, paidBack: true }))).toBe(
+      offered ? "saved" : NO
+    );
   });
 
   test("who may manage every expense decides on the trip's, also with one group", async () => {

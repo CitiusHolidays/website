@@ -310,6 +310,8 @@ export const APPROVAL_STATUSES = ["Pending", "Approved", "Rejected", "Needs Info
 export const EXPENSE_APPROVAL_STATUSES = ["Pending", "Approved", "Rejected", "Needs Info"];
 export const LEAVE_STATUSES = ["Pending", "Approved", "Rejected"];
 export const REIMBURSEMENT_STATUSES = ["Not Submitted", "Pending", "Reimbursed"];
+/** How a reimbursement status reads on screen. */
+export const reimbursementText = (status) => (status === "Reimbursed" ? "Paid back" : status);
 // Group labels and order are presentation only. Access is decided per item by
 // `navItemAllowed` and `canAccessPage` in ./permissions.js, and a group renders
 // only when at least one of its items is allowed. Order (2026-11-05): Overview,

@@ -1,5 +1,6 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { expenseAmountProblems } from "../lib/expenseForm";
 import { isDirectorOrAdmin, isExternalTourManagerStaff, type PortalAccess } from "./lib";
 
 type Staff = Doc<"staffUsers">;
@@ -31,6 +32,11 @@ export async function firstReviewOf(
   access: PortalAccess,
   expense: Doc<"expenseEntries">
 ): Promise<FirstReview> {
+  const [wrong] = expenseAmountProblems(expense);
+  if (wrong) {
+    // Only an expense from before the server checked amounts can be for nothing.
+    return { manager: null, missing: wrong.message };
+  }
   const submitter =
     (await staffByAuthUserId(ctx, expense.createdBy)) ??
     (access.staffId ? await ctx.db.get("staffUsers", access.staffId) : null);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PortalValidationError, validateModalForm } from "./formValidation.js";
+import { modalFieldProblems, PortalValidationError, validateModalForm } from "./formValidation.js";
 
 describe("ValidateModalForm", () => {
   test("Rejects inverted travel dates on queries", () => {
@@ -165,5 +165,33 @@ describe("ValidateModalForm", () => {
         decisionNote: "",
       })
     ).not.toThrow();
+  });
+
+  test("An open expense is checked only where it was changed", () => {
+    const old = {
+      amount: "0",
+      cardAmount: "0",
+      cashAmount: "0",
+      category: "Meals",
+      entityId: "expense_1",
+      epayAmount: "0",
+      expenseDate: "2026-06-15",
+      expenseType: "office",
+      paidBy: "Staff",
+    };
+    const problems = (now, opened) =>
+      modalFieldProblems("expense", { ...old, ...now, _opened: opened });
+    const nothing = { cardAmount: "Enter at least one expense amount greater than zero." };
+    expect(problems({ particulars: "Lunch" }, { particulars: "" })).toEqual({});
+    expect(problems({}, { cashAmount: "0" })).toEqual({});
+    expect(problems({ cashAmount: "" }, { cashAmount: "100" })).toEqual(nothing);
+    expect(problems({ cashAmount: "-500" }, { cashAmount: "0" })).toEqual({
+      cashAmount: "Cash Amount cannot be negative.",
+    });
+    expect(problems({ category: "" }, { category: "Meals" })).toEqual({
+      category: "Select Category.",
+    });
+    // A new expense is checked whole.
+    expect(modalFieldProblems("expense", { ...old, _opened: {}, entityId: "" })).toEqual(nothing);
   });
 });

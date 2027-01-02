@@ -118,12 +118,20 @@ export const RECORD_ACTIONS = {
     },
   },
   query: {
-    assign: {
+    "assign-contracting": {
       save: (ctx, queryId, { contracting }) =>
         ctx.runMutation(api.crm.queries.assignQueryTeams, {
           contractingStaffId: contracting.id,
           queryId,
           ticketingScope: "Domestic",
+        }),
+    },
+    "assign-ticketing": {
+      save: (ctx, queryId, { ticketing }) =>
+        ctx.runMutation(api.crm.queries.assignQueryTeams, {
+          queryId,
+          ticketingScope: "Domestic",
+          ticketingStaffId: ticketing.id,
         }),
     },
     decision: {
@@ -161,6 +169,7 @@ export const ACTIONS_WITHOUT_A_SAVE = {
   jobCard: { copy: "copies the code", files: "opens the files, which have rules of their own" },
   leave: {},
   query: {
+    assign: "opens one form for both teams: assign-contracting and assign-ticketing are tried",
     files: "opens the files, which have rules of their own",
     itinerary: "opens the itinerary files, which have rules of their own",
   },

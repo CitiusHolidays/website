@@ -1,6 +1,7 @@
 import { api } from "@convex/_generated/api";
 import type { MutationCtx } from "@convex/_generated/server";
 import { getPortalAccess } from "@convex/crm/lib/staffAccess";
+import { queryTeamChoices } from "@/lib/portal/permissions";
 import { jobCardRecordActions } from "../jobCard/jobCardRecordActions";
 import { approvalActions } from "../record/approval/approvalRecordModel";
 import { invoiceActions } from "../record/invoice/invoiceRecordModel";
@@ -76,8 +77,20 @@ const SCREENS = {
 const APPROVAL_STAGES = new Set(["final", "head", "hr"]);
 const savedAs = (id: string) => (APPROVAL_STAGES.has(id) ? "approve" : id);
 
+/** Assign teams is one button with a choice per team, and each choice is a save of its own here. */
+function choicesOf(id: string, kind: RecordKind, access: Access) {
+  if (!(kind === "query" && id === "assign")) {
+    return [savedAs(id)];
+  }
+  const { contracting, ticketing } = queryTeamChoices(access);
+  return [contracting && "assign-contracting", ticketing && "assign-ticketing"].filter(
+    (choice) => choice !== false
+  );
+}
+
 export async function offeredActions(ctx: MutationCtx, kind: RecordKind, id: string) {
-  const screen = await SCREENS[kind](ctx, id, await getPortalAccess(ctx));
+  const access = await getPortalAccess(ctx);
+  const screen = await SCREENS[kind](ctx, id, access);
   if (!screen) {
     return null;
   }
@@ -87,6 +100,6 @@ export async function offeredActions(ctx: MutationCtx, kind: RecordKind, id: str
     allowed: new Set(
       Object.entries(screen.row).flatMap(([field, value]) => (value === true ? [field] : []))
     ),
-    ids: [main, ...menu].flatMap((action) => (action ? [savedAs(action.id)] : [])),
+    ids: [main, ...menu].flatMap((action) => (action ? choicesOf(action.id, kind, access) : [])),
   };
 }

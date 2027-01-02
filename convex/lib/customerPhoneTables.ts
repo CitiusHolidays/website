@@ -48,6 +48,7 @@ export const customerPhoneTables = {
     wording: v.string(),
   })
     .index("by_contactId", ["contactId"])
+    .index("by_contactId_and_action_and_at", ["contactId", "action", "at"])
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId_and_contactId_and_channel_and_at", [
       "travellerId",
@@ -138,6 +139,15 @@ export const customerPhoneTables = {
     .index("by_providerMessageId", ["providerMessageId"])
     .index("by_reminderId_and_planId", ["reminderId", "planId"])
     .index("by_travellerId", ["travellerId"]),
+
+  /**
+   * The STOP of a number nobody here has any more, since its Traveller was deleted
+   * (`customerPhoneStops`). It holds no number: only the keyed hash that finds it again.
+   */
+  customerPhoneStops: defineTable({
+    phoneHash: v.string(),
+    stoppedAt: v.number(),
+  }).index("by_phoneHash", ["phoneHash"]),
 
   /** A customer's choice, per trip in their Travel Account, to hear of a new day plan by phone. */
   customerTripReminders: defineTable({

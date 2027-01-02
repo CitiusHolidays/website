@@ -41,7 +41,7 @@ export default function PublicContactCta({
   return (
     <Link
       className={cn(
-        "group motion-reduce-spatial inline-flex w-fit items-center justify-center rounded-full border font-semibold transition-[transform,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-3 active:scale-[0.98]",
+        "group motion-reduce-spatial inline-flex w-fit items-center justify-center rounded-full border font-semibold transition-[scale,background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:outline-2 focus-visible:outline-public-orange focus-visible:outline-offset-3 active:scale-[0.98]",
         sizeClasses[size],
         toneClasses[tone],
         className

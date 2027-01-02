@@ -213,7 +213,7 @@ export function GalleryViewer({ images = EMPTY_IMAGES, viewer }) {
             </div>
             <button
               aria-label="Close gallery"
-              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,transform] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,scale] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95"
               onClick={close}
               ref={closeButtonRef}
               type="button"
@@ -226,7 +226,7 @@ export function GalleryViewer({ images = EMPTY_IMAGES, viewer }) {
           <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-[minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-rows-1 sm:gap-5">
             <button
               aria-label="Previous image"
-              className="col-start-1 row-start-2 inline-flex min-h-11 min-w-16 items-center justify-center justify-self-end rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,transform] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95 sm:col-start-1 sm:row-start-1 sm:min-h-12 sm:min-w-12"
+              className="col-start-1 row-start-2 inline-flex min-h-11 min-w-16 items-center justify-center justify-self-end rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,scale] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95 sm:col-start-1 sm:row-start-1 sm:min-h-12 sm:min-w-12"
               onClick={handlePrev}
               type="button"
               {...previousIconTrigger}
@@ -284,7 +284,7 @@ export function GalleryViewer({ images = EMPTY_IMAGES, viewer }) {
 
             <button
               aria-label="Next image"
-              className="col-start-2 row-start-2 inline-flex min-h-11 min-w-16 items-center justify-center justify-self-start rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,transform] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95 sm:col-start-3 sm:row-start-1 sm:min-h-12 sm:min-w-12"
+              className="col-start-2 row-start-2 inline-flex min-h-11 min-w-16 items-center justify-center justify-self-start rounded-full border border-white/15 bg-white/5 text-white transition-[background-color,scale] duration-200 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2 active:scale-95 sm:col-start-3 sm:row-start-1 sm:min-h-12 sm:min-w-12"
               onClick={handleNext}
               type="button"
               {...nextIconTrigger}

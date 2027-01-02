@@ -1,5 +1,5 @@
 import type { ESTree, SourceCode } from "@oxlint/plugins";
-import { ANY_TABLE_WRITERS, DELETE_OWNERS, WRITE_GUARDS } from "../owners.ts";
+import { ANY_TABLE_WRITERS, DELETE_OWNERS, sayInstead, WRITE_GUARDS } from "../owners.ts";
 import { GUARDS_PAGE, guardRule } from "../shared/allowances.ts";
 import {
   type AstNode,
@@ -71,11 +71,11 @@ export const oneOwnerWritesRule = guardRule(
       detached:
         "Call `ctx.db.patch(...)` where the write happens instead of storing or passing the method: a guard cannot see which table a stored method writes. See {{page}}, `{{guard}}`.",
       deletePath:
-        "This is a second way to delete a `{{table}}` record. Only {{owner}} may, because what belongs to the record goes with it there. Call the delete in that file. See {{page}}, `{{guard}}`.",
+        "This is a second way to delete a `{{table}}` record, and it leaves behind what belongs to the record. {{instead}} See {{page}}, `{{guard}}`.",
       hidden:
         "This write to `{{table}}` hides its fields, and `{{table}}` holds {{what}} ({{fields}}), which only {{owner}} may write. Write the fields out here, or build the value in this file, so the guard can read it. See {{page}}, `{{guard}}`.",
       secondPath:
-        "This is a second way to write {{what}} (`{{table}}.{{fields}}`). Only {{owner}} may, because it keeps the rules that go with it. Use {{instead}}. See {{page}}, `{{guard}}`.",
+        "This is a second way to write {{what}} (`{{table}}.{{fields}}`). Only {{owner}} may, because it keeps the rules that go with it. {{instead}} See {{page}}, `{{guard}}`.",
       unnamedTable:
         "Name the table in this write, as `ctx.db.{{method}}(\"travellers\", id, ...)`. Without the name no guard can tell what is written. See {{page}}, `{{guard}}`.",
     },
@@ -151,7 +151,7 @@ export const oneOwnerWritesRule = guardRule(
           return field_ && !(isInsert && isBlank(field_));
         });
         const data = {
-          instead: guard.instead,
+          instead: sayInstead(guard),
           owner: guard.owner,
           page: GUARDS_PAGE,
           table: tableName,
@@ -195,8 +195,8 @@ export const oneOwnerWritesRule = guardRule(
             return;
           }
           const owner = tableName ? DELETE_OWNERS.get(tableName) : undefined;
-          if (tableName && owner && owner !== path()) {
-            const data = { owner, page: GUARDS_PAGE, table: tableName };
+          if (tableName && owner && owner.owner !== path()) {
+            const data = { instead: sayInstead(owner), page: GUARDS_PAGE, table: tableName };
             report({ data, guard: "record-deletes", messageId: "deletePath", node });
           }
           return;

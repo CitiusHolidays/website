@@ -721,6 +721,10 @@ Rejecting an expense needs a short reason, from the manager, from Finance and on
 
 An expense that is rejected, or that Finance sends back with Request Details, is the claimant's again. Any edit, the notes and the date included, makes it ready to submit, and the claimant can also submit a rejected expense as it is. Either way it goes through the manager and Finance from the start. An approved or reimbursed expense cannot be submitted again.
 
+Every decision of Finance on an expense, from Expenses or from Approvals, is written by `convex/crm/expenseDecision.ts`. Whoever may decide an expense for Finance can also open it once it is approved and press **Mark as paid back**; **Not paid back yet**, in the menu, takes that back after a mistake. It is stored as `reimbursementStatus: "Reimbursed"` and shown as "Paid back", with who and when on the open expense, also to the person who claimed it. Each press is a line in the history. No money moves and nobody is sent a message. In everything else a paid back expense is an approved one.
+
+The form and the server check an expense by the same rules, in `convex/lib/expenseForm.ts`: a date, a category, who paid, and an amount above zero with no part below zero. An edit checks only what it changes, so an older expense of 0 can still get a note, but it cannot be submitted before it has an amount.
+
 Expense form labels should use Category with the `Select category...` placeholder. Do not reintroduce Expense Head terminology in portal forms.
 
 ## Recovery

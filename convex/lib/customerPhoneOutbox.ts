@@ -2,7 +2,12 @@ import { makeFunctionReference } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { resolveOperationalControl } from "../crm/lib/operationalControls";
-import { phoneConsentFailure, phoneContact, travellerAgreedAt } from "./customerPhoneConsent";
+import {
+  phoneConsentFailure,
+  phoneContact,
+  phoneStoppedAt,
+  travellerAgreedAt,
+} from "./customerPhoneConsent";
 import type { PhoneChannel } from "./phoneCountries";
 import { phoneRoute, readPhoneNumber } from "./phoneNumber";
 import { type PhoneTemplate, sentSettings } from "./sentSettings";
@@ -77,7 +82,8 @@ export async function reachablePhone(ctx: Ctx, raw: string | undefined, agreedAt
   }
   const contact = await phoneContact(ctx, reading.number);
   if (!contact) {
-    return { failure: "no_agreement" as const };
+    const isStopped = (await phoneStoppedAt(ctx, reading.number)) !== undefined;
+    return { failure: isStopped ? ("stopped" as const) : ("no_agreement" as const) };
   }
   const failure = phoneConsentFailure(contact, await agreedAt(contact._id, route.channel));
   return failure ? { failure } : { channel: route.channel, contact, failure };

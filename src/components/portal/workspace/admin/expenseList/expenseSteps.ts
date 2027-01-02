@@ -1,3 +1,4 @@
+import type { RecordWorkspace } from "@/components/portal/record/recordTypes";
 import type { ExpensesViewProps, PortalExpenseListRow } from "../../portalViewTypes";
 
 /** What a row and its open record put into the edit form. */
@@ -23,9 +24,11 @@ export function expenseFormFields(row: PortalExpenseListRow) {
 }
 
 /** A command that saves at once, in the words of its button and of the message after it. */
-export interface ExpenseStep {
+export interface ExpenseStep<
+  Key extends string = "financeApprove" | "managerApprove" | "removeProof" | "submit",
+> {
   danger?: boolean;
-  key: "financeApprove" | "managerApprove" | "removeProof" | "submit";
+  key: Key;
   label: string;
   save: () => Promise<Awaited<ReturnType<ExpenseSaves[keyof ExpenseSaves]>>>;
   successMessage: string;
@@ -118,4 +121,28 @@ export function removeProofStep(
         successMessage: "Expense proof removed.",
       }
     : null;
+}
+
+/** Says that an approved expense was paid back, or takes that back. For the open expense only. */
+export function paidBackStep(
+  row: PortalExpenseListRow,
+  commands: Pick<RecordWorkspace, "setExpensePaidBack">
+): ExpenseStep<"markPaidBack" | "takeBackPaid"> | null {
+  if (!row.canSetPaidBack) {
+    return null;
+  }
+  const expenseId = String(row.id);
+  return row.reimbursementStatus === "Reimbursed"
+    ? {
+        key: "takeBackPaid",
+        label: "Not paid back yet",
+        save: () => commands.setExpensePaidBack({ expenseId, paidBack: false }),
+        successMessage: "Expense is not paid back yet.",
+      }
+    : {
+        key: "markPaidBack",
+        label: "Mark as paid back",
+        save: () => commands.setExpensePaidBack({ expenseId, paidBack: true }),
+        successMessage: "Expense marked as paid back.",
+      };
 }

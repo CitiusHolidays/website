@@ -1,5 +1,6 @@
 import { formatMoney } from "@convex/lib/money";
 import { formatDisplayDate } from "@/lib/formatDate";
+import { reimbursementText } from "@/lib/portal/constants";
 import type { PortalGridColumn } from "@/lib/portal/portalDataGrid";
 import type { ExpensesViewProps, PortalExpenseListRow } from "../../portalViewTypes";
 import { ProofLink } from "../ProofLink";
@@ -86,8 +87,8 @@ export function expenseColumns({
       hideable: true,
       id: "reimbursement",
       label: "Reimbursement",
-      render: (row) => row.reimbursementStatus || null,
-      sortValue: (row) => row.reimbursementStatus || "",
+      render: (row) => reimbursementText(row.reimbursementStatus) || null,
+      sortValue: (row) => reimbursementText(row.reimbursementStatus) || "",
     },
     hiddenColumn("paid-by", "Paid by", (row) => row.paidBy, 160),
     hiddenColumn("split", "Split", splitText),

@@ -1,18 +1,13 @@
 import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import { type MutationCtx, mutation, type QueryCtx, query } from "../_generated/server";
+import { mutation, type QueryCtx, query } from "../_generated/server";
 import { isAllowed } from "./actionGates";
 import { APPROVAL_DECIDE_PERMISSIONS, assertMayDecideApproval } from "./approvalActions";
-import { expenseRejectionReason } from "./expenseLifecycle";
-import { resetExpenseApprovalPatch } from "./expenseMaterialIntegrity";
-import {
-  getApprovalExpense,
-  matchesExpenseApprovalRequest,
-  matchesManagerApprovedSnapshot,
-} from "./expensePolicy";
+import { closeApprovalRequest, decideForFinance } from "./expenseDecision";
+import { getApprovalExpense } from "./expensePolicy";
 import { presentApprovalExpense, presentExpenseListRow } from "./expenseReads";
-import { scheduleCrmMetricSync, scheduleFinanceMetricSync } from "./financeMetricSync";
+import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
   createActivity,
   PERMISSIONS,
@@ -74,67 +69,6 @@ async function readableApproval(
   const row = await publicApproval(ctx, access, approval);
   const readsAll = access.permissions.includes(PERMISSIONS.VIEW_APPROVALS);
   return readsAll || row.entityType !== "expense" || row.expense ? row : null;
-}
-
-async function requireCurrentExpenseApproval(ctx: MutationCtx, approval: Doc<"approvalRequests">) {
-  if (approval.entityType !== "expense") {
-    return null;
-  }
-  const expenseId = ctx.db.normalizeId("expenseEntries", approval.entityId);
-  if (!expenseId) {
-    throw new ConvexError("Expense not found");
-  }
-  const expense = await ctx.db.get("expenseEntries", expenseId);
-  if (!expense) {
-    throw new ConvexError("Expense not found");
-  }
-  if ((expense.managerReviewStatus ?? "Pending") !== "Approved") {
-    throw new ConvexError("Manager approval is required before Finance approval");
-  }
-  if (!matchesManagerApprovedSnapshot(expense)) {
-    throw new ConvexError(
-      "Expense changed after manager approval; resubmit it for manager approval"
-    );
-  }
-  if (!matchesExpenseApprovalRequest(expense, approval)) {
-    throw new ConvexError("The Finance approval request is stale; resubmit the expense");
-  }
-  return { expense, expenseId };
-}
-
-function expenseDecisionPatch(
-  expense: Doc<"expenseEntries">,
-  status: "Approved" | "Needs Info" | "Rejected",
-  access: { authUserId?: string; name: string },
-  now: number,
-  decisionNote: string | undefined
-) {
-  if (status === "Approved") {
-    return {
-      approvalStatus: "Approved" as const,
-      financeReviewedAt: now,
-      financeReviewedBy: access.authUserId ?? "unknown",
-      financeReviewedByName: access.name,
-      financeReviewStatus: "Approved" as const,
-      reimbursementStatus: "Pending" as const,
-      updatedAt: now,
-    };
-  }
-  if (status === "Needs Info") {
-    // The question goes to the person who claimed it, so the expense is theirs to submit again.
-    // Whatever they change, the answer reaches the manager and Finance the way a new claim does.
-    return resetExpenseApprovalPatch(expense, now);
-  }
-  return {
-    approvalStatus: "Rejected" as const,
-    financeReviewedAt: now,
-    financeReviewedBy: access.authUserId ?? "unknown",
-    financeReviewedByName: access.name,
-    financeReviewStatus: "Rejected" as const,
-    reimbursementStatus: "Not Submitted" as const,
-    rejectionReason: expenseRejectionReason(status, decisionNote),
-    updatedAt: now,
-  };
 }
 
 export const list = query({
@@ -228,25 +162,20 @@ export const decide = mutation({
       throw new ConvexError("Approval request not found");
     }
     await assertMayDecideApproval(ctx, access, approval);
-    const expenseContext = await requireCurrentExpenseApproval(ctx, approval);
-    const now = Date.now();
     const note = args.decisionNote?.trim() || "";
-    await ctx.db.patch("approvalRequests", approvalId, {
-      decidedAt: now,
-      decidedBy: access.authUserId ?? "unknown",
-      decidedByName: access.name,
-      decisionNote: note,
-      status: args.status,
-      updatedAt: now,
-    });
-    await scheduleCrmMetricSync(ctx, "approvalRequests", String(approvalId));
-    if (expenseContext) {
-      await ctx.db.patch(
-        "expenseEntries",
-        expenseContext.expenseId,
-        expenseDecisionPatch(expenseContext.expense, args.status, access, now, args.decisionNote)
-      );
-      await scheduleFinanceMetricSync(ctx, "expenseEntries", expenseContext.expenseId);
+    if (approval.entityType === "expense") {
+      const expense = await getApprovalExpense(ctx, approval);
+      if (!expense) {
+        throw new ConvexError("Expense not found");
+      }
+      await decideForFinance(ctx, access, expense, {
+        from: "approval",
+        note,
+        requests: [approval],
+        status: args.status,
+      });
+    } else {
+      await closeApprovalRequest(ctx, access, approval, { note, status: args.status });
     }
     await createActivity(ctx, access, {
       action: args.status.toLowerCase().replace(/\s+/g, "_"),

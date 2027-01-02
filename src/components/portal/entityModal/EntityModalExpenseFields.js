@@ -9,7 +9,7 @@ import {
   Textarea,
 } from "@/components/portal/PortalModalForm";
 import { EXPENSE_CURRENCIES, EXPENSE_HEADS } from "@/lib/portal/constants";
-import { getExpenseSplitTotal } from "@/lib/portal/workflow";
+import { expenseFormTotal } from "@/lib/portal/workflow";
 import { propertiesWhen } from "../../../lib/runtimeValues";
 import { EntityModalFieldSection } from "./EntityModalFieldSection";
 import { EntityModalJobCardField } from "./EntityModalJobCardField";
@@ -38,6 +38,7 @@ export function EntityModalExpenseFields({
       expenseType: value,
       ...propertiesWhen(value === "office", () => ({ jobCardId: "" })),
     });
+  const { isSavedAlone, total } = expenseFormTotal(form);
   const handleProofFiles = (files) => setPendingExpenseProofFiles(files.slice(-1));
   return (
     <>
@@ -128,15 +129,13 @@ export function EntityModalExpenseFields({
               value={form.epayAmount}
             />
             <FormFact
+              detail={
+                isSavedAlone
+                  ? "Saved as one total. If you change a part, the parts become the total."
+                  : undefined
+              }
               label="Total Amount"
-              value={formatMoney(
-                getExpenseSplitTotal({
-                  cardAmount: form.cardAmount,
-                  cashAmount: form.cashAmount,
-                  epayAmount: form.epayAmount,
-                }),
-                form.currency
-              )}
+              value={formatMoney(total, form.currency)}
             />
           </EntityModalFieldSection>
           <EntityModalFieldSection title="Payment and proof">

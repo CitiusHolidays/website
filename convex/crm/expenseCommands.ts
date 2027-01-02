@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { changedParts, expenseProblems, hasParts } from "../lib/expenseForm";
 import { discardExpensePartUploads } from "../lib/partUploads";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { requireAppPilotOn } from "./appPilot";
@@ -66,36 +67,29 @@ function seenExpenseFields(expense: Doc<"expenseEntries">) {
   };
 }
 
-function expenseAmountPatch(args: UpdateExpenseArgs, expense: RuntimeObject) {
-  const hasAmountChange = [args.amount, args.cardAmount, args.cashAmount, args.epayAmount].some(
-    (value) => value !== undefined
-  );
-  if (!hasAmountChange) {
-    return {};
+/** Says the first thing that is wrong, in the words of the form. */
+function refuseProblems([problem]: ReturnType<typeof expenseProblems>) {
+  if (problem) {
+    throw new ConvexError(problem.message);
   }
-  const hasSplitChange = [args.cardAmount, args.cashAmount, args.epayAmount].some(
-    (value) => value !== undefined
-  );
-  if (!hasSplitChange) {
-    return { amount: args.amount };
-  }
-  return {
-    amount:
-      (args.cardAmount ?? Number(expense.cardAmount ?? 0)) +
-      (args.cashAmount ?? Number(expense.cashAmount ?? 0)) +
-      (args.epayAmount ?? Number(expense.epayAmount ?? 0)),
-  };
 }
 
-function buildExpenseUpdatePatch(args: UpdateExpenseArgs, expense: RuntimeObject) {
+/** The page sends all parts of an amount together. Only a part that changed moves the total. */
+function expenseAmountPatch(args: UpdateExpenseArgs, expense: Doc<"expenseEntries">) {
+  const changed = changedParts(args, expense);
+  if (changed.length > 0) {
+    const parts = Object.fromEntries(changed.map((field) => [field, args[field]]));
+    return { ...parts, amount: splitTotal({ ...expense, ...parts }) };
+  }
+  return hasParts(args) || args.amount === undefined ? {} : { amount: args.amount };
+}
+
+function buildExpenseUpdatePatch(args: UpdateExpenseArgs, expense: Doc<"expenseEntries">) {
   const patch: RuntimeObject = { updatedAt: Date.now() };
   if (args.tourManagerName !== undefined) {
     patch.tourManagerName = args.tourManagerName.trim();
   }
   if (args.category !== undefined) {
-    if (!args.category.trim()) {
-      throw new ConvexError("Select a category");
-    }
     patch.category = args.category.trim();
   }
   if (args.expenseDate !== undefined) {
@@ -107,19 +101,7 @@ function buildExpenseUpdatePatch(args: UpdateExpenseArgs, expense: RuntimeObject
   if (args.currency !== undefined) {
     patch.currency = args.currency;
   }
-  if (args.cardAmount !== undefined) {
-    patch.cardAmount = args.cardAmount;
-  }
-  if (args.cashAmount !== undefined) {
-    patch.cashAmount = args.cashAmount;
-  }
-  if (args.epayAmount !== undefined) {
-    patch.epayAmount = args.epayAmount;
-  }
   if (args.paidBy !== undefined) {
-    if (!args.paidBy.trim()) {
-      throw new ConvexError("Paid by is required");
-    }
     patch.paidBy = args.paidBy.trim();
   }
   if (args.notes !== undefined) {
@@ -247,16 +229,10 @@ export async function handleCreateExpense(
     return { id: retriedId };
   }
   await requireAppExpensePilot(ctx, jobCardId, clientRef);
-  if (!args.category.trim()) {
-    throw new ConvexError("Select a category");
-  }
-  if (!args.paidBy.trim()) {
-    throw new ConvexError("Paid by is required");
-  }
   const now = Date.now();
-  const hasSplit =
-    args.cardAmount !== undefined || args.cashAmount !== undefined || args.epayAmount !== undefined;
-  const amount = hasSplit ? splitTotal(args) : (args.amount ?? 0);
+  const expenseDate = args.expenseDate || indiaCalendarDate(now);
+  const amount = hasParts(args) ? splitTotal(args) : (args.amount ?? 0);
+  refuseProblems(expenseProblems({ ...args, amount, expenseDate }));
   const id = await insertWithE2eOwnership(ctx, "expenseEntries", {
     amount,
     approvalStatus: "Pending",
@@ -269,7 +245,7 @@ export async function handleCreateExpense(
     createdBy: access.authUserId ?? "unknown",
     currency: args.currency ?? "INR",
     epayAmount: args.epayAmount ?? 0,
-    expenseDate: args.expenseDate || indiaCalendarDate(now),
+    expenseDate,
     jobCardId: jobCardId ?? undefined,
     notes: args.notes?.trim() || "",
     paidBy: args.paidBy.trim(),
@@ -315,6 +291,7 @@ export async function handleUpdateExpense(ctx: MutationCtx, args: UpdateExpenseA
   }
   assertStillAsSeen(args, seenExpenseFields(expense));
 
+  refuseProblems(expenseProblems(args, expense));
   const patch = buildExpenseUpdatePatch(args, expense);
 
   const startsOver =

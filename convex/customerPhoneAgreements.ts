@@ -10,6 +10,7 @@ import { authorizedCustomerIdentityIds } from "./lib/customerIdentityAccess";
 import {
   phoneConsentFailure,
   phoneContact,
+  phoneStoppedAt,
   recordPhoneAgreement,
   recordPhoneStop,
   travellerAgreedAt,
@@ -74,7 +75,8 @@ async function agreementOn(
 ) {
   const contact = await phoneContact(ctx, number);
   if (!contact) {
-    return { contact: null, state: "none" as const };
+    const isStopped = (await phoneStoppedAt(ctx, number)) !== undefined;
+    return { contact: null, state: isStopped ? ("stopped" as const) : ("none" as const) };
   }
   const at = await travellerAgreedAt(ctx, travellerId, contact._id, channel);
   const failure = phoneConsentFailure(contact, at);
@@ -494,8 +496,8 @@ export const recordForTraveller = mutation({
     if (args.agreedAt > Date.now()) {
       throw new ConvexError("The time they said yes cannot be in the future");
     }
-    const { contact } = await agreementOn(ctx, traveller._id, reach);
-    if (phoneConsentFailure({ stoppedAt: contact?.stoppedAt }, args.agreedAt) !== null) {
+    const stoppedAt = await phoneStoppedAt(ctx, reach.number);
+    if (phoneConsentFailure({ stoppedAt }, args.agreedAt) !== null) {
       throw new ConvexError(
         "Someone on this number asked to stop after that time. Ask the traveller again first"
       );

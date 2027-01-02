@@ -638,6 +638,8 @@ export interface PortalExpenseListRow {
   canApproveManager?: boolean;
   canDelete?: boolean;
   canEdit?: boolean;
+  /** The server's answer: this person may mark it as paid back, or take that back. */
+  canSetPaidBack?: boolean;
   canSubmit?: boolean;
   cardAmount?: number;
   cashAmount?: number;
@@ -655,6 +657,8 @@ export interface PortalExpenseListRow {
   managerReviewedByName?: string;
   managerReviewStatus?: string;
   notes?: string;
+  paidBackAt?: string | null;
+  paidBackByName?: string;
   paidBy?: string;
   particulars?: string;
   proofAttachment?: { fileName: string; id: string } | null;

@@ -96,6 +96,7 @@ export function usePortalWorkspaceMutations() {
   const submitExpenseForApproval = useMutation(api.crm.finance.submitExpenseForApproval);
   const decideExpenseManager = useMutation(api.crm.finance.decideExpenseManager);
   const decideExpenseFinance = useMutation(api.crm.finance.decideExpenseFinance);
+  const setExpensePaidBack = useMutation(api.crm.finance.setExpensePaidBack);
   const decideApproval = useMutation(api.crm.approvals.decide);
   const removeApproval = useMutation(api.crm.approvals.remove);
   const upsertStaff = useClashMutation(api.crm.staff.upsertStaff);
@@ -243,6 +244,7 @@ export function usePortalWorkspaceMutations() {
     removeTicket,
     saveSeat,
     sendProposalToSales,
+    setExpensePaidBack,
     setJobCardCreatorAccess,
     startPassengerExport,
     startStaffOnboarding,

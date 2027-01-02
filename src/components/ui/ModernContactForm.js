@@ -514,7 +514,7 @@ function ContactEnquiryForm({ form, initialValues }) {
                 className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm"
                 id={`${field.name}-error`}
               >
-                <AlertCircle size={14} /> {errors[field.name]}
+                <AlertCircle className="shrink-0" size={14} /> {errors[field.name]}
               </p>
             ) : null}
           </div>
@@ -560,7 +560,7 @@ function ContactEnquiryForm({ form, initialValues }) {
         />
         {errors.message ? (
           <p className="mt-2 ml-1 flex items-center gap-1 text-red-700 text-sm" id="message-error">
-            <AlertCircle size={14} /> {errors.message}
+            <AlertCircle className="shrink-0" size={14} /> {errors.message}
           </p>
         ) : null}
       </div>
@@ -583,14 +583,14 @@ function ContactEnquiryForm({ form, initialValues }) {
         </label>
         {errors.consent ? (
           <p className="mt-1 ml-8 flex items-center gap-1 text-red-700 text-sm" id="consent-error">
-            <AlertCircle size={14} /> {errors.consent}
+            <AlertCircle className="shrink-0" size={14} /> {errors.consent}
           </p>
         ) : null}
       </div>
 
       {errors.form || errors.turnstile ? (
         <p className="mt-1 ml-1 flex items-center gap-1 text-red-700 text-sm">
-          <AlertCircle size={14} /> {errors.form || errors.turnstile}
+          <AlertCircle className="shrink-0" size={14} /> {errors.form || errors.turnstile}
         </p>
       ) : null}
 

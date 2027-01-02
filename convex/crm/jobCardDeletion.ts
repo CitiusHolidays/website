@@ -1,9 +1,10 @@
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { internalMutation } from "../_generated/server";
 import { forgetConsentTurns } from "../lib/customerAppConsent";
+import { forgetPhonesOfTravellers } from "../lib/customerPhoneConsent";
 import { discardExpensePartUploads } from "../lib/partUploads";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 import {
@@ -357,9 +358,17 @@ export const continueJobCardCascade = internalMutation({
         throw new Error("Invalid Job Card cleanup identity");
       }
       const [, tableName, entityType] = stageDefinition(args.stage);
-      const rows = await nextCascadeRows(ctx, tableName, jobCardId);
+      const page = await nextCascadeRows(ctx, tableName, jobCardId);
       const notifications: NotificationEntityIdentity[] = [];
       const metricSource = metricSourceForCascadeStage(args.stage);
+      // Before the travellers go: without the key that keeps a STOP, this stops with nothing changed.
+      const done =
+        args.stage === "travellers"
+          ? // SAFETY: this stage only loads travellers rows.
+            await forgetPhonesOfTravellers(ctx, page as Doc<"travellers">[])
+          : page.length;
+      // Whoever had no room in this call comes first in the next.
+      const rows = page.slice(0, done);
       await Promise.all(
         rows.map(async (row) => {
           if (PHOTO_STAGES.has(args.stage) && "storageId" in row) {
@@ -419,7 +428,9 @@ export const continueJobCardCascade = internalMutation({
       }
 
       const followingStage =
-        rows.length === JOB_CARD_CASCADE_PAGE_SIZE ? args.stage : nextStage(args.stage);
+        page.length === JOB_CARD_CASCADE_PAGE_SIZE || rows.length < page.length
+          ? args.stage
+          : nextStage(args.stage);
       const now = Date.now();
       await ctx.db.patch("jobCardDeletionOperations", args.operationId, {
         deletedCount: operation.deletedCount + rows.length,

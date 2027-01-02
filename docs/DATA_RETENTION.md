@@ -62,7 +62,8 @@ panel.
   period. Customer app records go with the trip records they cover (ADR 0020): the parental
   consents recorded for a minor, the app invites issued to a traveller and the traveller's checklist
   ticks are deleted when that traveller is anonymised, and so is their number for
-  [phone messages](CUSTOMER_PHONE_MESSAGES.md) unless it was used again within the period. A record that staff took the
+  [phone messages](CUSTOMER_PHONE_MESSAGES.md) unless it was used again within the period. A traveller whom staff
+  delete leaves no number, only the keyed hash of one that said STOP. A record that staff took the
   trip away from them loses the traveller and the reasons; the account stays shut out. A parent who deletes their account takes their consent records with it.
 - **Passport scans.** The note that the visa desk checked it (`passportVisaDeskChecks`) goes with a passport. The whole
   `passportDetails` row goes: the encrypted payload, number hash,

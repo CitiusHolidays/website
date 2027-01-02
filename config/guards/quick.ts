@@ -27,8 +27,8 @@ const GUARD_SOURCE = /^(?:tools\/oxlint\/|oxlint\.config\.ts$)/;
 const LIST = "tools/oxlint/citius/allowances.json";
 /** Says to .husky/post-commit what was moved: the commit before, the old list and the new one. */
 const MOVED_NOTE = "citius-moved-list";
-/** What the guards read: code, and the settings beside it. Pictures and pages stay out. */
-const READ_BY_GUARDS = /\.(?:[cm]?[jt]s|[jt]sx|jsonc?)$|(?:^|\/)\.gitignore$/;
+/** What the guards read: code, the settings beside it and the theme's colors. Pictures and pages stay out. */
+const READ_BY_GUARDS = /\.(?:[cm]?[jt]s|[jt]sx|jsonc?|css)$|(?:^|\/)\.gitignore$/;
 /** The dependency scan asks the network, which a commit cannot wait for. `bun run doctor` does it. */
 const DOCTOR_ON_STAGED = ["--staged", "--no-supply-chain"];
 const QUICK_CLI = {
