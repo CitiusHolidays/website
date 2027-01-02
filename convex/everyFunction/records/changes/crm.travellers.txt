@@ -124,7 +124,7 @@ crm/travellers:updateCallingStatus by Operations
   + activityLogs {"action":"calling_status_updated","actorId":"https://auth.citius.test|Operations","actorName":"Operations","createdAt":"now","entityId":"<travellers Asha Rao>","entityType":"traveller","message":"Traveller calling status set to Pending","metadata":null}
   ~ <travellers Asha Rao> lastChanges: {"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]} -> {"callingStatus":[{"at":"now","gave":"Pending","had":"Pending","press":"~10000000-0000"}],"room":[{"at":"now","gave":"staff|Single|room 2","had":"","press":"~10000000-0000"}],"roomType":[{"at":"now","gave":"Single","had":"Double","press":"~10000000-0000"}]}
 crm/travellers:updateMany by Operations
-  answers {"changed":1,"changedIds":["<travellers Asha Rao>"]}
+  answers {"changed":1,"changedIds":["<travellers Asha Rao>"],"left":[]}
   then crm/listSearch:reconcileDirtyPage {}
   then crm/metricAggregates:enqueueDirtySources {"sourceIds":["<travellers Asha Rao>"],"sourceType":"travellers"}
   then sacredBharatTripStamps:syncTravellerStamps {"travellerIds":["<travellers Asha Rao>"]}
