@@ -78,13 +78,30 @@ async function withFinance() {
         ),
       };
     });
-  return { as, expenseId, t, told };
+  /** The request as it is closed, and the records whose figures are counted again. */
+  const closed = () =>
+    t.run(async (ctx) => {
+      const [requests, jobs] = await Promise.all([
+        ctx.db.query("approvalRequests").collect(),
+        ctx.db.system.query("_scheduled_functions").collect(),
+      ]);
+      return {
+        counted: jobs.flatMap(({ args, name }) =>
+          name.endsWith("enqueueDirtySources") ? [String(args[0].sourceType)] : []
+        ),
+        requests: requests.map(({ decidedByName, decisionNote, status }) =>
+          [decidedByName, status, decisionNote].join(" | ")
+        ),
+      };
+    });
+  return { as, closed, expenseId, t, told };
 }
 
 /** What the decision adds to what was there before it. */
 async function after(from: "Approvals" | "Expenses", status: Status) {
-  const { as, expenseId, t, told } = await withFinance();
+  const { as, closed, expenseId, t, told } = await withFinance();
   const before = await told();
+  const countedBefore = (await closed()).counted.length;
   const decisionNote = status === "Approved" ? undefined : " Which hotel? ";
   if (from === "Approvals") {
     const request = await t.run((ctx) => ctx.db.query("approvalRequests").first());
@@ -101,10 +118,13 @@ async function after(from: "Approvals" | "Expenses", status: Status) {
     });
   }
   const now = await told();
+  const { counted, requests } = await closed();
   return {
     bells: now.bells.slice(before.bells.length),
+    counted: counted.slice(countedBefore).sort(),
     emails: now.emails.slice(before.emails.length),
     history: now.history.slice(before.history.length),
+    requests,
   };
 }
 
@@ -146,8 +166,10 @@ test.each(EXPECTED)(
   async ({ from, history, said, status }) => {
     expect(await after(from, status)).toEqual({
       bells: [`claimant | ${said}`],
+      counted: ["approvalRequests", "expenseEntries"],
       emails: [`claimant@example.invalid | ${said}`],
       history: [`finance | ${history}`],
+      requests: [`finance | ${status} | ${status === "Approved" ? "" : "Which hotel?"}`],
     });
   }
 );

@@ -250,6 +250,15 @@ describe("an expense is for more than nothing", () => {
     ).rejects.toThrow(words);
   });
 
+  test("one part can go to nothing while another part is left", async () => {
+    const { actor } = await world("admin");
+    const parts = { cardAmount: 900, cashAmount: 100 };
+    const { id } = await actor.mutation(finance.createExpense, { ...claim, ...parts });
+    await actor.mutation(finance.updateExpense, { cashAmount: 0, expenseId: id });
+    const row = await actor.query(finance.getExpenseListRow, { expenseId: id });
+    expect(row).toMatchObject({ amount: 900, cardAmount: 900, cashAmount: 0 });
+  });
+
   test("an old one for nothing takes a note, but is sent only once it has an amount", async () => {
     const { actor, t } = await world("admin");
     const { id: expenseId } = await actor.mutation(finance.createExpense, {
