@@ -1,7 +1,6 @@
 # When a change needs a second reader
 
-A second reader is a person or an agent who did not build the change. When the work is done, look in
-`docs/agents/warning-log.md`: while a line there is open, get one. Otherwise do what
+A second reader is a person or an agent who did not build the change. When the work is done, do what
 `bun run review:needed` says. If it cannot run, get one. The owner approves every merge.
 
 ## Always needs one
@@ -43,8 +42,9 @@ of `bun run quality:target-neutral` on that head. Ask for what is missing before
 
 ## Blocking, and three rounds at most
 
-Blocking: you can name a person, what they do and the wrong result; or the change makes a check fail;
-or it mends a fault without a test that would have caught it. All else is a note and holds nothing up.
+Every mended fault ships with a check for its kind, seen red first, or one line why not. Blocking: that
+is missing; or the change makes a check fail; or you can name a person, what they do and the wrong
+result. All else is a note and holds nothing up.
 A round is one reading and one set of answers. After the first, read only the blocking points and what
 their fixes touched. If something still blocks after the third, the change waits for the owner, who
 gets each open point in one sentence.
@@ -55,5 +55,5 @@ gets each open point in one sentence.
 - **Old tests changed with the code they guard**, for no good reason. It prints this too.
 - **A fault found on the live site that a check should have seen.** Nothing prints this one.
 
-The second reader judges the reason and logs the first two; whoever finds a live fault logs the third.
-The line goes in `docs/agents/warning-log.md` and stays open for ten merges. The command does not read it.
+The second reader judges the reason and logs the first two, whoever finds a live fault the third, in
+`docs/agents/warning-log.md`. A line is closed when the missing check is there.

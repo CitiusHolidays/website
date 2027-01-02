@@ -25,6 +25,7 @@ Base <commit>. Branch <name>. Time <limit>; when it is up, stop and report what 
 ## Proof
 - Go through it as <person> would: <what they do and what they must see>
 - Checks: <commands that must pass>
+- Every mended fault ships with a check for its kind, seen red first, or one line why not
 - `bun run review:needed`, with its answer in your report
 
 ## Not this time

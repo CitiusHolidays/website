@@ -76,9 +76,4 @@ as `text-${color}` is. `KNOWN_ESCAPES` in
 - `bun run guards:quick` runs the guards on changed files. A commit is judged by what is staged, not
   by what else is in the folder. Git runs it together with
   formatting and React Doctor, for every tool alike.
-- `bun run review:needed` compares the change with main and says whether a second reader is needed,
-  why, and what to read first. Only documents, added tests, comments and code layout pass, each
-  proven by `config/guards/harmless.ts`. Words and class names always need a reader. So does
-  a new test that changes `process.env`, and one added to an old file that changes the clock or a
-  global, until it puts it back in a `finally`, an `afterEach` or at its own end. The owner approves
-  every merge.
+- When a change needs a second reader, and what that reader looks at: [second-reader.md](second-reader.md).
