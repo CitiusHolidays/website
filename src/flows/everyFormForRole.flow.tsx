@@ -432,7 +432,7 @@ for (const name of Object.keys(formsOf(NOBODY))) {
 for (const name of Object.keys(operationsFormsOf(NOBODY))) {
   everyRoleOn(name, async () => {
     if (name === WRONG_YEAR) {
-      // A company of its own: the others go on with the passport as it was.
+      // Only for this walk: the next one is given the passport as it was.
       const own = await openOperationsCompany();
       await typeAWrongYear(own);
       return { company: own, place: operationsFormsOf(own)[name] };

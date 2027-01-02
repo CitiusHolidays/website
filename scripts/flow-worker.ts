@@ -69,9 +69,9 @@ async function executeFlowJob(message: WorkerRunMessage) {
     error = caught instanceof Error ? caught.message : String(caught);
   }
   // Before the runner hears of it: the next walk would begin while the last page of this one goes on.
-  const left = await endOfWalk();
-  if (left.length > 0) {
-    error ??= `Its page has gone and still listens on the window, for the next walk: ${left.join("; ")}`;
+  const faults = await endOfWalk();
+  if (faults.length > 0) {
+    error = [error, ...faults].filter(Boolean).join("\n");
   }
   const { frames, steps } = consumeFlowMetrics();
   const result = {

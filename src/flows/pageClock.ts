@@ -184,10 +184,14 @@ const LATE_IN_PDF = /import\((?:\s*\/\*[^*]*\*\/)*\s*this\.workerSrc\)/;
 
 /** Every `import()` of the app is counted, so that a page is not taken for still while code loads. */
 function countLateCode() {
-  const late = rewrittenModules(process.cwd(), { onlyLate: true });
   Object.assign(globalThis, {
     __lateCode: (code: Promise<unknown>) => lateCode(heldBack(code)),
   });
+  if (!("Bun" in globalThis)) {
+    // `vitest.flows.config.mts` marks them there.
+    return;
+  }
+  const late = rewrittenModules(process.cwd(), { onlyLate: true });
   globalThis.Bun.plugin({
     name: "late code",
     setup(build) {
@@ -293,7 +297,9 @@ export function installPageClock() {
   Blob.prototype.arrayBuffer = function read(this: Blob) {
     return coming(arrayBuffer.call(this), "a file");
   };
-  globalThis.Worker = countedWorker(globalThis.Worker);
+  if ("Worker" in globalThis) {
+    globalThis.Worker = countedWorker(globalThis.Worker);
+  }
   countLateCode();
   noteListeners(globalThis.window);
   noteListeners(globalThis.document);
@@ -433,38 +439,63 @@ export function openedPage(close: () => void) {
   return closeOnce;
 }
 
-/**
- * After the last page has closed, before the next one opens. The app remembers across pages that a record
- * is closing or that Back is being undone, until a timer ends that, so what was set soon still comes. The
- * rest is for nobody, and would keep the whole page in memory.
- */
-export async function lastPageIsOver() {
-  if (pages.size === 0) {
-    await pass(PATIENCE_MS);
-    forgetTimers();
-    for (const one of listening) {
-      const { listener, stop, type } = one;
-      if (type !== ONCE_FOR_GOOD) {
-        // Named, and then gone: the next walk is not to answer for it.
-        stop();
-        listening.delete(one);
-        leftBehind.add(`${type}: ${String(listener).replaceAll(SPACES, " ").slice(0, SAID)}`);
-      }
+/** What the last pages still had in mind is for nobody, and would keep them in memory. */
+function forgetLastPage() {
+  forgetTimers();
+  for (const one of listening) {
+    const { listener, stop, type } = one;
+    if (type !== ONCE_FOR_GOOD) {
+      // Named, and then gone: the next walk is not to answer for it.
+      stop();
+      listening.delete(one);
+      leftBehind.add(`${type}: ${String(listener).replaceAll(SPACES, " ").slice(0, SAID)}`);
     }
   }
 }
 
 /**
- * A walk is over. Its pages have answered what was asked, and none of them stays. Gives what one left on
- * the window, such as a question before it closes: all walks share it, so that is a fault of this walk.
+ * After the last page has closed, before the next one opens. The app remembers across pages that a record
+ * is closing or that Back is being undone, until a timer ends that, so what was set soon still comes.
+ */
+export async function lastPageIsOver() {
+  if (pages.size === 0) {
+    await pass(PATIENCE_MS);
+    forgetLastPage();
+  }
+}
+
+const MOST_LATE_FAULTS = 10;
+/**
+ * A walk is over. Its pages have answered what was asked, and none of them stays. Gives what is this
+ * walk's fault and came to light only now: what its page threw late, an answer that never came, and what
+ * it left on the window, which all walks share.
  */
 export async function endOfWalk() {
-  await rest().catch(() => underWay.clear());
+  const faults: string[] = [];
+  /** Does this until it is done without a fault, so that one timer does not hide the next. */
+  const finish = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (caught) {
+      faults.push(`After its last step: ${caught instanceof Error ? caught.message : caught}`);
+      // What never answers is given up, or the next walk waits for it as well.
+      underWay.clear();
+      if (faults.length < MOST_LATE_FAULTS) {
+        await finish(work);
+      }
+    }
+  };
+  await finish(restAll);
   for (const close of pages) {
     close();
   }
-  await lastPageIsOver().catch(() => underWay.clear());
-  const left = [...leftBehind];
-  leftBehind.clear();
-  return left;
+  await finish(() => pass(PATIENCE_MS));
+  forgetLastPage();
+  if (leftBehind.size > 0) {
+    faults.push(
+      `Its page has gone and still listens on the window, for the next walk: ${[...leftBehind].join("; ")}`
+    );
+    leftBehind.clear();
+  }
+  return faults;
 }

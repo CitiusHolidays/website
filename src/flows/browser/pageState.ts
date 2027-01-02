@@ -94,6 +94,10 @@ export function lateCode<Code>(code: Promise<Code>) {
   return code;
 }
 
+/** The same in a runner that cannot swap whole modules: whoever waits puts `__lateCode` on the globe. */
+export const markLateCode = (source: string) =>
+  source.replace(LATE, "globalThis.__lateCode(import($1))");
+
 const SELF = JSON.stringify(import.meta.filename);
 
 function withLateCode(source: string) {

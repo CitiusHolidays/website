@@ -78,6 +78,7 @@ for (const name of WERE_RED) {
   );
 }
 
+const LISTENS = "Its page has gone and still listens on the window, for the next walk: ";
 /** A save that was never answered keeps asking before the window closes, and every walk has one window. */
 const LEFT_OVER = `
   const { installHappyDom } = await import("./src/flows/browserGaps");
@@ -101,6 +102,38 @@ const LEFT_OVER = `
 test("what a page leaves listening on the window is named once, and the next walk is not held", async () => {
   const { stderr, stdout } = await runChild("bun", ["-e", LEFT_OVER], { cwd: ROOT });
   expect(stdout.trim(), stderr).toBe(
-    JSON.stringify([true, false, ["beforeunload: (event) => event.preventDefault()"], []])
+    JSON.stringify([true, false, [`${LISTENS}beforeunload: (event) => event.preventDefault()`], []])
   );
 });
+
+const LATE_FAULTS = `
+  const { installHappyDom } = await import("./src/flows/browserGaps");
+  const { coming, endOfWalk, installPageClock, openedPage } = await import("./src/flows/pageClock");
+  installHappyDom();
+  installPageClock();
+  openedPage(() => undefined);
+  setTimeout(() => { throw new Error("first"); }, 400);
+  setTimeout(() => { throw new Error("second"); }, 4000);
+  const thrown = await endOfWalk();
+  openedPage(() => undefined);
+  coming(new Promise(() => undefined), "crm/staff:never");
+  console.log(JSON.stringify([thrown, await endOfWalk(), await endOfWalk()]));
+  process.exit(0);
+`;
+test(
+  "what goes wrong after the last step is told: each late throw, and an answer that never comes",
+  async () => {
+    const { stderr, stdout } = await runChild("bun", ["-e", LATE_FAULTS], {
+      cwd: ROOT,
+      timeoutMs: MINUTE_MS,
+    });
+    expect(stdout.trim(), stderr).toBe(
+      JSON.stringify([
+        ["After its last step: first", "After its last step: second"],
+        ["After its last step: The page waits for an answer that never comes: crm/staff:never"],
+        [],
+      ])
+    );
+  },
+  MINUTE_MS
+);

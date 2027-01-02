@@ -32,7 +32,6 @@ function wayOut(name: string, open: () => Promise<[OpenCompany, LeftForm]>) {
 
 for (const [file, formIn] of Object.entries(FORMS)) {
   wayOut(file, async () => {
-    // Its own company: the flow that saves these forms deletes a session in the shared one.
     const company = await usualCompany();
     return [company, formIn(company.ids)];
   });

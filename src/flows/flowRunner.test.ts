@@ -15,8 +15,8 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(folder, { force: true, recursive: true }));
 
-/** Runs the walks of every menu with workers that do `what` as soon as they hear a message of this kind. */
-async function runWith(name: string, when: string, what: string) {
+/** Runs walks with workers that do `what` as soon as they hear a message of this kind. */
+async function runWith(name: string, when: string, what: string, walks = WALKS) {
   const preload = join(folder, `${name}.ts`);
   writeFileSync(
     preload,
@@ -27,7 +27,7 @@ async function runWith(name: string, when: string, what: string) {
   );
   const { status, stderr, stdout } = await runChild(
     "bun",
-    ["scripts/run-flows.ts", "--json", "--workers", "2", "--filter", WALKS],
+    ["scripts/run-flows.ts", "--json", "--workers", "2", "--filter", walks],
     {
       cwd: ROOT,
       env: { ...process.env, BUN_OPTIONS: `--preload ${preload}` },
@@ -72,6 +72,31 @@ test(
       "process.exit(7);"
     );
     expect(summary.error).toContain("ended with exit code 7 while it had no walk in hand");
+    expect(status).toBe(1);
+  },
+  2 * MINUTE_MS
+);
+
+/** Something is typed, and the page throws in a timer that no step of the walk waits for. */
+const THROWS_LATE = `
+  let owner = document.body;
+  while (!Object.hasOwn(owner, "dispatchEvent")) owner = Object.getPrototypeOf(owner);
+  const { dispatchEvent } = owner;
+  owner.dispatchEvent = function (event) {
+    if (event.type === "input") {
+      owner.dispatchEvent = dispatchEvent;
+      setTimeout(() => { throw new Error("The page broke late"); }, 400);
+    }
+    return dispatchEvent.call(this, event);
+  };
+`;
+test(
+  "a walk whose page throws after its last step is red",
+  async () => {
+    const walk = "Refused in workspace/officeCheckIn/OfficeSetupPanel.tsx";
+    const { status, summary } = await runWith("late", 'message.type === "run"', THROWS_LATE, walk);
+    expect(summary).toMatchObject({ failed: 1, passed: 0 });
+    expect(summary.errors[0]).toContain("After its last step: The page broke late");
     expect(status).toBe(1);
   },
   2 * MINUTE_MS
