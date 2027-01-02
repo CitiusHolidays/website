@@ -1,3 +1,4 @@
+import { sumOfParts } from "../lib/expenseForm";
 import type { RuntimeObject } from "../lib/runtimeValues";
 import { scheduleCrmMetricSync } from "./financeMetricSync";
 
@@ -17,7 +18,7 @@ export function splitTotal(input: {
   cashAmount?: number;
   epayAmount?: number;
 }) {
-  return (input.cardAmount ?? 0) + (input.cashAmount ?? 0) + (input.epayAmount ?? 0);
+  return sumOfParts(input);
 }
 
 export function hasMaterialExpenseChange(expense: Doc<"expenseEntries">, patch: RuntimeObject) {

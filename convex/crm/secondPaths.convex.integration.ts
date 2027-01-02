@@ -259,6 +259,18 @@ describe("an expense is for more than nothing", () => {
     expect(row).toMatchObject({ amount: 900, cardAmount: 900, cashAmount: 0 });
   });
 
+  test("one whose total was lost is not sent, whatever its parts say", async () => {
+    const { actor, t } = await world("admin");
+    const { id: expenseId } = await actor.mutation(finance.createExpense, {
+      ...claim,
+      cashAmount: 100,
+    });
+    await t.run((ctx) => ctx.db.patch("expenseEntries", expenseId, { amount: 0 }));
+    await expect(actor.mutation(finance.submitExpenseForApproval, { expenseId })).rejects.toThrow(
+      NOTHING
+    );
+  });
+
   test("an old one for nothing takes a note, but is sent only once it has an amount", async () => {
     const { actor, t } = await world("admin");
     const { id: expenseId } = await actor.mutation(finance.createExpense, {

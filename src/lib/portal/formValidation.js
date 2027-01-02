@@ -298,10 +298,10 @@ function validateExpense(form, problems) {
   if (form.expenseType === "jobCard") {
     requireText(problems, form, "jobCardId", "Select Job Card.");
   }
-  const opened = form.entityId ? form._opened : null;
-  const isChanged = (field) => !opened || (field in opened && opened[field] !== form[field]);
-  // The total of an open record is the saved one, so here only its parts count.
-  for (const { field, message } of expenseProblems({ ...form, amount: undefined }, isChanged)) {
+  // A saved claim is checked where it was changed. The total is worked out from the parts.
+  const saved =
+    form.entityId && form._opened ? { ...form, ...form._opened, ...form._saved } : undefined;
+  for (const { field, message } of expenseProblems({ ...form, amount: undefined }, saved)) {
     problems.field(field, message);
   }
 }
