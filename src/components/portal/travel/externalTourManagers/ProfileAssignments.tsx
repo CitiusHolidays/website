@@ -205,6 +205,9 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   );
   const [chosen, setChosen] = useState<(typeof unlinked)[number] | null>(null);
   const selected = chosen?.id ?? "";
+  const [travelBatchId, setBatch] = useState("");
+  // On a trip with groups an outside manager leads one of them, and older assignments name none.
+  const needsGroup = chosen?.status === "Assigned" && !chosen.travelBatchId;
   // A colleague can link the chosen one meanwhile. It stays chosen, and Save tells who has it now.
   const offered =
     chosen && !unlinked.some((row) => row.id === chosen.id) ? [chosen, ...unlinked] : unlinked;
@@ -212,8 +215,11 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const choose = (event: React.ChangeEvent<HTMLSelectElement>) =>
+  const choose = (event: React.ChangeEvent<HTMLSelectElement>) => {
     setChosen(offered.find((row) => row.id === event.target.value) ?? null);
+    setBatch("");
+  };
+  const chooseBatch = (event: React.ChangeEvent<HTMLSelectElement>) => setBatch(event.target.value);
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -223,12 +229,18 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
       await link({
         externalProfileId: profile.id,
         tourManagerId: selected,
+        ...propertiesWhen(needsGroup && travelBatchId, () => ({ travelBatchId })),
         // A row without a version is from a server that cannot compare these.
         ...propertiesWhen(chosen?.version !== undefined, () => ({
-          seen: { externalProfileId: "", staffId: "" },
+          seen: {
+            externalProfileId: "",
+            staffId: "",
+            ...propertiesWhen(needsGroup && travelBatchId, () => ({ travelBatchId: "" })),
+          },
         })),
       });
       setChosen(null);
+      setBatch("");
       setStatus("Existing assignment linked.");
     } catch (cause) {
       setError(travelError(cause, "The assignment could not be linked. Try again."));
@@ -265,6 +277,12 @@ function ExistingAssignmentLink({ profile }: { profile: Profile }) {
               page={{ ...rows, results: unlinked }}
             />
           </div>
+          <SeriesPicker
+            busy={busy}
+            jobCardId={needsGroup ? (chosen.jobCardId ?? "") : ""}
+            onChange={chooseBatch}
+            value={travelBatchId}
+          />
           <div className="pt-1">
             <Button disabled={busy} loading={busy} type="submit" variant="small">
               Link assignment
