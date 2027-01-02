@@ -1,0 +1,79 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { runChild } from "../../test-helpers/runChild";
+
+const ROOT = resolve(import.meta.dir, "../..");
+const MINUTE_MS = 60_000;
+
+/** Whatever asks the computer for the time or sleeps. A walk asks `pageClock.ts` instead. */
+const BY_THE_WALL =
+  /\b(?:performance\s*\.\s*(?:now|timeOrigin)|process\s*\.\s*(?:hrtime|uptime)|(?:Bun\s*\.\s*)?sleep(?:Sync)?\s*\(|set(?:Timeout|Interval|Immediate)\b|requestAnimationFrame|node:timers|waitFor\b|real(?:Now|After|Every|Sleep)\b|browser\/clock")/g;
+const CODE_FILE = /\.tsx?$/;
+const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm;
+/** How often a file may, and what for. Everything in `browser/` belongs to the clocks themselves. */
+const MAY = new Map<string, number>(
+  Object.entries({
+    // What the happy-dom page lacks, and its timers.
+    "browserGaps.ts": 6,
+    // The turn in which calls to the database are answered together, and two timers of the page itself.
+    "flowBackend.ts": 3,
+    // A browser of its own, in another process.
+    "flowBloodBrowser.ts": 10,
+    "flowBrowserClient.tsx": 1,
+    // `settled` of the office walks counts the work done, and has its own test.
+    "flowPage.tsx": 6,
+    // The one rule.
+    "pageClock.ts": Number.POSITIVE_INFINITY,
+  })
+);
+
+const wallReads = (code: string) => code.replaceAll(COMMENTS, "").match(BY_THE_WALL) ?? [];
+
+test("no walk waits by the computer's clock: see pageClock.ts", () => {
+  const files = readdirSync(import.meta.dir).filter(
+    (name) => CODE_FILE.test(name) && !name.includes(".test.")
+  );
+  const found = Object.fromEntries(
+    files
+      .map((name) => [name, wallReads(readFileSync(join(import.meta.dir, name), "utf8"))] as const)
+      .filter(([name, reads]) => reads.length > (MAY.get(name) ?? 0))
+  );
+  expect(files.length).toBeGreaterThan(40);
+  expect(found).toEqual({});
+});
+
+test("a wait by the clock is seen however it is written", () => {
+  for (const code of [
+    "const end = performance.now() + 4000;",
+    "await new Promise((resolve) => setTimeout(resolve, 20));",
+    "await Bun.sleep(50);",
+    'import { realAfter } from "./browser/clock";',
+    "await vi.waitFor(() => look());",
+  ]) {
+    expect(wallReads(code).length, code).toBeGreaterThan(0);
+  }
+  expect(wallReads("// setTimeout would be wrong here\nawait settle();")).toEqual([]);
+});
+
+/** Each read the clock once, and was red or wrongly answered on a busy computer. */
+const WERE_RED = [
+  "each change for several people",
+  "from a person to the rooms",
+  "the other panels of Operations",
+];
+for (const name of WERE_RED) {
+  test(
+    `a computer that answers late changes nothing: ${name}`,
+    async () => {
+      const { status, stderr, stdout } = await runChild(
+        "bun",
+        ["scripts/run-flows.ts", "--slow", "--workers", "1", "--filter", name],
+        { cwd: ROOT, env: { ...process.env, ACCEPT_BACKEND_RECORDS: "" }, timeoutMs: 3 * MINUTE_MS }
+      );
+      expect(stdout, stderr).toContain("1/1 flows passed");
+      expect(status).toBe(0);
+    },
+    3 * MINUTE_MS
+  );
+}

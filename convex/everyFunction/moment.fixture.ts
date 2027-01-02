@@ -82,6 +82,14 @@ export function stopTheWorld(environment: Record<string, string>) {
 const setDate = (date: typeof RealDate | typeof StoppedDate) =>
   Object.assign(globalThis, { Date: date });
 const LAST_ANSWERS_MS = 100;
+let lastAnswers = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, LAST_ANSWERS_MS);
+  });
+/** For whoever knows when the last answer is in, and has no need to wait for so long. */
+export function knowLastAnswers(areIn: typeof lastAnswers) {
+  lastAnswers = areIn;
+}
 
 /**
  * Does the work on the made-up date, for tests that share a process with others. The real date comes
@@ -92,7 +100,7 @@ export async function onTheMadeUpDate<Result>(work: () => Promise<Result>) {
   try {
     return await work();
   } finally {
-    await new Promise((resolve) => setTimeout(resolve, LAST_ANSWERS_MS));
+    await lastAnswers();
     setDate(RealDate);
   }
 }

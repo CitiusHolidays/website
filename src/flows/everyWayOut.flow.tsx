@@ -1,8 +1,7 @@
-import { openCompany } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
-import { sharedCompany } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { type LeftForm, leaveEveryWay, type OpenCompany } from "./leaveForm";
 import { openOperationsCompany } from "./operationsCompany";
 import { panelsWithoutALine } from "./panelsWithWords";
@@ -34,14 +33,13 @@ function wayOut(name: string, open: () => Promise<[OpenCompany, LeftForm]>) {
 for (const [file, formIn] of Object.entries(FORMS)) {
   wayOut(file, async () => {
     // Its own company: the flow that saves these forms deletes a session in the shared one.
-    const company = await openCompany();
-    company.goOn();
+    const company = await usualCompany();
     return [company, formIn(company.ids)];
   });
 }
 for (const [file, formIn] of Object.entries({ ...MODAL_FORMS, ...MORE_PANELS })) {
   wayOut(file, async () => {
-    const company = await sharedCompany();
+    const company = await usualCompany();
     return [company, formIn(company)];
   });
 }

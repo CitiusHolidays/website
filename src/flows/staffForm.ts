@@ -12,6 +12,7 @@ import {
   openAppPage,
   typeEverywhere,
 } from "./flowAppPage";
+import { comesTo, settle } from "./pageClock";
 
 /** Fills in a staff form on its own page, the way staff do, and says what was stored of it. */
 export interface StaffForm {
@@ -36,8 +37,6 @@ export interface StaffForm {
   typed?: Record<string, string>;
   who: string;
 }
-const SOON_MS = 40;
-const soon = () => new Promise((resolve) => setTimeout(resolve, SOON_MS));
 
 /**
  * Presses the button while the backend is slow, and says what a person could do meanwhile: leave the
@@ -62,7 +61,7 @@ async function saveSlowly(
   button.focus();
   button.click();
   await appears("The saving", () => started() > before || undefined);
-  await soon();
+  await settle();
   const once = started();
   const open = [...form.querySelectorAll<HTMLInputElement>("input, textarea")].filter(
     (field) =>
@@ -70,7 +69,7 @@ async function saveSlowly(
       !(field.disabled || field.readOnly || field.closest("fieldset[disabled]"))
   );
   button.click();
-  await soon();
+  await settle();
   const again = started() - once;
   window.removeEventListener("submit", watch);
   writes.letGo();
@@ -137,14 +136,8 @@ export async function fillInAndSave(opened: Company, form: StaffForm) {
       const now = await timesStored();
       return words.filter((_word, index) => now[index] <= old[index]);
     };
-    let missing = await stored();
-    // What has to be read back is kept behind a limit of its own, so that is asked seldom.
-    const [turns, pause] = readBack ? [6, 400] : [40, 50];
-    for (let turn = 0; turn < turns && missing.length > 0; turn += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: it is saved a moment after the press
-      await new Promise((resolve) => setTimeout(resolve, pause));
-      missing = await stored();
-    }
+    // It is saved a moment after the press.
+    const missing = await comesTo(stored, (unsaved) => unsaved.length === 0);
     return {
       again,
       dead,

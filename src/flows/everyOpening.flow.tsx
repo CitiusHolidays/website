@@ -6,9 +6,9 @@ import type { Value } from "convex/values";
 import { type AppPage, isOff, nameOf, openAppPage, press } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
 import { linesOf } from "./formChoices";
-import { type OperationsCompany, sharedOperationsCompany, startAfresh } from "./operationsCompany";
+import { type OperationsCompany, openOperationsCompany, startAfresh } from "./operationsCompany";
 import { DRAWER, everyPlaceOf } from "./operationsPlaces";
-import { BETWEEN_LOOKS_MS, onceStill, pause } from "./stillness";
+import { settle } from "./pageClock";
 
 /**
  * What each button on the pages and panels of Operations does: what it opens, what it asks and what it
@@ -28,22 +28,7 @@ const pressable = (page: AppPage) =>
   [...placeOf(page).querySelectorAll<HTMLElement>(`button${NO_LIST}, a`)].filter(
     (each) => !isOff(each) && nameOf(each)
   );
-/**
- * A question or a panel can be code that is still on its way, so a press gets this many looks to show.
- * Looks and not time: a busy computer has fewer of them in a second.
- */
-const MOST_LOOKS = 300;
-/** What opens can load code of its own, and sends its call only then. */
-const QUIET_LOOKS = 40;
 const MINUTE_MS = 60_000;
-async function untilSomethingShows(look: () => readonly string[]) {
-  const before = look().join("\n");
-  for (let turn = 0; turn < MOST_LOOKS && look().join("\n") === before; turn += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: one look after another
-    await pause(BETWEEN_LOOKS_MS);
-  }
-}
-
 const addressNow = () => `${window.location.pathname}${window.location.search}`;
 
 async function whatItDoes(company: OperationsCompany, page: AppPage) {
@@ -55,7 +40,7 @@ async function whatItDoes(company: OperationsCompany, page: AppPage) {
     // Somebody may open so many passports in a minute.
     setMoment(currentMoment() + MINUTE_MS);
     const opened = await openAppPage(company, page);
-    await onceStill(opened.backend.idle, () => [nameOf(placeOf(page))]);
+    await settle();
     return opened;
   };
   const first = await openStill();
@@ -88,11 +73,8 @@ async function whatItDoes(company: OperationsCompany, page: AppPage) {
       const looked = nameOf(document.body);
       const { action, mutation } = backend.client;
       Object.assign(backend.client, { action: note, mutation: note });
-      const look = () => [addressNow(), nameOf(document.body), String(done.length)];
-      const shows = untilSomethingShows(look);
       press(button);
-      await shows;
-      await onceStill(backend.idle, look, { looks: QUIET_LOOKS });
+      await settle();
       Object.assign(backend.client, { action, mutation });
       if (addressNow() !== before) {
         done.unshift(`opens ${withNames(addressNow())}`);
@@ -126,7 +108,7 @@ const PARTS = {
 for (const [part, isIn] of Object.entries(PARTS)) {
   defineFlow(`Every button on ${part} of Operations does the same as before`, () =>
     onTheMadeUpDate(async () => {
-      const company = await sharedOperationsCompany();
+      const company = await openOperationsCompany();
       const record = new Map<string, string>();
       for (const { kind, name, page } of everyPlaceOf(company, "Admin")) {
         if (isIn(kind)) {

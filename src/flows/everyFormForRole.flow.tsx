@@ -6,25 +6,14 @@ import { compareWithRecord } from "@convex/everyFunction/record.fixture";
 import { isRuntimeString } from "@convex/lib/runtimeValues";
 import { fromAny } from "@total-typescript/shoehorn";
 import { canAccessPortalRoute } from "@/lib/portal/portalRouteManifest";
-import {
-  type AppPage,
-  front,
-  isOff,
-  nameOf,
-  openAppPage,
-  press,
-  sharedCompany,
-} from "./flowAppPage";
+import { type AppPage, front, isOff, nameOf, openAppPage, press } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
 import { FORM_NAMES } from "./formNames";
-import {
-  type OperationsCompany,
-  openOperationsCompany,
-  sharedOperationsCompany,
-  typeAWrongYear,
-} from "./operationsCompany";
+import { usualCompany } from "./keptCompany";
+import { type OperationsCompany, openOperationsCompany, typeAWrongYear } from "./operationsCompany";
 import { operationsPage, tripPage } from "./operationsPage";
-import { onceStill, pause } from "./stillness";
+import { settle } from "./pageClock";
+import { onceStill } from "./stillness";
 
 /**
  * Every form a role can open, opened the way staff do, with what it offers that role: each field, its
@@ -264,7 +253,7 @@ async function choicesOf(list: HTMLElement, idle: () => boolean) {
     ].map((each) => `${nameOf(each)}${isOff(each) ? " (off)" : ""}`);
   const names = (await onceStill(idle, options)).split("\n").filter(Boolean);
   press(list);
-  await onceStill(idle, () => [String(list.getAttribute("aria-expanded"))]);
+  await settle();
   return few(names);
 }
 
@@ -362,7 +351,6 @@ async function mayOpen(company: Company, who: string, address: string) {
 }
 
 const NOT_OFFERED = "not offered";
-const MOST_LOOKS = 50;
 
 /** Opens the form as this person would. One who finds no button for it on the way is not offered it. */
 async function offeredTo(
@@ -375,21 +363,16 @@ async function offeredTo(
     return [NOT_OFFERED];
   }
   const { backend, close } = await openAppPage(company, { ...page, who });
-  const look = () => [nameOf(document.body)];
   try {
-    await onceStill(backend.idle, look);
+    await settle();
     for (const step of steps) {
       const button = find(step);
       if (!button) {
         return [NOT_OFFERED];
       }
-      const before = nameOf(document.body);
       press(button);
-      for (let turn = 0; turn < MOST_LOOKS && nameOf(document.body) === before; turn += 1) {
-        // biome-ignore lint/performance/noAwaitInLoops: what opens can load code of its own
-        await pause(4);
-      }
-      await onceStill(backend.idle, look);
+      // biome-ignore lint/performance/noAwaitInLoops: one press opens what holds the next
+      await settle();
     }
     const open = openForm();
     if (!open) {
@@ -442,7 +425,7 @@ type FormName = keyof ReturnType<typeof formsOf>;
 type OperationsFormName = keyof ReturnType<typeof operationsFormsOf>;
 for (const name of Object.keys(formsOf(NOBODY))) {
   everyRoleOn(name, async () => {
-    const company = await sharedCompany();
+    const company = await usualCompany();
     return { company, place: formsOf(company)[fromAny<FormName, string>(name)] };
   });
 }
@@ -454,7 +437,7 @@ for (const name of Object.keys(operationsFormsOf(NOBODY))) {
       await typeAWrongYear(own);
       return { company: own, place: operationsFormsOf(own)[name] };
     }
-    const company = await sharedOperationsCompany();
+    const company = await openOperationsCompany();
     return {
       company,
       place: operationsFormsOf(company)[fromAny<OperationsFormName, string>(name)],

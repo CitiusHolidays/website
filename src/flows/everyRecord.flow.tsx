@@ -1,10 +1,11 @@
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { compareWithRecord } from "@convex/everyFunction/record.fixture";
 import type { ComponentType } from "react";
 import type { RecordKind } from "@/lib/portal/recordLink";
 import { type AppPage, appears, openAppPage, press } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { fillOpenFields } from "./openFields";
 import { factsIn, words } from "./shownFacts";
 import { onceStill } from "./stillness";
@@ -156,8 +157,7 @@ async function everyRecord(company: Company, who: string) {
 for (const who of ["Admin", "Operations"]) {
   defineFlow(`Every opened record says the same to ${who} as before`, () =>
     onTheMadeUpDate(async () => {
-      const company = await openCompany();
-      company.goOn();
+      const company = await usualCompany();
       const ids = Object.values(placesOf(company)).flatMap((place) => place.ids);
       await fillOpenFields(
         company,

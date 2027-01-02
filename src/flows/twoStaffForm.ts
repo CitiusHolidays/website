@@ -3,7 +3,7 @@ import { readEverything } from "@convex/everyFunction/ledger.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
 import type { FunctionReference } from "convex/server";
 import type { Value } from "convex/values";
-import { appears, nameOf } from "./flowAppPage";
+import { nameOf } from "./flowAppPage";
 import { connectFlowBackend, FlowConnections } from "./flowBackend";
 import {
   answerButton,
@@ -16,7 +16,8 @@ import {
   workIn,
 } from "./leaveForm";
 import { watchSight } from "./messageInSight";
-import { onceStill, pause } from "./stillness";
+import { comes, settle } from "./pageClock";
+import { onceStill } from "./stillness";
 
 /**
  * Two staff have the same record open in the same panel. Bina saves first. Then Asha, whose panel is
@@ -54,15 +55,14 @@ const differing = (one: readonly string[], other: readonly string[]) => {
 
 type Opened = Awaited<ReturnType<typeof openForm>>["page"];
 
-const LIST_CLOSES_MS = 100;
 /** Presses Save, and says yes when it asks whether to go on. */
 export async function pressSave(page: Opened, save: string) {
   const button = await page.button(save);
   // A list has the focus back a moment after something was chosen in it.
-  await pause(LIST_CLOSES_MS);
+  await settle();
   button.focus();
   button.click();
-  await pause(30);
+  await settle();
   if (question()) {
     answerButton("submit")?.click();
   }
@@ -73,16 +73,16 @@ async function savedByBina(company: Company, form: LeftForm, save: string): Prom
   const { page } = await openForm(company, form);
   try {
     await workIn(form, true);
-    const sent = Promise.withResolvers<SentCall>();
+    let sent: SentCall | undefined;
     const note =
       (kind: SentCall["kind"]) =>
       (reference: SentCall["reference"], args: Record<string, Value> = {}) => {
-        sent.resolve({ args, kind, reference });
+        sent ??= { args, kind, reference };
         return new Promise<never>(() => undefined);
       };
     Object.assign(page.backend.client, { action: note("action"), mutation: note("mutation") });
     await pressSave(page, save);
-    const call = await Promise.race([sent.promise, pause(3000)]);
+    const call = await comes(() => sent);
     if (!call) {
       throw new Error(
         `Bina's Save sends nothing. On screen: ${nameOf(placeOfForm()).slice(0, 900)}`
@@ -167,11 +167,7 @@ export async function twoStaffSave(
     }
     await pressSave(page, save);
     await onceStill(page.backend.idle, look);
-    await appears(
-      "Asha's second Save",
-      () => (told() && told() === words ? undefined : true),
-      performance.now() + 500
-    ).catch(() => undefined);
+    await comes(() => !(told() && told() === words));
     if (differing(await recordsOf(company), theirs).length === 0) {
       faults.push(`Asha's second Save saves nothing: ${told() || "nothing is said"}`);
     }

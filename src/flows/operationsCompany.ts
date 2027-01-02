@@ -5,9 +5,10 @@ import { openCompany } from "@convex/everyFunction/company.fixture";
 import { bringInPassports, connectDrive } from "@convex/everyFunction/operations.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
 import { changePeopleView, saveColumns } from "@/components/portal/operations/people/peopleState";
+import { kept } from "./keptCompany";
 import { fillOpenFields } from "./openFields";
 
-export type OperationsCompany = Awaited<ReturnType<typeof openOperationsCompany>>;
+export type OperationsCompany = Awaited<ReturnType<typeof makeOperationsCompany>>;
 
 const USUAL_VIEW = {
   chosen: new Set<string>(),
@@ -26,7 +27,7 @@ export function startAfresh({ jobCardId }: { jobCardId: string }) {
 }
 
 /** The made-up company with its trip worked on by Operations: every field filled, passports waiting. */
-export async function openOperationsCompany() {
+async function makeOperationsCompany() {
   const company = await openCompany();
   company.goOn();
   await connectDrive(company);
@@ -70,11 +71,10 @@ export async function openOperationsCompany() {
 export const typeAWrongYear = (company: Pick<OperationsCompany, "as" | "ids" | "t">) =>
   givePassport(company, String(company.ids.companionId), "Z0000000", "1927-01-31");
 
-let shared: Promise<OperationsCompany> | null = null;
-/** One for all flows of this process, for those that leave it as they found it. */
-export async function sharedOperationsCompany() {
-  shared ??= openOperationsCompany();
-  const company = await shared;
+const opened = kept(makeOperationsCompany);
+/** One for all walks of this process, and each finds it as it was made. */
+export async function openOperationsCompany() {
+  const company = await opened();
   startAfresh(company.ids);
   return company;
 }

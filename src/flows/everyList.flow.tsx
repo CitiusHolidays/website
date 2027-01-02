@@ -1,11 +1,12 @@
 import { api } from "@convex/_generated/api";
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { compareWithRecord } from "@convex/everyFunction/record.fixture";
 import { canAccessPortalRoute, PORTAL_ROUTES } from "@/lib/portal/portalRouteManifest";
 import { connectFlowBackend } from "./flowBackend";
 import { openPage } from "./flowPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { factsIn, words } from "./shownFacts";
 import { onceStill } from "./stillness";
 
@@ -63,8 +64,7 @@ async function everyList(company: Company, who: string) {
 
 defineFlow("Every list shows the same amounts, dates and names as before", () =>
   onTheMadeUpDate(async () => {
-    const company = await openCompany();
-    company.goOn();
+    const company = await usualCompany();
     const difference = compareWithRecord("lists", await everyList(company, "Admin"), {
       accept: "bun run test:screen-records",
       at: new URL("./records/", import.meta.url),

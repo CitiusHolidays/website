@@ -16,8 +16,9 @@ import {
   typeEverywhere,
 } from "./flowAppPage";
 import type { FlowConnections } from "./flowBackend";
+import { comes, settle } from "./pageClock";
 import type { StaffForm } from "./staffForm";
-import { onceStill, pause } from "./stillness";
+import { onceStill } from "./stillness";
 
 /**
  * Goes away from a form that holds something unsaved, in every way a person can, and says where words
@@ -48,10 +49,8 @@ export interface LeftForm extends Omit<StaffForm, "readBack" | "save" | "stored"
   tickFirst?: string;
 }
 
-/** How long a question may take to show. What asks nothing is known by then. */
-const QUESTION_MS = 700;
-/** A panel that holds still while it saves asks nothing. */
-const HELD_MS = 250;
+/** What asks nothing within so much of the page's time does not ask. */
+const QUESTION_MS = 1000;
 export const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 export const answerButton = (which: "cancel" | "submit") =>
   question()?.querySelector<HTMLElement>(`[data-testid="portal-confirm-${which}"]`) ?? undefined;
@@ -130,14 +129,7 @@ const EVERY_WAY: readonly Way[] = [
 /** A form that stands on a page of its own goes with that page only. */
 const OFF_THE_PAGE: readonly Way[] = ["a link on the page", "the browser's Back"];
 
-async function isAsked(within = QUESTION_MS) {
-  const found = await appears(
-    "The question",
-    () => question() ?? undefined,
-    performance.now() + within
-  ).catch(() => null);
-  return found !== null;
-}
+const isAsked = async () => (await comes(() => question() ?? undefined, QUESTION_MS)) !== null;
 const questionGone = () => appears("The question going", () => (question() ? undefined : true));
 
 /** The panel in front, or the page where the form stands on it. */
@@ -302,11 +294,11 @@ export async function leaveEveryWay(company: OpenCompany, form: LeftForm) {
     const before = heldIn(panel);
     const address = shownAt();
     WAYS[way](panel);
-    const asked = await isAsked(mayHold ? HELD_MS : QUESTION_MS);
+    const asked = await isAsked();
     if (asked) {
       answerButton("cancel")?.click();
       await questionGone();
-      await pause(30);
+      await settle();
     } else if (
       !(mayHold || (way === "a press outside" && !document.querySelector(".portal-record-scrim")))
     ) {
@@ -342,14 +334,12 @@ export async function leaveEveryWay(company: OpenCompany, form: LeftForm) {
         : document.activeElement !== document.body &&
             !document.activeElement?.matches('input[type="search"]');
     };
-    await appears("The focus", () => isBack() || undefined, performance.now() + QUESTION_MS).catch(
-      () => {
-        const opener = lastPressed(pressedOn);
-        faults.push(
-          `Leave, ${when}: the focus is on ${where()}${opener ? ` and not on "${nameOf(opener)}"` : ""}`
-        );
-      }
-    );
+    if (!(await comes(isBack))) {
+      const opener = lastPressed(pressedOn);
+      faults.push(
+        `Leave, ${when}: the focus is on ${where()}${opener ? ` and not on "${nameOf(opener)}"` : ""}`
+      );
+    }
   };
 
   const first = await openForm(company, form);
@@ -400,7 +390,7 @@ export async function leaveEveryWay(company: OpenCompany, form: LeftForm) {
     button.focus();
     button.click();
     await appears("The saving", () => writes.asked() + sent > 0 || undefined);
-    await pause(30);
+    await settle();
     const asks = new Set<Way>();
     for (const way of ways) {
       // biome-ignore lint/performance/noAwaitInLoops: one way after another

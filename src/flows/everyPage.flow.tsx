@@ -17,7 +17,8 @@ import { connectFlowBackend } from "./flowBackend";
 import { type OpenFlowPageOptions, openPage } from "./flowPage";
 import { defineFlow } from "./flowRuntime";
 import { operationsPage, tripPage } from "./operationsPage";
-import { BETWEEN_LOOKS_MS, onceStill, pause } from "./stillness";
+import { comes } from "./pageClock";
+import { onceStill } from "./stillness";
 
 const accountOf = (name: string) => `https://auth.citius.test|${name}`;
 
@@ -168,17 +169,8 @@ async function fileTrip({ db }: MutationCtx, staffId: Id<"staffUsers">, account:
   };
 }
 
-/** Waits until the page shows it: its own code and its rows come after the first drawing. */
-async function appears(
-  shown: () => boolean,
-  deadline = performance.now() + 4000
-): Promise<boolean> {
-  if (shown() || performance.now() > deadline) {
-    return shown();
-  }
-  await pause(BETWEEN_LOOKS_MS);
-  return await appears(shown, deadline);
-}
+/** Its own code and its rows come after the first drawing. */
+const appears = async (shown: () => boolean) => (await comes(shown)) === true;
 
 const hasHeading = (title: string) => () =>
   [...document.querySelectorAll("h1")].some((heading) => heading.textContent?.includes(title));

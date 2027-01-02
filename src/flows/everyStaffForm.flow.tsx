@@ -1,7 +1,7 @@
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
-import { sharedCompany } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { openOperationsCompany } from "./operationsCompany";
 import { fillInAndSave } from "./staffForm";
 import { FORMS, OPERATIONS_FORMS } from "./staffForms";
@@ -47,7 +47,7 @@ function keepsWhatWasTyped(file: string, save: () => ReturnType<typeof fillInAnd
 
 for (const [file, formIn] of Object.entries(FORMS)) {
   keepsWhatWasTyped(file, async () => {
-    const company = await sharedCompany();
+    const company = await usualCompany();
     return await fillInAndSave(company, formIn(company.ids));
   });
 }

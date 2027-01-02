@@ -19,6 +19,7 @@ import {
 import { defineFlow } from "./flowRuntime";
 import { type OperationsCompany, openOperationsCompany } from "./operationsCompany";
 import { operationsPage, tripKeyOf, tripPage } from "./operationsPage";
+import { comesTo, settle } from "./pageClock";
 import { everythingIn } from "./shownFacts";
 import { onceStill } from "./stillness";
 
@@ -29,8 +30,6 @@ import { onceStill } from "./stillness";
  */
 type Opened = Awaited<ReturnType<typeof openAppPage>>;
 type Tables = "hotels" | "tourManagerAssignments" | "travellers" | "tripPassportFiles";
-
-const SAVED_WITHIN_MS = 4000;
 
 interface Work extends Opened {
   again: (page: AppPage) => Promise<Work>;
@@ -55,6 +54,8 @@ async function workOn(company: OperationsCompany, page: AppPage): Promise<Work> 
   return {
     ...opened,
     again: async (next) => {
+      // What is stored is there before the page hears of it. One that closed then would keep its ticks.
+      await settle();
       opened.close();
       return await workOn(company, next);
     },
@@ -62,13 +63,7 @@ async function workOn(company: OperationsCompany, page: AppPage): Promise<Work> 
     reads: () => onceStill(opened.backend.idle, () => everythingIn(front())),
     row,
     stored: async (read, wanted) => {
-      const deadline = performance.now() + SAVED_WITHIN_MS;
-      let now = await read();
-      while (JSON.stringify(now) !== JSON.stringify(wanted) && performance.now() < deadline) {
-        // biome-ignore lint/performance/noAwaitInLoops: it is saved a moment after the press
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        now = await read();
-      }
+      const now = await comesTo(read, (found) => JSON.stringify(found) === JSON.stringify(wanted));
       expect(
         JSON.stringify(now),
         `On screen: ${nameOf(front()).slice(-500)}\nIt has ${JSON.stringify(now)}, not ${JSON.stringify(wanted)}`

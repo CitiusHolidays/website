@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { modulesThatRequire } from "./convexRuntime";
-import { rewrittenModules } from "./pageState";
+import { anyOf, rewrittenModules } from "./pageState";
 
 const NEXT_HEADERS = /node_modules\/next\/headers\.js$/;
 const NEXT_NAVIGATOR = /next\/dist\/client\/components\/navigator\.js$/;
@@ -32,12 +32,6 @@ const SWAPPED: ReadonlyArray<readonly [RegExp, string]> = [
     fileURLToPath(HERE.convexClientProvider),
   ],
 ];
-
-/** Matches these files and no others. */
-const anyOf = (paths: Iterable<string>) =>
-  new RegExp(
-    `^(?:${[...paths].map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`
-  );
 
 export function installStandIns() {
   const remembering = rewrittenModules(process.cwd());

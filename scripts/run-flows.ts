@@ -52,6 +52,11 @@ const FLOW_CLI = {
       type: "string" as const,
     },
     {
+      description: "Hold every answer and all late code back, as a busy computer does (Tier 1)",
+      name: "slow",
+      type: "boolean" as const,
+    },
+    {
       description: "Worker process count for Tier 1 (defaults to min(8, flows, CPUs))",
       name: "workers",
       type: "string" as const,
@@ -248,13 +253,15 @@ async function runTier1Pool(
   files: string[],
   filter: string | undefined,
   repeat: number | undefined,
-  requestedWorkers: number | undefined
+  requestedWorkers: number | undefined,
+  isSlow: boolean
 ): Promise<FlowRunSummary> {
   const tStart = performance.now();
   const workerCount = Math.min(workersFor("flows", { asked: requestedWorkers }), repeat ?? 64);
 
   const workerEnv = {
     ...process.env,
+    FLOW_SLOW: isSlow ? "1" : "",
     NEXT_PUBLIC_APP_URL: "https://citius.test",
     NODE_ENV: "production",
     TZ: "UTC",
@@ -489,7 +496,7 @@ if (import.meta.main) {
       }
       const summary = useBrowser
         ? await runTier2BloodBrowser(files, filter, repeat, bloodBrowserBin, screenshotDir)
-        : await runTier1Pool(files, filter, repeat, workers);
+        : await runTier1Pool(files, filter, repeat, workers, parsed.values.slow === true);
 
       console.log(jsonOutput ? JSON.stringify(summary) : formatSummary(summary));
       process.exit(summary.failed > 0 ? 1 : 0);

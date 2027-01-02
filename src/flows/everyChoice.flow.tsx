@@ -1,10 +1,11 @@
 import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { compareWithRecord } from "@convex/everyFunction/record.fixture";
-import { type AppPage, sharedCompany } from "./flowAppPage";
+import type { AppPage } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
 import { type ChoiceForm, sentByChoice } from "./formChoices";
-import { type OperationsCompany, sharedOperationsCompany } from "./operationsCompany";
+import { usualCompany } from "./keptCompany";
+import { type OperationsCompany, openOperationsCompany } from "./operationsCompany";
 import { tripPage } from "./operationsPage";
 
 /**
@@ -219,13 +220,13 @@ function everyChoiceIn(name: string, sent: () => Promise<string[]>) {
 
 for (const name of NAMES) {
   everyChoiceIn(name, async () => {
-    const company = await sharedCompany();
+    const company = await usualCompany();
     return await sentByChoice(company, formsOf(company)[name]);
   });
 }
 for (const name of OPERATIONS_NAMES) {
   everyChoiceIn(name, async () => {
-    const company = await sharedOperationsCompany();
+    const company = await openOperationsCompany();
     return await sentByChoice(company, operationsFormsOf(company)[name]);
   });
 }

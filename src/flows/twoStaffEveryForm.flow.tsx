@@ -1,7 +1,8 @@
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { onTheMadeUpDate } from "@convex/everyFunction/moment.fixture";
 import { expect } from "vitest";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import type { LeftForm } from "./leaveForm";
 import { DECIDED_ONCE, NO_CLASH, NOTHING_LEFT } from "./noClash";
 import { openOperationsCompany } from "./operationsCompany";
@@ -51,8 +52,7 @@ function twoStaff(name: string, open: () => Promise<[Company, LeftForm]>) {
   }
 }
 const office = async () => {
-  const company = await openCompany();
-  company.goOn();
+  const company = await usualCompany();
   return company;
 };
 

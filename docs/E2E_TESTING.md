@@ -59,6 +59,8 @@ against the real React Staff Workspace screens wired to the real Convex function
   multi-worker Bun IPC pool using `happy-dom`, `NODE_ENV=production`, table-level reactive Convex
   invalidation, batched `setImmediate` lost-update emulation on writes, and per-step DOM state
   frames. Pass `--workers N`, `--filter <text>`, or `--repeat N` for scaled stress runs.
+  Walks never wait by the computer's clock (`src/flows/pageClock.ts`); `--slow` holds every answer and
+  all late code back, and must give the same answers.
   (`bunx vitest run --config vitest.flows.config.mts` remains available as a Vitest runner.)
 - **Tier 2 (real layout + PNG screenshots):** `bun run test:flows -- --browser` (or
   `FLOW_BROWSER=blood bun run test:flows`) bundles `<PortalShell><PortalWorkspace /></PortalShell>`

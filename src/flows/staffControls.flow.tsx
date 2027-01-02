@@ -14,10 +14,11 @@ import {
   holdWrites,
   nameOf,
   openAppPage,
-  sharedCompany,
 } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
+import { usualCompany } from "./keptCompany";
 import { operationsPage } from "./operationsPage";
+import { comesTo, pass, settle } from "./pageClock";
 
 /**
  * What staff press outside a form of its own: that it does what it says, says when it could not, and
@@ -39,7 +40,7 @@ function onPage(
 ) {
   defineFlow(name, () =>
     onTheMadeUpDate(async () => {
-      const company = await sharedCompany();
+      const company = await usualCompany();
       const opened = await openAppPage(company, page(company));
       try {
         await work(opened, company);
@@ -117,7 +118,7 @@ const access = ({ as, ids }: Company, enabled: boolean) =>
 
 defineFlow("Staff press: an outside tour manager without access is said to have none", () =>
   onTheMadeUpDate(async () => {
-    const company = await sharedCompany();
+    const company = await usualCompany();
     await access(company, false);
     const { close } = await openAppPage(company, profile(company));
     try {
@@ -182,7 +183,7 @@ onPage(
       await field("Client / Company");
       await again.click("Submit report");
       await appears("The submitted report", () => (canPress("Submit report") ? undefined : true));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await settle();
       expect((await reports()).map(({ status }) => status)).toEqual(["submitted"]);
     } finally {
       again.close();
@@ -352,12 +353,7 @@ onPage(
     expect(nameOf(question)).toContain("Delete 2 selected tickets? This cannot be undone.");
     expect(await left()).toHaveLength(2);
     hold("Hold to delete", question);
-    let still = await left();
-    for (let turn = 0; turn < 160 && still.length > 0; turn += 1) {
-      // biome-ignore lint/performance/noAwaitInLoops: a held button takes its time
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      still = await left();
-    }
+    const still = await comesTo(left, (tickets) => tickets.length === 0);
     MotionGlobalConfig.skipAnimations = false;
     expect(still).toEqual([]);
   }
@@ -387,7 +383,7 @@ onPage(
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, "Half");
     box?.dispatchEvent(new Event("input", { bubbles: true }));
     // Drawn, and not yet saved: that comes with the first pause in the typing.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await pass(20);
     expect(leave()).toBe(true);
   }
 );

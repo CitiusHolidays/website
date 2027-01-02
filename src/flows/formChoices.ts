@@ -17,7 +17,7 @@ import {
   tickBox,
 } from "./flowAppPage";
 import { numberOf } from "./openFields";
-import { BETWEEN_LOOKS_MS, onceStill, pause } from "./stillness";
+import { settle } from "./pageClock";
 
 export interface ChoiceForm {
   /** The page, after `/portal/`. */
@@ -54,7 +54,6 @@ const INSIDE_A_LABEL = "button, input, select, textarea";
 /** Of a list of people a few are enough: they all go the same way. */
 const LONG_LIST = 12;
 const OF_A_LONG_LIST = 2;
-const SENT_WITHIN_MS = 150;
 const REFUSED = "Noted, and not saved";
 const NOT_SENT = "is not sent";
 
@@ -63,21 +62,6 @@ type Sent = readonly string[];
 
 const isCalled = (name: string, wanted: RegExp | string) =>
   isRuntimeString(wanted) ? name === wanted : wanted.test(name);
-/** A call the page makes takes a moment, as it does on a real backend. */
-const soon = () => pause(BETWEEN_LOOKS_MS);
-const QUIET_LOOKS = 4;
-
-/** The form is drawn and has nothing left to do: it looks the same turn after turn. */
-const quiet = () =>
-  onceStill(
-    () => true,
-    () => {
-      const form = front();
-      const states = form.querySelectorAll(":disabled, [aria-expanded=true]").length;
-      return [`${form.textContent} ${states}`];
-    },
-    { looks: QUIET_LOOKS }
-  );
 const oneLine = (text: string | null | undefined) => (text ?? "").replace(SPACES, " ").trim();
 const all = <Found extends HTMLElement>(what: string) => [...front().querySelectorAll<Found>(what)];
 
@@ -137,7 +121,7 @@ async function typeInFields(own: ChoiceForm["typed"] = {}, isAgain = false) {
       typed.add(label);
     }
   }
-  await quiet();
+  await settle();
   const emptied = all<Field>("form input, form textarea")
     .filter((field) => !field.value && typed.has(labelOf(field)))
     .map(labelOf);
@@ -177,7 +161,7 @@ async function take(label: string, wanted?: string) {
   if (!option) {
     // Nothing to choose from yet. Pressed again, the list closes.
     press(await appears(`The list ${label}`, () => listNamed(label)));
-    await quiet();
+    await settle();
     return;
   }
   const name = nameOf(option);
@@ -186,7 +170,7 @@ async function take(label: string, wanted?: string) {
     const list = lists().find((each) => labelOf(each) === label);
     return !list || isSame(chosenIn(list), name) || undefined;
   });
-  await quiet();
+  await settle();
 }
 
 async function namesIn(label: string) {
@@ -196,7 +180,7 @@ async function namesIn(label: string) {
   }
   const names = (await openList(list)).map(nameOf);
   press(list);
-  await quiet();
+  await settle();
   const others = names.filter((name) => !isSame(chosenIn(list), name));
   return names.length > LONG_LIST ? others.slice(0, OF_A_LONG_LIST) : others;
 }
@@ -278,36 +262,29 @@ export async function sentByChoice(company: Company, form: ChoiceForm) {
   const { action, mutation } = backend.client;
   const { fetch } = globalThis;
   let sent: string[] = [];
-  const note = async (
+  const note = (
     reference: FunctionReference<"action" | "mutation">,
     args: Record<string, Value> = {}
   ) => {
     const name = getFunctionName(reference);
     // The page itself writes down what was seen.
     if (name.startsWith("crm/navShortcuts")) {
-      return null;
+      return Promise.resolve(null);
     }
     sent.push(name, ...linesOf(plain(args, labels)));
-    await soon();
-    throw new Error(REFUSED);
+    return Promise.reject(new Error(REFUSED));
   };
   /** Some forms go to an address of the site first. */
-  const noteAddress = async (to: string | URL | Request, init?: RequestInit) => {
+  const noteAddress = (to: string | URL | Request, init?: RequestInit) => {
     sent.push(String(to), ...linesOf(plain(JSON.parse(String(init?.body ?? "{}")), labels)));
-    await soon();
-    throw new Error(REFUSED);
+    return Promise.reject(new Error(REFUSED));
   };
   const send = async (): Promise<Sent> => {
     sent = [];
     const find = () => all("button").find((each) => isCalled(nameOf(each), save) && !isOff(each));
     press(await appears(`The button ${save}`, find));
-    const deadline = performance.now() + SENT_WITHIN_MS;
-    while (sent.length === 0 && performance.now() < deadline) {
-      // biome-ignore lint/performance/noAwaitInLoops: the call comes a moment after the press
-      await soon();
-    }
-    // While it saves, nothing in the form can be chosen.
-    await quiet();
+    // What is sent is sent by then, and its refusal is there. While it saves, nothing can be chosen.
+    await settle();
     await appears(`${save} again`, find);
     const asked = all('[aria-invalid="true"]').map((field) => `  asks for ${labelOf(field)}`);
     return sent.length > 0
@@ -343,13 +320,13 @@ export async function sentByChoice(company: Company, form: ChoiceForm) {
       await click(name);
     }
     await appears("The form", () => front().querySelector(FIELDS) ?? undefined);
-    await onceStill(backend.idle, () => [nameOf(front())]);
+    await settle();
     Object.assign(backend.client, { action: note, mutation: note });
     globalThis.fetch = Object.assign(noteAddress, { preconnect: fetch.preconnect });
     for (const words of form.tick ?? []) {
       tickNamed(words);
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another
-      await quiet();
+      await settle();
     }
     await fillIn(form.choose, form.typed);
     const usual = await send();
@@ -368,7 +345,7 @@ export async function sentByChoice(company: Company, form: ChoiceForm) {
     for (const [group, index] of firstBoxes()) {
       const tick = async () => {
         tickBox(all(BOX)[index]);
-        await quiet();
+        await settle();
       };
       // biome-ignore lint/performance/noAwaitInLoops: one tick after another
       await tick();

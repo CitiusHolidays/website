@@ -1,5 +1,5 @@
 import { api } from "@convex/_generated/api";
-import { type Company, openCompany } from "@convex/everyFunction/company.fixture";
+import type { Company } from "@convex/everyFunction/company.fixture";
 import { fromAny } from "@total-typescript/shoehorn";
 import { ConvexProviderWithAuth, type ConvexReactClient } from "convex/react";
 import type { FunctionReference } from "convex/server";
@@ -14,13 +14,11 @@ import { type ComponentType, type ReactNode, useMemo, useSyncExternalStore } fro
 import { createRoot } from "react-dom/client";
 import PortalShell from "@/components/portal/PortalShell";
 import { speaksToOlderServers } from "@/lib/portal/olderServer";
-import { isReturningToPage } from "@/lib/portal/pageLeave";
 import { connectFlowBackend, type FlowConnections } from "./flowBackend";
 import { startAt } from "./flowPortalRouting";
-import { BETWEEN_LOOKS_MS, pause } from "./stillness";
+import { comes, lastPageIsOver, openedPage, settle } from "./pageClock";
 
 /** Opens any page of the Staff Workspace, as Next.js would, and works it by the names on it. */
-const PATIENCE_MS = 5000;
 const SPACES = /\s+/g;
 const INDIAN_DAY = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 export const FIELDS = "form input, form textarea";
@@ -83,23 +81,15 @@ export const nameOf = (element: Element) =>
 export const front = () =>
   [...document.querySelectorAll('[role="dialog"]')].at(-1) ?? document.body;
 
-export async function appears<Found>(
-  what: string,
-  find: () => Found | undefined,
-  deadline = performance.now() + PATIENCE_MS
-): Promise<Found> {
-  const found = find();
-  if (found) {
-    return found;
-  }
-  if (performance.now() > deadline) {
+export async function appears<Found>(what: string, find: () => Found | undefined): Promise<Found> {
+  const found = await comes(find);
+  if (!found) {
     const { pathname, search } = window.location;
     throw new Error(
       `${what} never came at ${pathname}${search}. On screen: ${nameOf(front()).slice(-1200)}`
     );
   }
-  await pause(BETWEEN_LOOKS_MS);
-  return await appears(what, find, deadline);
+  return found;
 }
 
 const labelOf = (field: HTMLInputElement | HTMLTextAreaElement) =>
@@ -157,6 +147,7 @@ const optionNamed = <Option extends HTMLElement>(options: Iterable<Option>, word
 
 /** Chooses in a list of the form, and gives back what a list of the browser's own sends. */
 export async function chooseFrom(label: string, words: string) {
+  await settle();
   const own = [...front().querySelectorAll<HTMLElement>("button[data-field-label]")].find(
     (each) => each.getAttribute("data-field-label") === label
   );
@@ -178,8 +169,6 @@ export async function chooseFrom(label: string, words: string) {
   native.list.dispatchEvent(new Event("change", { bubbles: true }));
   return [native.value];
 }
-
-let company: Promise<Company> | null = null;
 
 /**
  * Ticks a box as a person does. Inside its label a press is for the browser's own box: happy-dom sends
@@ -221,23 +210,11 @@ export async function deadChoices(isOther = false) {
       .filter((each) => !(isOff(each) || NO_CHOICE.test(nameOf(each)) || nameOf(each) === shown))
       .at(isOther ? -1 : 0);
     press(other ?? list);
-    if (other) {
-      const isTaken = () => textOf(lists()[index]) !== shown || undefined;
-      await appears("The choice", isTaken, performance.now() + 500).catch(() =>
-        dead.push(`${shown} stays when ${nameOf(other)} is chosen`)
-      );
+    if (other && !(await comes(() => textOf(lists()[index]) !== shown))) {
+      dead.push(`${shown} stays when ${nameOf(other)} is chosen`);
     }
   }
   return dead;
-}
-
-/** One made-up company for all flows of this process. */
-export async function sharedCompany() {
-  company ??= openCompany().then((made) => {
-    made.goOn();
-    return made;
-  });
-  return await company;
 }
 
 export interface AppPage {
@@ -305,32 +282,6 @@ const asTheClientSends = (person: Person) => ({
     person.query(reference, withoutOpen(args)),
 });
 
-/** A record that closes goes Back, and that lands later: on the next page's address, if it has one. */
-const LANDS_WITHIN_MS = 600;
-let landing = Promise.resolve();
-const landed = () =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      window.removeEventListener("popstate", done);
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(done, LANDS_WITHIN_MS);
-    window.addEventListener("popstate", done);
-  });
-
-/** The page before may still be saving, and then goes on: Back, or to the record it made. */
-let before: Backend | null = null;
-const PAUSE_MS = 10;
-async function lastPageIsDone(deadline = performance.now() + PATIENCE_MS): Promise<void> {
-  await before?.whenIdle();
-  await landing;
-  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
-  if ((isReturningToPage() || before?.idle() === false) && performance.now() < deadline) {
-    await lastPageIsDone(deadline);
-  }
-}
-
 export async function openAppPage(
   opened: Pick<Company, "as">,
   { address, behind, page, params = {}, server, who }: AppPage,
@@ -343,9 +294,10 @@ export async function openAppPage(
   speaksToOlderServers(backend.client);
   const access = await person.query(api.crm.staff.getMyPortalAccess, {});
   const { default: Shown } = await page();
-  await lastPageIsDone();
-  before = backend;
-  const { back, pushState, replaceState } = window.history;
+  // A record that closes goes Back, and a save goes on: that is over before this page has the address.
+  await settle();
+  await lastPageIsOver();
+  const { pushState, replaceState } = window.history;
   // Next.js hears of an address that a page writes by itself. So does this one, once it is written.
   const heard = (write: typeof pushState): typeof pushState =>
     function told(this: History, ...given) {
@@ -354,10 +306,6 @@ export async function openAppPage(
     };
   startAt(address, behind);
   Object.assign(window.history, {
-    back: () => {
-      landing = landed();
-      back.call(window.history);
-    },
     pushState: heard(pushState),
     replaceState: heard(replaceState),
   });
@@ -388,15 +336,17 @@ export async function openAppPage(
     backend,
     button,
     click: async (name: string) => {
+      // A button can lead somewhere else before everything it is about has come.
+      await settle();
       const found = await button(name);
       found.focus();
       found.click();
       return found;
     },
-    close: () => {
-      Object.assign(window.history, { back, pushState, replaceState });
+    close: openedPage(() => {
+      Object.assign(window.history, { pushState, replaceState });
       drawn.unmount();
       place.remove();
-    },
+    }),
   };
 }

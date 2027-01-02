@@ -14,13 +14,13 @@ import { PortalAccessProvider } from "@/components/portal/PortalAccessContext";
 import { PortalConfirmProvider } from "@/components/portal/PortalConfirmDialog";
 import { PortalToastProvider } from "@/components/portal/PortalToast";
 import type { openOffice } from "./flowOffice";
+import { comes, lastPageIsOver, openedPage, settle } from "./pageClock";
 
 /**
  * One panel of Operations as one person has it open, on the real functions. Several can be open at the
  * same time, each on its own live connection. Its fields are found on the screen, never named here, so
  * a field that is added to a panel is walked too.
  */
-const DEADLINE_MS = 5000;
 const FIELDS = "[data-field-key], [role=checkbox]";
 const DISPLAY_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const DAY_MS = 86_400_000;
@@ -32,18 +32,11 @@ const signedIn = {
 const useSignedIn = () => signedIn;
 const nothing = () => undefined;
 const words = (part: Element | null | undefined) => (part?.textContent ?? "").trim();
-const pause = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 async function until<Found>(what: string, look: () => Found | null | undefined): Promise<Found> {
-  const deadline = performance.now() + DEADLINE_MS;
-  let found = look();
-  while (!found) {
-    if (performance.now() > deadline) {
-      throw new Error(`${what} never came. On screen: ${words(document.body).slice(0, 1500)}`);
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: Waits for the page's own next step.
-    await pause();
-    found = look();
+  const found = await comes(look);
+  if (!found) {
+    throw new Error(`${what} never came. On screen: ${words(document.body).slice(0, 1500)}`);
   }
   return found;
 }
@@ -113,9 +106,9 @@ type Live = Awaited<ReturnType<ReturnType<typeof openOffice>["signInLive"]>>;
 
 /** `thing` is the panel's address, such as `children.<trip>`. */
 export async function openOperationsPanel({ access, backend }: Live, thing: string) {
+  await lastPageIsOver();
   const place = document.body.appendChild(document.createElement("div"));
   const root = createRoot(place);
-  let isOpen = true;
   let finished = 0;
   const state: OperationsState = {
     back: nothing,
@@ -170,11 +163,6 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     }
     return field;
   };
-  const settled = async () => {
-    await pause();
-    await backend.whenIdle();
-    await pause();
-  };
   const openOptions = async (field: Element) => {
     const shown = shownIn(field);
     field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
@@ -185,7 +173,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     "The panel",
     () => fields().length > 0 || place.querySelector(".ops-names, .ops-panel-body, tbody")
   );
-  await settled();
+  await settle();
   return {
     buttons: () =>
       [...place.querySelectorAll("button")].map(
@@ -236,22 +224,19 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
     /** Ticks these people in the table. Every page of a process shares the ticks, as tabs do not. */
     choose: async (ids: readonly string[]) => {
       changePeopleView(state.thing?.trip ?? "", { chosen: new Set(ids) });
-      await settled();
+      await settle();
     },
-    close: () => {
-      if (isOpen) {
-        isOpen = false;
-        root.unmount();
-        place.remove();
-        backend.close();
-      }
-    },
+    close: openedPage(() => {
+      root.unmount();
+      place.remove();
+      backend.close();
+    }),
     /** Cut off from what the others save, as with a lost connection, until `hear`. */
     cutOff: () => backend.pause(),
     finished: () => finished,
     hear: async () => {
       await backend.resume();
-      await settled();
+      await settle();
     },
     /** Presses a button by its name and answers the question that comes with the other one, if given. */
     press: async (name: string, answer?: string) => {
@@ -274,8 +259,7 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
         button.dispatchEvent(new PointerEvent("pointerdown", held));
         await until("The question closing", () => !question());
       }
-      await settled();
-      await settled();
+      await settle();
     },
     /** What the panel says went wrong, or an empty text. */
     problem: () => words(place.querySelector('[role="alert"]')),
@@ -285,9 +269,9 @@ export async function openOperationsPanel({ access, backend }: Live, thing: stri
       const button = place.querySelector<HTMLButtonElement>('button[type="submit"]');
       button?.click();
       const told = () => words(place.querySelector('[role="alert"]'));
-      await pause();
+      await settle();
       await until("An answer to Save", () => !button?.disabled && (finished > before || told()));
-      await settled();
+      await settle();
       return finished > before ? "" : told();
     },
     /** Types this very text, such as a day written as DD/MM/YYYY. */
