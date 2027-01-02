@@ -48,6 +48,7 @@ export const customerPhoneTables = {
     wording: v.string(),
   })
     .index("by_contactId", ["contactId"])
+    .index("by_contactId_and_action_and_at", ["contactId", "action", "at"])
     .index("by_jobCardId", ["jobCardId"])
     .index("by_travellerId_and_contactId_and_channel_and_at", [
       "travellerId",

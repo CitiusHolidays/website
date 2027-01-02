@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import {
+  clearPhoneRows,
   optOutForSent,
   recordPhoneAgreement,
   recordPhoneStop,
@@ -52,6 +53,16 @@ export const recordStop = internalMutation({
   args: { ...saidFields, phone: v.string() },
   handler: async (ctx, args) => {
     await recordPhoneStop(ctx, { ...args, at: Date.now(), channel: "any" });
+    return null;
+  },
+  returns: v.null(),
+});
+
+/** Goes on clearing what hung off a number that was forgotten, until nothing does. */
+export const clearForgotten = internalMutation({
+  args: { contactId: v.id("customerPhoneContacts") },
+  handler: async (ctx, { contactId }) => {
+    await clearPhoneRows(ctx, contactId);
     return null;
   },
   returns: v.null(),
