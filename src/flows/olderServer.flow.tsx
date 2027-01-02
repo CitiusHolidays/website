@@ -5,7 +5,7 @@ import released from "@convex/everyFunction/releasedArguments.json";
 import { fromAny } from "@total-typescript/shoehorn";
 import type { ConvexReactClient } from "convex/react";
 import { type FunctionReference, getFunctionName } from "convex/server";
-import type { Value } from "convex/values";
+import { ConvexError, type Value } from "convex/values";
 import { appears, nameOf } from "./flowAppPage";
 import { defineFlow } from "./flowRuntime";
 import { type LeftForm, openForm, workIn } from "./leaveForm";
@@ -19,12 +19,12 @@ import {
   SAVED_RECORDS,
 } from "./staffForms";
 import { onceStill } from "./stillness";
-import { pressSave } from "./twoStaffForm";
+import { pressSave, twoStaffSave } from "./twoStaffForm";
 
 /**
  * When the release before this one is put back, a page of this one that is still open goes on saving.
  * Every form is filled in and saved against a server that has no `comparesSaves`, and sends
- * nothing that the live release would refuse the call for (`releasedArguments.json`).
+ * in the end nothing that the live release would refuse the call for (`releasedArguments.json`).
  */
 type Args = Record<string, Value>;
 type Call = (reference: FunctionReference<"action" | "mutation">, args?: Args) => Promise<Value>;
@@ -33,10 +33,16 @@ const KNOWN = new Map(Object.entries(released.takes));
 const SEEN = new Map<string, string>(Object.entries(released.sees));
 const MARK = "crm/staff:comparesSaves";
 
+type Ways = Record<"action" | "mutation" | "query", Call>;
+/** What a browser hears in production of any fault that is not a `ConvexError`. */
+const hidden = () => Promise.reject(new Error("[Request ID: made-up] Server Error"));
+
+/** The server of the live release: it refuses a whole call, before any of it runs, and hides why. */
 function olderServer() {
   const saves: string[] = [];
-  const refused: string[] = [];
-  const noted =
+  /** By the name of the function, and gone once it was sent as that release takes it. */
+  const refused = new Map<string, string>();
+  const strict =
     (send: Call): Call =>
     (reference, args = {}) => {
       const name = getFunctionName(reference);
@@ -44,29 +50,30 @@ function olderServer() {
       const takes = new Set(KNOWN.get(name)?.split(" "));
       const unknown = Object.keys(args).filter((each) => !takes.has(each));
       if (unknown.length > 0) {
-        refused.push(`${name} refuses ${unknown.join(", ")}`);
+        refused.set(name, `${name} refuses ${unknown.join(", ")}`);
+        return hidden();
       }
       const compared = new Set(SEEN.get(name)?.split(" "));
       const unseen = Object.keys(args.seen ?? {}).filter((each) => !compared.has(each));
-      if (takes.has("seen") && unseen.length > 0) {
-        refused.push(
+      if (unseen.length > 0) {
+        refused.set(
+          name,
           `${name} compares no ${unseen.join(", ")}: name it in ADDED_SEEN, or in "sees" of releasedArguments.json when the live release does`
         );
+        return Promise.reject(
+          new ConvexError(`This form cannot check ${unseen[0]}. Reload the page and try again.`)
+        );
       }
+      refused.delete(name);
       return send(reference, args);
     };
   const server = (client: ConvexReactClient) => {
-    const { action, mutation, query } = fromAny<
-      Record<"action" | "mutation" | "query", Call>,
-      ConvexReactClient
-    >(client);
+    const { action, mutation, query } = fromAny<Ways, ConvexReactClient>(client);
     Object.assign(client, {
-      action: noted(action),
-      mutation: noted(mutation),
+      action: strict(action),
+      mutation: strict(mutation),
       query: (reference: Parameters<Call>[0], args?: Args) =>
-        getFunctionName(reference) === MARK
-          ? Promise.reject(new Error("Could not find public function"))
-          : query(reference, args),
+        getFunctionName(reference) === MARK ? hidden() : query(reference, args),
     });
   };
   return { refused, saves, server };
@@ -90,8 +97,8 @@ function onOlderServer(name: string, open: () => Promise<[Company, LeftForm]>) {
       } finally {
         page.close();
       }
-      if (refused.length > 0) {
-        throw new Error(refused.join("\n"));
+      if (refused.size > 0) {
+        throw new Error([...refused.values()].join("\n"));
       }
     })
   );
@@ -126,3 +133,45 @@ for (const [file, formIn] of Object.entries({ ...OPERATIONS_FORMS, ...MORE_OPERA
     return [company, formIn(company)];
   });
 }
+
+/** On the server of this release nobody asks for the mark, and no fault of that question costs a change. */
+function inDoubt(name: string, open: () => Promise<[Company, LeftForm]>) {
+  defineFlow(`Right server whose mark fails, ${name}: the second of two staff is still told`, () =>
+    onTheMadeUpDate(async () => {
+      const [company, form] = await open();
+      let asked = 0;
+      const server = (client: ConvexReactClient) => {
+        const { query } = fromAny<Ways, ConvexReactClient>(client);
+        Object.assign(client, {
+          query: (reference: Parameters<Call>[0], args?: Args) => {
+            if (getFunctionName(reference) !== MARK) {
+              return query(reference, args);
+            }
+            asked += 1;
+            return hidden();
+          },
+        });
+      };
+      const faults = await twoStaffSave(
+        company,
+        { ...form, server },
+        { isCutOff: true, isFinal: false }
+      );
+      if (faults.length > 0 || asked > 0) {
+        throw new Error([...faults, `The mark was asked for ${asked} times`].join("\n"));
+      }
+    })
+  );
+}
+inDoubt("an owner", async () => {
+  const company = await office();
+  return [company, MODAL_FORMS.assignOperationsOwner()];
+});
+inDoubt("the times of a check-in", async () => {
+  const company = await office();
+  return [company, FORMS["workspace/officeCheckIn/TeamRecordDialogs.tsx"]()];
+});
+inDoubt("several people", async () => {
+  const company = await openOperationsCompany();
+  return [company, MORE_OPERATIONS_PANELS["operations/people/PeoplePanels.tsx"](company)];
+});

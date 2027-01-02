@@ -1,7 +1,7 @@
 import { api } from "@convex/_generated/api";
 import type { ConvexReactClient, MutationOptions } from "convex/react";
 import { type FunctionReference, getFunctionName } from "convex/server";
-import type { Value } from "convex/values";
+import { ConvexError, type Value } from "convex/values";
 import { isRuntimeObject } from "@/lib/runtimeValues";
 import { ADDED_ARGUMENTS, ADDED_SEEN } from "./addedArguments";
 
@@ -29,16 +29,51 @@ function asBefore(name: string, args: Args) {
     : known;
 }
 
-/** Asked anew each time: an older server can be put back while the page is open. */
-async function comparesSaves(client: Client) {
+/** The words that a clash check has for a field it does not know (`assertStillAsSeen`). */
+const isUnknownField = (name: string, error: ConvexError<Value>) =>
+  (ADDED_SEEN.get(name) ?? []).some((field) =>
+    JSON.stringify(error.data).includes(`This form cannot check ${field}.`)
+  );
+
+const NO_SUCH_FUNCTION = "Could not find public function";
+
+/** Whether the question for `comparesSaves` fails, and how: in production both read "Server Error". */
+async function askForMark(client: Client) {
   try {
-    return await client.query(api.crm.staff.comparesSaves, {});
-  } catch {
-    return false;
+    await client.query(api.crm.staff.comparesSaves, {});
+    return "there";
+  } catch (error) {
+    // Our own refusal comes from the function itself.
+    if (error instanceof ConvexError) {
+      return "there";
+    }
+    return error instanceof Error && error.message.includes(NO_SUCH_FUNCTION) ? "gone" : "unclear";
   }
 }
 
-/** Every save of this client leaves out what an older server would refuse it for. */
+/** A question that both releases have, about a row that is nowhere, so no answer to it is a kept one. */
+async function answersNow(client: Client) {
+  try {
+    await client.query(api.crm.ops.getTourManagerListRow, { tourManagerId: crypto.randomUUID() });
+    return true;
+  } catch (error) {
+    return error instanceof ConvexError;
+  }
+}
+
+/**
+ * Whether this is a server of the release before. Anything short of that is taken for our own: a fault
+ * that passes must not send a save without what its person saw, for it would write over a colleague.
+ */
+async function isOlderServer(client: Client) {
+  const first = await askForMark(client);
+  if (first !== "unclear") {
+    return first === "gone";
+  }
+  return (await answersNow(client)) && (await askForMark(client)) !== "there";
+}
+
+/** Every save of this client is sent again without what an older server refused it for. */
 export function speaksToOlderServers<Any extends Client>(client: Any): Any {
   // SAFETY: the client takes any function with the arguments of that function, as its callers give them.
   const action = client.action.bind(client) as Save;
@@ -47,24 +82,31 @@ export function speaksToOlderServers<Any extends Client>(client: Any): Any {
   const careful =
     (send: Save): Save =>
     async (reference, sent, options) => {
-      const args = sent ?? {};
-      const name = getFunctionName(reference);
-      if (!(ADDED_ARGUMENTS.has(name) || ADDED_SEEN.has(name))) {
+      try {
         return await send(reference, sent, options);
+      } catch (error) {
+        const args = sent ?? {};
+        const name = getFunctionName(reference);
+        const before = asBefore(name, args);
+        if (
+          (error instanceof ConvexError && !isUnknownField(name, error)) ||
+          !(ADDED_ARGUMENTS.has(name) || ADDED_SEEN.has(name)) ||
+          JSON.stringify(before) === JSON.stringify(args) ||
+          !(await isOlderServer(client))
+        ) {
+          throw error;
+        }
+        // A server refuses a call for its arguments before it runs any of it, so nothing is done twice.
+        const answer = await send(reference, before, options);
+        const { earlyCheckIn = false, lateCheckout = false } = args;
+        if (name === NEW_HOTEL && (earlyCheckIn || lateCheckout)) {
+          // The older server takes these in a second call, as its own page sends them.
+          // SAFETY: what `createHotel` answers.
+          const { id } = answer as { id: string };
+          await mutation(api.crm.ops.updateHotel, { earlyCheckIn, hotelId: id, lateCheckout });
+        }
+        return answer;
       }
-      const before = asBefore(name, args);
-      if (JSON.stringify(before) === JSON.stringify(args) || (await comparesSaves(client))) {
-        return await send(reference, args, options);
-      }
-      const answer = await send(reference, before, options);
-      const { earlyCheckIn = false, lateCheckout = false } = args;
-      if (name === NEW_HOTEL && (earlyCheckIn || lateCheckout)) {
-        // The older server takes these in a second call, as its own page sends them.
-        // SAFETY: what `createHotel` answers.
-        const { id } = answer as { id: string };
-        await mutation(api.crm.ops.updateHotel, { earlyCheckIn, hotelId: id, lateCheckout });
-      }
-      return answer;
     };
   return Object.assign(client, { action: careful(action), mutation: careful(mutation) });
 }
