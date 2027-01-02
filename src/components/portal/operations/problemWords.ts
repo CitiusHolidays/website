@@ -49,6 +49,7 @@ const FIELDS_HERE = new Map([
   ["Payment Type", "Who pays"],
   ["Phone number", "Phone"],
   ["Promotional email permission", "Offers by email"],
+  ["Reporting Instructions", "Note"],
   ["Special Instructions", "Notes for the hotel"],
   ["Special Requests", "Special requests"],
   ["Travel Date", "Travels on another day"],

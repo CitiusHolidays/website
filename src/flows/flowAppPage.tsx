@@ -141,6 +141,12 @@ export function press(target: HTMLElement) {
   target.click();
 }
 
+/**
+ * A list of our own opens once more in the frame after the press. Nobody chooses before that frame, and
+ * here it would come after the choice: the list would open again by itself and take the focus later.
+ */
+const listIsOpen = settle;
+
 export const says = (part: Element, words: string) => nameOf(part).includes(words);
 const optionNamed = <Option extends HTMLElement>(options: Iterable<Option>, words: string) =>
   [...options].find((each) => says(each, words));
@@ -155,6 +161,8 @@ export async function chooseFrom(label: string, words: string) {
     press(own);
     const found = () =>
       optionNamed(document.querySelectorAll<HTMLElement>('[role="option"]'), words);
+    await appears(`The option ${words}`, found);
+    await listIsOpen();
     press(await appears(`The option ${words}`, found));
     return [];
   }
@@ -206,6 +214,7 @@ export async function deadChoices(isOther = false) {
     const open = () => document.getElementById(list.getAttribute("aria-controls") ?? "");
     // biome-ignore lint/performance/noAwaitInLoops: one list is open at a time
     await appears("The choices", () => open()?.querySelector('[role="option"]') ?? undefined);
+    await listIsOpen();
     const other = [...(open()?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])]
       .filter((each) => !(isOff(each) || NO_CHOICE.test(nameOf(each)) || nameOf(each) === shown))
       .at(isOther ? -1 : 0);

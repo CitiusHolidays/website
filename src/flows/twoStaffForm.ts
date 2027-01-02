@@ -73,15 +73,16 @@ export const fieldNames = (form: Element = placeOfForm()) =>
     ].map(spoken)
   );
 
+/** "Surname and given names" are two fields, and "Note" can be "Note for Asha". */
+const isField = (name: string, names: ReadonlySet<string>) =>
+  names.has(name) ||
+  name.split(" and ").every((part) => names.has(part)) ||
+  [...names].some((each) => each.startsWith(`${name} for `));
+
 /** A clash names each field as the form does, or the person looks for one that is not there. */
 export const misnamed = (words: string, names = fieldNames()) =>
   [...words.matchAll(NAMED)].flatMap(([, name]) =>
-    names.has(spoken(name)) ||
-    spoken(name)
-      .split(" and ")
-      .every((part) => names.has(part))
-      ? []
-      : [`The clash names “${name}”, which this form does not have`]
+    isField(spoken(name), names) ? [] : [`The clash names “${name}”, which this form does not have`]
   );
 
 type Opened = Awaited<ReturnType<typeof openForm>>["page"];

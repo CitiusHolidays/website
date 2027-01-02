@@ -41,8 +41,12 @@ test("A refusal calls a field what the form calls it", () => {
     expect([there, server.includes(`"${there}"`)]).toEqual([there, true]);
     // One fact can stand in two fields: a name.
     const fields = panels.includes(`label="${here.toLowerCase()}"`) ? [here] : here.split(" and ");
-    for (const field of fields) {
-      expect([field, panels.includes(`label="${field.toLowerCase()}"`)]).toEqual([field, true]);
+    for (const field of fields.map((name) => name.toLowerCase())) {
+      // "Note for Asha" has the name of its tour manager in it.
+      const isThere = [`label="${field}"`, `label={\`${field} for $`].some((label) =>
+        panels.includes(label)
+      );
+      expect([field, isThere]).toEqual([field, true]);
     }
   }
 });

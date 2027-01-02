@@ -5,6 +5,7 @@ import { currentMoment, onTheMadeUpDate, setMoment } from "@convex/everyFunction
 import type { PostTourReportContent } from "@convex/lib/postTourReportContent";
 import { fromAny } from "@total-typescript/shoehorn";
 import { expect } from "vitest";
+import { forgetPostTourReportDraft } from "@/components/portal/postTour/usePostTourReportDraft";
 import { chooseFrom, front, nameOf, tickBox } from "./flowAppPage";
 import { connectFlowBackend, FlowConnections } from "./flowBackend";
 import { defineFlow } from "./flowRuntime";
@@ -331,6 +332,7 @@ for (const line of ["saves it", "submits it"]) {
     () =>
       onTheMadeUpDate(async () => {
         const company = await openOperationsCompany();
+        forgetPostTourReportDraft(company.staff["Tour Manager"], company.ids.jobCardId);
         const connections = new FlowConnections();
         const form = FORMS["postTour/StructuredPostTourReport.tsx"](company.ids);
         const { page } = await openForm(company, form, connections);
