@@ -1,5 +1,5 @@
 trip for Admin
-  [To do 6]
+  [To do 2]
   [Trips]
   [Calendar]
   [Calendar]
@@ -11,7 +11,6 @@ trip for Admin
   Journey Textiles, Group 1, 10 to 15 Dec
   [Passports2 passports need you]
   2 days late
-  [Look at them]
   [Compare2 passports to compare]
   today
   [Visas2 visas to apply for]
@@ -23,8 +22,9 @@ trip for Admin
   [Tour managerTour Manager and Outside Manager]
   [Children1 child needs a guardian and consent]
   today
-  [PassportRavi Rao's passport runs out too soon]
+  [PassportRavi Rao's passport is ending soon]
   2 days late
+  [Look at it]
   [People4 people, but the Job Card says 2]
   Journey Textiles, Group 2, 10 to 15 Dec
   Nobody is in this group yet.
@@ -61,7 +61,7 @@ trip for Admin
   Choose Ravi Rao holds "not ticked"
   [Ravi Rao]
   Ravi Rao | Group: Group 1
-  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Passport: Ending soon
   Ravi Rao | Visa: Applied
   Ravi Rao | Room: Ravi's hotel allocation
   Ravi Rao | Welcome call: Not called

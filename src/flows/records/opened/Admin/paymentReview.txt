@@ -7,7 +7,7 @@ paymentReview for Admin
   Wrong amount paid | Since: 12/11/2026
   Payment review
   Payment review
-  Cashfree payments that do not match a booking or an invoice. Nothing here moves money. Look in Cashfree itself for a payment whose notice never came or was refused here, and for an older website payment without a booking.
+  Cashfree payments that do not match a booking or an invoice. Nothing here moves money. If a customer says they paid and it is not here, look in Cashfree. That is also the only place to see older website payments without a booking.
   1 is marked as checked.Show it
   the first row, opened
   Invoice or trip = Kailash

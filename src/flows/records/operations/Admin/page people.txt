@@ -35,7 +35,7 @@ people for Admin
   [Ravi Rao]
   Ravi Rao | Trip: Journey Textiles
   Ravi Rao | Group: Group 1
-  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Passport: Ending soon
   Ravi Rao | Visa: Applied
   Ravi Rao | Room: Ravi's hotel allocation
   Ravi Rao | Welcome call: Not called
@@ -111,7 +111,7 @@ people, every column for Admin
   [Ravi Rao]
   Ravi Rao | Trip: Journey Textiles
   Ravi Rao | Group: Group 1
-  Ravi Rao | Passport: Runs out too soon
+  Ravi Rao | Passport: Ending soon
   Ravi Rao | Visa: Applied
   Ravi Rao | Ticket: Pending Issue
   Ravi Rao | Room: Ravi's hotel allocation

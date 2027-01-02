@@ -10,12 +10,12 @@ dashboard
   All time
   Custom
   Journey Textiles
-  MTD
   OutstandingINR 5001 unpaid invoiceINR 500 on 1 unpaid invoice
   Pending approvals0
   Period: All time
   See all departures
   See all overdue invoices
+  This month
   Total revenueINR 700All invoicesINR 700 on all invoices
 employees-on-leave
   Columns

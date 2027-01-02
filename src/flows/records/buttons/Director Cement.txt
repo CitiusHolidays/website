@@ -49,7 +49,6 @@ dashboard
   Journey Textiles
   Lost
   Lost0
-  MTD
   Negotiation0
   Open job cards11Up 1 on the 30 days before
   Operations: open Job Cards1
@@ -64,6 +63,7 @@ dashboard
   See all people
   Stage
   Team
+  This month
   Tickets pending issue1
   Tour manager0 of 11 missing
   Traveller details0 of 11 missing
@@ -292,7 +292,10 @@ tickets, the ticket opened
   More: Close More actions for No ticket number
   More: Delete ticket
 operations todo
+  Back to the trips
   Calendar
+  Journey TextilesLeaves in 15 days, still counting the people
+  Open the trip
   To do
   Trips
   Whose trips
@@ -301,7 +304,7 @@ operations trips
   Calendar
   Journey TextilesBaku, 1 of 2 people
   Show trips that have ended
-  To do 3
+  To do 1
   Trips
   Whose trips
 operations calendar
@@ -310,7 +313,7 @@ operations calendar
   Four weeks earlier
   Four weeks later
   Journey TextilesBaku, 1 of 2 people
-  To do 3
+  To do 1
   Today
   Trips
   Whose trips
@@ -344,7 +347,7 @@ operations trip
   RoomsFilled when the passports are in
   Sheets
   Tickets1 person has no ticket yet
-  To do 3
+  To do 1
   Tour managerNo tour manager yet
   Trip details
   Trips

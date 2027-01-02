@@ -1,40 +1,24 @@
 Operations, a hotel
   crm/ops:updateHotel
-    address = "Own address"
-    checkInDate = "2026-12-10"
-    checkOutDate = "2026-12-15"
-    city = "Baku"
-    earlyCheckIn = false
+    answersClash = true
+    earlyCheckIn = true
     hotelId = "<hotels Journey Hotel>"
-    lateCheckout = false
-    mapPlace = "Own map place"
-    name = "Journey Hotel"
-    phone = "Own phone"
-    specialInstructions = "Own special instructions"
-    travelBatchId = ""
-    travellerNote = "Own traveller note"
+    lateCheckout = true
+    seen.earlyCheckIn = false
+    seen.lateCheckout = false
     Who stays here: Group 1
-      not travelBatchId = ""
+      but seen.travelBatchId = ""
       but travelBatchId = "<travelBatches #1>"
     Who stays here: Group 2
-      not travelBatchId = ""
+      but seen.travelBatchId = ""
       but travelBatchId = "<travelBatches #2>"
-    Early check in: Yes
-      not earlyCheckIn = false
-      but earlyCheckIn = true
-    Late check out: Yes
-      not lateCheckout = false
-      but lateCheckout = true
+    Early check in: No
+      not earlyCheckIn = true
+      not seen.earlyCheckIn = false
+    Late check out: No
+      not lateCheckout = true
+      not seen.lateCheckout = false
     every field typed again
-      not address = "Own address"
-      not checkInDate = "2026-12-10"
-      not checkOutDate = "2026-12-15"
-      not city = "Baku"
-      not mapPlace = "Own map place"
-      not name = "Journey Hotel"
-      not phone = "Own phone"
-      not specialInstructions = "Own special instructions"
-      not travellerNote = "Own traveller note"
       but address = "Again Address"
       but checkInDate = "2026-12-25"
       but checkOutDate = "2026-12-25"

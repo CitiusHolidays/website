@@ -29,7 +29,6 @@ dashboard
   Journey Textiles
   Lost
   Lost0
-  MTD
   Negotiation0
   Open job cards11Up 1 on the 30 days before
   Operations: open Job Cards1
@@ -40,6 +39,7 @@ dashboard
   See all people
   Stage
   Team
+  This month
 employees-on-leave
   Columns
   Filters

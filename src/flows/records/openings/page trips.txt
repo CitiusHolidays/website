@@ -1,5 +1,5 @@
 trips
-  To do 6
+  To do 2
     leads to /portal/operations/todo
   Trips
     leads to /portal/operations/trips
@@ -7,8 +7,9 @@ trips
     leads to /portal/operations/calendar
   Journey Textiles, Group 1Baku, 4 people
     leads to /portal/operations/trip/<jobCards Journey Textiles>
-  2 passports need you2 days late, and 4 more
-    opens /portal/operations/trips?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
+  Ravi Rao's passport is ending soon2 days late, and 6 more
+    opens /portal/operations/trips?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
   Spare SpicesBaku, 2 people
     leads to /portal/operations/trip/<jobCards Spare Spices>
   Waiting for its passports2 days late

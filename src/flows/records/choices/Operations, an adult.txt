@@ -1,6 +1,6 @@
 Operations, an adult
   crm/travellers:update
-    marketingConsent = "not_recorded"
+    answersClash = true
     marketingConsentNote = "Typed How we know"
     seen.marketingConsentNote = ""
     travellerId = "<travellers Asha Rao>"
@@ -18,111 +18,100 @@ Operations, an adult
     Welcome call: Called
     Welcome call: No answer
     Food: Not recorded
+      but seen.foodPreference = "Veg"
     Food: Non-Veg
       but foodPreference = "Non-Veg"
+      but seen.foodPreference = "Veg"
     Food: Jain
       but foodPreference = "Jain"
+      but seen.foodPreference = "Veg"
     Group: Group 2, 10 to 15 Dec
       but seen.travelBatchId = "<travelBatches #1>"
       but travelBatchId = "<travelBatches #2>"
     Adult or child: Not recorded
       but isMinor = null
+      but seen.isMinor = false
     Adult or child: Child
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = false
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Adult or child: Child, Parent or guardian: Nila Rao
       but guardianTravellerIds = ["<travellers Nila Rao>"]
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = false
+      but seen.guardianTravellerIds = []
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Adult or child: Child, Parent or guardian: Ravi Rao
       but guardianTravellerIds = ["<travellers Ravi Rao>"]
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = false
+      but seen.guardianTravellerIds = []
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Adult or child: Child, Second parent or guardian: Nila Rao
       but guardianTravellerIds = ["<travellers Nila Rao>"]
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = false
+      but seen.guardianTravellerIds = []
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Adult or child: Child, Second parent or guardian: Ravi Rao
       but guardianTravellerIds = ["<travellers Ravi Rao>"]
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = false
+      but seen.guardianTravellerIds = []
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Adult or child: Child, Parent's consent received: Yes
       but isMinor = true
       but parentalConsentNote = "Typed Note on the consent"
       but parentalConsentReceived = true
-    Adult or child as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.isMinor = false
+      but seen.parentalConsentNote = ""
+      but seen.parentalConsentReceived = false
     Offers by email: Said yes
-      not marketingConsent = "not_recorded"
       but marketingConsent = "granted"
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.marketingConsent = "not_recorded"
     Offers by email: Took it back
-      not marketingConsent = "not_recorded"
       but marketingConsent = "withdrawn"
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
-    Offers by email as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.marketingConsent = "not_recorded"
     Needs a flight inside India: Yes
       but domesticTravelRequired = true
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but seen.domesticTravelRequired = false
-    Needs a flight inside India as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
     Arrives early: Yes
       but arrivingEarly = true
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but seen.arrivingEarly = false
-    Arrives early as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
     Stays longer: Yes
       but extensionOfTour = true
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but seen.extensionOfTour = false
-    Stays longer as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
     Guest type: Not recorded
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.guestType = "Client"
     Guest type: Employee
       but guestType = "Employee"
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.guestType = "Client"
     Guest type: VIP
       but guestType = "VIP"
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
-    Guest type as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.guestType = "Client"
     Who pays: Not recorded
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.paymentType = "Company Paid"
     Who pays: Self Paid
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but paymentType = "Self Paid"
+      but seen.paymentType = "Company Paid"
     Who pays: Upgraded Self Paid
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but paymentType = "Upgraded Self Paid"
-    Who pays as it was
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
+      but seen.paymentType = "Company Paid"
     every field typed again
       not marketingConsentNote = "Typed How we know"
       but biometricAppointmentDate = "2026-12-25"
@@ -133,11 +122,10 @@ Operations, an adult
       but givenName = "Again Given names"
       but guestCompanions = "Again Travelling with"
       but marketingConsentNote = "Again How we know"
-      but parentalConsentNote = "Typed Note on the consent"
-      but parentalConsentReceived = false
       but seen.biometricAppointmentDate = "2027-08-19"
       but seen.contactNo = "+919800000010"
       but seen.email = "asha@guests.test"
+      but seen.fullName = "Asha Rao"
       but seen.gender = "Asha's gender"
       but seen.givenName = "Asha's given name"
       but seen.guestCompanions = "Asha's guest companions"

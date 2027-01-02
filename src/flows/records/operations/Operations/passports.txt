@@ -5,10 +5,12 @@ passports 1 for Operations
   [Look at the 2]
   [Asha RaoSimilar name]
   [Meera IyerCheck number]
+  Without passport details
+  [Nila RaoMissing]
+  With a picture
   [Asha RaoNot compared]
   [Ravi RaoNot compared]
   [Tara RaoNot compared]
-  [Nila RaoMissing]
   1 file taken off as not a passport
   You can take each back for ten minutes. Then its picture is deleted.
   File 1

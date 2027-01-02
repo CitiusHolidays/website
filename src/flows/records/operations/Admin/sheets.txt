@@ -19,5 +19,5 @@ sheets 1 for Admin
   [Download Rooming list: Download]
   Insurance sheetNames, birth dates and passport numbers
   [Download Insurance sheet: Download]
-  Passports to put rightMissing, not compared, expired or running out too soon
+  Passports to put rightMissing, not compared, ended or ending soon
   [Download Passports to put right: Download]

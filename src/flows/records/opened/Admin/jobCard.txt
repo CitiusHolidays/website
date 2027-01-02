@@ -32,7 +32,7 @@ jobCard for Admin
   Passports incomplete1 of 4
   Visas incomplete0 of 4
   Tickets incomplete2 of 4
-  Hotels/rooming incomplete1 of 4
+  Hotels/rooming incomplete0 of 4
   Finance/payment incomplete0 of 2
   Checklist tasks incomplete0 of 13
   Sales/Contracting handover acknowledged
@@ -56,7 +56,7 @@ jobCard for Admin
   Passports1 of 4
   Visas0 of 4
   Tickets2 of 4
-  Hotels/rooming1 of 4
+  Hotels/rooming0 of 4
   Tour manager1 of 1
   Finance/payment0 of 2
   Checklist tasks0 of 13

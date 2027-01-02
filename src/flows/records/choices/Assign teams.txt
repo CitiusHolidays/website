@@ -1,5 +1,6 @@
 Assign teams
   crm/queries:assignQueryTeams
+    answersClash = true
     contractingStaffId = "<staffUsers Contracting Head>"
     queryId = "<queries Asked Mills>"
     seen.contractingStaffId = "<staffUsers Contracting>"

@@ -125,9 +125,9 @@ settings for Admin
   Failed = Unknown
   Stopped early = Unknown
   Usual time = Unknown
-  9 in 10 within = Unknown
+  9 of 10 took under = Unknown
   Answered = Unknown
   Failed = Unknown
   Stopped early = Unknown
   Usual time = Unknown
-  9 in 10 within = Unknown
+  9 of 10 took under = Unknown

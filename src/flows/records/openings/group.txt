@@ -11,4 +11,4 @@ group 2
   Close
     opens /portal/operations/trip/<jobCards Journey Textiles>
   Save
-    sends crm/jobCards:updateTravelBatch confirmedPax = 2, destination = "Baku", seen.confirmedPax = 2, seen.travelEndDate = "2026-12-15", seen.travelStartDate = "2026-12-10", travelBatchId = "<travelBatches #1>", travelEndDate = "2026-12-15", travelStartDate = "2026-12-10"
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=details.<jobCards Journey Textiles>~<travelBatches #1>

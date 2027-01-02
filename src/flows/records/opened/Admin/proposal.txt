@@ -5,7 +5,7 @@ proposal 1 for Admin
   Airfare = INR 500
   Visa = INR 100
   Tax = 1832%
-  Progress = With Sales: awaiting Sales Decision
+  Progress = Confirmed: the order is confirmed
   Prepared by = Contracting
   Created = 12/11/2026
   Sales Handoff = 12/11/2026

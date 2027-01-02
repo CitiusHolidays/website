@@ -1,5 +1,6 @@
 Operations, a passport to compare
   crm/passportCheckActions:decidePassportCheck
+    answersDuplicate = true
     decision = "verified"
     fields.dateOfBirth = "1988-04-05"
     fields.expiryDate = "2027-01-31"
@@ -16,6 +17,7 @@ Operations, a passport to compare
     travellerId = "<travellers Ravi Rao>"
     Sex: Not set
       not crm/passportCheckActions:decidePassportCheck
+      not answersDuplicate = true
       not decision = "verified"
       not fields.dateOfBirth = "1988-04-05"
       not fields.expiryDate = "2027-01-31"

@@ -4,4 +4,4 @@ children 1
   Close
     opens /portal/operations/trip/<jobCards Journey Textiles>
   Save
-    sends crm/travellers:update guardianTravellerIds = ["<travellers Asha Rao>"], parentalConsentNote = "", parentalConsentReceived = false, travellerId = "<travellers Tara Rao>"
+    opens /portal/operations/trip/<jobCards Journey Textiles>

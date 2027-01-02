@@ -12,7 +12,6 @@ dashboard
   Custom
   Inquiry0
   Lost0
-  MTD
   Negotiation0
   Open pipeline
   Period: All time
@@ -20,6 +19,7 @@ dashboard
   Proposals sent11Up 1 on the 30 days before
   Source
   Status
+  This month
   Type
 employees-on-leave
   Columns

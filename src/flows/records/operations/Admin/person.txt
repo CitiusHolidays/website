@@ -70,7 +70,9 @@ person 2 for Admin
   [Download]
   Ravi Rao
   Passport not compared.
-  This passport runs out on 31 January 2027. It must be good for six months after travel.
+  This passport is ending soon, on 31 January 2027. That is less than six months after the trip. Ask the visa desk if they can travel.
+  [Visa desk checked]
+  [Type the new passport]
   On this trip
   Visa
   [Visa: Applied]

@@ -1,10 +1,10 @@
 calendar for Operations
-  [To do 4]
+  [To do 1]
   [Trips]
   [Calendar]
   Find a trip holds ""
   [Whose trips: All trips]
-  4 things need you, 1 late
+  1 trip needs you, 1 late
   Thursday 12 November. 1 trip in 2 groups, each up to the day it leaves.
   [Four weeks earlier]
   [Today, off]
@@ -22,7 +22,7 @@ calendar for Operations
   Today
   [Journey Textiles, Group 1Baku, 4 people]
   Leaves 10 Dec
-  [2 passports need you2 days late]
+  [Ravi Rao's passport is ending soon2 days late]
   [Journey Textiles, Group 2Baku, 1 person]
   Nobody is in this group yet
   Needs a personWhen there is timeUnder wayDoneLater

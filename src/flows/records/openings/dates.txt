@@ -4,4 +4,4 @@ dates 1
   Close
     opens /portal/operations/trip/<jobCards Journey Textiles>
   Save the dates
-    sends crm/jobCards:update jobCardId = "<jobCards Journey Textiles>", seen.travelEndDate = "2026-12-15", seen.travelStartDate = "2026-12-10", travelEndDate = "2026-12-15", travelStartDate = "2026-12-10"
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=details.<jobCards Journey Textiles>~<travelBatches #1>

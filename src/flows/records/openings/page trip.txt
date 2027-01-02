@@ -1,5 +1,5 @@
 trip
-  To do 6
+  To do 2
     leads to /portal/operations/todo
   Trips
     leads to /portal/operations/trips
@@ -15,8 +15,6 @@ trip
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
   Passports2 passports need you
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
-  Look at them
-    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=passports.<jobCards Journey Textiles>~<travelBatches #1>
   Compare2 passports to compare
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>
   Visas2 visas to apply for
@@ -29,7 +27,10 @@ trip
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=tourManager.<jobCards Journey Textiles>~<travelBatches #1>
   Children1 child needs a guardian and consent
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=children.<jobCards Journey Textiles>~<travelBatches #1>
-  PassportRavi Rao's passport runs out too soon
+  PassportRavi Rao's passport is ending soon
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
+    sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
+  Look at it
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Ravi Rao>
     sends crm/tripPassportActions:getPicture of.kind = "traveller", of.travellerId = "<travellers Ravi Rao>"
   People4 people, but the Job Card says 2

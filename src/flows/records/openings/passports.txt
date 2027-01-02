@@ -15,6 +15,8 @@ passports 1
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=doubt.<jobCards Journey Textiles>~<travelBatches #1>.<tripPassportFiles #3>
     sends crm/tripPassportActions:getPicture of.fileId = "<tripPassportFiles #3>", of.kind = "file"
     sends crm/tripPassports:openWaiting fileId = "<tripPassportFiles #3>"
+  Nila RaoMissing
+    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Nila Rao>
   Asha RaoNot compared
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Asha Rao>
     sends crm/passportCheck:openPassportCheck travellerId = "<travellers Asha Rao>"
@@ -24,8 +26,6 @@ passports 1
   Tara RaoNot compared
     opens /portal/operations/trip/<jobCards Journey Textiles>?thing=compare.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Tara Rao>
     sends crm/passportCheck:openPassportCheck travellerId = "<travellers Tara Rao>"
-  Nila RaoMissing
-    opens /portal/operations/trip/<jobCards Journey Textiles>?thing=person.<jobCards Journey Textiles>~<travelBatches #1>.<travellers Nila Rao>
   Undo, file 1
     sends crm/tripPassports:undo fileId = "<tripPassportFiles #4>", revision = 1
   Open file 1

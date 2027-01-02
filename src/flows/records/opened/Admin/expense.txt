@@ -49,4 +49,4 @@ expense 2 for Admin
   Expense
   Payment
   Approval
-  Once an expense was submitted, it is kept as a record.
+  Once an expense is submitted, it is kept as a record.

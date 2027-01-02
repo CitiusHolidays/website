@@ -7,9 +7,9 @@ dashboard
   All time
   Custom
   Journey Textiles
-  MTD
   Period: All time
   See all departures
+  This month
 employees-on-leave
   Columns
   Filters

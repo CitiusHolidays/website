@@ -14,10 +14,10 @@ dashboard
   Create
   Create proposal
   Custom
-  MTD
   Open pipeline
   Period: All time
   Proposals sent0No changeSame as the 30 days before
+  This month
 employees-on-leave
   Columns
   Filters

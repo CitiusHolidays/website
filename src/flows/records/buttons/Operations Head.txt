@@ -37,11 +37,11 @@ dashboard
   Departures in 30 days1Next on 27 Nov
   INV-1 has overdue balance
   Journey Textiles
-  MTD
   Open job cards11Up 1 on the 30 days before
   Period: All time
   Rooming Follow-ups1
   See all departures
+  This month
   Tickets pending1
   Visa Follow-ups1
   Visa pending1
@@ -219,7 +219,10 @@ tickets, the ticket opened
   Next ticket
   Previous ticket
 operations todo
+  Back to the trips
   Calendar
+  Journey TextilesLeaves in 15 days, still counting the people
+  Open the trip
   To do
   Trips
   Whose trips
@@ -228,7 +231,7 @@ operations trips
   Calendar
   Journey TextilesBaku, 1 of 2 people
   Show trips that have ended
-  To do 2
+  To do 1
   Trips
   Whose trips
 operations calendar
@@ -237,7 +240,7 @@ operations calendar
   Four weeks earlier
   Four weeks later
   Journey TextilesBaku, 1 of 2 people
-  To do 2
+  To do 1
   Today
   Trips
   Whose trips
@@ -272,7 +275,7 @@ operations trip
   See who
   Sheets
   TicketsWaiting for Ticketing: 1 person has no ticket yet
-  To do 2
+  To do 1
   Tour managerNo tour manager yet
   Trip details
   Trips

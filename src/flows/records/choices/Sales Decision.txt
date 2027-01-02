@@ -1,5 +1,6 @@
 Sales Decision
   crm/queries:applySalesDecision
+    answersClash = true
     queryId = "<queries Offered Optics>"
     salesStatus = "Proposal in discussion"
     seen.salesStatus = "Proposal in discussion"

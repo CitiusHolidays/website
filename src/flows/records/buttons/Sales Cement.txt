@@ -9,12 +9,12 @@ dashboard
   Create
   Create query
   Custom
-  MTD
   Open pipeline
   Period: All time
   Proposals sent0No changeSame as the 30 days before
   Source
   Status
+  This month
   Type
 employees-on-leave
   Columns

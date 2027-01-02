@@ -1,14 +1,14 @@
 trips for Admin
-  [To do 6]
+  [To do 2]
   [Trips]
   [Calendar]
   Find a trip holds ""
   [Whose trips: All trips]
-  6 things need you, 2 late
+  2 trips need you, 2 late
   Thursday 12 November. 2 trips in 3 groups, soonest departure first.
   10 DecIn 28 days
   [Journey Textiles, Group 1Baku, 4 people]
-  [2 passports need you2 days late, and 4 more]
+  [Ravi Rao's passport is ending soon2 days late, and 6 more]
   10 DecIn 28 days
   [Spare SpicesBaku, 2 people]
   [Waiting for its passports2 days late]

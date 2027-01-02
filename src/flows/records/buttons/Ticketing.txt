@@ -8,9 +8,9 @@ dashboard
   Custom
   Issue ticket
   Journey Textiles
-  MTD
   Period: All time
   See all departures
+  This month
   Tickets pending issue1
 employees-on-leave
   Columns

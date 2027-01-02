@@ -7,9 +7,9 @@ dashboard
   All time
   Custom
   Departures in 30 days0
-  MTD
   Open job cards0No changeSame as the 30 days before
   Period: All time
+  This month
   Tickets pending0
   Visa pending0
 employees-on-leave

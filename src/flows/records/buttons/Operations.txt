@@ -8,11 +8,11 @@ dashboard
   Custom
   Departures in 30 days1Next on 27 Nov
   Journey Textiles
-  MTD
   Open job cards11Up 1 on the 30 days before
   Period: All time
   Rooming Follow-ups1
   See all departures
+  This month
   Tickets pending1
   Visa Follow-ups1
   Visa pending1
@@ -89,7 +89,10 @@ tickets, the ticket opened
   Next ticket
   Previous ticket
 operations todo
+  Back to the trips
   Calendar
+  Journey TextilesLeaves in 15 days, still counting the people
+  Open the trip
   To do
   Trips
   Whose trips

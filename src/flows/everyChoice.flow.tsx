@@ -134,7 +134,12 @@ const operationsFormsOf = (company: OperationsCompany) => {
     inOperations(tripPage(company, who, kind, id));
   return {
     "Operations, a child": { ...beside("person", ids.childId), save: "Save" },
-    "Operations, a hotel": { ...beside("hotel", ids.hotelId), save: "Save" },
+    "Operations, a hotel": {
+      ...beside("hotel", ids.hotelId),
+      // Two changes: with one of them taken back there is still something to save.
+      choose: { "Early check in": "Yes", "Late check out": "Yes" },
+      save: "Save",
+    },
     "Operations, a new group": { ...beside("group", "new"), save: "Save" },
     "Operations, a new hotel": { ...beside("hotel", "new"), save: "Save" },
     "Operations, a new person": { ...beside("add", ""), save: "Add" },
@@ -150,7 +155,13 @@ const operationsFormsOf = (company: OperationsCompany) => {
       typed: PASSPORT_DAYS,
     },
     "Operations, an adult": { ...beside("person", ids.travellerId), save: "Save" },
-    "Operations, the children": { ...beside("children", ""), save: "Save" },
+    "Operations, the children": {
+      ...beside("children", ""),
+      // As for the hotel: another guardian, and the consent that came.
+      choose: { "Parent or guardian of Tara Rao": "Nila Rao" },
+      save: "Save",
+      tick: ["The parent's consent"],
+    },
   } satisfies Record<string, ChoiceForm>;
 };
 type OperationsForm = keyof ReturnType<typeof operationsFormsOf>;
