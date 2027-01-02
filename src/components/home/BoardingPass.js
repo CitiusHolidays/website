@@ -77,7 +77,7 @@ export default function BoardingPass() {
               </span>
             </div>
             <h2
-              className="mt-10 max-w-[14ch] text-balance font-heading font-semibold text-[clamp(2.4rem,5.2vw,4.75rem)] text-public-night leading-[0.98] tracking-[-0.045em]"
+              className="mt-10 max-w-[14ch] text-balance font-heading font-semibold text-[clamp(min(2.4rem,18vw),5.2vw,4.75rem)] text-public-night leading-[0.98] tracking-[-0.045em]"
               id="home-pass-title"
             >
               Tell us where you want to go.

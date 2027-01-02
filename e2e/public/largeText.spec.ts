@@ -5,6 +5,7 @@ import { PUBLIC_PAGES } from "./publicPages";
 
 /** Every page that needs no sign-in, for somebody who has their text at twice the usual size. */
 const WIDTHS = [320, 390, 1440];
+const GROWING_MS = 600;
 const TWICE = "html { font-size: 200% }";
 
 test.describe.configure({ mode: "parallel" });
@@ -17,6 +18,9 @@ for (const width of WIDTHS) {
       await page.goto(url, { waitUntil: "networkidle" });
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
       await page.addStyleTag({ content: TWICE });
+      // The text grows a moment after the style is there, and until then nothing is wrong.
+      await expect(page.locator("html")).toHaveCSS("font-size", "32px");
+      await page.waitForTimeout(GROWING_MS);
       await comeToRest(page);
       expect(await page.evaluate(findLargeTextFaults)).toEqual([]);
     });

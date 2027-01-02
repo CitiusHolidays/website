@@ -42,8 +42,9 @@ const values = [
  */
 export default function ValuesCard({ className = "" }) {
   return (
+    // Four across, as long as the longest name has room in its column: enlarged text gets fewer.
     <ul
-      className={`grid grid-cols-1 gap-x-8 gap-y-7 md:grid-cols-4 md:gap-y-9 min-[30rem]:grid-cols-2 ${className}`}
+      className={`grid grid-cols-1 gap-x-8 gap-y-7 md:grid-cols-[repeat(auto-fill,minmax(max(8.25rem,25%_-_1.5rem),1fr))] md:gap-y-9 min-[30rem]:grid-cols-2 ${className}`}
     >
       {values.map(({ description, title }) => (
         <li className="border-white/20 border-t pt-4" key={title}>
