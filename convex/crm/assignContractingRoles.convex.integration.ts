@@ -82,7 +82,6 @@ describe("the Head of Ticketing", () => {
       const before = await everything();
       const both = { ticketingScope: "Domestic", ticketingStaffId: ticketing } as const;
       for (const contractingStaffId of [next, old]) {
-        // biome-ignore lint/performance/noAwaitInLoops: each try stands alone.
         await expect(assign({ ...both, contractingStaffId })).rejects.toThrow("ticketing only");
         await expect(assign({ contractingStaffId })).rejects.toThrow("ticketing only");
       }

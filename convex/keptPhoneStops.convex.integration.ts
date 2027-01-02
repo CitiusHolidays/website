@@ -237,7 +237,6 @@ describe("one STOP is kept", () => {
     const rows = await t.run((ctx) => Promise.all(both.map((id) => ctx.db.get("travellers", id))));
     await actor.mutation(api.crm.travellers.removeMany, { travellerIds: both });
     for (const row of rows) {
-      // biome-ignore lint/performance/noAwaitInLoops: one after the other, as a repeated step would.
       await t.run(async (ctx) => row && (await forgetTravellerPhones(ctx, row)));
     }
     expect(await stopsOf(t)).toEqual([STOP]);
