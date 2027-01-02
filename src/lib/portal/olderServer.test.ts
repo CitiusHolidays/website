@@ -152,6 +152,37 @@ for (const [words, missing] of Object.entries({ hidden: HIDDEN, shown: MISSING }
   });
 }
 
+test("An older server refuses the early check-in of a new hotel: the hotel goes again, so the next Save makes one", async () => {
+  const hotels = new Set<string>();
+  let refusals = 1;
+  const { client } = page({
+    ask: (name) => (name === MARK ? fail(MISSING()) : null),
+    save: (args) => {
+      if (args.hotelId) {
+        const made = String(args.hotelId);
+        if (!("earlyCheckIn" in args)) {
+          hotels.delete(made);
+        } else if (refusals > 0) {
+          refusals -= 1;
+          return fail(HIDDEN());
+        }
+        return { id: made };
+      }
+      if ("earlyCheckIn" in args) {
+        return fail(HIDDEN());
+      }
+      const id = `hotel-${hotels.size + 1}`;
+      hotels.add(id);
+      return { id };
+    },
+  });
+  const save = () => client.mutation(api.crm.ops.createHotel, hotel(true));
+  await expect(save()).rejects.toThrow("Server Error");
+  expect(hotels.size).toBe(0);
+  await save();
+  expect(hotels.size).toBe(1);
+});
+
 test("An older server is not asked again to compare a field that it cannot", async () => {
   const { client, sent } = page({
     ask: () => fail(MISSING()),

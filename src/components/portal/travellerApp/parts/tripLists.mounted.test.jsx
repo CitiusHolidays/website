@@ -572,7 +572,9 @@ describe("Hotels", () => {
         checkInDate: "2027-01-14",
         checkOutDate: "2027-01-18",
         city: "Srinagar",
+        earlyCheckIn: true,
         jobCardId: "job-1",
+        lateCheckout: false,
         mapPlace: "",
         name: HOTEL.name,
         phone: "",
@@ -581,11 +583,7 @@ describe("Hotels", () => {
         travellerNote: "",
       },
     ]);
-    expect(calls[1]).toEqual([
-      "updateHotel",
-      { earlyCheckIn: true, hotelId: "new-1", lateCheckout: false },
-    ]);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
   });
 
   test("a date that cannot be read stops the save instead of being dropped", async () => {

@@ -73,6 +73,21 @@ async function isOlderServer(client: Client) {
   return (await answersNow(client)) && (await askForMark(client)) !== "there";
 }
 
+/** The older server takes these in a second call, as its own page sends them. */
+async function finishHotel(
+  mutation: Save,
+  hotelId: string,
+  { earlyCheckIn = false, lateCheckout = false }: Args
+) {
+  try {
+    await mutation(api.crm.ops.updateHotel, { earlyCheckIn, hotelId, lateCheckout });
+  } catch (refusal) {
+    // The person hears that nothing was saved and saves again, so this one must not stay.
+    await mutation(api.crm.ops.removeHotel, { hotelId });
+    throw refusal;
+  }
+}
+
 /** Every save of this client is sent again without what an older server refused it for. */
 export function speaksToOlderServers<Any extends Client>(client: Any): Any {
   // SAFETY: the client takes any function with the arguments of that function, as its callers give them.
@@ -98,12 +113,9 @@ export function speaksToOlderServers<Any extends Client>(client: Any): Any {
         }
         // A server refuses a call for its arguments before it runs any of it, so nothing is done twice.
         const answer = await send(reference, before, options);
-        const { earlyCheckIn = false, lateCheckout = false } = args;
-        if (name === NEW_HOTEL && (earlyCheckIn || lateCheckout)) {
-          // The older server takes these in a second call, as its own page sends them.
+        if (name === NEW_HOTEL && (args.earlyCheckIn || args.lateCheckout)) {
           // SAFETY: what `createHotel` answers.
-          const { id } = answer as { id: string };
-          await mutation(api.crm.ops.updateHotel, { earlyCheckIn, hotelId: id, lateCheckout });
+          await finishHotel(mutation, (answer as { id: string }).id, args);
         }
         return answer;
       }

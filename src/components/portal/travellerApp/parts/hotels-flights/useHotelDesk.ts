@@ -34,16 +34,9 @@ export function useHotelDesk(jobCardId: string) {
     add: async (values: RecordValues, removed?: Hotel): ReturnType<RecordSave> => {
       const { name = "", ...rest } = values;
       const { earlyCheckIn, lateCheckout, specialInstructions } = removed ?? {};
-      return await settle(async () => {
-        const added = await createHotel({ ...rest, jobCardId, name, specialInstructions });
-        if (earlyCheckIn || lateCheckout) {
-          // The hotel is there by now: a failure here must not ask to add it a second time.
-          await updateHotel({ earlyCheckIn, hotelId: added.id, lateCheckout }).catch(() =>
-            toast.error("Early check-in and late checkout were not kept. Set them on the hotel.")
-          );
-        }
-        return added;
-      }, "Hotel added");
+      // All in one call: a second one that is refused would leave half a hotel behind.
+      const whole = { ...rest, earlyCheckIn, jobCardId, lateCheckout, name, specialInstructions };
+      return await settle(() => createHotel(whole), "Hotel added");
     },
     /** `opened` is the hotel as this person saw it: the server refuses a change made on anything else. */
     change: (hotelId: string, patch: RecordValues, opened: RecordValues) => {
