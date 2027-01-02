@@ -286,6 +286,8 @@ function DatesForm({
   /** What was on screen when somebody began to type. A colleague's newer dates do not change it. */
   const [seen, setSeen] = useState(draft);
   const [hasClash, setHasClash] = useState(false);
+  /** The number the new passport takes the place of. What a colleague saves meanwhile does not change it. */
+  const [oldNumber] = useState(saved.number);
   const [{ isSaving, refusal }, setSave] = useState({ isSaving: false, refusal: "" });
   useReportUnsavedChanges(!isSameText(draft, seen));
   useFieldInFocus(`${formId}-${isNew ? "number" : "expiryDate"}`);
@@ -295,7 +297,7 @@ function DatesForm({
     isNew
       ? {
           ...(hasClash
-            ? newPassportOverNewerProblems(draft, { ...saved, dateOfBirth }, today)
+            ? newPassportOverNewerProblems(draft, { ...saved, dateOfBirth }, oldNumber, today)
             : newPassportProblems(draft, { dateOfBirth, number: saved.number }, today)),
         }
       : problemsOfDates(draft, saved, today);

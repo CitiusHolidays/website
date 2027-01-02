@@ -96,16 +96,23 @@ export const isSameNumber = (left: string, right: string) =>
 
 /**
  * The same over a passport that a colleague saved meanwhile, and that the person has read. It can be the
- * very one they hold, with another date: then only its dates are corrected.
+ * very one they hold, with another date: then only its dates are corrected. `oldNumber` stood there when
+ * they began, and is never the new one, whoever saved it since.
  */
 export function newPassportOverNewerProblems(
   typed: NewPassport,
   newer: NewPassport & Pick<PassportFields, "dateOfBirth">,
+  oldNumber: string,
   today: string
 ) {
   const { expiryDate, issueDate, number } = typedPassport(typed);
-  const problems = newPassportProblems(typed, { dateOfBirth: newer.dateOfBirth }, today);
+  const problems = newPassportProblems(
+    typed,
+    { dateOfBirth: newer.dateOfBirth, number: oldNumber },
+    today
+  );
   if (
+    !isSameNumber(oldNumber, number) &&
     isSameNumber(newer.number, number) &&
     newer.expiryDate === expiryDate &&
     newer.issueDate === issueDate

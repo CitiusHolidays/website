@@ -712,6 +712,42 @@ test("over a colleague's newer passport, the very same one typed then is said to
   expect(dialog().textContent).toContain("This passport is saved already");
 });
 
+const OLD_MEANWHILE = { ...OLD, expiryDate: "2028-04-01" };
+const NEW_MEANWHILE = { ...SAME, expiryDate: "2035-12-09" };
+/** A colleague saves `theirs` while the new passport is typed, which is then shown and not saved over. */
+async function typeNewAfter(theirs, revision) {
+  passports.wrong1 = { ...theirs, revision };
+  await typeNew();
+  expect(dialog().textContent).toContain("saving puts it in the place of theirs");
+}
+async function isRefusedAsOld(typed) {
+  const before = sent.length;
+  await typeNew({ ...NEW, ...typed, number: "z1234567" });
+  expect(dialog().textContent).toContain(
+    "This number is saved already. Type the number of the new passport."
+  );
+  expect(sent).toHaveLength(before);
+}
+test.each([
+  ["kept the old number and changed a date", OLD_MEANWHILE, null],
+  ["brought a new number", NEW_MEANWHILE, null],
+  ["changed a date, and another brought a new number", OLD_MEANWHILE, NEW_MEANWHILE],
+  ["brought a new number, and another put the old one back", NEW_MEANWHILE, OLD_MEANWHILE],
+])("a colleague %s: the old number is never the new passport", async (_what, first, second) => {
+  await openNew();
+  await typeNewAfter(first, 2);
+  if (second) {
+    await typeNewAfter(second, 3);
+  }
+  // With the dates of the new passport, and with the very dates that are saved of the old one.
+  await isRefusedAsOld({});
+  await isRefusedAsOld({ expiryDate: "01/04/2028", issueDate: "02/04/2017" });
+  expect(passports.wrong1).toMatchObject(second ?? first);
+  await typeNew();
+  expect(dialog().textContent).toContain("The new passport of Guest 1 is saved.");
+  expect(passports.wrong1).toMatchObject({ expiryDate: "2035-12-01", issueDate: "2025-12-02" });
+});
+
 const FIFTY = Array.from({ length: 50 }, (_, index) => ({
   fullName: `EARLY ${index}`,
   id: `early${index}`,
